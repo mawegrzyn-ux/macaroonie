@@ -17,11 +17,13 @@
 // Phase 3 (components/cashRecon/MappingTools.jsx), for the venue picked:
 // Suggestions, Pepper's proposals, pattern offers after accepting, Create
 // missing dishes and Copy from another venue.
+// GloriaFood (?connection=gloriafood, components/cashRecon/GloriaMapping.jsx):
+// its orders name dishes only, so its rules go by name.
 //
 // Permissions (Cash reconciliation): View sees it and previews; Manage
 // saves and deletes rules (the API's guards are the real check).
 
-import { useState, useMemo } from 'react'
+import { lazy, Suspense, useState, useMemo } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { format } from 'date-fns'
@@ -32,6 +34,8 @@ import { usePermission } from '@/hooks/usePermission'
 import { Suggestions, PepperProposals, PatternEditor, patternWords, CreateMissing, CopyFromVenue } from '@/components/cashRecon/MappingTools'
 import { Ask, Btn, Chip, DateButton, EmptyPage, ErrorNote, IconBtn, Modal, PageHeader, Pick, Section, Segmented, ViewOnly, btnCls, inputCls } from '@/components/kit'
 import { inRole } from '@/components/InRole'
+
+const GloriaMapping = lazy(() => import('@/components/cashRecon/GloriaMapping'))
 
 const pence = p => (p < 0 ? '-' : '') + '£' + (Math.abs(Number(p) || 0) / 100).toFixed(2)
 const dayLabel = d => (d ? format(new Date(d + 'T12:00:00'), 'd MMM yyyy') : '')
@@ -59,7 +63,11 @@ function ItemMapping() {
   const [params, setParams] = useSearchParams()
   const { data: conns } = useQuery({ queryKey: ['integrations'], queryFn: () => api.get('/integrations/connections') })
   const connections = conns?.connections || []
-  const connectionId = params.get('connection') || connections[0]?.id || ''
+  const gloria = useQuery({ queryKey: ['gloriafood-mapping', 'venues'], queryFn: () => api.get('/gloriafood/mapping/venues'), enabled: perm.canView })
+  const gloriaVenues = gloria.data?.venues || []
+  const asked = params.get('connection') || connections[0]?.id || (conns && gloriaVenues.length ? 'gloriafood' : '')
+  const onGloria = asked === 'gloriafood'
+  const connectionId = onGloria ? '' : asked
   const venueId = params.get('venue') || ''
   const setParam = (k, v) => { const p = new URLSearchParams(params); if (v) p.set(k, v); else p.delete(k); setParams(p, { replace: true }) }
   const q = venueId ? '?venue_id=' + venueId : ''
@@ -103,18 +111,23 @@ function ItemMapping() {
         Item mapping
       </span>} says="What the other till's items are on your menus, so its sales count as your dishes. It never changes the money.">
         <ViewOnly perm={perm} />
-        {connections.length > 1 && (
-          <Pick label="Connection" value={connectionId} onChange={v => setParam('connection', v)}
-            options={connections.map(c => ({ value: c.id, label: c.system_label + ': ' + c.name }))} />
+        {(connections.length > 1 || (connections.length > 0 && gloriaVenues.length > 0)) && (
+          <Pick label="Connection" value={asked} onChange={v => setParams({ connection: v }, { replace: true })}
+            options={[...connections.map(c => ({ value: c.id, label: c.system_label + ': ' + c.name })), ...(gloriaVenues.length ? [{ value: 'gloriafood', label: 'GloriaFood' }] : [])]} />
         )}
-        {data && (
+        {onGloria && gloriaVenues.length > 1 && (
+          <Pick label="Venue" value={venueId} onChange={v => setParam('venue', v)}
+            options={[{ value: '', label: 'Every venue with GloriaFood' }, ...gloriaVenues.map(v => ({ value: v.venue_id, label: v.venue_name }))]} />
+        )}
+        {!onGloria && data && (
           <Pick label="Venue" value={venueId} onChange={v => setParam('venue', v)}
             options={[{ value: '', label: 'Every venue on the connection' }, ...data.venues.map(v => ({ value: v.venue_id, label: v.venue_name }))]} />
         )}
       </PageHeader>
 
       <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10"><div className="max-w-6xl space-y-4">
-        {conns && !connections.length && (
+        {onGloria && <Suspense fallback={<Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />}><GloriaMapping key={venueId} venueId={venueId} canManage={perm.canManage} /></Suspense>}
+        {conns && !connections.length && !onGloria && !gloria.isLoading && (
           <EmptyPage title="No other till is connected" text="Connect one on Sales imports, then say here what its items are.">
             <Link to="/integrations" className={btnCls('main')}>Open Sales imports</Link>
           </EmptyPage>
@@ -122,7 +135,7 @@ function ItemMapping() {
         {(view.isLoading || menu.isLoading) && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />}
         <ErrorNote error={view.error} />
 
-        {data && (
+        {!onGloria && data && (
           <>
             <Coverage cov={cov.data} pending={pending} onPick={u => {
               const item = data.items.find(i => i.ref === u.item_ref)

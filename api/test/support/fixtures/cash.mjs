@@ -12,7 +12,7 @@ import { remapConnection } from '../../../src/services/itemMappingSvc.js'
 
 export const order = 50
 
-export const kinds = { expenseId: ['cash_expenses'], connectionId: ['pos_connections'], ruleId: ['ext_map_rules'] }
+export const kinds = { expenseId: ['cash_expenses'], connectionId: ['pos_connections'], ruleId: ['ext_map_rules'], gloriaRuleId: ['gloriafood_map_rules'] }
 
 export async function fill(ctx) {
   const { V, mark, made, step, post, put, patch } = ctx
@@ -39,6 +39,10 @@ export async function fill(ctx) {
   // GloriaFood (migration 159) and its orders on the kitchen screens (178,
   // kitchen.mjs).
   await step('gloriafood link', () => put(`/api/gloriafood/venues/${V}/link`, { method: 'push', show_on_board: true }))
+  // What its dishes are on our menus (migration 413).
+  if (made.dish) await step('gloriafood mapping rule', () => put('/api/gloriafood/mapping/rules', { rules: [{
+    venue_id: V, what: 'dish', name: mark + ' Coffee', group_name: null, action: 'map', target_item_id: made.dish.id, target_combo_id: null, target_option_ids: [],
+  }] }))
 
   // Sales from other tills: a connection, a venue linked to its store, and a
   // sync (master data, receipts, the history import) from the stand-in.

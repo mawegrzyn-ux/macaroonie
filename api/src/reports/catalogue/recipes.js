@@ -27,6 +27,7 @@ import { subject, text, number, money, percent, yesno, choice, moment, date, sum
 import { CREEP_SOURCES } from '../../../../shared/priceCreep.js'
 import { CHECK_STATUSES } from '../../../../shared/allergenCheck.js'
 import { CALORIE_KINDS } from '../../../../shared/calorieCheck.js'
+import { SALE_CHANNELS } from '../../../../shared/costing.js'
 
 // inventory.allergen-reports: what the allergen check reads (the work subjects' from.tables), and its words.
 const VENUE_STATES = { open: 'Differs', accepted: 'Accepted', dismissed: 'Dismissed', agree: 'Agrees', incomplete: 'Not all known', not_checkable: 'Can\'t check (no recipe)' }
@@ -51,12 +52,12 @@ export const RECIPE_COST_TABLES = ['recipes', 'recipe_lines', 'inv_item_units']
 export const DISH_MARGIN_TABLES = [...RECIPE_COST_TABLES, 'recipe_links', 'recipe_option_rules', 'costing_settings']
 const ALLERGEN_TABLES = [...DISH_MARGIN_TABLES, 'allergen_checks', 'calorie_checks', 'inv_quotes', 'menu_dietary_tags', 'menus', 'menu_sections', 'menu_items', 'purchase_orders', 'purchase_order_lines']
 // And coverage by sales (phase 3): what was sold on each channel too (pos_devices tells a kiosk's checks from the till's).
-export const COVERAGE_TABLES = [...DISH_MARGIN_TABLES, 'pos_check_lines', 'pos_checks', 'pos_days', 'pos_devices', 'order_items', 'orders', 'ext_check_lines', 'ext_checks', 'ext_line_parts']
+export const COVERAGE_TABLES = [...DISH_MARGIN_TABLES, 'pos_check_lines', 'pos_checks', 'pos_days', 'pos_devices', 'order_items', 'orders', 'ext_check_lines', 'ext_checks', 'ext_line_parts', 'gloriafood_orders', 'gloriafood_venue_links', 'gloriafood_map_rules']
 // And menu engineering (phase 7a): usage from sales and the menus' sections and dishes it names.
 export const ENGINEERING_TABLES = ['dish_cost_days', 'menu_sections', 'menu_items', 'menus']
 const CLASS_LABELS = { star: 'Star', plough_horse: 'Plough-horse', puzzle: 'Puzzle', dog: 'Dog', not_costed: 'Not costed', unsold: 'No sales' }
 const SALES = [COSTING, 'pos_reports']
-const CHANNELS = { till: 'Till', kiosk: 'Kiosk', online: 'Online orders', imported: 'Other tills' }
+const CHANNELS = SALE_CHANNELS
 const SOLD_STATES = { costed: 'Costed', uncosted: 'Not costed', left_out: 'Left out (a service, or no longer on a menu)' }
 const FIX_KINDS = { link: 'Link a recipe', recipe: 'Finish the recipe', option: 'Say what an option does', deal: 'Cost the meal deal\'s dishes', map: 'Map it to a menu dish' }
 

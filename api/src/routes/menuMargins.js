@@ -199,7 +199,8 @@ export default async function menuMarginRoutes(app) {
             LEFT JOIN order_types ot ON ot.id = d.order_type_id AND ot.tenant_id = d.tenant_id
             LEFT JOIN pos_revenue_streams rs ON rs.id = d.revenue_stream_id AND rs.tenant_id = d.tenant_id
             LEFT JOIN venues v ON v.id = d.venue_id AND v.tenant_id = d.tenant_id
-           WHERE d.tenant_id = ${req.tenantId} AND d.day BETWEEN ${from}::date AND ${to}::date
+           -- What the kitchen made again wasn't sold: it is in usage and the week's food cost, never a dish's margin.
+           WHERE d.tenant_id = ${req.tenantId} AND d.day BETWEEN ${from}::date AND ${to}::date AND d.channel <> 'remake'
              ${q.venue_id ? tx`AND d.venue_id = ${q.venue_id}` : tx``}
            -- Rows costed whole, in part and not at all are summed apart: costedPart() reads each sum as one row.
            GROUP BY d.dish_id, d.name, d.section_id, d.section, d.left_out, d.order_type_id, d.revenue_stream_id, 8, 9, 10, 11`,

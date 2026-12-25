@@ -414,7 +414,8 @@ venue's trading day:
 | Till and kiosk | `pos_checks.state` of closed checks on the day | Lines not voided. *As built: voids marked wasted are left out too: they are waste already (phase 4b), so variance counts them in waste, not usage.* Options and deal picks come from the state; generated test sales are left out. |
 | Online orders | `order_items` with the counted statuses | Dish by id; options by label matched within the dish's groups; deal parts as stored. |
 | Loyverse, Square | `ext_line_parts` of sales not cancelled | Dish and option ids from the mapping. A mapped deal uses its typical picks. Refund receipts give stock back only when a rule says the goods came back (off by default). |
-| GloriaFood | - | By name only today. Counted as "sold without a recipe" until its orders go through the item mapping tool (a follow-up). |
+| GloriaFood | `gloriafood_orders` that count | *Built 25 Dec 2026 (migration 413):* its dishes through the item mapping by name; one not mapped is listed as sold without a recipe, never guessed; at a venue that rings the orders up on another till too they take nothing off. |
+| Remakes | `kds_log` | *Built 25 Dec 2026 (migration 413):* a dish the kitchen made again, with its line's options, for no money: in usage and the week's food cost, never in what sold. |
 
 It writes `stock_usage_days` (venue, day, item, quantity, cost at the average, how much came from
 each channel) and `dish_cost_days` (venue, day, dish, quantity sold, net sales, theoretical cost,
@@ -428,8 +429,8 @@ how many were uncosted). The second feeds margins by day without walking recipes
 - **Size**: a day's checks for ten venues is about 1,200 states to read; the job is light.
 - With usage in place `SALES_COUNTED` turns on: stock on hand becomes last count + received +
   transfers in - transfers out - waste - usage, and "sales aren't taken off" disappears.
-- **Remakes**: the kitchen logs a remake by dish name. Until it carries the dish id (a small till
-  change), remakes are not in usage; they show as a known gap in the variance notes.
+- **Remakes** are usage since 25 Dec 2026 (migration 413): the log keeps the dish, the line and the
+  quantity, read from the ticket by the cloud.
 
 ## 8. Variance, margins and the menu
 
@@ -735,7 +736,7 @@ is in `docs/claude/outstanding/` (recipes 69 to 71 and 78 to 81, stock 72 to 82,
   `recipe_coverage`; the plain form New recipe. Evaluation `api/eval/tasks/recipes.mjs`.
 - **What the build changed in the plan**: a draft is costed, marked, not left uncosted (5.6); coverage judges a dish's
   options by what it offers, not by what each sale picked (the picks need phase 5's reading of sales); GloriaFood
-  orders stay out of coverage until the item mapping takes them (phase 10).
+  orders are in it since 25 Dec 2026, through their mapping.
 
 ### Phase 4a as built (27 Nov 2026)
 
@@ -1125,8 +1126,8 @@ is in `docs/claude/outstanding/` (recipes 69 to 71 and 78 to 81, stock 72 to 82,
 - **Options by label.** Online orders and a dish's own options are matched by label; renaming one
   breaks the match until its rule is repointed. The usage job reports what it could not match.
 - **Deals from other tills** are costed at typical picks, not actual.
-- **GloriaFood and remakes** are outside usage until their follow-ups are built; variance for a
-  venue with much GloriaFood trade will read high, and says why.
+- **GloriaFood** dishes nobody has mapped take nothing off; variance for a venue with much of that
+  trade reads high until they are mapped, and says why.
 - **Costs meet pence in one place.** Purchasing is in pounds, the till in pence; a second place
   that mixes them would be a bug waiting.
 - **The menu save.** Anything pointing at a dish must survive it. The links are plain ids; a test

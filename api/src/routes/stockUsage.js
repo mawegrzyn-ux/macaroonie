@@ -94,10 +94,12 @@ export default async function stockUsageRoutes(app) {
       const unc = new Map()
       const left = new Map()
       const sold = new Map()
+      const remade = new Map()
       for (const d of dishes) {
         // Every dish sold, with each channel's units (and, with Costing view, its theoretical cost).
         const sk = d.dish_id || 'name:' + d.name.toLowerCase()
-        const s = sold.get(sk) || sold.set(sk, { dish_id: d.dish_id, name: d.name, recipe_name: d.recipe_name, qty: 0, uncosted_qty: 0, channels: {}, cost: 0, costed: false }).get(sk)
+        // Made again by the kitchen: used, not sold, so listed on its own.
+        const s = d.channel === 'remake' ? remade.get(sk) || remade.set(sk, { dish_id: d.dish_id, name: d.name, recipe_name: d.recipe_name, qty: 0, uncosted_qty: 0, channels: {}, cost: 0, costed: false }).get(sk) : sold.get(sk) || sold.set(sk, { dish_id: d.dish_id, name: d.name, recipe_name: d.recipe_name, qty: 0, uncosted_qty: 0, channels: {}, cost: 0, costed: false }).get(sk)
         s.qty += d.qty
         s.uncosted_qty += d.uncosted_qty
         s.channels[d.channel] = (s.channels[d.channel] || 0) + d.qty
@@ -105,14 +107,16 @@ export default async function stockUsageRoutes(app) {
         if (!d.left_out && !(d.uncosted_qty > 0)) continue
         if (d.left_out) {
           const k = d.left_out + '|' + d.name.toLowerCase()
+          if (d.channel === 'remake') continue
           const l = left.get(k) || left.set(k, { name: d.name, reason: d.left_out, qty: 0 }).get(k)
           l.qty += d.qty
           continue
         }
         const k = d.dish_id || 'name:' + d.name.toLowerCase()
-        const u = unc.get(k) || unc.set(k, { dish_id: d.dish_id, name: d.name, recipe_name: d.recipe_name, channels: [], qty: 0, uncosted_qty: 0, gaps: [], days: [] }).get(k)
-        u.qty += d.qty
-        u.uncosted_qty += d.uncosted_qty
+        const u = unc.get(k) || unc.set(k, { dish_id: d.dish_id, name: d.name, recipe_name: d.recipe_name, channels: [], qty: 0, uncosted_qty: 0, remade_qty: 0, gaps: [], days: [] }).get(k)
+        // Units sold; one made again and not costed is counted beside them.
+        if (d.channel === 'remake') u.remade_qty += d.uncosted_qty
+        else { u.qty += d.qty; u.uncosted_qty += d.uncosted_qty }
         if (!u.channels.includes(d.channel)) u.channels.push(d.channel)
         if (!u.days.includes(d.day)) u.days.push(d.day)
         for (const g of d.gaps || []) if (u.gaps.length < 5 && !u.gaps.some(x => x.text === g.text)) u.gaps.push(g)
@@ -124,6 +128,10 @@ export default async function stockUsageRoutes(app) {
         days: marks, items: itemList, by_day: byDay,
         dishes: [...sold.values()].map(d => ({
           dish_id: d.dish_id, name: d.name, recipe_name: d.recipe_name, qty: d.qty, uncosted_qty: d.uncosted_qty, channels: d.channels,
+          ...(access.sees_values ? { cost: d.costed ? money(d.cost) : null } : {}),
+        })).sort((a, b) => b.qty - a.qty || a.name.localeCompare(b.name)),
+        remakes: [...remade.values()].map(d => ({
+          dish_id: d.dish_id, name: d.name, recipe_name: d.recipe_name, qty: d.qty, uncosted_qty: d.uncosted_qty,
           ...(access.sees_values ? { cost: d.costed ? money(d.cost) : null } : {}),
         })).sort((a, b) => b.qty - a.qty || a.name.localeCompare(b.name)),
         uncosted: [...unc.values()].sort((a, b) => b.uncosted_qty - a.uncosted_qty || a.name.localeCompare(b.name)),

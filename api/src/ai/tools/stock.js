@@ -87,7 +87,7 @@ export const stockList = async (ctx, venue) => {
 }
 export const at = (when, tz) => { const l = localParts(when, tz); return longDate(l.date) + ' ' + l.time }
 // Where a sale came from (usage from sales, phase 5), as Pepper says it.
-const CHANNEL_WORDS = { till: 'till', kiosk: 'kiosk', online: 'online orders', imported: 'other tills', gloriafood: 'GloriaFood' }
+const CHANNEL_WORDS = { till: 'till', kiosk: 'kiosk', online: 'online orders', imported: 'other tills', gloriafood: 'GloriaFood', remake: 'dishes the kitchen made again' }
 
 // Variance (phase 6a): which period a person means, as the route's ?period= (an id read here, never shown).
 async function periodQuery(ctx, venue, which = 'latest') {
@@ -167,6 +167,7 @@ export const promptNotes = [
   'Stock: on hand is the last approved count plus the deliveries, adjustments, waste and transfers since, less what sales took off ' +
     '(usage from sales: each sold dish broken into items by its recipe, worked out every few minutes, so today\'s sales count up to ' +
     'the last run; stock_on_hand\'s note says when). A dish with no recipe takes nothing off: usage_summary lists what sold uncosted. ' +
+    'A dish the kitchen made again (a remake) is taken off with the sales: never log it as waste as well. A GloriaFood dish not mapped to the menu takes nothing off until someone maps it on the Item mapping page. ' +
     'count_stock records only what the person counted, in their numbers and units (2 cases and 400 g is ' +
     'one item in two units): never work a count out, and with blind counts on never tell the counter what is ' +
     'expected (stock_on_hand) before their count is in. A count someone who can approve makes is approved at once; ' +
@@ -291,7 +292,7 @@ export const tools = [
     activity: 'Looked at usage from sales',
     description:
       'What sales took off stock at a venue over the last days (usage from sales, the Stock page\'s Usage tab): for an ' +
-      'inventory item, how much each day with how much came from the till, kiosks, online orders and other tills; ' +
+      'inventory item, how much each day with how much came from the till, kiosks, online orders, other tills, GloriaFood and dishes the kitchen made again; ' +
       'for a menu dish, how many sold each day by channel and how many couldn\'t be costed, with why. With neither, the ' +
       'items sales used most and the dishes sold without a full recipe. days: how far back (default 7, at most 31, today ' +
       'included up to the last run). For "how much chicken did we sell through yesterday?" or "why isn\'t the soup taking ' +
@@ -439,8 +440,8 @@ export const tools = [
       'Why an inventory item\'s stock is out in a period at a venue (explain_variance): its actual usage, what sales took, ' +
       'its waste and what is left unexplained, then the evidence from the documents, each with where it is put right: ' +
       'dishes sold without a recipe that use it, deliveries changed after the count, on hand going below zero, a unit ' +
-      'that changed, waste logged, transfers not received, late sales from a closed period, remakes (not taken off as ' +
-      'usage yet). period as variance_summary\'s. For "why are we short on chicken?" or "explain the cheese variance".',
+      'that changed, waste logged, transfers not received, late sales from a closed period, dishes the kitchen made again (taken off ' +
+      'with the sales, so no loss). period as variance_summary\'s. For "why are we short on chicken?" or "explain the cheese variance".',
     input: z.object({
       venue: VenueText,
       item:  z.string().trim().min(1).max(200).describe('An inventory item: name, code or barcode'),

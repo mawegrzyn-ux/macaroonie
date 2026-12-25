@@ -28,7 +28,8 @@ export async function engineeringFor(tx, tenantId, { venueIds = null, from, to, 
            sum(d.qty)::float8 AS qty, sum(d.net_pence)::bigint AS net_pence, sum(d.cost)::float8 AS cost,
            sum(d.uncosted_qty)::float8 AS uncosted_qty, sum(d.typical_qty)::float8 AS typical_qty
       FROM dish_cost_days d
-     WHERE d.tenant_id = ${tenantId} AND d.day BETWEEN ${from}::date AND ${to}::date
+     -- A dish the kitchen made again was made, not sold: it is no unit of the mix.
+     WHERE d.tenant_id = ${tenantId} AND d.day BETWEEN ${from}::date AND ${to}::date AND d.channel <> 'remake'
        ${venueIds ? tx`AND d.venue_id = ANY(${venueIds}::uuid[])` : tx``}
      GROUP BY d.dish_id, d.name, d.section_id, d.section, d.left_out, 6, 7`
   const sectionIds = [...new Set(rows.map(r => r.section_id).filter(Boolean))]

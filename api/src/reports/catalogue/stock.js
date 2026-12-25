@@ -32,6 +32,7 @@ import { subject, text, number, money, percent, yesno, choice, moment, date, sum
 import { STOCK_TABLES, MOVE_TABLES, COUNT_LINE_TABLES, ADJUSTMENT_TABLES, WASTE_TABLES, TRANSFER_TABLES, VARIANCE_TABLES } from '../work/stock.js'
 import { WASTE_KINDS, WASTE_WHAT, TRANSFER_STATUSES, MOVE_KINDS } from '../../../../shared/stock.js'
 import { SALE_KINDS } from '../../../../shared/drinks.js'
+import { USAGE_CHANNELS } from '../../../../shared/costing.js'
 
 const COSTING = 'costing'
 const PRICES = 'purchasing_setup'
@@ -51,7 +52,9 @@ const ITEM_UNIT = '(SELECT i.base_unit FROM inv_items i WHERE i.id = {t}.item_id
 // Phase 5: a sold dish's order type and revenue stream (plain ids: one gone reads empty), and where it was sold.
 const TYPE_NAME = '(SELECT o.name FROM order_types o WHERE o.id = {t}.order_type_id AND o.tenant_id = {t}.tenant_id)'
 const STREAM_NAME = '(SELECT r.name FROM pos_revenue_streams r WHERE r.id = {t}.revenue_stream_id AND r.tenant_id = {t}.tenant_id)'
-const DISH_CHANNELS = { till: 'Till', kiosk: 'Kiosk', online: 'Online orders', imported: 'Other tills', gloriafood: 'GloriaFood' }
+const DISH_CHANNELS = { ...USAGE_CHANNELS, remake: 'Made again by the kitchen' }
+// A dish the kitchen made again was used and not sold (channel 'remake'): in the theoretical cost, never in units or margins.
+const SOLD = "({t}.channel <> 'remake')"
 
 // Phase 9a, since 23 Dec 2026 judged against what was placed and received (inventory.suggest-report-placed,
 // migration 407): each suggestion Suggest made for a restaurant order's line (every one; `latest` the last on
@@ -458,7 +461,7 @@ export const subjects = [
     one: 'item used by sales on a trading day',
     area: 'stock',
     module: 'stock',
-    about: 'What each trading day\'s sales took off stock at a venue, for each item: every dish sold on the till, kiosks, online and on other tills broken into its items by its recipe (the one its venue, revenue stream and order type use, with its options and a meal deal\'s picks), as bought (each line\'s yield). Test till sales and voids are left out (a void marked wasted is waste). Worked out every few minutes for the last 14 days; today\'s is up to the last run. Quantities are in each item\'s own unit.',
+    about: 'What each trading day\'s sales took off stock at a venue, for each item: every dish sold on the till, kiosks, online, on other tills and through GloriaFood (each through its item mapping), and every dish the kitchen made again, broken into its items by its recipe (the one its venue, revenue stream and order type use, with its options and a meal deal\'s picks), as bought (each line\'s yield). Test till sales and voids are left out (a void marked wasted is waste). Worked out every few minutes for the last 14 days; today\'s is up to the last run. Quantities are in each item\'s own unit.',
     from: 'stock_usage_days',
     id: { sql: "({t}.venue_id::text || '|' || {t}.day::text || '|' || {t}.item_id::text)" },
     idType: 'text',
@@ -475,6 +478,8 @@ export const subjects = [
       kiosk: number({ sql: "COALESCE(({t}.channels->>'kiosk')::numeric, 0)" }, { label: 'Used by kiosk sales', adds: true }),
       online: number({ sql: "COALESCE(({t}.channels->>'online')::numeric, 0)" }, { label: 'Used by online orders', adds: true }),
       imported: number({ sql: "COALESCE(({t}.channels->>'imported')::numeric, 0)" }, { label: 'Used by other tills\' sales', adds: true }),
+      gloriafood: number({ sql: "COALESCE(({t}.channels->>'gloriafood')::numeric, 0)" }, { label: 'Used by GloriaFood orders', adds: true }),
+      remakes: number({ sql: "COALESCE(({t}.channels->>'remake')::numeric, 0)" }, { label: 'Used by dishes made again', adds: true, synonyms: ['remakes'], about: 'What the kitchen\'s remakes took: used, and not sold.' }),
       cost_per_base: pounds('cost_per_base', { label: 'Cost per unit', adds: false, about: 'Pounds per gram, millilitre or each at the day\'s last sale: the average paid at the venue, else the last paid, else the standard price.' }),
       cost_how: choice('cost_how', { average: 'Average paid', last: 'Last paid', standard: 'Standard price' }, { label: 'Cost from' }),
       value: pounds({ sql: '({t}.qty_base * {t}.cost_per_base)' }, { label: 'Value used', synonyms: ['theoretical food cost', 'usage value'] }),
@@ -499,7 +504,7 @@ export const subjects = [
     one: 'dish sold on a trading day',
     area: 'stock',
     module: COSTING,
-    about: 'Each dish sold at a venue on a trading day, by revenue stream, order type and where it was sold (till, kiosk, online, other tills, GloriaFood): units, sales and net of VAT, and its theoretical cost (the items its recipe took off stock, at what was paid for them then), so its gross profit and cost % as sold. What couldn\'t be costed (no recipe, an option with no rule, a unit with no size, a draft not checked, an item with no price) is counted with why. Worked out every few minutes for the last 14 days by usage from sales; test till sales are left out.',
+    about: 'Each dish sold at a venue on a trading day, by revenue stream, order type and where it was sold (till, kiosk, online, other tills, GloriaFood), and what the kitchen made again (its cost only: it wasn\'t sold): units, sales and net of VAT, and its theoretical cost (the items its recipe took off stock, at what was paid for them then), so its gross profit and cost % as sold. What couldn\'t be costed (no recipe, an option with no rule, a unit with no size, a draft not checked, an item with no price) is counted with why. Worked out every few minutes for the last 14 days by usage from sales; test till sales are left out.',
     from: 'dish_cost_days',
     venue: 'venue_id',
     date: { sql: '{t}.day', label: 'Trading day' },
@@ -515,13 +520,14 @@ export const subjects = [
       order_type: text({ sql: TYPE_NAME }, { label: 'Order type' }),
       revenue_stream: text({ sql: STREAM_NAME }, { label: 'Revenue stream' }),
       recipe: text('recipe_name', { label: 'Recipe used' }),
-      units: number('qty', { label: 'Units sold', adds: true, decimals: 0 }),
+      units: number({ sql: '(CASE WHEN ' + SOLD + ' THEN {t}.qty ELSE 0 END)' }, { label: 'Units sold', adds: true, decimals: 0 }),
+      remade_units: number({ sql: '(CASE WHEN ' + SOLD + ' THEN 0 ELSE {t}.qty END)' }, { label: 'Units made again', adds: true, decimals: 0 }),
       sales: money('sales_pence', { label: 'Sales', needs: 'pos_reports', about: 'What it sold for after discounts, VAT included.' }),
       net: money('net_pence', { label: 'Net sales', needs: 'pos_reports', synonyms: ['net sales', 'sales ex vat'], about: 'After discounts, VAT out.' }),
       cost: pounds('cost', { label: 'Theoretical cost', synonyms: ['theoretical cost', 'food cost', 'cost of sales', 'plate cost'], about: 'What its recipes took off stock, at what was paid for the items then (the average paid, else the last paid, else the standard price).' }),
-      gp: money({ sql: '(CASE WHEN {t}.cost IS NOT NULL THEN round(({t}.net_pence - {t}.cost * 100) * ' + COSTED_SHARE + ') END)' }, { label: 'Gross profit', needs: 'pos_reports', synonyms: ['gp', 'gross profit', 'margin'], about: 'Net sales less the theoretical cost, of the units that could be costed.' }),
+      gp: money({ sql: '(CASE WHEN ' + SOLD + ' AND {t}.cost IS NOT NULL THEN round(({t}.net_pence - {t}.cost * 100) * ' + COSTED_SHARE + ') END)' }, { label: 'Gross profit', needs: 'pos_reports', synonyms: ['gp', 'gross profit', 'margin'], about: 'Net sales less the theoretical cost, of the units that could be costed.' }),
       cost_pct: percent({ sql: "(CASE WHEN {t}.net_pence > 0 AND {t}.cost IS NOT NULL THEN {t}.cost * 10000 / {t}.net_pence END)" }, { label: 'Cost %', needs: 'pos_reports', synonyms: ['food cost percent', 'cost percentage'] }),
-      uncosted_units: number('uncosted_qty', { label: 'Units not costed', adds: true, decimals: 0 }),
+      uncosted_units: number({ sql: '(CASE WHEN ' + SOLD + ' THEN {t}.uncosted_qty ELSE 0 END)' }, { label: 'Units not costed', adds: true, decimals: 0 }),
       typical_units: number('typical_qty', { label: 'Units at typical meal deal picks', adds: true, decimals: 0, about: 'Meal deals from other tills, whose picks aren\'t known: costed at the dishes guests pick most.' }),
       costed: yesno({ sql: '({t}.uncosted_qty = 0 AND {t}.left_out IS NULL)' }, { label: 'Fully costed' }),
       left_out: choice('left_out', { open: 'An open item (no dish)', service: 'A service', gone: 'No longer on a menu, no recipe known' }, { label: 'Left out' }),
@@ -530,15 +536,15 @@ export const subjects = [
       worked_out_at: moment('computed_at', { label: 'Worked out at' }),
     },
     measures: {
-      units_sold: sum('qty', { label: 'Units sold' }),
+      units_sold: sum({ sql: '(CASE WHEN ' + SOLD + ' THEN {t}.qty ELSE 0 END)' }, { label: 'Units sold' }),
       net_sales: sum('net_pence', { type: 'money', label: 'Net sales', needs: 'pos_reports' }),
       theoretical_cost: sum('cost', { type: 'money', unit: 'pounds', label: 'Theoretical cost', needs: COSTING, synonyms: ['theoretical food cost', 'food cost', 'cost of sales'] }),
-      gross_profit: sum({ sql: '(COALESCE({t}.net_pence - {t}.cost * 100, 0) * ' + COSTED_SHARE + ')' }, { type: 'money', label: 'Gross profit', needs: 'pos_reports' }),
+      gross_profit: sum({ sql: '(CASE WHEN ' + SOLD + ' THEN COALESCE({t}.net_pence - {t}.cost * 100, 0) ELSE 0 END * ' + COSTED_SHARE + ')' }, { type: 'money', label: 'Gross profit', needs: 'pos_reports' }),
       // GP and cost % over what was costed, as the Sold tab has them: a dish with no recipe is in neither.
       costed_net_sales: sum({ sql: '({t}.net_pence * ' + COSTED_SHARE + ')' }, { type: 'money', label: 'Net sales that were costed', needs: 'pos_reports' }),
-      costed_cost: sum({ sql: '(COALESCE({t}.cost, 0) * ' + COSTED_SHARE + ')' }, { type: 'money', unit: 'pounds', label: 'Theoretical cost of the units costed', needs: COSTING }),
+      costed_cost: sum({ sql: '(CASE WHEN ' + SOLD + ' THEN COALESCE({t}.cost, 0) ELSE 0 END * ' + COSTED_SHARE + ')' }, { type: 'money', unit: 'pounds', label: 'Theoretical cost of the units costed', needs: COSTING }),
       theoretical_cost_pct: ratio('costed_cost', 'costed_net_sales', { type: 'percent', label: 'Theoretical food cost %', needs: 'pos_reports', synonyms: ['theoretical food cost', 'food cost percent'], about: 'The theoretical cost as a share of net sales, over what could be costed (as Menu margins\' Sold tab).' }),
-      uncosted: sum('uncosted_qty', { label: 'Units not costed', synonyms: ['uncosted', 'sold without a recipe'] }),
+      uncosted: sum({ sql: '(CASE WHEN ' + SOLD + ' THEN {t}.uncosted_qty ELSE 0 END)' }, { label: 'Units not costed', synonyms: ['uncosted', 'sold without a recipe'] }),
       dishes: countDistinct({ sql: "COALESCE({t}.dish_id::text, {t}.name)" }, { label: 'Dishes' }),
     },
     // The section and recipe are kept by name (plain ids: a menu save re-inserts sections, a recipe may go).
