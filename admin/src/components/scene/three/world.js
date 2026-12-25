@@ -66,7 +66,7 @@ export function makeWorld(canvas, plan) {
   const off = new THREE.MeshStandardMaterial({ color: 0x101117, roughness: 0.2 })
   const lit = new THREE.MeshBasicMaterial({ map: litScreen() })
   for (const s of room.slots) s.face.material = off
-  for (const face of room.devices.values()) face.material = off
+  for (const face of [...room.devices.values()].flat()) face.material = off
 
   const camera = new THREE.PerspectiveCamera(FOV, 1, 0.5, 200)
   const cloth = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, side: THREE.DoubleSide })
@@ -122,7 +122,7 @@ export function makeWorld(canvas, plan) {
     /** Which places show a real page, and which tills and kiosks are on. */
     show(live, on) {
       for (const s of room.slots) s.face.material = live.has(s.key) ? hole : on.has(s.key) ? lit : off
-      for (const [id, face] of room.devices) face.material = on.has(id) ? lit : off
+      for (const [id, faces] of room.devices) for (const face of faces) face.material = on.has(id) ? lit : off
     },
     turnBy(angle) { want.turn += angle },
     closer(times) { want.near = Math.max(1, Math.min(CLOSEST, want.near * times)) },

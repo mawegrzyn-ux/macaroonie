@@ -701,3 +701,9 @@ next edit). Cost is estimated from each message's tokens at list prices; cached 
 | Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Rounds | Notes |
 |---|---|---|---|---|---|---|---|---|
 | A real floor plan offered on the page, and the three drawing faults it showed | none made: it came up while #746's checks ran | 12 min (21:11 to 21:23) | 18 min (PR #747 opened 21:29:42, CI green 21:47:46, merged 21:48:03) | **30 min** | 14 files, no migration | claude-opus-5-6 / not shown by the session | no spec round, no review round | |
+
+### Tills and kiosks after real machines, and two scopes (25 Dec 2026)
+
+| Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Rounds | Notes |
+|---|---|---|---|---|---|---|---|---|
+| The Workstation 8 till, the K27 Lite kiosk with one side or two; devices switched on in the picture and the store designer scoped | none made: styling asked for in the chat | see the commit's time (from 22:10) | | | 15 files, no migration | claude-opus-5-6 / not shown by the session | no spec round, no review round | The kiosk maker's site is blocked here: its size came from a search |

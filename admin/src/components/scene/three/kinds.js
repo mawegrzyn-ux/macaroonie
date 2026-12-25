@@ -7,7 +7,7 @@
 
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
-import { KIOSK, SCREEN_THICK, screenFront } from '@shared/scene/frame.js'
+import { kioskOf, SCREEN_THICK, screenFront } from '@shared/scene/frame.js'
 
 const C = {
   steel: 0xc9ced2, steelDark: 0x767d84, black: 0x202026, white: 0xe9e3d8, brass: 0xc08a3e, leather: 0x7d3223, card: 0xb58a55,
@@ -29,7 +29,7 @@ export function toolsFor(group, mats, item, f, [z1, z2], accent) {
     return m
   }
   const t = {
-    W: f.size[0], D: f.size[1], z1, z2, H: z2 - z1, o: item.options || {}, item, accent,
+    W: f.size[0], D: f.size[1], z1, z2, H: z2 - z1, o: item.options || {}, item, accent, faces: [],
     box(w, h, d, [finish, tint], x = 0, y = 0, z = 0, r = 0.012) {
       if (!(w > 0.001 && h > 0.001 && d > 0.001)) return null
       return add(r && Math.min(w, h, d) > r * 2.2 ? new RoundedBoxGeometry(w, h, d, 1, r) : new THREE.BoxGeometry(w, h, d), finish, tint, x, y, z)
@@ -97,25 +97,68 @@ const METAL = ['metal', C.steelDark]
 const DARK = ['matte', C.black]
 const BLACK = ['satin', C.black]
 const WHITE = ['satin', C.white]
+const PLATINUM = ['satin', 0xd3d0ca]
 const glow = colour => ['glow', colour]
 
 const KINDS = {
   till(t) {
+    // A slim platinum slab: on a folded plate with a small screen for the guest,
+    // or, with options.stand 'tall', on an upright plate and a base.
     const y = t.z1
-    t.box(0.28, 0.025, 0.24, BLACK, 0, y + 0.013, 0)
-    t.box(0.05, 0.22, 0.05, BLACK, 0, y + 0.12, -0.02)
-    const tilt = (m, x) => { if (m) m.rotation.x = x; return m }
-    tilt(t.box(0.42, 0.3, 0.035, BLACK, 0, y + 0.3, 0.02), -0.22)
-    t.device = tilt(new THREE.Mesh(new THREE.PlaneGeometry(0.38, 0.26)), -0.22)
-    t.device.position.set(0, y + 0.304, 0.04)
-    tilt(t.box(0.22, 0.14, 0.02, BLACK, 0, y + 0.24, -0.05), 0.15)
-    t.box(0.08, 0.05, 0.16, BLACK, Math.min(0.33, t.W / 2), y + 0.03, -0.1)
+    const s = 1.2 // a little over life size, or it is lost in the picture
+    const tall = t.o.stand === 'tall'
+    /** A plate as wide as `w` between two points of the side view, each [forward, up]. */
+    const plate = (w, [z1, y1], [z2, y2], thick, look, x = 0, lift = 0) => {
+      const [dz, dy] = [z2 - z1, y2 - y1]
+      const long = Math.hypot(dz, dy)
+      const m = t.box(w * s, thick * s, long * s, look, x * s, y + ((y1 + y2) / 2 + lift * dz / long) * s, ((z1 + z2) / 2 - lift * dy / long) * s, 0.004)
+      m.rotation.x = Math.atan2(-dy, dz)
+      return m
+    }
+    /** What shows on a plate's upper side: lit while the till is on. */
+    const face = (w, [z1, y1], [z2, y2], x, lift) => {
+      const [dz, dy] = [z2 - z1, y2 - y1]
+      const long = Math.hypot(dz, dy)
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w * s, (long - 0.016) * s))
+      m.position.set(x * s, y + ((y1 + y2) / 2 + lift * dz / long) * s, ((z1 + z2) / 2 - lift * dy / long) * s)
+      // Its top is the plate's first end; a plate that falls away to the back is read from behind.
+      m.rotation.set(Math.atan2(-dz, -dy), 0, 0)
+      if (dz < 0) m.rotation.set(-Math.atan2(-dz, -dy), Math.PI, 0, 'YXZ')
+      t.faces.push(m)
+    }
+    const up = tall ? 0.2 : 0
+    const [ridge, front, back] = [[-0.07, 0.15 + up], [0.15, 0.035 + up], [-0.2, 0.006]]
+    if (tall) {
+      t.box(0.24 * s, 0.014 * s, 0.26 * s, PLATINUM, 0, y + 0.007 * s, 0, 0.004)
+      plate(0.16, [-0.03, 0.014], [-0.03, 0.27], 0.014, PLATINUM)
+      plate(0.16, [-0.03, 0.27], [0.03, 0.29], 0.014, PLATINUM)
+    } else {
+      plate(0.33, ridge, front, 0.01, PLATINUM)
+      plate(0.33, ridge, back, 0.01, PLATINUM)
+      const [a, b] = [0.1, 0.88].map(k => ridge.map((v, i) => v + (back[i] - v) * k))
+      plate(0.175, a, b, 0.012, PLATINUM, 0.06, -0.014)
+      face(0.16, a, b, 0.06, -0.021)
+    }
+    plate(0.33, ridge, front, 0.014, PLATINUM, 0, 0.018)
+    face(0.314, ridge, front, 0, 0.0262)
+    // The card machine, by the guest.
+    t.box(0.08, 0.05, 0.16, BLACK, Math.min(0.36, t.W / 2), y + 0.03, -0.1)
   },
   kiosk(t) {
-    const from = t.z1 + KIOSK.from - 0.05
-    t.box(t.W, 0.05, Math.max(t.D, 0.4), BLACK, 0, t.z1 + 0.025, 0)
-    t.box(t.W * 0.5, from - t.z1, 0.08, METAL, 0, (t.z1 + from) / 2, 0)
-    t.box(t.W, t.z2 - from, KIOSK.thick, WHITE, 0, (from + t.z2) / 2, 0, 0.03)
+    const { both, wide, high, deep, base, screen, top } = kioskOf(t.item)
+    // The slab from the floor up, on a flat foot, with a dark glass front as far as the screen goes.
+    t.box(wide + 0.06, 0.012, 0.42, METAL, 0, base + 0.006, 0, 0.004)
+    t.box(wide, high, deep, WHITE, 0, base + high / 2, 0, 0.02)
+    for (const way of both ? [1, -1] : [1]) {
+      const z = way * deep / 2
+      const low = top - screen.tall
+      t.box(wide - 0.014, screen.tall + 0.06, 0.006, BLACK, 0, top - screen.tall / 2, z, 0)
+      // Under the screen: the card machine on its bracket, the scanner's window and the receipt slot.
+      t.box(0.085, 0.17, 0.04, BLACK, way * wide * 0.2, low - 0.19, z + way * 0.03).rotation.x = way * -0.25
+      t.box(0.06, 0.05, 0.008, BLACK, way * -wide * 0.22, low - 0.13, z, 0)
+      t.box(0.1, 0.012, 0.008, BLACK, way * -wide * 0.22, low - 0.24, z, 0)
+      t.box(wide * 0.5, 0.008, 0.008, ['glow', 0x7fd3c4], 0, low - 0.06, z, 0)
+    }
   },
   menuScreens(t) {
     const n = Math.min(t.o.count || 3, 20)

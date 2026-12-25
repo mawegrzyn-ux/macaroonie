@@ -129,7 +129,7 @@ function softShadow() {
 
 /**
  * Builds the room: { group, walls, slots, devices, lights, picks, corners, dispose() }.
- * `slots` are the real screens' faces by place, `devices` the tills' by item id;
+ * `slots` are the real screens' faces by place, `devices` the tills' (each its list of faces) by item id;
  * `picks` are plain shapes for finding what was tapped, never drawn.
  */
 export function buildRoom(plan, mats) {
@@ -171,12 +171,10 @@ export function buildRoom(plan, mats) {
         put(long + 0.05, 0.1, 0.06, 0, z1 + 0.05, 'darkWood')
       }),
     })
-    if (t.device) {
-      t.device.userData = {}
+    if (t.faces.length) {
       own.updateMatrixWorld(true)
-      t.device.applyMatrix4(own.matrixWorld)
-      devices.set(item.id, t.device)
-      group.add(t.device)
+      for (const face of t.faces) { face.applyMatrix4(own.matrixWorld); group.add(face) }
+      devices.set(item.id, t.faces)
     }
     for (const l of t.lights || []) lights.push({ ...l, at: own.localToWorld(new THREE.Vector3(l.x, l.y, l.z)) })
 

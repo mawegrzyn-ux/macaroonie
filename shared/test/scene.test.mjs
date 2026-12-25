@@ -178,3 +178,19 @@ test('every ready made plan is sound, has places for devices, and people can get
   }
   assert.equal(new Set(READY_PLANS.map(p => p.name)).size, READY_PLANS.length)
 })
+
+test('a two sided kiosk is two kiosks: a place and a screen on each side, and the front keeps its link', () => {
+  const one = { id: 'k', kind: 'kiosk', name: 'Kiosk', spot: [2000, 2000], size: [450, 200], z: [0, 1750], faces: 'south' }
+  const two = { ...one, options: { sides: 2 } }
+  assert.deepEqual(placesOf({ items: [one] }).map(p => p.place), ['k'])
+  assert.deepEqual(placesOf({ items: [two] }).map(p => [p.place, p.name, p.takes]), [['k', 'Kiosk, front', 'kiosk'], ['k:back', 'Kiosk, back', 'kiosk']])
+  const [front, back] = slotsOf({ items: [two] })
+  assert.deepEqual([front, back].map(s => s.n.map(v => Math.round(v) + 0)), [[0, 1, 0], [0, -1, 0]])
+  // Each starts at the left as someone in front of that side sees it.
+  assert.ok(front.o[0] < 2 && front.u[0] > 0 && back.o[0] > 2 && back.u[0] < 0)
+  assert.deepEqual(lostPlaces({ items: [two] }, [{ place: 'k', takes: 'kiosk' }]), [])
+  assert.deepEqual(lostPlaces({ items: [one] }, [{ place: 'k:back', takes: 'kiosk' }]), ['k:back'])
+  const sided = n => ({ ...SAMPLE_PLAN, items: [{ ...one, options: { sides: n } }] })
+  assert.equal(checkPlan(sided(2)), null)
+  assert.match(checkPlan(sided(3)), /one side or two/)
+})

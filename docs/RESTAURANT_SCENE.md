@@ -133,7 +133,87 @@ Each step is useful on its own, and each is a pull request.
    (`sim/lib/plan.mjs`), moved to `shared/`, driven at a chosen speed through the practice devices.
 5. **Taking over a role, and playing a customer** (section 6).
 
+**Since then:** switching devices on in the picture is scoped in section 8, and recommends a practice
+*group* in place of step 3's practice venue; the store designer is section 9.
+
 **Decided for step 1:** plans are kept in Macaroonie's database, and a tenant's staff see the page
 with Store tech at View (Manage to change it), until the owner says otherwise. **For the owner before
 step 3:** whether an existing test venue
 becomes the practice venue or each group gets one of its own.
+
+## 8. Switching devices on in the picture (scope, not built)
+
+The owner's ask (25 Dec 2026): pick a device in the picture, say what it is, have it load its screen
+with a code as a real one does, and type that code into the office to link it.
+
+**How it goes for the person**
+
+1. Tap a till, kiosk or kitchen screen that is off, then **Switch it on here**. A two sided kiosk is
+   switched on side by side, as two kiosks.
+2. It opens large beside the picture and starts as the real app does: its code, waiting.
+3. The code is typed in where a real device's is (Store tech, or the installer), with its name and
+   settings. Nothing about linking is new or pretend.
+4. The device starts, takes the place it was switched on at by itself (`scene_links`), and its own
+   screen shows in the picture. Tapped again it can be used: section 6.
+5. Switched off here, it is as a real device unplugged. It starts linked the next time.
+
+**What is new**
+
+- **A seat for each device in one browser.** The till app keeps its pairing, checks and unsent events in
+  one store an address (`macaroonie-till`, `pos/src/lib/idb.js`, and `localStorage` in `store.js`,
+  `taps.js`, `journey.js`, `numbers.js`, `appHost.js`). Opened with a seat, every one of those is kept
+  under the seat's name. This is the till and kiosk areas' work and goes first, on its own.
+- **A signed way to frame it.** `framedPreview()` lets previews and watching be framed. A seat needs a
+  short-lived token from the office for that venue and place, or any page could frame a real till.
+- **Menu screens** the same way, on the player (`screen/`), which has a code and a store of its own.
+
+**The one danger: these are real devices.** A till switched on in the picture can sell, and its sales
+count. So it is only offered where that does no harm. Two ways:
+
+- *A practice venue* in the real group (section 7, step 3): every area that adds venues up must leave it
+  out, and what one misses puts pretend sales in real figures.
+- *A practice group* (recommended): a group of its own, with a copy of the real one's menus, devices'
+  settings and floor plan. Groups are already kept apart in every table and checked on every change by
+  the cross-tenant sweep, so nothing it sells can reach the real figures. New: a mark on the group set by
+  a platform admin (`docs/claude/outstanding/sim.md` 223) that stops its emails, notices and real card
+  payments, and copying the menus and plan across, again when they change.
+
+The API offers a seat only in a marked group, whatever the page shows.
+
+**In steps**, each a pull request: (a) the practice group's mark, what it stops, and copying a group's
+menus and floor plan into it; (b) a seat for each device in the till, kitchen and kiosk apps; (c)
+switching on in the picture, the token, and the place linked by itself; (d) menu screens. Simulated staff
+and customers (section 7, step 4) then use the same seats.
+
+## 9. The store designer (scope, not built)
+
+Today a floor plan is a file made elsewhere. The designer makes and changes one on
+`/live-restaurant`, for Store tech at Manage. It edits the same plan (section 4) and saves through the
+same route, so everything that reads plans stays as it is.
+
+**The screen.** The floor from straight above on a grid, with the 3D room beside it following each
+change. A list of things to add on the left, what is chosen on the right.
+
+**First version: the things in the room**
+
+- Start from the venue's saved plan, a ready made one, or an empty room of a typed size.
+- Add from a list grouped as people speak: Counter and tills, Kiosks, Screens, Kitchen, Fridges, Seating,
+  Doors and signs. Each comes at its usual size.
+- Drag to move (it sticks to walls, neighbours and a 5 cm grid), turn by 15 degrees or a typed angle,
+  type a size, name it, copy it, remove it. Undo and redo.
+- What a thing offers: a till's stand (low or tall), a kiosk's sides (one or two), how many menu screens
+  in the row, which way a screen looks.
+- It says what is wrong as it goes: outside the room, on top of something else, a till nobody can stand at.
+- Save, or leave without: nothing changes for others until Save. Devices keep their places.
+
+**Second version: the room itself**
+
+- Rooms by their corners, floors and zones; walls with height and finish; doors and windows (new kinds).
+- Where people stand: the door, the wait, the collection point, each cook's round, and the named views.
+- A drawing or photo laid under the grid and scaled by one known length, to trace over.
+
+**Later**: several floors, the till's table plan (`/pos/floor`) drawn from the same tables, and reading a
+drawing with Pepper.
+
+**Kept in mind**: no saved history of a plan today, so the designer brings one (the last ten, to go back
+to). A plan has at most 400 things. On a tablet a finger must do everything a mouse does.

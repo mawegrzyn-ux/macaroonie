@@ -42,6 +42,7 @@ export function checkPlan(plan) {
     if (!placed) return what + ' has no place on the plan.'
     if (!heights(i.z)) return what + ' has no proper height.'
     if (!plain(i.options) || !list(i.options?.bowls, 20, () => true)) return what + ' has options that can\'t be read.'
+    if (i.kind === 'kiosk' && !whole(i.options?.sides, 1, 2)) return what + ' must have one side or two.'
     if (i.kind === 'menuScreens' && !whole(i.options?.count, 1, MAX_IN_A_ROW)) return what + ' must be between 1 and ' + MAX_IN_A_ROW + ' screens.'
   }
   if (plan.walls != null && !(Array.isArray(plan.walls) && plan.walls.length <= 60 && plan.walls.every(w => points(w?.line, 2)))) return 'A wall on the plan has no line.'
