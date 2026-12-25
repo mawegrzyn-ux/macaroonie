@@ -47,6 +47,8 @@ what order, what is not to be touched.
 - **No fix spirals, no scope growth.** CLAUDE.md rule 32: one fix round the aim, two the limit,
   then stop and ask the owner. One review round for a step; do what was
   asked and record the rest in `docs/claude/outstanding/`, not in the build. Ask before widening.
+- **Real floor plans**: only the Arena plan may be in the code (the owner, 25 Dec, with its cash machine). Any other
+  needs the owner's yes for that plan (`docs/claude/areas/scene.md`).
 - **Never** try the live server, macaroonie.com or onethai.com from a session, call the real
   model from a test or check, or let an agent call GitHub's API (the lead uses `gh api` REST).
 - **The test platform's decisions** are under Decisions at the top of `docs/TESTING.md`: D1 the test suites, D2
@@ -163,6 +165,9 @@ Questions put to the owner with no answer yet, and the work that stops until the
 - **The test platform** (`docs/claude/outstanding/testing.md`): the items marked as questions for the
   owner, among them 473 (an October clock-change moment), 474 (a missed Monday mail), 493 (the parked
   till and hub trials) and 494 ("ordering on 8 real devices").
+- **The live restaurant, for the owner to try** (`docs/claude/outstanding/scene.md` item 780): the 3D page on a real
+  tablet and phone (speed, dragging, pinching). Before step 3: whether an existing test venue becomes the practice
+  venue or each group gets one of its own.
 - **Vouchers**: the owner questions in `docs/claude/outstanding/vouchers.md` (item 455, one rule
   for spending vouchers while they are switched off), and the Connect webhook's dispute events to
   switch on at Stripe (until then Today's dispute card shows only vouchers already put on hold for
@@ -259,6 +264,11 @@ Branches, worktrees, pull requests and background runs still open when the sessi
   another, each on the owner's word: 11, production and labels; 12, venues per person, central kitchen and
   franchisor recipes. Its numbers: outstanding 549 to 559; a migration takes the
   next number above main's highest when its branch starts, checked again before pushing.
+- **The live restaurant** (session_01N2DW32JW4uXgWpt7KgMwZf, 25 Dec): done, nothing open. #743 (floor plans saved for
+  a venue, each device linked to its place, migration 412; merged 20:23Z as 705725c1), #746 (drawn in 3D in place of
+  the pixel art, at the owner's wish; merged 21:28Z as 8219e110) and #747 (the Arena floor plan ready to use; merged
+  21:48Z as b98f0786). Outstanding 776, 779 and 780. Next in `docs/RESTAURANT_SCENE.md` section 7 are step 2 (kiosk and
+  till screens, table and online orders) and step 3 (a practice venue, the riskiest), each on the owner's word.
 - **Table bookings** (session_01N2DW31DF3ULXMWWLv6EoE2): done. All five waves merged on 23 Dec
   (#670, #672 to #675), with their estimate rows complete; its branches and worktrees are removed.
 - Nothing else in flight once this file's pull request is merged; it has no estimate row of its own.
