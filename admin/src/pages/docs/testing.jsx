@@ -25,7 +25,7 @@ node --test scripts/testing/test/*.test.mjs     # the lister's own tests`
 const SUITE = `{
   "id": "api", "name": "API tests", "group": "api", "kind": "node",
   "globs": ["api/test/*.test.mjs"],
-  "parts": { "total": 4, "alone": ["api/test/tenant-sweep.test.mjs"], "slow": { "api/test/pepper-eval.test.mjs": 591 } },
+  "parts": { "total": 4, "alone": ["api/test/tenant-sweep.test.mjs"], "slow": { "api/test/reports-build.test.mjs": 144 } },
   "command": "cd api && eval \\"$(../scripts/test-env.sh <name>)\\" && npm test",
   "needs": ["postgres-redis"],
   "wipes": { "database": "A database of its own ..." },

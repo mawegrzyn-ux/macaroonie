@@ -76,12 +76,12 @@
       "parts": {
         "total": 4, "alone": ["api/test/tenant-sweep.test.mjs"],
         "slow": {
-          "api/test/pepper-eval.test.mjs": 591,
+          "api/test/pepper-eval.test.mjs": 115,
           "api/test/reports-build.test.mjs": 144,
-          "api/test/pepper-eval-catalogue.test.mjs": 140,
-          "api/test/pepper-eval-purchasing.test.mjs": 124,
-          "api/test/pepper-eval-stock.test.mjs": 95,
-          "api/test/pepper-eval-costing.test.mjs": 65,
+          "api/test/pepper-eval-catalogue.test.mjs": 35,
+          "api/test/pepper-eval-purchasing.test.mjs": 40,
+          "api/test/pepper-eval-stock.test.mjs": 37,
+          "api/test/pepper-eval-costing.test.mjs": 27,
           "api/test/reports-catalogue.test.mjs": 33,
           "api/test/card-machines.test.mjs": 26,
           "api/test/till-pins.test.mjs": 22,

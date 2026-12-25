@@ -1117,6 +1117,14 @@ export function Section() {
         those areas&apos; tasks (<Mono>test/support/evalScript.mjs</Mono>), and a task may attach files (<Mono>attach</Mono>). How to add a task and what a run costs: <Mono>api/eval/README.md</Mono>.
       </P>
       <P>
+        Since 25 Dec 2026 only a run&apos;s first trial fills a tenant through the API; the others start from a copy of it
+        (<Mono>api/eval/copy.mjs</Mono>). <Mono>keepCopy()</Mono> keeps every table&apos;s rows in temporary tables and{' '}
+        <Mono>putBack()</Mono> writes them in again with their ids, in about a second where filling takes ten. It first
+        waits until nothing else is at work in the database, and clears what the API remembers by id. A copy is used for
+        10 minutes and never past the turn of an hour. <Mono>api/test/pepper-eval-copy.test.mjs</Mono> compares every row
+        of every table after a trial.
+      </P>
+      <P>
         Since 23 Dec 2026 the set has 50 tasks. The ten added: a report saved and one emailed on a schedule
         (<Mono>tasks/reports.mjs</Mono>), a new location planned with the planner&apos;s answer in <Mono>readers</Mono>{' '}
         (<Mono>tasks/locations.mjs</Mono>, <Mono>cards: &apos;none&apos;</Mono>: a draft with no card), an order marked

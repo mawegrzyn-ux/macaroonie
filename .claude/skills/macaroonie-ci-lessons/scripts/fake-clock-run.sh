@@ -24,7 +24,7 @@
 #                     did; scripts/testing/tests-result.mjs turns it into the run's
 #                     TESTPLAT-RESULT line (.github/workflows/fake-clock.yml)
 #   FAKE_CLOCK_LIMIT  the seconds a test, or a whole file, may take before it fails by name
-#                     (default 900: the slowest file takes about 9 minutes on GitHub), so one
+#                     (default 900: the slowest file takes about 3 minutes on GitHub), so one
 #                     that hangs doesn't hold the rest up
 #
 # Needs: root (the cluster runs as the postgres user), Postgres 16's binaries, Redis
