@@ -688,7 +688,7 @@ next edit). Cost is estimated from each message's tokens at list prices; cached 
 
 | Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Rounds | Notes |
 |---|---|---|---|---|---|---|---|---|
-| The pixel art replaced by a 3D room: every kind of thing on a plan, people who walk, the real screens on the walls, turning and coming closer | 60 to 90 min build, 25 merge | 22 min (20:41 to 21:03) | | | 26 files, no migration | claude-opus-5-6 / not shown by the session | no spec round, no review round | The trial picture (about 5 min, before this) had settled the look, so most of it was moved over. Browser checks were the longest part: a headless browser draws 3D at about 3 frames a second |
+| The pixel art replaced by a 3D room: every kind of thing on a plan, people who walk, the real screens on the walls, turning and coming closer | 60 to 90 min build, 25 merge | 22 min (20:41 to 21:03) | 19 min (PR #746 opened 21:09:17, CI green 21:28:28, merged 21:28:40) | **41 min** | 26 files, no migration | claude-opus-5-6 / not shown by the session | no spec round, no review round | The trial picture (about 5 min, before this) had settled the look, so most of it was moved over. Browser checks were the longest part: a headless browser draws 3D at about 3 frames a second |
 
 ### CI stops overtaken runs and skips the slow jobs for notes (25 Dec 2026)
 
@@ -700,4 +700,4 @@ next edit). Cost is estimated from each message's tokens at list prices; cached 
 
 | Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Rounds | Notes |
 |---|---|---|---|---|---|---|---|---|
-| A real floor plan offered on the page, and the three drawing faults it showed | none made: it came up while #746's checks ran | 15 min (21:11 to 21:26) | | | 14 files, no migration | claude-opus-5-6 / not shown by the session | no spec round, no review round | |
+| A real floor plan offered on the page, and the three drawing faults it showed | none made: it came up while #746's checks ran | 12 min (21:11 to 21:23) | | | 14 files, no migration | claude-opus-5-6 / not shown by the session | no spec round, no review round | |
