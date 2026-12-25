@@ -24,3 +24,4 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - A till or kiosk that is on shows plain buttons, not its own screen (step 2).
 - Lamps, food and boxes on shelves are dressing: they stand for nothing at the venue.
 - The room is built with a sun and at most 3 lamps, whatever the plan has.
+- Every group is offered the Arena plan, not only the one whose restaurant it is.

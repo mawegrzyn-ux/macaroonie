@@ -33,7 +33,8 @@ export function Section() {
         The page starts with a made-up restaurant. With Manage on Store tech, scroll down to <strong>Floor
         plan</strong> and tap <strong>Open a floor plan</strong> to pick your plan&apos;s file. Only you see it at
         first. Tap <strong>Save this floor plan</strong> and everyone who can open this page sees it, or{' '}
-        <strong>Don&apos;t use it</strong> to go back. <strong>Open another floor plan</strong> replaces it,
+        <strong>Don&apos;t use it</strong> to go back. <strong>Use the Arena
+        plan</strong> does the same with a floor plan that comes with Macaroonie. <strong>Open another floor plan</strong> replaces it,
         and <strong>Remove</strong> brings the made-up restaurant back.
       </P>
 

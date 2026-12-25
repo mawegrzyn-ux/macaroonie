@@ -694,3 +694,9 @@ next edit). Cost is estimated from each message's tokens at list prices; cached 
 | Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Rounds | Notes |
 |---|---|---|---|---|---|---|---|---|
 | A newer push stops the older run; a change to notes only runs the quick checks and the tests that read the notes | 15 min build, 20 merge | BUILD | MERGE | TOTAL | SIZE | claude-opus-5-6 / xhigh | ROUNDS | Which API tests read the notes was found by running the 58 that open files with a log on every read, not only by searching: two of them |
+
+### The Arena plan ready made on the live restaurant (25 Dec 2026)
+
+| Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Rounds | Notes |
+|---|---|---|---|---|---|---|---|---|
+| A real floor plan offered on the page, and the three drawing faults it showed | none made: it came up while #746's checks ran | 15 min (21:11 to 21:26) | | | 14 files, no migration | claude-opus-5-6 / not shown by the session | no spec round, no review round | |
