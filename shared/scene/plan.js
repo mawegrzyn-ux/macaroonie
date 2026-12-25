@@ -15,6 +15,10 @@ const list = (v, most, fits) => v == null || (Array.isArray(v) && v.length <= mo
 const plain = v => v == null || (typeof v === 'object' && !Array.isArray(v))
 const whole = (v, lo, hi) => v == null || (Number.isInteger(v) && v >= lo && v <= hi)
 
+// Flights along the stairs' front, in millimetres from their left end: { from, to, steps, up: [low, high] }.
+const checkStairs = o => list(o?.flights, 6, f => f && num(f.from) && num(f.to) && f.to > f.from && whole(f.steps, 1, 40) && f.steps && pair(f.up) && f.up[1] > f.up[0])
+  && (o?.base == null || (pair(o.base.spot) && pair(o.base.size)))
+
 function checkSpots(s) {
   return plain(s) && (!s || ([s.door, s.collect, s.collectLook].every(p => p == null || pair(p))
     && list(s.wait, 60, pair) && whole(s.tillStaff, 0, 50)
@@ -42,6 +46,7 @@ export function checkPlan(plan) {
     if (!placed) return what + ' has no place on the plan.'
     if (!heights(i.z)) return what + ' has no proper height.'
     if (!plain(i.options) || !list(i.options?.bowls, 20, () => true)) return what + ' has options that can\'t be read.'
+    if (i.kind === 'staircase' && !checkStairs(i.options)) return what + ' has flights that can\'t be read.'
     if (i.kind === 'kiosk' && !whole(i.options?.sides, 1, 2)) return what + ' must have one side or two.'
     if (i.kind === 'menuScreens' && !whole(i.options?.count, 1, MAX_IN_A_ROW)) return what + ' must be between 1 and ' + MAX_IN_A_ROW + ' screens.'
   }

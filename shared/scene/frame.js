@@ -26,8 +26,9 @@ export function frameOf(item) {
   return { mid: [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2], size: [hi[0] - lo[0], hi[1] - lo[1]], n, right, outline: pts }
 }
 
-/** The corners an item covers on the floor. */
+/** The corners an item covers on the floor. Stairs cover what is in people's way (options.base): they walk under the rest. */
 export function footprintOf(item) {
+  if (item.kind === 'staircase' && item.options?.base) return footprintOf({ ...item.options.base, faces: item.faces })
   const f = frameOf(item)
   if (f.outline) return f.outline
   const at = (a, d) => [f.mid[0] + f.right[0] * a + f.n[0] * d, f.mid[1] + f.right[1] * a + f.n[1] * d]

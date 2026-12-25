@@ -16,8 +16,9 @@ import { makePerson } from './person.js'
 const FOV = 30
 const TILT = 34 * Math.PI / 180 // how far down the camera looks
 const START = -Math.PI / 4 // from the plan's bottom left corner
-const CLOSEST = 4
-const LOOK = 2.1 // how much closer a named place is seen
+const CLOSEST = 6
+const LOOK = 2.1 // how much closer a named place is seen, at the least
+const LOOK_FROM = 11 // and from no further than this, in metres, on a big floor
 const MAX_LIGHTS = 3 // beside the sun: each one costs on every spot of the picture
 // What is left out, step by step, on a device that can't keep up.
 const LEVELS = [{ sharp: 2, shadow: 2048 }, { sharp: 1, shadow: 1024 }, { sharp: 1, shadow: 0 }]
@@ -100,7 +101,7 @@ export function makeWorld(canvas, plan) {
     const up = [-Math.sin(turn) * Math.sin(TILT), -Math.cos(turn) * Math.sin(TILT), Math.cos(TILT)]
     const tan = Math.tan(FOV / 2 * Math.PI / 180)
     const fit = fitView(room.corners, mid, { right, up, forward }, [tan * W / H * 0.97, tan * 0.97])
-    const dist = fit.dist / (view.near * (1 + (LOOK - 1) * view.look))
+    const dist = fit.dist / (view.near * (1 + (Math.max(LOOK, fit.dist / LOOK_FROM) - 1) * view.look))
     const about = mid.map((v, i) => (v + right[i] * fit.side + up[i] * fit.rise) * (1 - view.look) + view.at[i] * view.look)
     const eye = about.map((v, i) => v + back[i] * dist)
     camera.aspect = W / H
@@ -178,7 +179,7 @@ export function makeWorld(canvas, plan) {
     /** The thing at a spot of the picture: { item, screen } or null. */
     pick(x, y) {
       ray.setFromCamera(new THREE.Vector2(x / W * 2 - 1, 1 - y / H * 2), camera)
-      return ray.intersectObjects(room.picks, false)[0]?.object.userData || null
+      return ray.intersectObjects(room.picks.filter(({ userData: { wall } }) => !wall || (wall.group.visible && !wall.between)), false)[0]?.object.userData || null
     },
     dispose() {
       for (const f of people.values()) f.dispose()

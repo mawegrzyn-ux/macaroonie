@@ -10,7 +10,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { kioskOf, SCREEN_THICK, screenFront } from '@shared/scene/frame.js'
 
 const C = {
-  steel: 0xc9ced2, steelDark: 0x767d84, black: 0x202026, white: 0xe9e3d8, brass: 0xc08a3e, leather: 0x7d3223, card: 0xb58a55,
+  steel: 0xc9ced2, steelDark: 0x767d84, black: 0x202026, white: 0xe9e3d8, brass: 0xc08a3e, card: 0xb58a55,
   red: 0xb5301f, amber: 0xe39a2c, green: 0x3f7a45, brown: 0x6f3418, cream: 0xeed79a, terracotta: 0x9a5638, leaf: 0x47773b, fries: 0xe6ad48, oil: 0xd08a1c,
 }
 const FOOD = [C.red, C.amber, C.brown, C.cream, 0x7f9e3a, 0xd8582c, 0xf2ecd9]
@@ -331,7 +331,7 @@ const KINDS = {
     t.can(0.032, 0.032, 0.08, glow(0xffb766), 0, t.z2 + 0.04, 0, 12)
   },
   slatStool(t) {
-    t.can(t.W / 2, t.W / 2 - 0.02, 0.06, ['satin', C.leather], 0, t.z2 - 0.03, 0, 24)
+    t.can(t.W / 2, t.W / 2 - 0.02, 0.06, ['wood'], 0, t.z2 - 0.03, 0, 24)
     for (let i = 0; i < 4; i += 1) t.can(0.015, 0.015, t.H - 0.05, ['darkWood'], Math.cos(i * 1.571 + 0.8) * t.W * 0.34, (t.z1 + t.z2) / 2 - 0.025, Math.sin(i * 1.571 + 0.8) * t.W * 0.34, 8)
   },
   ringBench(t) {
@@ -373,9 +373,59 @@ const KINDS = {
   },
 }
 KINDS.sinkBench = KINDS.sinkTable
+KINDS.slidingDoors = t => {
+  const mid = (t.z1 + t.z2) / 2
+  const n = Math.max(2, Math.round(t.W / 1))
+  t.box(t.W, 0.14, t.D, METAL, 0, t.z2 - 0.07, 0, 0)
+  for (let i = 0; i < n; i += 1) {
+    const [w, x, z] = [t.W / n, -t.W / 2 + (i + 0.5) * t.W / n, (i % 2 ? 1 : -1) * t.D * 0.2]
+    t.box(w - 0.05, t.H - 0.16, 0.012, ['glass', 0xc4dbe4], x, mid - 0.06, z, 0)
+    for (const s of [-1, 1]) t.box(0.035, t.H - 0.14, 0.03, METAL, x + s * (w / 2 - 0.018), mid - 0.07, z, 0)
+  }
+}
+KINDS.videoWall = t => {
+  for (const x of [-1, 1]) for (const y of [-1, 1]) t.box(t.W / 2 - 0.012, t.H / 2 - 0.012, t.D, ['gloss', 0x15161c], x * t.W / 4, (t.z1 + t.z2) / 2 + y * t.H / 4, 0, 0.004)
+}
+KINDS.insectKiller = t => {
+  t.box(t.W, t.H, t.D, WHITE, 0, (t.z1 + t.z2) / 2, 0)
+  t.box(t.W - 0.06, t.H * 0.4, 0.01, glow(0x8f9cf0), 0, (t.z1 + t.z2) / 2, t.D / 2, 0)
+}
+KINDS.electricCupboard = t => {
+  t.box(t.W, t.H, Math.max(t.D, 0.03), ['satin', 0xc2c5c6], 0, (t.z1 + t.z2) / 2, 0, 0)
+  for (const x of [-1, 1]) t.box(0.02, 0.14, 0.03, BLACK, x * 0.06, (t.z1 + t.z2) / 2, t.D / 2 + 0.02, 0)
+}
+// Open stairs, as far up as the room is drawn (options.flights, checkPlan()).
+KINDS.staircase = t => {
+  const at = mm => mm / 1000 - t.W / 2
+  const flights = t.o.flights || [{ from: 0, to: t.W * 1000, steps: 14, up: [t.z1 * 1000, t.z2 * 1000] }]
+  let last = null
+  for (const f of flights) {
+    const [x1, x2, y1, y2] = [at(f.from), at(f.to), f.up[0] / 1000, f.up[1] / 1000]
+    if (last && x1 - last[0] > 0.05 && last[1] < t.z2) t.box(x1 - last[0] + 0.1, 0.06, t.D, ['darkWood'], (x1 + last[0]) / 2, last[1] - 0.03, 0, 0)
+    const [run, rise] = [(x2 - x1) / f.steps, (y2 - y1) / f.steps]
+    const n = Math.min(f.steps, Math.floor((t.z2 - y1) / rise))
+    for (let i = 0; i < n; i += 1) t.box(run + 0.03, 0.05, t.D - 0.08, ['darkWood'], x1 + (i + 0.5) * run, y1 + (i + 1) * rise - 0.025, 0, 0)
+    if (n > 0) {
+      const [w, h] = [n * run, n * rise]
+      for (const z of [-1, 1]) {
+        for (const [thick, up, look] of [[0.2, 0, METAL], [0.04, 0.95, BLACK]]) {
+          const b = t.box(Math.hypot(w, h), thick, 0.035, look, x1 + w / 2, y1 + h / 2 + up, z * (t.D / 2 - 0.02), 0)
+          b.rotation.z = Math.atan2(h, w)
+        }
+        for (let i = 0; i <= n; i += 3) t.box(0.025, 0.95, 0.025, BLACK, x1 + i * run, y1 + i * rise + 0.475, z * (t.D / 2 - 0.02), 0)
+      }
+    }
+    last = [x2, y2]
+  }
+}
+KINDS.lightRing = t => {
+  const ring = (r, thick, look) => { const g = new THREE.TorusGeometry(r, thick, 8, 72); g.rotateX(Math.PI / 2); t.mesh(g, ...look, 0, t.z1 + 0.06, 0) }
+  ring(t.W / 2, 0.04, glow(0xffe2b0))
+  for (let i = 0; i < 6; i += 1) t.can(0.006, 0.006, t.H, BLACK, Math.cos(i * 1.047) * t.W / 2, (t.z1 + t.z2) / 2 + 0.05, Math.sin(i * 1.047) * t.W / 2, 6)
+}
 KINDS.mat = (t, { flat }) => flat('matte', 0x3a3b45, Math.max(0.012, t.z2))
 KINDS.drain = (t, { flat }) => { flat('metal', 0x6d767d, Math.max(0.012, t.z2)) }
-KINDS.windowBench = (t, { flat }) => { flat('darkWood', undefined, t.z2 - 0.09, t.z1); flat('satin', C.leather, t.z2, t.z2 - 0.09, 0.012) }
+KINDS.windowBench = (t, { flat }) => { flat('darkWood', undefined, t.z2 - 0.09, t.z1); flat('wood', undefined, t.z2, t.z2 - 0.09, 0.012) }
 KINDS.counter = (t, { flat, panels }) => {
   flat('painted', t.accent, t.z2 - 0.05, t.z1)
   panels(['painted', t.accent])

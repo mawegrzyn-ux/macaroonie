@@ -28,4 +28,5 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 
 **781. Waiting on the owner: devices switched on in the picture, and the store designer** *(25 Dec 2026)*
 - Both are scoped (`docs/RESTAURANT_SCENE.md` sections 8 and 9), not built. To decide: a practice group (recommended) or a practice venue, and which of the two comes first.
-- Until the designer is there, a kiosk or its second side is added in the plan's file (`options.sides`), and the Arena plan has no kiosks and only the walls it was made with.
+- Until the designer is there, a kiosk or its second side is added in the plan's file (`options.sides`).
+- The Arena plan's heights are mostly estimates, and its tables and kiosks stand where they were placed by eye. A venue that saved the first, half plan keeps it until Use the Arena plan is saved again; its links hold.

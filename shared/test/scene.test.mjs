@@ -3,7 +3,7 @@
 // walking, and the guests real orders bring.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { fitView, frameOf, screenMatrix, slotsOf } from '../scene/frame.js'
+import { fitView, footprintOf, frameOf, screenMatrix, slotsOf } from '../scene/frame.js'
 import { makeWalk } from '../scene/walk.js'
 import { makeCast } from '../scene/people.js'
 import { checkPlan } from '../scene/plan.js'
@@ -193,4 +193,13 @@ test('a two sided kiosk is two kiosks: a place and a screen on each side, and th
   const sided = n => ({ ...SAMPLE_PLAN, items: [{ ...one, options: { sides: n } }] })
   assert.equal(checkPlan(sided(2)), null)
   assert.match(checkPlan(sided(3)), /one side or two/)
+})
+
+test('stairs are in the way only where they stand, and flights that make no sense are refused', () => {
+  const stairs = { id: 's', kind: 'staircase', spot: [5000, 5000], size: [6000, 1000], z: [0, 4000], faces: 'south', options: { flights: [{ from: 0, to: 3000, steps: 12, up: [0, 2000] }], base: { spot: [3000, 5000], size: [2000, 1000] } } }
+  assert.deepEqual(footprintOf(stairs).map(p => p.map(v => Math.round(v * 10) / 10)), [[2, 5.5], [4, 5.5], [4, 4.5], [2, 4.5]])
+  const plan = o => ({ ...SAMPLE_PLAN, items: [{ ...stairs, options: o }] })
+  assert.equal(checkPlan(plan(stairs.options)), null)
+  assert.match(checkPlan(plan({ flights: [{ from: 0, to: 3000, steps: 1e9, up: [0, 2000] }] })), /flights/)
+  assert.match(checkPlan(plan({ base: { spot: 1 } })), /flights/)
 })
