@@ -1,58 +1,45 @@
 // src/pages/LiveRestaurant.jsx
 //
-// The restaurant scene (/live-restaurant, a prototype: docs/RESTAURANT_SCENE.md):
-// the venue's floor as isometric pixel art, with its real menu boards and
-// kitchen screens on the walls and a guest for each counter order in the
-// kitchen. It only watches: nothing at the venue changes from here.
+// The restaurant scene (/live-restaurant, docs/RESTAURANT_SCENE.md): the
+// venue's floor as isometric pixel art, with its real menu boards and kitchen
+// screens on the walls and a guest for each counter order in the kitchen. It
+// only watches: nothing at the venue changes from here.
 //
-// The floor is the sample restaurant until a plan's file is opened; that file
-// stays in this browser. Screens go on the plan's in order (the first menu
-// screen on the first of its menu screens), until a plan can say which is which.
+// The floor is the plan saved for the venue, the same for everyone, or the
+// made-up sample until there is one. Store tech at Manage opens a plan's file,
+// looks at it here and saves it, and links each device to its place
+// (components/scene/Setup.jsx). A place with no device linked takes the next
+// one of its kind (shared/scene/places.js).
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQueries, useQuery } from '@tanstack/react-query'
-import { FileUp, MonitorOff, Store, X } from 'lucide-react'
+import { MonitorOff, Store, X } from 'lucide-react'
 import { useApi } from '@/lib/api'
-import { Btn, Chip, EmptyPage, ErrorNote, IconBtn, Note, PageHeader, Section, Segmented } from '@/components/kit'
+import { Btn, Chip, EmptyPage, ErrorNote, IconBtn, Note, PageHeader, Section, Segmented, ViewOnly } from '@/components/kit'
 import { usePosVenue } from '@/components/pos/shared'
+import { usePermission } from '@/hooks/usePermission'
 import Stage from '@/components/scene/Stage'
+import { DraftPlan, FloorPlan, PlaceLinks } from '@/components/scene/Setup'
 import { Board, KITCHEN_SIZE, KitchenScreen, useBoardNow } from '@/components/scene/live'
 import { SAMPLE_PLAN } from '@shared/scene/plans/sample.js'
-import { checkPlan } from '@shared/scene/plan.js'
+import { placeDevices, placesOf } from '@shared/scene/places.js'
 
 const PULL_MS = 3000
 const BOARD_PULL_MS = 30_000
 const MAX_BOARDS = 12
-const planKey = venueId => 'maca_scene_plan_' + venueId
-
-function keptPlan(venueId) {
-  try {
-    const plan = JSON.parse(localStorage.getItem(planKey(venueId)))
-    return plan && !checkPlan(plan) ? plan : null
-  } catch { return null }
-}
 
 const count = (n, one, many) => (n === 1 ? '1 ' + one : n + ' ' + many)
 
-/** What is on each screen of the plan: the venue's own, in order. */
-function hang(plan, live, boards) {
-  const shown = {}
-  if (!live) return shown
-  const menus = []
-  const numbers = []
-  live.screens.forEach((s, i) => { const b = boards[i]; (b?.config?.needs_orders ? numbers : menus).push({ id: s.id, name: s.name, online: s.online, board: b || null }) })
-  const kitchens = live.devices.filter(d => d.kind === 'kds').map(d => ({ id: d.id, name: d.name, online: d.online, kitchen: true }))
-  const next = { menuScreens: menus, statusScreen: numbers, screen: kitchens }
-  // Kitchen screens on the walls that can be seen come first.
-  const facing = i => (i.faces === 'west' || i.faces === 'south' ? 0 : 1)
-  for (const item of [...plan.items].sort((a, b) => (a.kind === 'screen' && b.kind === 'screen' ? facing(a) - facing(b) : 0))) {
-    if (item.kind === 'menuScreens') for (let n = 1; n <= (item.options?.count || 3); n += 1) { const on = menus.shift(); if (on) shown[item.id + ':' + n] = on }
-    else if (next[item.kind]) { const on = next[item.kind].shift(); if (on) shown[item.id] = on }
-  }
-  // Those the plan has no place for are still in the list below the picture.
-  for (const on of [...menus, ...numbers, ...kitchens]) shown['more:' + on.id] = on
-  return shown
+/** The venue's devices as placeDevices() takes them, each with what it shows. */
+function devicesOf(live, boards) {
+  if (!live) return []
+  return [
+    ...live.screens.map(s => ({ ...s, takes: 'screen', numbers: !!boards[s.id]?.config?.needs_orders, board: boards[s.id] || null })),
+    ...live.devices.map(d => ({ ...d, takes: d.kind, kitchen: d.kind === 'kds' })),
+  ]
 }
+/** Menu and kitchen screens have something to show; tills and kiosks only say whether they are on. */
+const shows = d => d.takes === 'screen' || d.takes === 'kds'
 
 function Fitted({ w, h, children }) {
   const box = useRef(null)
@@ -77,27 +64,26 @@ function OpenBoard({ data }) {
 
 const State = ({ online }) => <Chip tone={online ? 'done' : 'plain'}>{online ? 'On' : 'Off'}</Chip>
 
-function Opened({ picked, shown, plan, live, kitchenLink, onClose }) {
-  const item = plan.items.find(i => i.id === (picked.item || picked.screen?.split(':')[0]))
-  const on = picked.screen ? shown[picked.screen] : null
+function Opened({ picked, at, shown, plan, live, kitchenLink, onClose }) {
+  const key = picked.screen || picked.item
+  const place = placesOf(plan).find(p => p.place === key)
+  const item = plan.items.find(i => i.id === (place?.item || key))
+  const on = key ? at[key] || shown[key] : null
   const order = picked.order ? live?.orders.find(o => o.id === picked.order) : null
-  const tills = plan.items.filter(i => i.kind === 'till')
-  const device = picked.item && item?.kind === 'till' ? live?.devices.filter(d => d.kind === 'terminal')[tills.indexOf(item)]
-    : item?.kind === 'kiosk' ? live?.devices.filter(d => d.kind === 'kiosk')[plan.items.filter(i => i.kind === 'kiosk').indexOf(item)] : null
   // A tall board gets a narrow card, so no black stands beside it.
   const tall = Object.values(on?.board?.config?.designs || {})[0]
   const width = tall && tall.height > tall.width ? 'w-[17rem]' : 'w-[min(46%,34rem)] min-w-[17rem]'
-  const title = picked.order ? 'Order ' + (order?.number || '') : on?.name || device?.name || item?.name || 'Nothing here'
+  const title = picked.order ? 'Order ' + (order?.number || '') : on?.name || place?.name || item?.name || 'Nothing here'
   return (
     <div className={'absolute right-3 top-3 z-10 rounded-xl border bg-background shadow-lg overflow-hidden ' + width} data-testid="scene-opened">
       <div className="flex items-center gap-2 pl-4 pr-1 min-h-[52px]">
         <p className="font-semibold text-sm min-w-0 truncate flex-1">{title}</p>
-        {(on || device) && <State online={(on || device).online} />}
+        {on && <State online={on.online} />}
         <IconBtn icon={X} label="Close" onClick={onClose} />
       </div>
       {on?.kitchen && kitchenLink && <Fitted {...KITCHEN_SIZE}><KitchenScreen link={kitchenLink} id={on.id} name={on.name} /></Fitted>}
       {on?.board && <OpenBoard data={on.board} />}
-      {picked.screen && !on && !device && <p className="px-4 pb-4 text-sm text-muted-foreground">No screen of this venue is here yet.</p>}
+      {place && !on && <p className="px-4 pb-4 text-sm text-muted-foreground">{place.takes === 'screen' && live && !live.can_screens ? 'You need Menu screens access to see this screen.' : 'None of this venue\'s devices is here yet.'}</p>}
       {order && <p className="px-4 pb-4 text-sm">{order.status === 'active' ? `${order.made} of ${count(order.dishes, 'dish', 'dishes')} made.` : 'Ready to collect.'}{order.type ? ' ' + order.type + '.' : ''}</p>}
       {picked.order && !order && <p className="px-4 pb-4 text-sm">Collected.</p>}
     </div>
@@ -105,73 +91,78 @@ function Opened({ picked, shown, plan, live, kitchenLink, onClose }) {
 }
 
 export default function LiveRestaurant() {
-  const api = useApi()
   const { venueId, venue, isLoading } = usePosVenue()
-  const [own, setOwn] = useState(null)
-  const [planError, setPlanError] = useState(null)
+  if (!isLoading && !venueId) return <div className="h-full overflow-y-auto p-6"><EmptyPage icon={Store} title="No venue yet" text="Add a venue first, then its restaurant can be drawn." /></div>
+  // Another venue starts afresh: its own plan, and nothing left open.
+  return venueId ? <Restaurant key={venueId} venueId={venueId} venue={venue} /> : null
+}
+
+function Restaurant({ venueId, venue }) {
+  const api = useApi()
+  const perm = usePermission('pos_setup')
+  const [draft, setDraft] = useState(null)   // a plan opened here and not saved yet
   const [picked, setPicked] = useState(null)
   const [near, setNear] = useState('all')
-  const file = useRef(null)
   const top = useRef(null)
-  useEffect(() => { setOwn(venueId ? keptPlan(venueId) : null); setPicked(null); setNear('all'); setPlanError(null) }, [venueId])
-  const plan = own || SAMPLE_PLAN
 
   const { data: live, error } = useQuery({
-    queryKey: ['scene', venueId], queryFn: () => api.get('/scene/venues/' + venueId), enabled: !!venueId, refetchInterval: PULL_MS,
+    queryKey: ['scene', venueId], queryFn: () => api.get('/scene/venues/' + venueId), refetchInterval: PULL_MS,
   })
+  const version = live?.plan_version
+  const { data: saved, error: planError } = useQuery({
+    queryKey: ['scene-plan', venueId, version], queryFn: () => api.get(`/scene/venues/${venueId}/plan`), enabled: !!version, staleTime: Infinity,
+    // A newer plan is on its way: the one before it stays on the page until then.
+    placeholderData: before => before,
+  })
+  const plan = draft || (!live ? null : version ? saved?.plan : SAMPLE_PLAN) || null
   const kitchens = live?.devices.some(d => d.kind === 'kds')
   const { data: kitchen } = useQuery({
-    queryKey: ['scene-kitchen-link', venueId], queryFn: () => api.post('/scene/venues/' + venueId + '/kitchen-link', {}), enabled: !!venueId && !!kitchens, staleTime: 6 * 3600_000,
+    queryKey: ['scene-kitchen-link', venueId], queryFn: () => api.post('/scene/venues/' + venueId + '/kitchen-link', {}), enabled: !!kitchens, staleTime: 6 * 3600_000,
   })
-  const boardIds = (live?.screens || []).slice(0, MAX_BOARDS).map(s => s.id)
+  const links = useMemo(() => Object.fromEntries((live?.links || []).map(l => [l.place, l.device_id || l.screen_id])), [live?.links])
+  // A venue with more screens than are drawn: those given a place come first.
+  const boardIds = useMemo(() => {
+    const given = new Set(Object.values(links))
+    const all = (live?.screens || []).map(s => s.id)
+    return [...all.filter(id => given.has(id)), ...all.filter(id => !given.has(id))].slice(0, MAX_BOARDS)
+  }, [live?.screens, links])
   const boards = useQueries({
     queries: boardIds.map(id => ({
       queryKey: ['scene-board', venueId, id], queryFn: () => api.get(`/scene/venues/${venueId}/screens/${id}`), staleTime: BOARD_PULL_MS,
       // A board with order numbers on it follows them as the orders do.
       refetchInterval: q => (q.state.data?.config?.needs_orders ? PULL_MS : BOARD_PULL_MS),
     })),
-    combine: list => list.map(q => q.data || null),
+    combine: list => Object.fromEntries(list.map((q, i) => [boardIds[i], q.data || null])),
   })
-  const shown = useMemo(() => hang(plan, live, boards), [plan, live?.screens, live?.devices, boards]) // eslint-disable-line react-hooks/exhaustive-deps
+  const devices = useMemo(() => devicesOf(live, boards), [live?.screens, live?.devices, boards]) // eslint-disable-line react-hooks/exhaustive-deps
+  const { at, linked, rest } = useMemo(() => (plan ? placeDevices(plan, devices, links) : { at: {}, linked: new Set(), rest: [] }), [plan, devices, links])
+  // What hangs in the picture, then those the plan has no place for: they are in the list below it.
+  const shown = useMemo(() => Object.fromEntries([
+    ...Object.entries(at).filter(([, d]) => shows(d)), ...rest.filter(shows).map(d => ['more:' + d.id, d]),
+  ]), [at, rest])
 
-  async function openPlan(e) {
-    const f = e.target.files?.[0]
-    e.target.value = ''
-    if (!f) return
-    try {
-      const text = await f.text()
-      const wrong = checkPlan(JSON.parse(text))
-      if (wrong) return setPlanError(new Error(wrong))
-      localStorage.setItem(planKey(venueId), text)
-      setOwn(JSON.parse(text)); setPlanError(null); setPicked(null); setNear('all')
-    } catch { setPlanError(new Error('This file can\'t be read as a floor plan.')) }
-  }
-  function useSample() {
-    localStorage.removeItem(planKey(venueId))
-    setOwn(null); setPicked(null); setNear('all')
-  }
+  function look(next) { setDraft(next); setPicked(null); setNear('all'); top.current?.scrollTo({ top: 0 }) }
 
   const cooking = (live?.orders || []).filter(o => o.status === 'active').length
   const says = !live ? 'Looking at the venue...' : (cooking ? count(cooking, 'order', 'orders') : 'No orders') + ' in the kitchen.'
-  const looks = plan.looks || []
+  const looks = plan?.looks || []
   const hung = Object.entries(shown)
 
-  if (!isLoading && !venueId) return <div className="h-full overflow-y-auto p-6"><EmptyPage icon={Store} title="No venue yet" text="Add a venue first, then its restaurant can be drawn." /></div>
   return (
     <div className="h-full overflow-y-auto" ref={top}>
       <PageHeader icon={Store} title="Live restaurant" says={says}>
+        <ViewOnly perm={perm} />
         {looks.length > 0 && <Segmented label="How close" value={near} onChange={setNear} testid="scene-near" options={[{ value: 'all', label: 'Whole floor' }, ...looks.map(l => ({ value: l.name, label: l.name }))]} />}
-        <input ref={file} type="file" accept="application/json,.json" className="hidden" onChange={openPlan} data-testid="scene-plan-file" />
-        {own ? <Btn onClick={useSample}>Use the sample floor</Btn> : <Btn onClick={() => file.current?.click()} disabled={!venueId}><FileUp className="w-4 h-4" /> Open a floor plan</Btn>}
       </PageHeader>
       <div className="px-4 pb-6 space-y-4 office:px-6">
         <ErrorNote error={error || planError} />
-        <div className="relative">
-          <Stage plan={plan} orders={live?.orders} shown={shown} kitchenLink={kitchen?.url} look={looks.find(l => l.name === near) || null} onPick={setPicked} />
-          {picked && <Opened picked={picked} shown={shown} plan={plan} live={live} kitchenLink={kitchen?.url} onClose={() => setPicked(null)} />}
+        {draft && <DraftPlan venueId={venueId} venue={venue} draft={draft} live={live} onDone={() => look(null)} />}
+        <div className="relative min-h-[420px]">
+          {plan && <Stage plan={plan} orders={live?.orders} shown={shown} kitchenLink={kitchen?.url} look={looks.find(l => l.name === near) || null} onPick={setPicked} />}
+          {picked && plan && <Opened picked={picked} at={at} shown={shown} plan={plan} live={live} kitchenLink={kitchen?.url} onClose={() => setPicked(null)} />}
         </div>
         <Section title={'Screens at ' + (venue?.name || 'this venue')} hint="Tap one to see what it shows now. Nothing at the venue changes from here." testid="scene-screens">
-          {live && !live.can_screens && <Note tone="info">You need Screens access to see the menu screens.</Note>}
+          {live && !live.can_screens && <Note tone="info">You need Menu screens access to see the menu screens.</Note>}
           {live && !hung.length && <EmptyPage icon={MonitorOff} title="No screens to show" text="Link a menu screen or a kitchen screen at this venue and it appears on the wall." />}
           {hung.length > 0 && (
             <div className="flex flex-wrap gap-2">
@@ -179,6 +170,8 @@ export default function LiveRestaurant() {
             </div>
           )}
         </Section>
+        {perm.canManage && live && !draft && <FloorPlan venueId={venueId} venue={venue} live={live} saved={version ? saved : null} onOpen={look} />}
+        {perm.canManage && live && !draft && version && plan && <PlaceLinks key={version} venueId={venueId} plan={plan} live={live} devices={devices} links={links} at={at} linked={linked} />}
       </div>
     </div>
   )
