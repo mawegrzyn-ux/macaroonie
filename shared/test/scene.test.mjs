@@ -160,3 +160,9 @@ test('a counter order brings one guest, who collects it and leaves; other orders
   run(1)
   assert.equal(guests().length, 0, 'a finished order brings nobody back')
 })
+
+test('a screen on an arm is thin: its face is by its middle, not at the front of the arm\'s reach', () => {
+  const at = depth => slotsOf({ items: [{ id: 's', kind: 'screen', spot: [1000, 1000], size: [500, depth], z: [1500, 1900], faces: 'south' }] })[0].o[1]
+  near(at(60), 1.036)
+  near(at(320), 1.031)
+})
