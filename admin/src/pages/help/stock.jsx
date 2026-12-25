@@ -64,7 +64,7 @@ export function Section() {
         The <strong>Usage</strong> tab shows what sales took off at the venue over the days you pick (up to 31; the
         last 7 to start with). First comes what <strong>To fix</strong>: the dishes sold without a full recipe. Under
         it, <strong>What sales took off</strong> is each item with how much was used, how much of it went through the till,
-        the kiosks, online orders and other tills, and with Costing view what it was worth at what you paid for it;
+        the kiosks, online orders, other tills, GloriaFood and dishes made again, and with Costing view what it was worth at what you paid for it;
         <strong> By day</strong> shows each day on its own. To fix lists the dishes that took nothing off (or not all they should), with why and how to fix each: no recipe linked, an
         option that doesn&apos;t say what it adds, an online order&apos;s option renamed since, a unit with no size, a draft Pepper read
         in that nobody has checked (its items are taken off, but marked), an item with no price (its items are taken
@@ -75,7 +75,8 @@ export function Section() {
       <P>
         What counts: closed till and kiosk checks on the till&apos;s trading day, online orders on their day,
         receipts from another till as the Item mapping maps them (a meal deal from another till is taken off at the
-        dishes guests pick most in it), and GloriaFood orders by name only (listed, nothing taken off). Test till
+        dishes guests pick most in it), GloriaFood orders as their mapping has them, and dishes the kitchen made
+        again. Test till
         sales are left out, and so is a void: one marked wasted is in Waste already. A refund on another till gives
         nothing back unless <strong>Refunds on other tills give stock back</strong> is on in Settings.
       </P>
@@ -87,6 +88,22 @@ export function Section() {
         asks first) to work the days picked out again now, for example after fixing a recipe for an
         older day. A day&apos;s sales are taken off at its last sale; a count taken in the middle of trading splits them
         (Counting while the restaurant is open).
+      </P>
+      <H3>Dishes made again</H3>
+      <P>
+        When a kitchen screen presses <strong>Remake</strong>, the dish is made twice, so its recipe comes off stock
+        twice: once with the sale, once for the one made again, with the same options. The Usage tab lists these under
+        <strong> Made again by the kitchen</strong>. They count in the week&apos;s food cost, never as dishes sold or in a
+        dish&apos;s margin. Don&apos;t log the dropped one as waste as well, or it is counted a third time. A remake takes as many
+        as the ticket&apos;s line had: two burgers on one line are two made again. Remakes from before 26 December 2026
+        stay out.
+      </P>
+      <H3>GloriaFood orders</H3>
+      <P>
+        GloriaFood sends the names of its dishes only. Say once what each is on your menus, on <strong>Item
+        mapping</strong> under GloriaFood, and its orders take the recipe off stock. A name nobody has mapped takes nothing
+        off and stays under To fix: it is never guessed. A cancelled order puts its stock back. If the venue rings
+        its GloriaFood orders up on another till too, say so there, so they come off once.
       </P>
       <H3>Storage areas</H3>
       <P>
@@ -474,8 +491,8 @@ export function Section() {
         period, each with where to put it right. Dishes sold without a recipe that may use it (by their names),
         deliveries changed after the count, on hand going below zero (a delivery not booked in, or a recipe taking
         too much off), a unit that changed, waste logged, adjustments, transfers not received yet, goods returned to
-        the supplier (taken out of what was used, so not loss), late sales from a closed period, and remakes the kitchen
-        logged (what they used isn&apos;t taken off yet). <strong>Between its
+        the supplier (taken out of what was used, so not loss), late sales from a closed period, and what went into dishes the kitchen
+        made again (taken off with the sales, so not loss). <strong>Between its
         counts</strong> shows the item&apos;s figures between each pair of its counts in the period.
       </P>
       <H3>Closing and reopening a period</H3>
