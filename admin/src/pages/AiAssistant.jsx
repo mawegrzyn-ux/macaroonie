@@ -461,6 +461,16 @@ function changeDetail(r) {
     case 'make_recipe':           return x.made || null
     case 'link_recipes':          return Array.isArray(x.linked) ? x.linked.slice(0, 2).join('; ') + (x.linked.length > 2 ? ' and ' + (x.linked.length - 2) + ' more' : '') : null
     case 'save_scenario':         return x.saved ? x.saved + (x.menu ? ' (' + x.menu + ')' : '') : null
+    case 'push_scenario_prices':  return x.scenario ? x.scenario + (x.prices != null ? ' (' + x.prices + (x.prices === 1 ? ' price' : ' prices') + ')' : '') : null
+    case 'mark_cost_alerts_seen': return Array.isArray(x.dishes) ? x.dishes.slice(0, 3).join(', ') + (x.dishes.length > 3 ? ' and ' + (x.dishes.length - 3) + ' more' : '') : null
+    case 'accept_allergen_check': return x.dish ? x.dish + (Array.isArray(x.accepted) ? ': ' + x.accepted.join(', ') : '') : null
+    case 'approve_count':         return [x.venue, x.count].filter(Boolean).join(', ') || null
+    case 'adjust_stock':          return x.item ? x.item + (x.change ? ' ' + x.change : '') + (x.venue ? ', ' + x.venue : '') : null
+    case 'change_storage_areas':  return x.venue || null
+    case 'close_stock_period':    return [x.venue, x.period].filter(Boolean).join(', ') || null
+    case 'send_return':
+    case 'record_credit_note':    return [x.return, x.supplier].filter(Boolean).join(', ') || null
+    case 'fill_suggested_order':  return [x.venue, x.supplier].filter(Boolean).join(', ') || null
     case 'write_role_description': return x.role || null
     case 'suggest_pages_to_role': return x.role ? x.role + (Array.isArray(x.suggested) ? ': ' + x.suggested.join(', ') : '') : null
     case 'add_hs_action':

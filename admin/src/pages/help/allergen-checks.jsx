@@ -228,6 +228,14 @@ export function Section() {
         the item.
       </P>
       <P>
+        Once you have seen a check, you can tell Pepper which differences to accept: &quot;accept the milk on the pad thai, leave
+        the mustard&quot;. The card shows each allergen as it is declared now and as it will be, what you left, and asks you to type a
+        word, as a delete does; a spoken yes isn&apos;t enough. It goes in the menu&apos;s draft, so guests are told once the menu&apos;s
+        allergens are published. Pepper is told to take only the allergens you name and never to choose one: read the card before you
+        type. An allergen that doesn&apos;t differ is refused, and so is a card whose check changed since. This works in Pepper&apos;s own
+        chat only, not from another AI app. Dismissing a check is done on the tab. Recipes manage and Menus manage.
+      </P>
+      <P>
         In Reports, the starters <strong>Dishes with allergen differences</strong> (open checks, as last worked out on the
         tab), <strong>Allergen checks by venue</strong> (each dish at each venue it is sold at, worked out when the report
         runs: what differs there, or what isn&apos;t known yet) and <strong>Items with unknown allergens</strong> (what the

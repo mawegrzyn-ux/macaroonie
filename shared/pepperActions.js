@@ -69,6 +69,8 @@ export const ACTION_LABELS = {
   cancel_purchase_order: 'Cancelled an order to a supplier', receive_delivery: 'Booked in a delivery', book_in_without_order: 'Booked in a delivery without an order',
   // Inventory phase 9b (migration 321).
   start_return: 'Returned goods to a supplier',
+  send_return: 'Sent a return to a supplier', record_credit_note: 'Recorded a supplier\'s credit note',
+  fill_suggested_order: 'Put suggested amounts on an order',
   create_menu: 'Made a menu', update_menu: 'Changed a menu', duplicate_menu: 'Copied a menu',
   add_dishes: 'Added dishes', update_dish: 'Changed a dish', remove_dishes: 'Removed dishes',
   update_section: 'Changed a menu section', remove_section: 'Removed a menu section', change_prices: 'Changed menu prices',
@@ -87,6 +89,8 @@ export const ACTION_LABELS = {
   moderate_review: 'Changed a review', record_reviews: 'Recorded reviews', reload_screen: 'Reloaded a menu screen', report_issue: 'Logged an issue', request_feature: 'Requested a feature',
   make_rule: 'Made a rule', change_rule: 'Changed a rule', switch_rule: 'Switched a rule on or off', delete_rule: 'Deleted a rule',
   send_notice: 'Sent a notice', count_stock: 'Recorded a stock count', make_picture: 'Made a picture',
+  approve_count: 'Approved a stock count', adjust_stock: 'Adjusted stock', change_storage_areas: 'Changed storage areas',
+  close_stock_period: 'Closed a stock period',
   log_waste: 'Logged waste', send_transfer: 'Sent stock to another venue', receive_transfer: 'Received a stock transfer',
   create_location: 'Created a new location',
   add_local_event: 'Added a local event', run_local_capture: 'Ran a local info capture',
@@ -99,7 +103,8 @@ export const ACTION_LABELS = {
   pause_schedule: 'Paused or resumed a report schedule', send_report: 'Emailed a report',
   snooze_task: 'Snoozed a task', skip_task: 'Skipped a task', assign_task: 'Assigned a task',
   read_recipes: 'Read recipes in as drafts', make_recipe: 'Wrote a draft recipe', link_recipes: 'Linked dishes to recipes',
-  save_scenario: 'Saved a cost scenario',
+  save_scenario: 'Saved a cost scenario', push_scenario_prices: 'Put a scenario\'s prices in a menu\'s draft',
+  mark_cost_alerts_seen: 'Marked cost alerts seen', accept_allergen_check: 'Changed what a dish declares, from its allergen check',
   read_product_allergens: 'Saved a product\'s allergens from its spec sheet',
   write_role_description: 'Wrote a role\'s description', suggest_pages_to_role: 'Suggested pages to a role',
   // The sales forecast's (forecast area): its words come ahead of the tool, which arrives with Pepper's words (F5).

@@ -407,6 +407,18 @@ export function Section() {
         out.
       </P>
       <P>
+        Someone with Stock manage can also ask Pepper to:
+      </P>
+      <ul className="list-disc pl-5 space-y-1 text-sm">
+        <li><strong>Go through a count and approve it</strong>: <em>what is waiting for me to approve?</em>, then <em>approve it</em>. The card shows each difference from what was expected, the biggest first. If the count was sent back and counted again meanwhile, Confirm refuses. When a second person has to approve, that holds here too.</li>
+        <li><strong>Put a figure right</strong>: <em>take 2 kg of rice off at Soho, we gave it to the school fair</em>. It asks why when you don&apos;t say, shows on hand now and after, and offers Undo for 10 minutes. Say how much there is now and it records a count instead.</li>
+        <li><strong>Set up storage areas</strong>: <em>add a freezer at Soho with the chips and the prawns in it</em>, a new name, or the order you walk round in. Taking an area away is done in Settings.</li>
+        <li><strong>Close a stock period</strong>: the card shows the food cost, what isn&apos;t explained and what nobody has reviewed yet. If the figures change before you confirm, it refuses and you look again.</li>
+      </ul>
+      <P>
+        Sending a count back, undoing an approval, reviewing a flagged item and reopening a period are done on this page.
+      </P>
+      <P>
         Ask Pepper <em>how much chicken did we sell through yesterday?</em> or <em>why isn&apos;t the soup taking
         anything off stock?</em>: it answers from usage from sales, by day and by till, online and other tills, and
         for a dish with what couldn&apos;t be costed and why. Reports have <strong>Usage from sales</strong> (each item
@@ -505,7 +517,7 @@ export function Section() {
       <P>
         Ask Pepper <em>what was our food cost last week against theoretical?</em> or <em>where are we losing
         stock?</em> for a period&apos;s food cost and its flagged items, and <em>why are we short on chicken?</em> for
-        one item&apos;s figures and evidence. Closing and reopening are done on the Variance tab. Reports have
+        one item&apos;s figures and evidence. Pepper can close a period when a manager asks; reopening one is done on the Variance tab. Reports have
         <strong> Stock variance by period</strong>, <strong>Food cost by period</strong> and <strong>Stock
         periods</strong>, with the starters <strong>Variance by item</strong> and <strong>Theoretical against
         actual food cost by week</strong>. A period whose counts left out an item sales used has no actual food
@@ -648,7 +660,7 @@ export function Section() {
         rows={[
           ['Stock, Settings, Limits and orders', 'Suggested orders: how much more than the forecast to order, to be safe (the buffer; 10% unless you change it). Stock manage.'],
           ['Reports, Suggested orders', 'Every suggestion beside what was placed with the supplier (as those orders stand, after any change, split or cancellation) and what arrived, and, once its days have passed, what was really used against the forecast. The starter How good are the suggested orders sums it up by item (add the supplier as a column with View on Supplier orders). Stock view shows the suggestions and the forecast; what the restaurant order did with them (its supplier, what was placed and received, who and when) needs View on Supplier orders as well, as Restaurant orders does.'],
-          ['Pepper', 'Ask "what should we order from Brakes?": suggested_order gives each item\'s packs and why. It orders nothing; ask it to fill the order with those quantities, then check and place it.'],
+          ['Pepper', 'Ask "what should we order from Brakes?": suggested_order gives each item\'s packs and why. It orders nothing. Ask it to "fill the order with what you suggest from Brakes" and it puts the amounts on your draft once you confirm the card, over what is typed on those lines, and keeps each suggestion for the report as Suggest does. Then check the order and place it.'],
         ]}
       />
       <InfoBox type="info">

@@ -206,6 +206,8 @@ export default async function allergenCheckRoutes(app) {
     await needDecide(req)
     const { row } = await withTenant(req.tenantId, tx => oneCheck(tx, req, dishId))
     sameAsSeen(row, body.fingerprint)
+    // Somebody decided it, with a reason: opened again first, which keeps that in its history.
+    if (row.status === 'dismissed') throw httpError(409, 'This check was dismissed: open it again before accepting anything', { code: 'dismissed' })
     const diffs = row.check.checkable ? row.check.differences : []
     if (!diffs.length) throw httpError(409, 'Nothing differs: there is nothing to accept', { code: 'nothing' })
     const change = acceptedLevels(row.check.declared, diffs, body.allergens)

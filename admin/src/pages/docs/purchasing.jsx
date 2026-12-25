@@ -932,7 +932,7 @@ export function Section() {
       </P>
       <H3>Suggest (inventory phase 9a, migration 320)</H3>
       <P>
-        <Mono>POST /api/purchasing/orders/:id/suggest</Mono> <Mono>{'{ supplier_id, delivery_date?, item_ids? }'}</Mono>{' '}
+        <Mono>POST /api/purchasing/orders/:id/suggest</Mono> <Mono>{'{ supplier_id, delivery_date?, item_ids?, dry_run?, stamp? }'}</Mono>{' '}
         (<Mono>SuggestBody</Mono>, strict): Supplier orders Use or Order approval Manage, the order editable by the caller
         (<Mono>assertEditable()</Mono>: 409 once placed) and Stock view (403 without: it reads on hand). The supplier
         and the items must be the group&apos;s (404), the items lines of the order on that supplier&apos;s price (422{' '}
@@ -1056,7 +1056,8 @@ export function Section() {
         <Mono>components/purchasing/returns.jsx</Mono> (lazy from <Mono>ordering.jsx</Mono> and <Mono>onePo.jsx</Mono>): <Mono>PoReturns</Mono>{' '}
         under a booked-in delivery&apos;s lines, <Mono>StartReturnModal</Mono>, <Mono>ReturnModal</Mono>,{' '}
         <Mono>ReturnsTab</Mono> (<Mono>?tab=returns&amp;return=</Mono>; the nav record&apos;s tabs order, deliveries,
-        returns). Pepper: <Mono>start_return</Mono> (consequential, needs Use, through these routes). Reports:{' '}
+        returns). Pepper: <Mono>start_return</Mono> (consequential, needs Use, through these routes), <Mono>supplier_returns</Mono>,{' '}
+        <Mono>send_return</Mono> and <Mono>record_credit_note</Mono> (<Mono>ai/tools/purchasingReturns.js</Mono>, Order approval). Reports:{' '}
         <Mono>purchasing.returns</Mono>, <Mono>purchasing.return_lines</Mono>, the starter Credits still owed.
       </P>
     </section>

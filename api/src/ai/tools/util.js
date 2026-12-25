@@ -6,8 +6,11 @@ import { ToolError, audit } from '../context.js'
 import { loadDefinitions } from '../../services/customFields.js'
 import { checkValues, valueText } from '../../../../shared/customFields.js'
 import { bookingInstant } from '../../services/guestBookingSvc.js'
+import { stampOf } from '../../services/stamp.js'
 
 export const DateStr  = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD')
+/** A day that exists: 31 February is refused, not rolled into March. */
+export const RealDate = DateStr.refine(d => { const t = new Date(d + 'T12:00:00Z'); return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === d }, 'there is no such day')
 export const TimeStr  = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'time must be HH:MM (24-hour, restaurant local time)')
 export const PartySize = z.number().int().min(1).max(50)
 // Staff can book past the venue's usual party sizes (override_limits), so
@@ -337,6 +340,28 @@ export async function customPlan(ctx, objectKey, raw, { create = false, current 
     lines.push(d.label + ': ' + (v === null ? 'cleared' : (was != null && !create ? valueText(d, was) + ' to ' : '') + valueText(d, v)))
   }
   return { values, lines }
+}
+
+// ── What a card showed ─────────────────────────────────────
+
+/** The input field a card pins its stamp in (sameAsCard()). */
+export const SeenPin = z.string().max(64).optional().describe('Leave out: the card fills it in')
+
+/** An id a card pins, so Confirm finds the very row it showed, whatever else has come since. */
+export const PinnedId = z.string().uuid().optional().describe('Leave out: the card fills it in')
+
+/** A stamp of what a card shows and will do: ids, figures and words, in a fixed order. */
+export const cardStamp = stampOf
+
+/**
+ * Confirm does what the card showed or nothing: the plan is worked out again
+ * and refused (409) when its stamp isn't the card's. An app on the staff
+ * connector has no card, so nothing is pinned and the plan is what it is now.
+ */
+export function sameAsCard(input, stamp, what) {
+  if (input.seen && input.seen !== stamp) {
+    throw new ToolError(what + ' changed since this card was made, so nothing was done. Ask again to see it as it is now.', 409)
+  }
 }
 
 // ── The person's own numbers (measured values) ─────────────

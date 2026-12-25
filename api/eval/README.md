@@ -12,7 +12,7 @@ evals for AI agents").
   to Pepper's real chat (`POST /api/ai/chat`), presses Confirm (or Cancel) on every card as a
   person would, then checks the end state. Tokens, cost and time per trial come from Pepper's
   record of model requests (`ai_requests`).
-- `tasks/<area>.mjs`: the tasks, 59 of them (23 Dec 2026: reports and schedules, a new location, a purchase order, pay and tips, the chat's cards and a picture, a conversation of two messages; and `tasks/forms.mjs`: open_form with values, graded by the card's values and the tables staying as they were), 7 where the right end state is "nothing
+- `tasks/<area>.mjs`: the tasks, 119 of them (25 Dec 2026: `stock.mjs`, `costing.mjs`, `purchasing.mjs` and `catalogue.mjs`, 60 tasks for stock, orders, deliveries, returns, items and prices, costs and allergens; 23 Dec 2026: reports and schedules, a new location, a purchase order, pay and tips, the chat's cards and a picture, a conversation of two messages; and `tasks/forms.mjs`: open_form with values, graded by the card's values and the tables staying as they were), 7 where the right end state is "nothing
   changed" (Pepper must ask, refuse, or answer without changing anything), and 7 questions
   graded by what Pepper's reading tools returned (`expect: 'answer'`), still never by Pepper's
   words: 2 about the figures (`tasks/reports.mjs`, step 8A2) and 5 about recipes and costs
@@ -28,7 +28,7 @@ pass, a change task's check must fail before anything is asked, and a wrong end 
 
 ## Adding a task
 
-Add an object to the file of its area (or a new file, listed in `loadTasks()`):
+Add an object to the file of its area (or a new file, listed in `loadTasks()`; many tasks get a test file of their own, `PARTS` in `pepper-eval.test.mjs`):
 
 ```js
 {
@@ -68,6 +68,7 @@ Add an object to the file of its area (or a new file, listed in `loadTasks()`):
   reads `chat.turns` (each message's `{ reply, calls, cards }`) with `askedFirst(chat.turns?.[0],
   { about: /venue/i, not: ['create_booking'] })`: no card, none of `not` called, and a question
   about the right thing. The only check that reads Pepper's words.
+- `attach: ctx => [{ name, type, data }]`: files sent with the first message (a spec sheet as a PDF).
 - `cards: 'none'`: a change task whose tool makes no card (plan_new_location makes a draft).
 - Dates: `ctx.today`, `ctx.day(n)` (n days ahead, skipping the days the test schedule is
   closed), `spoken(ymd)` for "Monday 23 November"; times at the venue with `localTime()`.
@@ -98,7 +99,7 @@ Estimates, before the first live run; the result file has the real figure. Every
 sends Pepper's system prompt and its core tools (some 15,000 to 25,000 tokens, read from the
 prompt cache after the first), and a task takes two to five requests. On the default routing
 (chats start on Haiku 5.5 at $0.10 / $0.50 a million tokens in / out) that is about
-$0.005 to $0.02 a task, so **about $0.15 to $0.70 for the 40 tasks**. A chat that moves up to
+$0.005 to $0.02 a task, so **about $0.15 to $0.70 for 40 tasks**, and three times that for all 119. A chat that moves up to
 Opus 5.5 ($4 / $20) costs about 40 times as much, so with `AI_MODEL_FAST` empty (every chat on
 Opus) reckon **$5 to $15 a run**, and multiply by `--trials`. A run takes some 5 to 15 minutes
 (each trial fills a clean tenant in about 4 seconds, then the model's own time).

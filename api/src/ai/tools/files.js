@@ -12,6 +12,7 @@ import * as artifacts_ from './artifacts.js'
 import * as backlog_ from './backlog.js'
 import * as briefing_ from './briefing.js'
 import * as cash_ from './cash.js'
+import * as costingChanges_ from './costingChanges.js'
 import * as forecast_ from './forecast.js'
 import * as forms_ from './forms.js'
 import * as general_ from './general.js'
@@ -21,6 +22,7 @@ import * as locations_ from './locations.js'
 import * as menus_ from './menus.js'
 import * as orders_ from './orders.js'
 import * as purchasing_ from './purchasing.js'
+import * as purchasingReturns_ from './purchasingReturns.js'
 import * as recipes_ from './recipes.js'
 import * as reportSchedules_ from './reportSchedules.js'
 import * as reports_ from './reports.js'
@@ -30,6 +32,7 @@ import * as rules_ from './rules.js'
 import * as site_ from './site.js'
 import * as staff_ from './staff.js'
 import * as stock_ from './stock.js'
+import * as stockManage_ from './stockManage.js'
 import * as today_ from './today.js'
 import * as vouchers_ from './vouchers.js'
 import * as venue_ from './venue.js'
@@ -39,6 +42,7 @@ export const FILES = [
   ['backlog.js', backlog_],
   ['briefing.js', briefing_],
   ['cash.js', cash_],
+  ['costingChanges.js', costingChanges_],
   ['forecast.js', forecast_],
   ['forms.js', forms_],
   ['general.js', general_],
@@ -48,6 +52,7 @@ export const FILES = [
   ['menus.js', menus_],
   ['orders.js', orders_],
   ['purchasing.js', purchasing_],
+  ['purchasingReturns.js', purchasingReturns_],
   ['recipes.js', recipes_],
   ['reportSchedules.js', reportSchedules_],
   ['reports.js', reports_],
@@ -57,6 +62,7 @@ export const FILES = [
   ['site.js', site_],
   ['staff.js', staff_],
   ['stock.js', stock_],
+  ['stockManage.js', stockManage_],
   ['today.js', today_],
   ['vouchers.js', vouchers_],
   ['venue.js', venue_],

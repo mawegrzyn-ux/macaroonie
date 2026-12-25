@@ -53,6 +53,7 @@
 
 import { createHash } from 'node:crypto'
 import { z }          from 'zod'
+import { stampOf } from '../services/stamp.js'
 import { withTenant } from '../config/db.js'
 import { permissionAtLeast } from '../config/modules.js'
 import { requireAuth, requirePermission, requireAnyPermission, permissionLevel, permissionLevels } from '../middleware/auth.js'
@@ -1105,8 +1106,8 @@ const ParsBody = z.object({
 
 const LinesBody = z.object({
   lines: z.array(z.object({ item_id: uuid, quote_id: uuid.nullable().optional(), qty: qtyNum, instead_of: uuid.nullable().optional() })).max(2000),
-  // What the page showed of lines it is about to put back: anything else there now is somebody's change (409).
-  shown: z.array(z.object({ item_id: uuid, qty: qtyNum })).max(10).optional(),
+  // What was shown of the lines about to change (Put it back, Pepper's Suggest): anything else there now is somebody's change (409).
+  shown: z.array(z.object({ item_id: uuid, qty: qtyNum })).max(2000).optional(),
 })
 
 // Suggest quantities for one supplier's lines (inventory phase 9a): the day
@@ -1116,6 +1117,10 @@ export const SuggestBody = z.object({
   supplier_id:   uuid,
   delivery_date: date.optional(),
   item_ids:      z.array(uuid).min(1).max(2000).optional(),
+  // Worked out and answered, nothing kept (Pepper's card, before Confirm).
+  dry_run:       z.boolean().optional(),
+  // The dry run's `stamp`: 409 when it would be other amounts, or on other lines, now.
+  stamp:         z.string().max(64).optional(),
 }).strict()
 
 // agreed: the person says the supplier agreed to a day they don't deliver,
@@ -1946,7 +1951,7 @@ export default async function purchasingRoutes(app) {
       if (shown) {
         const has = new Map((await tx`SELECT item_id, qty::float8 AS qty FROM supply_order_lines WHERE order_id = ${o.id} AND tenant_id = ${req.tenantId}`).map(r => [r.item_id, r.qty]))
         if (shown.some(s => Math.abs((has.get(s.item_id) || 0) - s.qty) > 0.0005)) {
-          throw httpError(409, 'Somebody changed these lines since, so nothing was put back. Change them by hand.', { code: 'order_changed' })
+          throw httpError(409, 'Somebody changed these lines since, so nothing was changed. Look at the order again.', { code: 'order_changed' })
         }
       }
       const quoteIds = [...new Set(lines.map(l => l.quote_id).filter(Boolean))]
@@ -2047,7 +2052,8 @@ export default async function purchasingRoutes(app) {
   // tapping twice isn't two suggestions. The line's quantity changes only when
   // the person OKs it or types over it (PUT /orders/:id/lines). Lines with no
   // sales history and no par get no suggestion. Needs the right to change
-  // the order and Stock view (it reads what is on hand).
+  // the order and Stock view (it reads what is on hand). dry_run answers the
+  // same and keeps nothing.
   app.post('/orders/:id/suggest', { preHandler: canDraftOrApprove }, async req => {
     const b = SuggestBody.parse(req.body || {})
     const who = await accessOf(req)
@@ -2075,12 +2081,16 @@ export default async function purchasingRoutes(app) {
       const s = await suggestFor(tx, req.tenantId, { venue, supplier, items, deliveryDate, orderId: o.id })
       const at = new Date()
       const kept = s.lines.filter(l => l.qty != null && (l.basis === 'forecast' || l.basis === 'par'))
+      const qtyOf = new Map(items.map(i => [i.item_id, i.qty]))
+      const stamp = stampOf([o.id, s.next_delivery, s.after, s.lines.map(l => [l.item_id, l.quote_id ?? null, kept.includes(l) ? l.qty : null, qtyOf.get(l.item_id) ?? 0])
+        .sort((a, b) => (a[0] < b[0] ? -1 : 1))])
+      if (b.stamp && b.stamp !== stamp) throw httpError(409, 'What would be suggested, or the order, changed since it was shown: ask for it again', { code: 'changed_meanwhile' })
       const last = new Map((await tx`
         SELECT id, item_id, quote_id, qty_base::float8 AS qty_base, delivery_date::text AS delivery_date, window_from::text AS window_from,
                window_to::text AS window_to
           FROM supply_order_suggestions WHERE order_id = ${o.id} AND tenant_id = ${req.tenantId} AND latest
       `).map(r => [r.item_id, r]))
-      for (const l of kept) {
+      for (const l of b.dry_run ? [] : kept) {
         const working = {
           summary: l.summary, words: l.words, pack_label: l.pack_label, on_hand: l.on_hand, on_order: l.on_order, other_base: l.other_base,
           buffer_pct: l.buffer_pct, buffer_base: l.buffer_base, target_base: l.target_base, need_base: l.need_base,
@@ -2100,9 +2110,8 @@ export default async function purchasingRoutes(app) {
           })}
         `
       }
-      if (kept.length) await tx`UPDATE supply_orders SET updated_at = now() WHERE id = ${o.id} AND tenant_id = ${req.tenantId}`
-      const qtyOf = new Map(items.map(i => [i.item_id, i.qty]))
-      return { order_id: o.id, ...s, lines: s.lines.map(l => ({ ...l, current_qty: qtyOf.get(l.item_id) ?? 0, kept: kept.includes(l) })) }
+      if (kept.length && !b.dry_run) await tx`UPDATE supply_orders SET updated_at = now() WHERE id = ${o.id} AND tenant_id = ${req.tenantId}`
+      return { order_id: o.id, stamp, ...s, lines: s.lines.map(l => ({ ...l, current_qty: qtyOf.get(l.item_id) ?? 0, kept: kept.includes(l) })) }
     })
     return made
   })

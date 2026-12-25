@@ -130,8 +130,9 @@ export function Section() {
       <P>
         Ask Pepper &quot;which dishes are dogs on the lunch menu?&quot; or &quot;what are my stars in Mains this
         month?&quot;: it reads the Engineering tab. Ask it to &quot;save a scenario with every price up 5% to the next
-        10p&quot; and it shows the cost % and gross profit at the mix on a card before saving; pushing the prices and
-        publishing stay yours, on the pages. Asked to change a saved scenario, it replaces its changes and keeps its
+        10p&quot; and it shows the cost % and gross profit at the mix on a card before saving. &quot;Push the prices of that
+        scenario&quot; shows every price now and after, and puts them in the menu&apos;s draft once you confirm (Costing manage and Menus
+        manage); guests pay them only when the menu is published. If the scenario or the draft changed since the card, it refuses. Undo is on the Scenarios tab. Asked to change a saved scenario, it replaces its changes and keeps its
         venue, order type, days and notes unless you name new ones; the card lists anything else that will change. In Reports, <strong>Menu engineering</strong> (each venue engineered on its own sales) and{' '}
         <strong>Cost scenarios</strong> are subjects, and the starter <strong>Menu engineering this month</strong> lists
         every dish sold this month at each venue with its kind and what to do.

@@ -742,7 +742,9 @@ export function Section() {
         <em>returned</em> on the item&apos;s history, and variance takes it out of what was used, so goods sent back
         aren&apos;t counted as loss. The report starter <strong>Credits still owed</strong> lists each supplier&apos;s returns waiting for
         a credit note. Pepper can start a return too (&quot;send back the two crushed cases of chicken from today&apos;s
-        Brakes delivery&quot;). Sending it and the credit note stay on this page.
+        Brakes delivery&quot;), list what is owed (&quot;which credits is Brakes still owing us?&quot;), and, for someone with Order
+        approval, email a return or mark how it went, and keep the credit note (&quot;credit note CN-204 for RT-00012, £7.50 before VAT&quot;):
+        the card shows it beside the credit expected. Refused, cancelling, chasing and credit requests for an invoice stay on this page.
       </P>
       <InfoBox type="info">
         All of this can also be done by chat with Pepper (Ask Pepper): ordering, booking deliveries

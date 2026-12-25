@@ -169,7 +169,7 @@ const requireDraft = ctx => requireStaffPermission(ctx, 'purchasing', 'use')
 const requireApprove = ctx => requireStaffPermission(ctx, 'purchasing_approve', 'manage')
 
 /** Changing an order's lines (a draft, or an approver a request): Purchasing Use, or approval (canDraftOrApprove). */
-async function requireDraftOrApprove(ctx) {
+export async function requireDraftOrApprove(ctx) {
   const [order, approve] = await Promise.all([
     staffPermissionLevel(ctx, 'purchasing'), staffPermissionLevel(ctx, 'purchasing_approve'),
   ])
@@ -625,7 +625,7 @@ async function pickVenueList(ctx, venue, input) {
  * `create`) a new empty draft, the same as opening the list on the
  * Supplier orders page. Items get `id` = item_id for pickByName.
  */
-async function openOrder(ctx, venue, input, { create }) {
+export async function openOrder(ctx, venue, input, { create }) {
   if (input.order_id) {
     const order = await callApi(ctx, 'GET', '/api/purchasing/orders/' + input.order_id)
     if (order.status === 'submitted') throw new ToolError('That order has already been placed. Use purchase_orders for the orders it made.', 409)
@@ -772,7 +772,7 @@ async function findOrderItem(ctx, venue, order, text) {
 }
 
 /** Suppliers' ordering settings at a venue, with the next delivery date. */
-async function supplierInfo(ctx, venue, ids) {
+export async function supplierInfo(ctx, venue, ids) {
   if (!ids.length) return {}
   const rows = await withTenant(ctx.tenantId, tx => tx`
     SELECT s.id, s.name, s.email, s.cc_emails, s.send_method, s.email_attachment, s.ref_required,
@@ -822,7 +822,7 @@ function dayCheck(s, date, now, agreed, name = s.name) {
 }
 
 /** The venue of an order named by order_id, else input.venue_id. */
-async function orderVenue(ctx, input) {
+export async function orderVenue(ctx, input) {
   if (input.order_id) {
     const [o] = await withTenant(ctx.tenantId, tx => tx`
       SELECT venue_id FROM supply_orders WHERE id = ${input.order_id} AND tenant_id = ${ctx.tenantId}
@@ -919,7 +919,7 @@ function orderView(order, venue, sup, onlyQty) {
 /** "order 12 for Tue 3 Nov (not sent yet)" */
 const openText = p => orderNoIn(p.number) + ' for ' + longDate(p.delivery_date) + (p.status === 'to_send' ? ' (not sent yet)' : ' (sent)')
 
-const OrderTarget = {
+export const OrderTarget = {
   venue_id:     Id.optional().describe('Needed unless order_id is given'),
   order_id:     Id.optional().describe('A particular order, e.g. one waiting for approval (order_requests lists them); else the venue\'s draft for the list'),
   list:         z.string().max(200).optional().describe('The order list\'s name; leave out when the venue has one list'),
@@ -1232,8 +1232,8 @@ export const promptNotes = [
     'orders for a day before it then warn, and nothing moves to another supplier unless the person asks. When ' +
     'goods from a delivery go back to the supplier (damaged, the wrong item, short dated, poor quality), ' +
     'start_return records the return against the delivery that was booked in: the stock comes off at once and the ' +
-    'credit expected is what was paid. It doesn\'t send the return or record the credit note: the person does that ' +
-    'on the Supplier orders page (Returns).',
+    'credit expected is what was paid. supplier_returns lists the returns, send_return emails one to the supplier or ' +
+    'marks how it went, and record_credit_note keeps their credit note.',
 ]
 
 export const purchasingTools = [
@@ -2978,8 +2978,8 @@ export const purchasingTools = [
       'that arrived when left out), the reason (damaged, wrong_item, short_dated, quality, other: other needs a ' +
       'note) and a note. Leave lines out to return what was booked in as damaged (or substituted, as the wrong ' +
       'item). The stock comes off at the venue at once (with_delivery: true when it went back with the delivery ' +
-      'itself); the credit expected is the price paid. It doesn\'t send the return or record the credit note: the ' +
-      'person emails it or marks it sent, and records the credit note, on the Supplier orders page (Returns).',
+      'itself); the credit expected is the price paid. It doesn\'t send the return: send_return does, and ' +
+      'record_credit_note keeps the credit note when it comes.',
     preconditions: [
       'The delivery was booked in, and the items arrived on it (no more go back than arrived, less what other returns took).',
       'Supplier orders (Use) or Order approval.',
@@ -3009,7 +3009,7 @@ export const purchasingTools = [
             (l.note ? ', ' + l.note : '') + ')'),
           ...(p.prices ? ['Credit expected ' + money(p.totals.net) + ' + VAT ' + money(p.totals.vat)] : []),
           (input.with_delivery ? 'Went back with the delivery' : 'Goes back now') + ': it comes off stock at ' + p.d.venue_name,
-          'Not sent to ' + p.d.supplier_name + ' yet: email it or mark it sent on the Supplier orders page',
+          'Not sent to ' + p.d.supplier_name + ' yet: that is a step of its own',
         ],
         confirmLabel: 'Return',
       }
@@ -3025,7 +3025,7 @@ export const purchasingTools = [
           ...(r.show_prices && r.credit_expected != null ? { credit_expected: money(r.credit_expected) } : {}),
           page: '/purchasing?tab=returns',
           message: 'Returned: it is off stock at ' + p.d.venue_name + '. It isn\'t sent to ' + r.supplier_name +
-            ' yet: email it or mark it sent on the Supplier orders page (Returns), and record their credit note there when it comes.',
+            ' yet: ask to email it, or say how it went. Their credit note is kept when it comes.',
         }
       })
     },
@@ -3472,7 +3472,7 @@ async function requestOrder(ctx, id) {
   return o
 }
 
-function assertCanEdit(order) {
+export function assertCanEdit(order) {
   if (order.can_edit) return
   throw new ToolError(order.status === 'requested'
     ? 'This order is waiting for approval: only someone with Order approval can change it. The person who asked can take it back on the Supplier orders page.'

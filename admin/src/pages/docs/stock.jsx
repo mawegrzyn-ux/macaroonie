@@ -301,7 +301,13 @@ export function Section() {
         <Mono>admin/src/mobile/today.js</Mono>; the page reads <Mono>?venue=</Mono> and <Mono>?count=</Mono>). Pepper{' '}
         (<Mono>ai/tools/stock.js</Mono>): <Mono>stock_on_hand</Mono>, <Mono>stock_moves</Mono> (read) and{' '}
         <Mono>count_stock</Mono> (consequential, <Mono>needs: &apos;use&apos;</Mono>; entries in several units, an
-        area; the quick count route; since 23 Dec 2026 its card is refused in the staff chat unless every quantity is a number the person said that message, <Mono>unsaidCounts()</Mono> with Pepper&apos;s <Mono>saidNumbers()</Mono>); the plain form <Mono>stock_key_count</Mono> (<Mono>api/src/forms/stock.js</Mono>);
+        area; the quick count route; since 23 Dec 2026 its card is refused in the staff chat unless every quantity is a number the person said that message, <Mono>unsaidCounts()</Mono> with Pepper&apos;s <Mono>saidNumbers()</Mono>). Wave 10 (25 Dec 2026, <Mono>ai/tools/stockManage.js</Mono>, Stock manage):{' '}
+        <Mono>stock_counts</Mono> (read, View), <Mono>approve_count</Mono>, <Mono>adjust_stock</Mono> (reversible; Undo is <Mono>POST /adjustments/:id/reverse</Mono>),{' '}
+        <Mono>change_storage_areas</Mono>, <Mono>close_stock_period</Mono>. Each card pins a stamp of its plan (<Mono>seen</Mono>, <Mono>sameAsCard()</Mono> in{' '}
+        <Mono>ai/tools/util.js</Mono>, <Mono>services/stamp.js</Mono>) and Confirm refuses another; <Mono>GET /counts/:id</Mono> (sent in) and{' '}
+        <Mono>GET /venues/:id/variance</Mono> (an open stored period) answer a <Mono>stamp</Mono>, which <Mono>POST /counts/:id/approve</Mono> and{' '}
+        <Mono>POST /periods/:id/close</Mono> take as an optional <Mono>stamp</Mono> and check under their lock (409 <Mono>changed_meanwhile</Mono>). Test{' '}
+        <Mono>api/test/pepper-inventory.test.mjs</Mono>. The plain form <Mono>stock_key_count</Mono> (<Mono>api/src/forms/stock.js</Mono>);
         registry <Mono>shared/registry/stock.js</Mono>. Reports (<Mono>reports/catalogue/stock.js</Mono>, works in{' '}
         <Mono>reports/work/stock.js</Mono>): <Mono>stock.on_hand</Mono> (was <Mono>purchasing.stock</Mono>),{' '}
         <Mono>stock.moves</Mono>, <Mono>stock.counts</Mono>, <Mono>stock.count_lines</Mono> (expected, counted,
