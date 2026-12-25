@@ -27,7 +27,7 @@
 // 320), late: the buffer saved as it is by default and the stock supplier's suggested order read (the
 // order form's Suggest is purchasing's fixture: a draft's lines suggested and kept). Wave 11 (migrations 414
 // and 415): a prep recipe of its own kept as stock, a batch of it logged and another undone, a second recipe
-// kept and stopped; late, a kitchen label printed on the hub's printer (hub.mjs).
+// kept, stopped and kept again; late, a kitchen label printed on the hub's printer (hub.mjs).
 import { sql, getApp } from '../app.mjs'
 
 export const order = 87
@@ -162,6 +162,8 @@ export async function fill(ctx) {
     if (second) {
       await step('stock second prep keep', () => put('/api/stock/production/recipes/' + second.id, { keep: true }))
       await step('stock second prep stop', () => put('/api/stock/production/recipes/' + second.id, { keep: false }))
+      // Kept again, so no stock item is left switched off for a later test to count.
+      await step('stock second prep keep again', () => put('/api/stock/production/recipes/' + second.id, { keep: true }))
     }
     await step('stock prep read', () => get(`/api/stock/venues/${V}/production`))
   }
