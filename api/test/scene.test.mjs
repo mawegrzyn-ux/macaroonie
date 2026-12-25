@@ -2,7 +2,9 @@
 // that a venue or a screen of another tenant or venue is not found, that an
 // order says its number and progress and never who or what, that a menu
 // screen's content is what the screen itself is told, and that the kitchen
-// link can never bump.
+// link can never bump. Then the venue's floor plan and which device is which
+// thing on it: who may save them, what is refused, and what happens to a link
+// when its device goes or the plan changes.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { as, getApp, sql, ok, closeApp } from './support/app.mjs'
@@ -12,8 +14,9 @@ import { INTERNAL_CALL_HEADER, INTERNAL_CALL_SECRET } from '../src/middleware/au
 import { sequencer } from '../src/services/posSvc.js'
 import { readKitchenLiveToken } from '../src/services/kitchenSvc.js'
 import { ulid } from '../../shared/pos/ids.js'
+import { SAMPLE_PLAN } from '../../shared/scene/plans/sample.js'
 
-let ids, owner, V, V2, dish, wok, screen, screenAuth, numbers
+let ids, owner, V, V2, dish, wok, screen, screenAuth, numbers, till, kitchen, otherKitchen
 
 async function inject(method, url, body, headers = {}) {
   const app = await getApp()
@@ -38,9 +41,9 @@ before(async () => {
     links: [{ from: null, to: wok, targets: [] }], layout: { start: { x: 28, y: 28 }, [wok]: { x: 378, y: 28 } },
   }))
   dish = { id: crypto.randomUUID(), section_id: crypto.randomUUID(), name: 'Zq secret dish' }
-  await linkDevice(owner, V, { kind: 'terminal', name: 'Front till' })
-  await linkDevice(owner, V, { kind: 'kds', name: 'Wok screen', settings: { station_ids: [wok] } })
-  await linkDevice(owner, V2, { kind: 'kds', name: 'Other venue screen' })
+  till = (await linkDevice(owner, V, { kind: 'terminal', name: 'Front till' })).id
+  kitchen = (await linkDevice(owner, V, { kind: 'kds', name: 'Wok screen', settings: { station_ids: [wok] } })).id
+  otherKitchen = (await linkDevice(owner, V2, { kind: 'kds', name: 'Other venue screen' })).id
   const plain = await ok(owner.post('/api/screens/designs', { name: 'Zq Board', width: 1080, height: 1920 }))
   const board = await ok(owner.post('/api/screens/designs', { name: 'Zq Numbers', layout: { blocks: [{ id: 'o', type: 'order_status', x: 0, y: 0, w: 900, h: 900, opts: {} }] } }))
   ;({ id: screen, auth: screenAuth } = await pair('Menu left', plain.id))
@@ -116,4 +119,130 @@ test('another tenant\'s venue, and a screen of another venue, are not found', as
   const b = as(B.owner, ids.b)
   for (const res of [await b.get('/api/scene/venues/' + V), await b.get(`/api/scene/venues/${V}/screens/${screen}`), await b.post(`/api/scene/venues/${V}/kitchen-link`, {}),
     await owner.get(`/api/scene/venues/${V2}/screens/${screen}`)]) assert.equal(res.status, 404, JSON.stringify(res.json))
+})
+
+// ── The floor plan and the links to it ────────────────────────────
+const plan = (over = {}) => ({ ...SAMPLE_PLAN, name: 'Zq floor', ...over })
+const savePlan = (p = plan(), v = V, c = owner) => c.put(`/api/scene/venues/${v}/plan`, { plan: p })
+const link = (links, v = V, c = owner) => c.put(`/api/scene/venues/${v}/links`, { links })
+const now = async (c = owner, v = V) => {
+  const r = await ok(c.get('/api/scene/venues/' + v))
+  return { version: r.plan_version, links: Object.fromEntries(r.links.map(l => [l.place, l.device_id || l.screen_id])) }
+}
+
+test('a floor plan is saved for the venue, read by whoever may watch, replaced and removed', async () => {
+  assert.deepEqual(await now(), { version: null, links: {} })
+  assert.equal((await owner.get(`/api/scene/venues/${V}/plan`)).status, 404)
+  const saved = await ok(savePlan())
+  assert.equal((await now()).version, saved.version)
+  const watcher = as('a-scene-support', ids.a)
+  const read = await ok(watcher.get(`/api/scene/venues/${V}/plan`))
+  assert.deepEqual([read.plan, read.version], [plan(), saved.version])
+  assert.equal((await now(owner, V2)).version, null, 'not the other venue\'s')
+  const again = await ok(savePlan(plan({ name: 'Zq second' })))
+  assert.notEqual(again.version, saved.version)
+  await ok(owner.delete(`/api/scene/venues/${V}/plan`))
+  assert.equal((await now()).version, null)
+})
+
+test('a plan that can\'t be drawn or kept is refused and changes nothing', async () => {
+  const { version } = await ok(savePlan())
+  for (const [bad, says] of [[plan({ rooms: [] }), /room/], [null, /floor plan/], [plan({ note: 'a\u0000b' }), /letter/], [plan({ note: '\ud800' }), /letter/]]) {
+    const res = await savePlan(bad)
+    assert.equal(res.status, 422, JSON.stringify(res.json))
+    assert.match(res.json.error, says)
+  }
+  assert.equal((await now()).version, version)
+})
+
+test('a device is linked to its place, moves to another, and is unlinked; places not named stay', async () => {
+  await ok(savePlan())
+  await ok(link([{ place: 'till-2', device_id: till }, { place: 'pass-screen', device_id: kitchen }, { place: 'menu-screens:3', screen_id: screen }, { place: 'order-status', screen_id: numbers }]))
+  assert.deepEqual((await now()).links, { 'till-2': till, 'pass-screen': kitchen, 'menu-screens:3': screen, 'order-status': numbers })
+  await ok(link([{ place: 'till-1', device_id: till }]))
+  // Two screens change places in one save.
+  await ok(link([{ place: 'menu-screens:3', screen_id: numbers }, { place: 'order-status', screen_id: screen }]))
+  assert.deepEqual((await now()).links, { 'till-1': till, 'pass-screen': kitchen, 'menu-screens:3': numbers, 'order-status': screen })
+  await ok(link([{ place: 'pass-screen', device_id: null }]))
+  assert.deepEqual(Object.keys((await now()).links).sort(), ['menu-screens:3', 'order-status', 'till-1'])
+})
+
+test('a link is refused for the wrong kind, place, venue or tenant, and nothing of that save is kept', async () => {
+  await ok(savePlan())
+  const before = (await now()).links
+  const bad = [
+    [422, [{ place: 'till-1', device_id: kitchen }]], [422, [{ place: 'till-1', screen_id: screen }]], [422, [{ place: 'menu-screens:1', device_id: till }]],
+    [422, [{ place: 'menu-screens:4', screen_id: screen }]], [422, [{ place: 'fridge', device_id: till }]],
+    [422, [{ place: 'pass-screen', device_id: kitchen }, { place: 'kitchen-screen-1', device_id: kitchen }]],
+    [404, [{ place: 'pass-screen', device_id: otherKitchen }]], [404, [{ place: 'till-2', device_id: null }, { place: 'pass-screen', device_id: crypto.randomUUID() }]],
+  ]
+  for (const [status, links] of bad) assert.equal((await link(links)).status, status, JSON.stringify(links))
+  assert.equal((await link([{ place: 'a', device_id: till, screen_id: screen }])).status >= 400, true)
+  assert.deepEqual((await now()).links, before)
+  assert.equal((await link([{ place: 'pass-screen', device_id: otherKitchen }], V2)).status, 422, 'no plan there yet')
+  // Another tenant: its own venue and plan, this tenant's devices; and this tenant's venue.
+  const b = as(B.owner, ids.b)
+  const vb = (await ok(b.post('/api/venues', { name: 'Zq B', slug: 'zq-b', timezone: 'Europe/London', currency: 'GBP' }))).id
+  await ok(savePlan(plan(), vb, b))
+  assert.equal((await link([{ place: 'till-1', device_id: till }], vb, b)).status, 404)
+  assert.equal((await link([{ place: 'menu-screens:1', screen_id: screen }], vb, b)).status, 404)
+  for (const res of [await b.get(`/api/scene/venues/${V}/plan`), await savePlan(plan(), V, b), await b.delete(`/api/scene/venues/${V}/plan`), await link([{ place: 'till-1', device_id: null }], V, b)]) assert.equal(res.status, 404)
+})
+
+test('a device that is switched off keeps its place for when it is back; a deleted one doesn\'t', async () => {
+  await ok(savePlan())
+  const spare = (await linkDevice(owner, V, { kind: 'kds', name: 'Spare screen' })).id
+  const old = (await pair('Old menu', null)).id
+  await ok(link([{ place: 'kitchen-screen-1', device_id: spare }, { place: 'menu-screens:1', screen_id: old }]))
+  await ok(owner.delete('/api/pos/devices/' + spare))
+  assert.equal((await now()).links['kitchen-screen-1'], undefined)
+  await sql`UPDATE pos_devices SET revoked_at = NULL WHERE id = ${spare}`
+  assert.equal((await now()).links['kitchen-screen-1'], spare)
+  // Off again, its place goes to another; back, it has none.
+  await ok(owner.delete('/api/pos/devices/' + spare))
+  await ok(link([{ place: 'kitchen-screen-1', device_id: kitchen }]))
+  await sql`UPDATE pos_devices SET revoked_at = NULL WHERE id = ${spare}`
+  assert.equal((await now()).links['kitchen-screen-1'], kitchen)
+  await ok(owner.delete('/api/pos/devices/' + spare))
+  await ok(owner.delete('/api/screens/screens/' + old))
+  assert.equal((await now()).links['menu-screens:1'], undefined)
+})
+
+test('a menu screen moved to another venue is at no place here, and can be linked there', async () => {
+  await ok(savePlan())
+  await ok(savePlan(plan(), V2))
+  await ok(link([{ place: 'menu-screens:2', screen_id: screen }]))
+  await ok(owner.patch('/api/screens/screens/' + screen, { venue_id: V2 }))
+  assert.equal((await now()).links['menu-screens:2'], undefined)
+  assert.equal((await now(owner, V2)).links['menu-screens:2'], undefined)
+  assert.equal((await link([{ place: 'menu-screens:2', screen_id: screen }])).status, 404)
+  await ok(link([{ place: 'menu-screens:1', screen_id: screen }], V2))
+  await ok(owner.patch('/api/screens/screens/' + screen, { venue_id: V }))
+  assert.equal(Object.values((await now()).links).includes(screen), false, 'it was given a place at the other venue since')
+  await ok(owner.delete(`/api/scene/venues/${V2}/plan`))
+})
+
+test('a new plan keeps the links it has places for and drops the others; removing the plan removes them all', async () => {
+  await ok(savePlan())
+  await ok(link([{ place: 'till-1', device_id: till }, { place: 'pass-screen', device_id: kitchen }, { place: 'menu-screens:3', screen_id: screen }, { place: 'order-status', screen_id: numbers }]))
+  const items = SAMPLE_PLAN.items.filter(i => i.id !== 'pass-screen').map(i => (i.id === 'menu-screens' ? { ...i, options: { count: 2 } } : i))
+  assert.equal((await ok(savePlan(plan({ items })))).unlinked, 2)
+  assert.deepEqual((await now()).links, { 'till-1': till, 'order-status': numbers })
+  await ok(owner.delete(`/api/scene/venues/${V}/plan`))
+  await ok(savePlan())
+  assert.deepEqual((await now()).links, {})
+})
+
+test('Store tech at View looks and changes nothing; menu screens are linked with Screens access only', async () => {
+  await ok(savePlan())
+  await ok(link([{ place: 'till-1', device_id: till }, { place: 'menu-screens:1', screen_id: screen }]))
+  const watcher = as('a-scene-support', ids.a)
+  for (const res of [await savePlan(plan(), V, watcher), await watcher.delete(`/api/scene/venues/${V}/plan`), await link([{ place: 'till-1', device_id: null }], V, watcher)]) assert.equal(res.status, 403)
+  assert.deepEqual((await now(watcher)).links, { 'till-1': till }, 'a menu screen isn\'t named to them')
+  const role = await ok(owner.post('/api/access/roles', { key: 'scene_tech', label: 'Scene tech', permissions: { pos_setup: 'manage' } }))
+  await sql`INSERT INTO users (tenant_id, email, role, auth0_user_id, custom_role_id) VALUES (${ids.a}, 'scene-tech@test.local', 'operator', 'a-scene-tech', ${role.id})`
+  const tech = as('a-scene-tech', ids.a)
+  assert.equal((await link([{ place: 'menu-screens:1', screen_id: null }], V, tech)).status, 403)
+  await ok(link([{ place: 'till-2', device_id: till }], V, tech))
+  assert.deepEqual((await now()).links, { 'till-2': till, 'menu-screens:1': screen })
 })

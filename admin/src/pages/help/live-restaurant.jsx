@@ -13,9 +13,9 @@ export function Section() {
     <section id="live-restaurant" data-help="">
       <H2>Live restaurant</H2>
       <P>
-        Your venue drawn as pixel art, with its real menu screens and kitchen screens on the walls. It is
-        a first version to try: it has no menu link yet, so open it by adding <strong>/live-restaurant</strong> to
-        the office&apos;s address. You need View on Store tech, and View on Menu screens to see the menu screens.
+        Your venue drawn as pixel art, with its real menu screens and kitchen screens on the walls. Find it in
+        the menu under <strong>Store tech</strong>. You need View on Store tech, and View on Menu screens to see
+        the menu screens.
       </P>
 
       <H3>What you see</H3>
@@ -28,9 +28,25 @@ export function Section() {
 
       <H3>Use your own floor</H3>
       <P>
-        The page starts with a made-up restaurant. <strong>Open a floor plan</strong> draws yours from a plan
-        file. The file stays in the browser you opened it in: it is not sent to Macaroonie, and nobody else sees it.
+        The page starts with a made-up restaurant. With Manage on Store tech, scroll down to <strong>Floor
+        plan</strong> and tap <strong>Open a floor plan</strong> to pick your plan&apos;s file. Only you see it at
+        first. Tap <strong>Save this floor plan</strong> and everyone who can open this page sees it, or{' '}
+        <strong>Don&apos;t use it</strong> to go back. <strong>Open another floor plan</strong> replaces it,
+        and <strong>Remove</strong> brings the made-up restaurant back.
       </P>
+
+      <H3>Say where each device is</H3>
+      <P>
+        Under <strong>Where each device is</strong>, pick the till, kiosk or screen at each place on your plan, then
+        tap <strong>Save the places</strong>. A place with none picked shows the next device of its kind, so you only
+        need to pick the ones that are wrong.
+      </P>
+      <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li>A device is in one place. Pick it somewhere else and it leaves the first.</li>
+        <li>A device you switch off, or move to another venue, leaves the picture. It has its place again if it comes back, unless you gave the place to another one.</li>
+        <li>A new floor plan keeps the devices whose places are on it too. The page says how many lose their place before you save.</li>
+        <li>You need View on Menu screens to place the menu screens.</li>
+      </ul>
       <InfoBox type="info">Nothing at your venue changes from this page. Taps on a kitchen screen here do nothing.</InfoBox>
     </section>
   )
