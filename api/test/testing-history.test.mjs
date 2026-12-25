@@ -19,7 +19,7 @@ const { as, ok, closeApp, sql } = await import('./support/app.mjs')
 const { resetAndSeed, A, B, PLATFORM } = await import('./support/seed.mjs')
 const { refreshTestList } = await import('../src/services/testingList.js')
 const { STRIP, KEEP_DAYS, resultsIn, momentKnown } = await import('../src/services/testingResults.js')
-const { testingTrends, flakyTests } = await import('../src/services/testingTrends.js')
+const { testingTrends, flakyTests, FLIP_DAYS } = await import('../src/services/testingTrends.js')
 const { weeklyReport, linkText } = await import('../src/services/testingWeekly.js')
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
@@ -249,6 +249,13 @@ test('flaky tests: no flip when the file changed, when the next run can\'t tell,
   }
   const flaky = await flakyTests({ from: new Date(now - 7 * DAY).toISOString(), to: new Date(now).toISOString() })
   assert.deepEqual(flaky.tests.filter(t => t.file === file), [])
+  // Main's weekly runs: failed one week and passed the next, the file as long. Time enough for a fix: not a flip.
+  const weekly = 'shared/test/weekly-state.test.mjs'
+  const w1 = await run({ created: at(150), number: 298, commit: sha('w1') })
+  await result(w1, weekly, { listed: 2, passed: 1, failed: 1, rows: [['mended', 1, 'failed', 'Error']] })
+  const w2 = await run({ created: at(150 - FLIP_DAYS * 24 - 1), number: 299, commit: sha('w2') })
+  await result(w2, weekly, { listed: 2, passed: 2 })
+  assert.deepEqual((await flakyTests({ from: new Date(now - 7 * DAY).toISOString(), to: new Date(now).toISOString() })).tests.filter(t => t.file === weekly), [])
   // A window that ends before flipper passed sees only flappy, both of whose attempts are in it.
   const early = await flakyTests({ from: new Date(now - 7 * DAY).toISOString(), to: at(15).toISOString() })
   assert.deepEqual(early.tests.map(t => [t.name, t.same_commit, t.flips]), [['flappy', 1, 0]], 'flipper\'s passes were after the window')

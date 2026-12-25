@@ -15,7 +15,7 @@ export function Section() {
       <H2>Testing: tools and runs (platform admins)</H2>
       <P>
         The <strong>Testing</strong> page follows every tool that tests Macaroonie on GitHub: CI on
-        every pull request, the deploy&apos;s builds, the deploys themselves, the nightly
+        every pull request and once a week on main, the deploy&apos;s builds, the deploys themselves, the nightly
         simulator, the venue hub and Remote installers on Windows, and the Android and Office app
         builds. Each of their runs is read from GitHub and kept for 13 months. Only platform admins
         see the page. It opens on the <strong>Tools</strong> tab; <strong>Runs</strong>,
@@ -24,8 +24,9 @@ export function Section() {
       </P>
       <InfoBox type="info">
         Nothing on the page starts a run. A tool&apos;s workflow page on GitHub has its own
-        <strong> Run workflow</strong> button where it has one; CI and the two phone app builds
-        start on their own, from pushes and pull requests.
+        <strong> Run workflow</strong> button where it has one. CI has one too, for a full check of
+        main at any time; the two phone app builds start on their own, from pushes and pull
+        requests.
       </InfoBox>
 
       <H3>Words on this page</H3>
@@ -33,7 +34,7 @@ export function Section() {
         head={['Word', 'What it means']}
         rows={[
           ['Tool', 'A set of automatic checks GitHub runs for Macaroonie, such as CI or the simulator.'],
-          ['CI', 'The checks every change must pass before it is merged.'],
+          ['CI', 'The checks every change must pass before it is merged. They are not run again after the merge: main has a full run of its own every Sunday morning.'],
           ['Run', 'One go of a tool on one version of the code. A run is made of jobs, and each job of steps.'],
           ['Main', 'The version of the code that goes live. Mail is sent about runs on main.'],
           ['Pull request', 'A change waiting to be merged into main. CI runs on each one.'],

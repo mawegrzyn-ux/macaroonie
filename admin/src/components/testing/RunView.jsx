@@ -425,7 +425,7 @@ function ClockResults({ result, runId }) {
 
 /**
  * Where Back goes: the place the run was opened from (a path under
- * /testing/, or the Platform page's tab, for its "Tests last night"), else
+ * /testing/, or the Platform page's tab, for its "Scheduled tests"), else
  * every run.
  */
 function backOf(state) {

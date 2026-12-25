@@ -1,8 +1,8 @@
 name: Fake clock (risky hours)
 
 # The API tests at the hours tests that read the clock break (docs/TESTING.md
-# Part 1, wave 2; outstanding 8 in docs/claude/outstanding/infra.md): each
-# night on main every API test file but the cross-tenant sweep runs at five
+# Part 1, wave 2; outstanding 8 in docs/claude/outstanding/infra.md): once a
+# week on main every API test file but the cross-tenant sweep runs at five
 # moments of the clock, in four parts each, with node and a Postgres cluster
 # of the job's own both started at that moment, node under libfaketime and
 # Postgres under moved-clock.c, so its timers run
@@ -20,11 +20,14 @@ name: Fake clock (risky hours)
 
 on:
   schedule:
-    # 02:23 UTC: off the hour (runs on the hour start late), and away from
-    # the simulator's 05:17 (sim.yml), so the two nights never queue for the
-    # same machines. The real time does not matter to the tests: their clock
-    # is the moment's.
-    - cron: '23 2 * * *'
+    # Sundays 02:23 UTC: in Monday's weekly mail (testingWeekly.js), off the
+    # hour (runs on the hour start late), and away from the simulator's 05:17
+    # (sim.yml) and CI's 06:41 (ci.yml), so they never queue for the same
+    # machines. Weekly since 25 Dec 2026 (nightly before): a run is about 260
+    # minutes of GitHub's machines, which count once the repository is
+    # private. The real time does not matter to the tests: their clock is the
+    # moment's.
+    - cron: '23 2 * * 0'
   # Run workflow on GitHub: every moment, on the branch chosen; it takes no input.
   workflow_dispatch:
   pull_request:
@@ -54,7 +57,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Fixed moments, so one night compares with the next. UTC, as the
+        # Fixed moments, so one run compares with the next. UTC, as the
         # scripts take them; the first three in winter, when UTC is London's
         # time, so a venue's day and its trading day (from 04:00) line up
         # with them, one as summer time starts, and one in summer, when
@@ -74,7 +77,7 @@ jobs:
         #                 turned while UTC's are still Sunday's
         # A moment's id, its time and its label are the result line's
         # (scripts/testing/tests-result.mjs --moment-...), and each id is a
-        # check of the registry's fake-clock-nightly suite (match "id: <id>,").
+        # check of the registry's fake-clock-weekly suite (match "id: <id>,").
         moment:
           - { id: midnight, at: '2027-01-01 00:02:00', label: 'after midnight' }
           - { id: early, at: '2027-01-14 03:30:00', label: '03:30' }

@@ -14,7 +14,7 @@ the simulator's result line; migration 374), are built (19 Dec 2026), and with i
 test (CI's reporter and result lines, the Windows check lines, `test_file_results` and
 `test_failures`, each test's last result on main and a run's failing tests; how it was built differs
 from appendix C4 and C7 where the notes under them say so). Wave 2, reduced, is built (20 Dec
-2026, migration 375): `fake-clock.yml` every night with its result per moment, the Trends tab and
+2026, migration 375): `fake-clock.yml` (every night, weekly since 25 Dec 2026) with its result per moment, the Trends tab and
 `GET trends` from one reader (`testingTrends.js`), the Monday mail claimed once, and a Tests last
 night card on Platform's Services tab. C4, per test over time, is built (20 Dec 2026, added to
 migration 375): each test's last 30 results on main as a strip on its file's page and in its own
@@ -272,7 +272,8 @@ is ever wanted:
   off. Sent once, from one process.
 - **A report that arrives (wave 2):** a weekly email on Monday morning (D6) with the week's scheduled
   runs, what is failing, the slowest CI part and the flaky tests; and a "Tests last night" line on
-  Platform's Services tab.
+  Platform's Services tab ("Scheduled tests" since 25 Dec 2026, when CI's run after each merge and the
+  nightly fake clock both became weekly runs on main).
 - **Kept:** runs 13 months; result files 30 days, capped per run and per day and refused when the disk
   is low; no copy of live, ever.
 
@@ -339,7 +340,7 @@ changes are proved only after they merge, so those waves count a run on `main`.
 |---|---|---|
 | **0. Safety first, trimmed** (built 19 Dec 2026, PR A) | Clear bookings removes only the bookings its seed marked, never one with a Stripe payment. The developer scripts and the browser harness refuse a deployed checkout, and the harness and the Play Store pictures' API listen on `127.0.0.1` (outstanding 384); `assertTestDatabase()` wants a `macaroonie_test` name and a role that is not a superuser. The area and this document. Dropped to outstanding: the write key's prerequisites (442) and `migrate.js`'s `lock_timeout` (443) | **1 to 1.5 h** |
 | **1. Monitor and report** | `test_runs`, the read-only key, the GitHub client, the registry. Every run of the listed workflows and of `deploy.yml` recorded, polled and read; fork runs guarded; mail on a change. Result lines in `ci.yml` and `sim.yml`; the deploy's builds job. Tools, Runs and run pages, each tool linking to GitHub's own Run workflow button. Help, Docs | **2.5 to 3 h**, with 20 to 30 min proving the result lines on real runs. Owner: the key, 5 min |
-| **2. Reduced** (built 20 Dec 2026, migration 375) | `fake-clock.yml` on its own cron; Trends; the weekly email; the Services line (a Tests last night card) | **1 to 1.5 h** |
+| **2. Reduced** (built 20 Dec 2026, migration 375) | `fake-clock.yml` on its own cron; Trends; the weekly email; the Services line (a Tests last night card, Scheduled tests since 25 Dec 2026) | **1 to 1.5 h** |
 | ~~3. Rehearsal on a copy of live~~ | Not being built (D2) | |
 
 Each wave stands alone: after 1 every run and deploy is in one place and failures are mailed; after

@@ -10,7 +10,7 @@
 //   payments   the platform's own Stripe keys
 //   wallet     the accounts loyalty cards in phone wallets are signed with
 //   android    the Macaroonie Player download
-//   services   how the platform is running, last night's tests, the weather key
+//   services   how the platform is running, the scheduled tests, the weather key
 // The words are components/platform/platformWords.js.
 
 import { useEffect, useState, lazy, Suspense } from 'react'
@@ -32,11 +32,11 @@ import { dayWords, feeOf, groupLine, PLANS, planWord, platformSentence } from '@
 import {
   Ask, Btn, Check, Chip, Drawer, EmptyPage, ErrorNote, Field, Modal, Note, PageHeader, Pick, SaveRow, Section, Tabs, inputCls,
 } from '@/components/kit'
-// The testing area's card (public in areas.json): each nightly tool's run of
-// last night. Loaded with the tab, kept out of the main bundle (rule 24).
-const TestsLastNightCard = lazy(() => import('@/components/testing/TestsLastNightCard'))
+// The testing area's card (public in areas.json): each scheduled tool's latest
+// run. Loaded with the tab, kept out of the main bundle (rule 24).
+const ScheduledTestsCard = lazy(() => import('@/components/testing/ScheduledTestsCard'))
 
-// A link to a tab (a run opened from "Tests last night" comes back to ?tab=services) needs it here.
+// A link to a tab (a run opened from "Scheduled tests" comes back to ?tab=services) needs it here.
 const TABS = [
   { key: 'tenants', label: 'Groups' }, { key: 'interest', label: 'Registered interest' }, { key: 'ai', label: 'AI usage' }, { key: 'payments', label: 'Payments' },
   { key: 'wallet', label: 'Loyalty wallets' }, { key: 'android', label: 'Macaroonie Player' }, { key: 'services', label: 'Services' },
@@ -86,7 +86,7 @@ export default function Platform() {
           {tab === 'wallet' && <WalletCard />}
           {tab === 'payments' && <StripeKeysCard />}
           {tab === 'android' && <AndroidAppCard />}
-          {tab === 'services' && <><PlatformStatusCard /><Suspense fallback={null}><TestsLastNightCard /></Suspense><WeatherKeyCard /></>}
+          {tab === 'services' && <><PlatformStatusCard /><Suspense fallback={null}><ScheduledTestsCard /></Suspense><WeatherKeyCard /></>}
           {tab === 'tenants' && (
             <>
               {added && <Note tone="done" testid="group-added">{added} is added. To let its owner in, switch to the group and invite them on Logins.</Note>}

@@ -83,7 +83,7 @@ export function Section() {
       <DataTable
         head={['id', 'Workflow (from the registry suite)', 'Stuck after', 'Mail']}
         rows={[
-          ['ci', 'ci.yml (suite database)', '40 min', 'on a change'],
+          ['ci', 'ci.yml (suite database): every pull request, Sundays 06:41 UTC on main, and by hand', '40 min', 'on a change'],
           ['builds', 'the job builds of ci.yml (suite deploy-builds): rows made from CI\u2019s runs', '40 min', 'on a change'],
           ['deploy', 'deploy.yml (suite deploy), read only', '30 min', 'every failure, and the pass after'],
           ['sim', 'sim.yml (suite sim-nightly), result line kind sim', '30 min', 'on a change'],

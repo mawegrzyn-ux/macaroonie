@@ -23,7 +23,7 @@ import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { WatchNotice } from './runParts'
 import { duration, runsLink, runLink } from './runWords'
-import { fmt, plural, testLink } from './words'
+import { EVERY, fmt, plural, testLink } from './words'
 import { C, Slots } from './charts'
 
 const WINDOWS = [7, 30, 90]
@@ -157,7 +157,7 @@ function ToolsCard({ data }) {
     <Card title="Pass rate and time, by tool" aside={<Legend />} testid="trends-tools">
       <p className="text-xs text-muted-foreground mb-3">
         Pass rate counts the runs that passed or failed (failed, timed out or could not start); cancelled and skipped runs are left out.
-        On main: pushes to main and nightly runs, never pull requests. Median: half the runs took less. 90th percentile: nine in ten took less.
+        On main: the runs on main itself (a deploy, a schedule, or started by hand), never pull requests. Median: half the runs took less. 90th percentile: nine in ten took less.
       </p>
       <table className="w-full text-sm" data-testid="trends-tools-table">
         <thead>
@@ -175,7 +175,7 @@ function ToolsCard({ data }) {
             <tr key={t.id} className="border-b last:border-0" data-testid={'trend-tool-' + t.id}>
               <th scope="row" className="py-2 pr-3 text-left font-normal align-middle">
                 <Link to={runsLink({ tool: t.id })} className="font-medium text-primary hover:underline underline-offset-2 inline-flex items-center min-h-[48px] min-w-[48px] touch-manipulation">{t.name}</Link>
-                {t.scheduled && <span className="block text-xs text-muted-foreground -mt-2">Every night</span>}
+                {t.every && <span className="block text-xs text-muted-foreground -mt-2">{EVERY[t.every]}{t.id === 'ci' ? ' on main' : ''}</span>}
               </th>
               <td className={cn(TD, 'text-right')} data-testid={'trend-runs-' + t.id}>{fmt(t.runs)}</td>
               <td className={TD} data-testid={'trend-rate-' + t.id}>
@@ -353,7 +353,7 @@ function FlakyCard({ flaky, days }) {
     <Card title="Flaky tests" testid="trends-flaky"
       aside={<span className="text-xs" data-testid="trends-flaky-total">{flaky.total ? plural(flaky.total, 'test') : 'None'}</span>}>
       <p className="text-xs text-muted-foreground mb-3">
-        A test is flaky when it failed and passed with nothing changed: on the same commit (a re-run, or another run of it), or on main when it failed and the next run on main passed with its file holding the same tests.
+        A test is flaky when it failed and passed with nothing changed: on the same commit (a re-run, or another run of it), or on main when it failed and the next run on main, within two days, passed with its file holding the same tests.
         A fix to the test&apos;s body or to the code it tests, with no test added or taken out, looks the same: each row names both runs so you can tell.
         {clamped ? ' Results per test are kept ' + flaky.kept_days + ' days, so only the last ' + flaky.kept_days + ' are counted.' : ''}
       </p>
@@ -400,14 +400,14 @@ function FlakyCard({ flaky, days }) {
 
 /**
  * The tests that failed at one of the fake clock's risky moments on main in
- * these days, the most nights first, with the moments named (clockTests()).
+ * these days, the most runs first, with the moments named (clockTests()).
  */
 function ClockCard({ clock }) {
   return (
     <Card title="Tests that fail at a risky hour" testid="trends-clock"
       aside={<span className="text-xs" data-testid="trends-clock-nights">{clock.nights ? plural(clock.nights, 'fake-clock run') + ' on main' : 'No fake-clock run'}</span>}>
       <p className="text-xs text-muted-foreground mb-3">
-        Every night, and whenever it is started by hand with Run workflow, the fake clock runs the API tests with the clock set to risky moments (just after midnight, before the trading day starts, a Monday, the clocks going forward, a summer night when London is an hour ahead of UTC). Only its runs on main are counted.
+        Every week, and whenever it is started by hand with Run workflow, the fake clock runs the API tests with the clock set to risky moments (just after midnight, before the trading day starts, a Monday, the clocks going forward, a summer night when London is an hour ahead of UTC). Only its runs on main are counted.
         A moment names its first 20 failing tests; the run&apos;s page says how many more failed.
       </p>
       {!clock.nights ? <p className="text-sm text-muted-foreground">No fake-clock run on main in these days.</p>

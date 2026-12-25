@@ -5,7 +5,7 @@
 // its words, and the test's own view, opened by ?test= (or ?line= for a
 // Windows check), with the strip to pick a run from, its last pass and last
 // failure with the failure's first 2 KB, and its result at each moment of
-// the latest fake-clock run on main (the nightly one, or one started by
+// the latest fake-clock run on main (the weekly one, or one started by
 // hand with Run workflow).
 //
 // Every status is worked out by the API (lastTestResults() and
@@ -94,8 +94,8 @@ export function RowHistory({ test, runs, to, open }) {
 }
 
 /** Which fake-clock run the moments come from, in words. */
-const clockRunWords = run => run.trigger === 'workflow_dispatch' ? 'started by hand' : 'the nightly one'
-const NO_CLOCK_RUN = 'No fake-clock run on main has been read yet: the latest one (the nightly one, or one started by hand with Run workflow) shows here.'
+const clockRunWords = run => run.trigger === 'workflow_dispatch' ? 'started by hand' : 'the weekly one'
+const NO_CLOCK_RUN = 'No fake-clock run on main has been read yet: the latest one (the weekly one, or one started by hand with Run workflow) shows here.'
 
 /** What a test's result at a moment means, beyond its word. */
 const MOMENT_MEANS = {
@@ -115,7 +115,7 @@ function MomentBadge({ status }) {
 }
 
 /**
- * The test at each moment of the latest fake-clock run on main (the nightly
+ * The test at each moment of the latest fake-clock run on main (the weekly
  * one, or one started by hand with Run workflow), each a word with what it
  * means and the error of a failure or of the file.
  */

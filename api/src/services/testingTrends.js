@@ -12,7 +12,7 @@
 //     tools    each tool (testing/tools.js), in its order: runs, passed,
 //              failed (failed, timed out or could not start), other (cancelled,
 //              skipped), pass_rate (passed of passed and failed, null with
-//              neither), the same on main (pushes and schedules, never pull
+//              neither), the same on main (schedules, pushes and by hand, never pull
 //              requests), the duration's median and p90 in seconds (runs that
 //              passed or failed, from their start to their finish), its runs
 //              by how they started [{ trigger, runs, passed, failed }] (most
@@ -125,7 +125,7 @@ export async function testingTrends(opts = {}) {
   const toolRows = tools().map(t => {
     const r = T.get(t.id) || { runs: 0, passed: 0, failed: 0, main_runs: 0, main_passed: 0, main_failed: 0, timed: 0 }
     return {
-      id: t.id, name: t.name, scheduled: !!t.scheduled,
+      id: t.id, name: t.name, every: t.every,
       runs: r.runs, passed: r.passed, failed: r.failed, other: r.runs - r.passed - r.failed,
       pass_rate: rate(r.passed, r.failed),
       main: { runs: r.main_runs, passed: r.main_passed, failed: r.main_failed, pass_rate: rate(r.main_passed, r.main_failed) },
@@ -167,6 +167,8 @@ export async function testingTrends(opts = {}) {
 
 /** How many flaky tests a window lists at most (the total is given too). */
 export const FLAKY_LIMIT = 100
+/** The most days between a failure on main and the passing run after it that count as a flip. */
+export const FLIP_DAYS = 2
 
 /**
  * The flaky tests over a window: one rule, for the Trends tab and the
@@ -178,7 +180,9 @@ export const FLAKY_LIMIT = 100
  *                the same commit (a re-run's attempts, or another run of
  *                the same sha, on any branch but a fork's)
  *   flip on main it failed in a run on main and passed in the next run on
- *                main that reported its file, at another commit, with the
+ *                main that reported its file, made within FLIP_DAYS (main is
+ *                run weekly, and a week is long enough for a real fix), at
+ *                another commit, with the
  *                file holding as many tests in both (the lister's count at
  *                each commit: test_file_results.listed)
  *
@@ -246,7 +250,7 @@ export async function flakyTests(window, now = new Date()) {
         // A flip on main: the next run on main that reported the file.
         if (e.on_main && e.current) {
           const next = main[main.indexOf(e) + 1]
-          if (next && next.sha !== e.sha && e.fr.listed != null && next.fr.listed === e.fr.listed && passedIn(next)) note('flip', next)
+          if (next && new Date(next.at) - new Date(e.at) <= FLIP_DAYS * 86_400_000 && next.sha !== e.sha && e.fr.listed != null && next.fr.listed === e.fr.listed && passedIn(next)) note('flip', next)
         }
       }
     }
@@ -270,7 +274,7 @@ export async function flakyTests(window, now = new Date()) {
 
 /**
  * The tests that failed at one of the fake clock's moments in its runs on
- * main in the window (nightly or by hand), from each run's result (kind
+ * main in the window (weekly or by hand), from each run's result (kind
  * clock: up to 20 failing tests per moment, each with its file and suite):
  * { nights, tests: [{ file, suite, name, line, nights, moments: [{ id,
  * label, at, nights }], last: { run_id, run_number, at } }] }, the tests

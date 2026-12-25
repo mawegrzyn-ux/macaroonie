@@ -1,9 +1,18 @@
 name: CI
 
+# Every change is checked once, on its pull request (GitHub runs it on the
+# change merged with main as main is then). Not again after the merge: main
+# has a full run a week instead, for what two changes merged close together
+# do to each other and for the Testing page's results on main, and one can be
+# started by hand (Run workflow) at any time, such as after a commit pushed
+# straight to main.
 on:
   pull_request:
-  push:
-    branches: [main]
+  schedule:
+    # Sundays 06:41 UTC: in Monday's weekly mail (testingWeekly.js), off the
+    # hour, after the fake clock (02:23) and the simulator (05:17).
+    - cron: '41 6 * * 0'
+  workflow_dispatch:
 
 jobs:
   database:
@@ -236,10 +245,12 @@ jobs:
   # adds (rule 25); a model id in a commit message or the pull request's title
   # or text. The hook refuses these in a Claude Code session; this catches a
   # commit made anywhere else (GitHub Desktop, GitHub's web editor). On a pull
-  # request it reads the change from where it left the base, on a push to main
-  # the commits pushed. A title or text edited later is read on the next push.
+  # request it reads the change from where it left the base; the weekly run on
+  # main has no change to read. A title or text edited later is read on the
+  # next push.
   rules:
     name: Rules (migrations, characters, model ids)
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -252,7 +263,7 @@ jobs:
           node-version: 22
       - name: The repo's rules on this change
         env:
-          BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
+          BASE: origin/${{ github.base_ref }}
         run: node scripts/check-rules.mjs "$BASE" HEAD
 
   # Each test step runs Node's tests with its usual TAP output and, beside

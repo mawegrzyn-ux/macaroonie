@@ -2,7 +2,7 @@
 // The Docs page's "Trends, the weekly mail and the fake clock" section (the
 // testing area, docs/TESTING.md Part 1, wave 2): services/testingTrends.js and
 // its route, the Trends tab, the weekly mail and its claim (migration 375),
-// the Platform page's Tests last night card and its route, and the fake
+// the Platform page's Scheduled tests card and its route, and the fake
 // clock's workflow and result line; C4's flaky tests and tests that fail
 // at a risky hour. Docs.jsx gathers every file in this folder (except
 // parts.jsx) and shows them by order, then id.
@@ -14,7 +14,7 @@ export const order = 474
 
 const SHAPE = `GET /api/platform/testing/trends?days=30
 { window: { days: 30, from, to },
-  tools: [{ id, name, scheduled, runs, passed, failed, other, pass_rate,
+  tools: [{ id, name, every, runs, passed, failed, other, pass_rate,
             main: { runs, passed, failed, pass_rate },
             duration: { median_s, p90_s, runs },
             triggers: [{ trigger, runs, passed, failed }],
@@ -45,8 +45,8 @@ export function Section() {
       <P>
         Wave 2 of the test platform reads the runs that wave 1 records (<Mono>test_runs</Mono>)
         over a window: the Testing page&apos;s Trends tab, the Monday mail to platform admins and
-        the Platform page&apos;s Tests last night card. It also adds the fake clock as a nightly
-        tool. Nothing here calls GitHub: every figure is from the table.
+        the Platform page&apos;s Scheduled tests card. It also adds the fake clock, weekly since 25
+        Dec 2026 (nightly before). Nothing here calls GitHub: every figure is from the table.
       </P>
 
       <H3>The reader: services/testingTrends.js</H3>
@@ -66,12 +66,12 @@ export function Section() {
           ['Pass rate', 'passed / (passed + failed), one decimal; failed is failed, timed_out and could_not_start. Cancelled and skipped runs count as runs (other) and stay out of the rate. Null with neither'],
           ['On main', 'The same over runs with ref main and a trigger that is not pull_request or pull_request_target (pushes, schedules, by hand)'],
           ['Duration', 'From started_at to finished_at of runs that passed or failed: Postgres\u2019s percentile_cont at 0.5 and 0.9, so a figure can fall between two runs'],
-          ['Triggers', 'Runs per trigger, most first: what the weekly mail\u2019s Nightly runs reads'],
+          ['Triggers', 'Runs per trigger, most first: what the weekly mail\u2019s Tools with a schedule reads'],
           ['Days', 'Passed and failed per UK day (created_at in Europe/London), for the strip'],
           ['CI\u2019s parts', 'Each job of a CI run (test_runs.jobs) that completed with success or failure, from its own started_at and completed_at (read only when both are ISO seconds): median and p90 per job name; slowest is the longest median'],
           ['Simulator', 'The p95_ms of each scenario in each run\u2019s result line (kind sim): latest, median (percentile(), interpolated as percentile_cont is) and highest, and the series with each run\u2019s time and whether that scenario passed'],
           ['Flaky', 'flakyTests(): the one rule, below. The window starts no earlier than KEEP_DAYS (30) ago, as the results per test are kept that long; kept_days says so'],
-          ['Clock', 'clockTests(): every failing test named in the moments of the fake clock\u2019s finished runs on main (clockRunsOnMain() in testingResults.js, the WHERE latestClockRun() shares: schedule or workflow_dispatch, kind clock) in the window, with the moments and the nights it failed at, the most nights first. A file that failed on loading at a moment is not listed here (outstanding 487); its file page names it'],
+          ['Clock', 'clockTests(): every failing test named in the moments of the fake clock\u2019s finished runs on main (clockRunsOnMain() in testingResults.js, the WHERE latestClockRun() shares: schedule or workflow_dispatch, kind clock) in the window, with the moments and the runs it failed at (nights in the answer), the most first. A file that failed on loading at a moment is not listed here (outstanding 487); its file page names it'],
         ]}
       />
 
@@ -89,7 +89,7 @@ export function Section() {
         head={['Rule', 'Counts when', 'Its limit']}
         rows={[
           ['same_commit', 'The test failed in one run or attempt and passed in another of the same sha (any branch, attempts of a re-run included: each attempt keeps its rows since migration 375)', 'A pull request run tests the merge of its head with the base at that moment, so two runs of one head sha can differ when main moved'],
-          ['flip', 'The test failed in a run on main (its current attempt) and passed in the next run on main that reported its file, at another sha, with an equal non-null listed (the lister\u2019s test count at each commit)', 'No diff is read: a fix to the test\u2019s body or to the code it tests, adding or removing no test in the file, counts as a flip. Each row names both runs and the latest pair so a person can tell'],
+          ['flip', 'The test failed in a run on main (its current attempt) and passed in the next run on main that reported its file, made within FLIP_DAYS (2: main has a full run once a week, time enough for a real fix), at another sha, with an equal non-null listed (the lister\u2019s test count at each commit)', 'No diff is read: a fix to the test\u2019s body or to the code it tests, adding or removing no test in the file, counts as a flip. Each row names both runs and the latest pair so a person can tell'],
         ]}
       />
       <P>
@@ -110,7 +110,7 @@ export function Section() {
         head={['Route', 'Returns']}
         rows={[
           ['GET trends?days=', 'testingTrends() for 7, 30 or 90 days (default 30; anything else is a 400), with watch'],
-          ['GET last-night', 'lastNight() (services/testingRuns.js): key_saved, since, and each tool marked scheduled in tools.js with its latest run that the schedule started in the last 30 hours (LAST_NIGHT_HOURS: GitHub may start a nightly run late), shaped as the Runs tab\u2019s rows, or null'],
+          ['GET scheduled-tests', 'scheduledTests() (services/testingRuns.js): key_saved, and each tool with a schedule (every in tools.js: night or week, read from its workflow\u2019s cron by everyIn(); a tool that is a job of another\u2019s workflow has none) with its latest run that the schedule started in its last night or week (SCHEDULED_HOURS: 30 hours, or 7 days and 6 hours, since GitHub may start one late), shaped as the Runs tab\u2019s rows, or null'],
         ]}
       />
       <Code>{SHAPE}</Code>
@@ -128,7 +128,7 @@ export function Section() {
         hide it, and the focus that follows a tap shows the tapped slot, kept in a ref) and on
         keyboard focus (arrow keys move along a strip or a line); CI&apos;s bars have no tooltip,
         their figures being beside them. The day strip&apos;s slots are every London date from the
-        window&apos;s start to its last moment (<Mono>windowDays()</Mono>, stepped at noon UTC). <Mono>TestsLastNightCard.jsx</Mono> is listed public in
+        window&apos;s start to its last moment (<Mono>windowDays()</Mono>, stepped at noon UTC). <Mono>ScheduledTestsCard.jsx</Mono> is listed public in
         <Mono> areas.json</Mono> so core&apos;s <Mono>pages/Platform.jsx</Mono> can show it on its
         Services tab (<Mono>/platform?tab=services</Mono>); it is loaded with
         <Mono> React.lazy</Mono> to keep it out of the main bundle. A run opened from it comes
@@ -172,7 +172,7 @@ export function Section() {
       <H3>The fake clock: fake-clock.yml</H3>
       <P>
         The tool <Mono>fake-clock</Mono> (<Mono>testing/tools.js</Mono>, 60 minutes, mail on a
-        change, scheduled) is <Mono>.github/workflows/fake-clock.yml</Mono>: every night at 02:23
+        change, every week) is <Mono>.github/workflows/fake-clock.yml</Mono>: on Sunday at 02:23
         UTC on main, and by hand with Run workflow (no input), the API tests at five moments
         (just after midnight UTC on 1 January, 03:30 before the trading day, Monday 00:05, just
         after the UK clocks go forward, and <Mono>bst-evening</Mono>: 23:30 UTC on Sunday 27 June
@@ -210,7 +210,7 @@ export function Section() {
         (rates, medians and p90s, CI&apos;s parts, the simulator&apos;s scenarios, the window&apos;s
         edge), <Mono>weekDue()</Mono> in winter and in summer time, the weekly mail (no key, no
         runs, not due, two claims at once sending once, the next ticks skipped, its words and
-        links, the next week), <Mono>lastNight()</Mono>, the routes&apos; windows and refusals
+        links, the next week), <Mono>scheduledTests()</Mono>, the routes&apos; windows and refusals
         (a tenant owner 403, signed out 401). The fake clock&apos;s line in
         <Mono> testing-runs.test.mjs</Mono>, <Mono>testing-runs-tools.test.mjs</Mono> and
         <Mono> scripts/testing/test/tests-result.test.mjs</Mono>. The flaky rule (both rules, a

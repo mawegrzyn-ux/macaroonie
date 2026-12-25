@@ -8,12 +8,13 @@ Each section is replaced, not added to; git keeps the earlier ones. Check a clai
 code before acting on it, as with a compacted summary. Names and where things live only, never a
 credential or secret value.
 
-Last written: 24 Dec 2026 at about 22:45Z. Merged since the file before this one (#730), each on the owner's
+Last written: 24 Dec 2026 at about 23:30Z. Merged since the file before this one (#730), each on the owner's
 "merge when green" with every check green on the merged head:
 - Stock: a transfer received twice (#731) and a stock save sent again (#732, migration 410) after a lost answer
   count once. A form that makes a record uses that save key (`useSaveKey()`, `savedBefore()`).
 - Inventory wave 9: #733 (migration 410, catalogue: `merge-items`, `substitutes`) and #734 (migration 411:
   `invoice-matching`, `invoice-files`, `no-order-more`, `credit-notes-more`, `receipt-split`).
+- Tests: the nightly fake clock run ends again (#736, no migration). Its first full run is 25 Dec at 02:23 UTC: read it.
 
 Main's highest migration is 411 (there are two each of 406, 407, 408 and 410; the runner tracks names). The next
 session starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be started

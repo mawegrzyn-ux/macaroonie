@@ -58,7 +58,10 @@ Path-filtered workflows add checks when the PR touches their paths:
 Count them in. A merge that touches only `office-app/` or `android-app/` deploys nothing
 (`deploy.yml` ignores those paths).
 
-A run takes about 12 to 16 minutes.
+A run takes about 12 to 16 minutes, and 60 to 80 minutes of GitHub's machines: push when a round
+is ready, not commit by commit. CI does not run again after the merge (weekly on `main` since 25
+Dec 2026), so this run is the change's only one. When `main` has moved in the same area since it
+ran, merge `main` in and let CI run again before merging.
 
 - **In a cloud session:** subscribe to the pull request's activity. CI results arrive as
   events, so end the turn and let them wake you. Never sleep-poll. For a one-off look, use the
