@@ -655,7 +655,7 @@ next edit). Cost is estimated from each message's tokens at list prices; cached 
 
 ### The live restaurant, the small prototype (25 Dec 2026)
 
-- Estimated 60 to 90 minutes before starting. **Built in 32 minutes** (00:08 to 00:40Z): drawing rules, the office page, three read-only routes, the kitchen's watch mode, tests, notes and a film of real orders for the owner. claude-opus-5-6 / xhigh, one session, no agents, no review round. No pull request yet, so no merge time.
+- Estimated 60 to 90 minutes before starting. **Built in 32 minutes** (00:08 to 00:40Z): drawing rules, the office page, three read-only routes, the kitchen's watch mode, tests, notes and a film of real orders for the owner. claude-opus-5-6 / xhigh, one session, no agents, no review round. Merged the next morning in 31 minutes (PR #740 opened 08:41:15, CI green 09:11:47, merged 09:12:13), one CI round; deploy 2 min 21 s, read to its end.
 - Tests and browser runs took about 9 of the minutes, the model's own time about 22. Two compactions fell inside it.
 - **For the scale:** the drawing was the unknown and went quickest, because it is plain functions that can be drawn to a picture and looked at every few seconds. The full build's first step (plans stored, devices linked, a menu page) is ordinary office work with a migration: use the usual scale for it, not this one.
 
