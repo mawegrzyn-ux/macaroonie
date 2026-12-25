@@ -8,7 +8,6 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - Table and online orders have no guest. The staff and cooks stand for nobody in particular.
 - Orders are asked for every 3 seconds and boards every 30, with no socket. At most 12 menu screens are drawn. An office with several of these pages open behind one address counts towards the 200 requests a minute.
 - The kitchen link lasts 12 hours; a page left open longer needs a reload.
-- Seen from one corner only, so a screen facing the other way shows its back.
 
 **779. What step 1 left** *(25 Dec 2026)*
 - No importer for the 3D app's plans: the owner's plan file is already in this format. Build it when a plan in the other one turns up.
@@ -17,3 +16,11 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - Equipment has no links yet (a fridge to its temperature log, a fryer to its kitchen station): step 2.
 - Saving a plan is last one wins: two people saving at once keep the later one. The one before can't be brought back.
 - A browser that opened a plan in the first version still holds it in `localStorage` (`maca_scene_plan_<venue id>`); nothing reads it.
+
+**780. The 3D picture's limits** *(25 Dec 2026)*
+- Not tried on a real tablet or phone: speed, pinch and drag there are for the owner to look at. The levels it steps down by are in `LEVELS` (`three/world.js`).
+- The people are plain figures made in code. Ready-made models with their own movements would look better, and need a licence and files to load.
+- Cooks on the same round can stand in one another.
+- A till or kiosk that is on shows plain buttons, not its own screen (step 2).
+- Lamps, food and boxes on shelves are dressing: they stand for nothing at the venue.
+- The room is built with a sun and at most 3 lamps, whatever the plan has.

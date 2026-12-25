@@ -1,12 +1,10 @@
 // The people in the restaurant scene (docs/RESTAURANT_SCENE.md). Nobody here
 // is invented by a timer: a guest is there because an order is, and leaves
 // when the kitchen says it is done; the cooks work while there is something
-// to cook. makeCast() is told the kitchen's orders and moves everyone;
-// drawPeople() draws them with the scene's own depth, so they pass behind the
-// counter and in front of it.
+// to cook. makeCast() is told the kitchen's orders and moves everyone; the
+// page draws them (admin/src/components/scene/three/person.js).
 
-import { FACE, darker } from './iso.js'
-import { frameOf } from './build.js'
+import { frameOf } from './frame.js'
 
 const SPEED = 1.5 // metres a second
 const SKINS = [0xf0c49a, 0xd9a273, 0xa8714a, 0x7a4c30, 0xf6d5b3]
@@ -134,54 +132,4 @@ export function makeCast(plan, walk, { accent = 0x1f7a4c } = {}) {
     get busy() { return people.some(p => p.path.length || p.pause > 0 || p.todo.length) || active > 0 },
     get clock() { return clock },
   }
-}
-
-/** One person, in boxes, on a canvas that already has the scene's depth. */
-export function drawPerson(canvas, p, id, clock = 0) {
-  const l = Math.hypot(...p.look) || 1
-  const f = [p.look[0] / l, p.look[1] / l]
-  const r = [f[1], -f[0]]
-  const at = (a, d) => [p.pos[0] + r[0] * a + f[0] * d, p.pos[1] + r[1] * a + f[1] * d]
-  const box = ([a1, a2], z, [d1, d2], top, side = top) => canvas.prism([at(a1, d2), at(a2, d2), at(a2, d1), at(a1, d1)], z, { top, side }, id)
-  const walking = p.path.length > 0
-  const s = walking ? Math.sin(p.step * 11) : 0
-  const bob = walking ? Math.abs(s) * 0.03 : Math.sin(clock * 2.1 + id) > 0.6 ? 0.012 : 0
-  const working = p.role === 'cook' && !walking && p.pause > 0
-  const w = working ? Math.sin(clock * 9 + id) * 0.05 : 0
-
-  box([-0.17, -0.03], [0, 0.72], [-0.09 + s * 0.15, 0.09 + s * 0.15], p.legs)
-  box([0.03, 0.17], [0, 0.72], [-0.09 - s * 0.15, 0.09 - s * 0.15], p.legs)
-  box([-0.21, 0.21], [0.7 + bob, 1.3 + bob], [-0.12, 0.12], p.top)
-  if (p.apron) box([-0.18, 0.18], [0.5 + bob, 1.16 + bob], [0.12, 0.14], p.apron)
-  const reach = working ? 0.3 : 0
-  for (const [side, way] of [[-1, -1], [1, 1]]) {
-    const a = side < 0 ? [-0.31, -0.21] : [0.21, 0.31]
-    if (reach) box(a, [0.98 + w * way, 1.1 + w * way], [-0.05, reach], p.skin)
-    else box(a, [0.72 + bob, 1.28 + bob], [-0.06 + s * 0.12 * way, 0.06 + s * 0.12 * way], p.top, (_, h) => (h > 0.4 ? p.skin : p.top))
-  }
-  if (p.bag) box([0.2, 0.46], [0.42 + bob, 0.74 + bob], [-0.08, 0.12], 0xe9dcc0, 0xd9b98a)
-  const h = [1.32 + bob, 1.64 + bob]
-  box([-0.16, 0.16], h, [-0.15, 0.15], p.skin)
-  const hair = p.cap || p.hair
-  box([-0.17, 0.17], [1.58 + bob, 1.7 + bob], [-0.17, 0.16], hair)
-  box([-0.17, 0.17], [(p.long ? 1.22 : 1.4) + bob, 1.6 + bob], [-0.18, -0.06], p.hair)
-  if (p.cap) box([-0.12, 0.12], [1.56 + bob, 1.61 + bob], [0.16, 0.28], darker(p.cap, 0.2))
-  // Eyes, when they look our way.
-  if (f[1] - f[0] > 0.2) {
-    for (const a of [-0.1, 0.05]) {
-      const o = at(a, 0.155)
-      canvas.quad([o[0], o[1], 1.52 + bob], [r[0] * 0.06, r[1] * 0.06, 0], [0, 0, -0.07], 0x23242f, id, FACE.flat, 0.01)
-    }
-  }
-}
-
-/** Everyone, over the scene: `crowd` is a canvas of the same view, wiped each time. */
-export function drawPeople(crowd, scene, people, clock) {
-  crowd.color.fill(-1)
-  crowd.owner.fill(0)
-  crowd.face.fill(0)
-  crowd.depth.set(scene.canvas.depth)
-  people.forEach((p, i) => drawPerson(crowd, p, i + 1, clock))
-  crowd.edges()
-  return crowd
 }

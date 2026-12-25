@@ -1,68 +1,70 @@
-// The restaurant scene's drawing rules (docs/RESTAURANT_SCENE.md): where a
-// point of the floor lands in the picture, what hides what, the screens the
-// page lays real ones on, walking, and the guests real orders bring.
+// The restaurant scene's rules (docs/RESTAURANT_SCENE.md): where the screens
+// are, laying real pages on them, how far back the camera stands, plans, places,
+// walking, and the guests real orders bring.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { makeView, makeCanvas, screenMatrix, FACE } from '../scene/iso.js'
-import { buildScene, coverOf, itemAt } from '../scene/build.js'
+import { fitView, frameOf, screenMatrix, slotsOf } from '../scene/frame.js'
 import { makeWalk } from '../scene/walk.js'
 import { makeCast } from '../scene/people.js'
 import { checkPlan } from '../scene/plan.js'
 import { lostPlaces, placeDevices, placesOf } from '../scene/places.js'
 import { SAMPLE_PLAN } from '../scene/plans/sample.js'
 
-const scene = buildScene(SAMPLE_PLAN, { a: 16 })
-const near = (a, b, by = 0.01) => assert.ok(Math.abs(a - b) <= by, a + ' is not near ' + b)
+const near = (a, b, by = 1e-6) => assert.ok(Math.abs(a - b) <= by, a + ' is not near ' + b)
 
-test('the view: two across for one down, and up is up', () => {
-  const view = makeView({ box: [0, 0, 4, 4], high: 3, a: 16, pad: 4 })
-  const [x0, y0] = view.at(1, 1, 0)
-  const [x1, y1] = view.at(2, 1, 0)
-  near(Math.abs(x1 - x0), 2 * Math.abs(y1 - y0))
-  assert.equal(view.at(1, 1, 1)[0], x0)
-  assert.ok(view.at(1, 1, 1)[1] < y0)
-})
+// A camera at the south west corner, looking down at the floor, as three.js would give it:
+// points are [x, z, y] there (z up is its y).
+function camera({ from = [-6, 14, 9], to = [4, 4, 1], tan = 0.27, wide = 1.4 } = {}) {
+  const sub = (a, b) => a.map((v, i) => v - b[i])
+  const unit = a => { const l = Math.hypot(...a); return a.map(v => v / l) }
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+  const dot = (a, b) => a.reduce((s, v, i) => s + v * b[i], 0)
+  const swap = ([x, y, z]) => [x, z, y]
+  const [eye, at] = [swap(from), swap(to)]
+  const forward = unit(sub(at, eye))
+  const right = unit(cross(forward, [0, 1, 0]))
+  const up = cross(right, forward)
+  const rows = [[...right, -dot(right, eye)].map(v => v / (tan * wide)), [...up, -dot(up, eye)].map(v => v / tan), [0, 0, 0, 1], [...forward, -dot(forward, eye)]]
+  const m = Array.from({ length: 16 }, (_, i) => rows[i % 4][Math.floor(i / 4)])
+  const at2d = ([x, y, z], W, H) => { const c = [0, 1, 3].map(k => m[k] * x + m[k + 4] * z + m[k + 8] * y + m[k + 12]); return [(c[0] / c[2] + 1) / 2 * W, (1 - c[1] / c[2]) / 2 * H] }
+  return { m, at2d, right: swap(right), up: swap(up), forward: swap(forward), tan: [tan * wide, tan] }
+}
 
-test('what is nearer hides what is behind, whichever is drawn first', () => {
-  const view = makeView({ box: [0, 0, 4, 4], high: 2, a: 16, pad: 4 })
-  const box = (c, x, y, paint, id) => c.prism([[x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1]], [0, 1], { top: paint, side: paint }, id)
-  const shot = order => {
-    const c = makeCanvas(view)
-    for (const [x, y, paint, id] of order) box(c, x, y, paint, id)
-    return Array.from(c.owner)
-  }
-  // The scene is seen from the bottom left corner of the plan: low x, high y is near.
-  const far = [2, 1, 0xff0000, 1]
-  const close = [0.9, 2.1, 0x00ff00, 2]
-  assert.deepEqual(shot([far, close]), shot([close, far]))
-})
-
-test('a real screen is laid exactly on the drawn one', () => {
-  const view = makeView({ box: [0, 0, 4, 4], high: 3, a: 16, pad: 4 })
-  const slot = { o: [1, 1, 2], u: [2, 0, 0], v: [0, 0, -1] }
-  const [a, b, c, d, e, f] = screenMatrix(view, slot, 200, 100)
-  const [x, y] = view.at(3, 1, 1)
-  near(a * 200 + c * 100 + e, x)
-  near(b * 200 + d * 100 + f, y)
-})
-
-test('the sample restaurant: a sound plan, its screens found, a tap on one finds it', () => {
+test('the sample restaurant: a sound plan, with a screen for every place that shows something', () => {
   assert.equal(checkPlan(SAMPLE_PLAN), null)
-  const seen = scene.screens.filter(s => s.seen)
-  assert.equal(seen.filter(s => s.key.startsWith('menu-screens:')).length, 3)
-  assert.equal(new Set(scene.screens.map(s => s.key)).size, scene.screens.length)
-  const s = seen.find(x => x.key === 'menu-screens:2')
-  const [x, y] = scene.view.at(...s.o.map((v, i) => v + (s.u[i] + s.v[i]) / 2))
-  assert.equal(itemAt(scene, x, y).screen, 'menu-screens:2')
+  const slots = slotsOf(SAMPLE_PLAN)
+  assert.equal(slots.filter(s => s.key.startsWith('menu-screens:')).length, 3)
+  assert.equal(new Set(slots.map(s => s.key)).size, slots.length)
+  // The first menu screen is the one on the left as a guest at the counter sees it.
+  const [first, , third] = slots
+  assert.ok(first.o[0] < third.o[0])
+  assert.deepEqual(first.n.map(Math.round), [0, 1, 0])
+  assert.ok(first.o[1] > frameOf(SAMPLE_PLAN.items[0]).mid[1], 'in front of its frame')
 })
 
-test('what covers a screen is only what stands in front of it', () => {
-  const s = scene.screens.filter(x => x.seen)
-  const cover = coverOf(scene, s)
-  const own = new Set(s.map(x => x.owner))
-  for (let i = 0; i < scene.canvas.color.length; i += 1) if (cover[i * 4 + 3]) assert.ok(!own.has(scene.canvas.owner[i]))
-  assert.equal(coverOf(scene, []).some(v => v), false)
-  assert.equal(typeof FACE.flat, 'number')
+test('a real page is laid exactly on its screen, whichever way that looks', () => {
+  const { m, at2d } = camera()
+  for (const slot of slotsOf(SAMPLE_PLAN)) {
+    const css = screenMatrix(m, slot, 1920, 1080, 900, 640)
+    // What a browser does with matrix3d(...) on the point (x, y, 0).
+    const lay = (x, y) => { const [a, b, , w] = [0, 1, 2, 3].map(k => css[k] * x + css[k + 4] * y + css[k + 12]); return [a / w, b / w] }
+    for (const [x, y] of [[0, 0], [1920, 0], [1920, 1080], [0, 1080], [700, 300]]) {
+      const there = at2d(slot.o.map((v, i) => v + slot.u[i] * x / 1920 + slot.v[i] * y / 1080), 900, 640)
+      lay(x, y).forEach((v, i) => near(v, there[i], 0.001))
+    }
+  }
+})
+
+test('the camera stands as near as it can with the whole floor in the picture', () => {
+  const cam = camera()
+  const points = [0, 9.6].flatMap(x => [0, 8.2].flatMap(y => [0, 3.2].map(z => [x, y, z])))
+  const about = [4.8, 4.1, 0]
+  const { dist, side, rise } = fitView(points, about, cam, cam.tan)
+  const dot = (a, b) => a.reduce((s, v, i) => s + v * b[i], 0)
+  const at = d => points.map(p => p.map((v, i) => v - about[i])).map(p => { const z = d + dot(p, cam.forward); return [(dot(p, cam.right) - side) / z / cam.tan[0], (dot(p, cam.up) - rise) / z / cam.tan[1]] })
+  const most = d => Math.max(...at(d).flat().map(Math.abs))
+  near(most(dist), 1, 1e-4)
+  assert.ok(most(dist * 0.95) > 1.01)
 })
 
 test('a plan that can\'t be drawn says why', () => {
@@ -91,13 +93,13 @@ test('a plan that can\'t be drawn says why', () => {
   // Only what a plan needs: the rest may be left out, and an odd kind is a plain box.
   const bare = { format: 1, view: [0, 0, 3000, 3000], rooms: [{ outline: [[0, 0], [3000, 0], [3000, 3000]], floor: 'constructor' }], items: [{ id: 'a', kind: 'constructor', at: [0, 0, 500, 500] }] }
   assert.equal(checkPlan(bare), null)
-  buildScene(bare, { a: 8 })
+  assert.deepEqual([slotsOf(bare), placesOf(bare)], [[], []])
   makeCast(bare, makeWalk(bare)).tick(0.1)
 })
 
-test('the places that take a device are the screens the picture draws, and the tills', () => {
+test('the places that take a device are the screens in the picture, and the tills', () => {
   const places = placesOf(SAMPLE_PLAN)
-  assert.deepEqual(places.filter(p => p.kind !== 'till').map(p => p.place).sort(), scene.screens.map(s => s.key).sort())
+  assert.deepEqual(places.filter(p => p.kind !== 'till').map(p => p.place).sort(), slotsOf(SAMPLE_PLAN).map(s => s.key).sort())
   assert.deepEqual(places.filter(p => p.takes === 'terminal').map(p => p.name), ['Till 1', 'Till 2'])
   assert.equal(places.find(p => p.place === 'menu-screens:2').name, 'Menu screens, 2 of 3 from the left')
 })

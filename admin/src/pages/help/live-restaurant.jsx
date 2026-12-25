@@ -13,7 +13,7 @@ export function Section() {
     <section id="live-restaurant" data-help="">
       <H2>Live restaurant</H2>
       <P>
-        Your venue drawn as pixel art, with its real menu screens and kitchen screens on the walls. Find it in
+        Your venue in 3D, seen from above, with its real menu screens and kitchen screens on the walls. Find it in
         the menu under <strong>Store tech</strong>. You need View on Store tech, and View on Menu screens to see
         the menu screens.
       </P>
@@ -22,7 +22,9 @@ export function Section() {
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
         <li>Each <strong>menu screen</strong> and <strong>kitchen screen</strong> shows what the real one shows now.</li>
         <li>Each <strong>guest</strong> is a counter order in your kitchen, with its number over their head. The number turns green when the kitchen finishes the order; the guest collects it and leaves. Table orders and online orders have no guest yet.</li>
+        <li>A <strong>till</strong> or <strong>kiosk</strong> that is on has a lit screen. One that is off is dark.</li>
         <li><strong>Whole floor</strong>, <strong>Counter</strong> and <strong>Kitchen</strong> bring the picture closer.</li>
+        <li>Drag the picture sideways to <strong>turn</strong> it, or use the two round arrows. Pinch with two fingers, or tap plus and minus, to come closer or go back.</li>
         <li>Tap a screen, in the picture or in the list below it, to see it large. Tap a guest to see how much of their order is made.</li>
       </ul>
 
@@ -47,6 +49,10 @@ export function Section() {
         <li>A new floor plan keeps the devices whose places are on it too. The page says how many lose their place before you save.</li>
         <li>You need View on Menu screens to place the menu screens.</li>
       </ul>
+      <P>
+        An older tablet may show a simpler picture, with softer shadows or none. If a browser can&apos;t draw 3D at all, the
+        page says so, and the list of screens below still works.
+      </P>
       <InfoBox type="info">Nothing at your venue changes from this page. Taps on a kitchen screen here do nothing.</InfoBox>
     </section>
   )

@@ -1,4 +1,4 @@
-# The live restaurant: a venue drawn as pixel art, with its real screens in it
+# The live restaurant: a venue in 3D, with its real screens in it
 
 The owner's ask (24 Dec 2026), after a restaurant built in 3D in another of their apps: an isometric
 pixel art restaurant that Macaroonie is really hooked up to. Every till, kiosk, menu screen and kitchen
@@ -41,19 +41,21 @@ Not shown: table orders and online orders (their guests aren't in the queue), an
 
 ## 3. How it is drawn
 
-`shared/scene/` holds the drawing and has no browser code, so it is tested as plain functions.
+In 3D since 25 Dec 2026: the owner liked the pixel art and then asked for a look like Baldur's Gate's,
+a lit 3D room seen from above at an angle, and chose it from a trial picture.
 
-- **A model in metres, drawn to a small canvas.** Every thing on the plan is a few solids. Each is
-  drawn into one array of pixels with a depth for each, so whatever is nearer wins, at any angle.
-  Ordinary pixel art tiles only turn in quarter steps, and real counters don't.
-- **Two across for one down**, seen from the bottom left corner of the plan. The walls on that side
-  aren't drawn, so the floor is open to view. A screen that faces away shows its back; tap it, or use the list.
-- **Whole pixels.** The page shows the picture 3 times over (2 on a narrow page), never a fraction.
-- **Real screens** are HTML laid on the drawn ones by a CSS matrix (`screenMatrix()`), so they stay
-  sharp when brought closer. A second canvas over them holds the people and whatever part of the
-  picture stands in front of a screen (`coverOf()`).
-- **Cost**: drawing the floor takes about 0.15 s, once. After that a frame of people takes about
-  3 ms, 12 times a second.
+- **From the same plan.** A plan is in millimetres with heights, so each thing on it is built as a
+  solid of that size. The arithmetic is in `shared/scene/frame.js`, with no 3D library, and is tested
+  as plain functions. The drawing is three.js, in `admin/src/components/scene/three/`, loaded with this
+  page only.
+- **Real screens show through it.** The pages (HTML and frames) lie behind the canvas, each placed by a
+  CSS `matrix3d` worked out from the camera, and the canvas has a hole at each screen. Whatever stands
+  in front of a screen is painted over the hole, from any side.
+- **Any side.** Drag sideways or use the buttons. A wall is left out while the camera is behind it.
+- **Surfaces are painted in code** (tiles, planks, plaster, steel): no picture or model files.
+- **Cost**: about 200 draws and 120,000 triangles a frame with eight people and shadows, at most 30
+  times a second, and nothing while nothing moves. A device that can't keep up loses sharpness, then
+  shadows. A browser with no 3D says so and keeps the list of screens.
 
 ## 4. The plan
 
@@ -67,7 +69,7 @@ A plan is JSON in millimetres: x to the right, y down the sheet, z up (`checkPla
 | `accent` | The colour of the counter, caps and aprons |
 | `rooms` | Outlines with a floor finish, and zones of another finish in them |
 | `walls` | A line, its heights and its finish |
-| `items` | Each thing: `id`, `kind` (`KIND_NAMES` in `shared/scene/build.js`), where it is (`at`, or `spot` and `size` and `turn`, or `outline`), `z`, and which way it `faces` |
+| `items` | Each thing: `id`, `kind` (the builders in `admin/src/components/scene/three/kinds.js`; one without a builder is a plain steel box), where it is (`at`, or `spot` and `size` and `turn`, or `outline`), `z`, and which way it `faces` |
 | `spots` | Where people stand: the door, the tills' staff side, the wait, the collection point, the cooks |
 | `looks` | The places the page can bring closer |
 

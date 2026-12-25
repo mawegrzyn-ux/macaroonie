@@ -1,7 +1,7 @@
 // src/pages/LiveRestaurant.jsx
 //
 // The restaurant scene (/live-restaurant, docs/RESTAURANT_SCENE.md): the
-// venue's floor as isometric pixel art, with its real menu boards and kitchen
+// venue's floor in 3D, seen from above, with its real menu boards and kitchen
 // screens on the walls and a guest for each counter order in the kitchen. It
 // only watches: nothing at the venue changes from here.
 //
@@ -141,6 +141,10 @@ function Restaurant({ venueId, venue }) {
     ...Object.entries(at).filter(([, d]) => shows(d)), ...rest.filter(shows).map(d => ['more:' + d.id, d]),
   ]), [at, rest])
 
+  // Tills and kiosks that are on: their screens are lit, not shown.
+  const onKey = Object.entries(at).filter(([, d]) => !shows(d) && d.online).map(([place]) => place).sort().join('|')
+  const on = useMemo(() => new Set(onKey.split('|')), [onKey])
+
   function look(next) { setDraft(next); setPicked(null); setNear('all'); top.current?.scrollTo({ top: 0 }) }
 
   const cooking = (live?.orders || []).filter(o => o.status === 'active').length
@@ -157,8 +161,8 @@ function Restaurant({ venueId, venue }) {
       <div className="px-4 pb-6 space-y-4 office:px-6">
         <ErrorNote error={error || planError} />
         {draft && <DraftPlan venueId={venueId} venue={venue} draft={draft} live={live} onDone={() => look(null)} />}
-        <div className="relative min-h-[420px]">
-          {plan && <Stage plan={plan} orders={live?.orders} shown={shown} kitchenLink={kitchen?.url} look={looks.find(l => l.name === near) || null} onPick={setPicked} />}
+        <div className="relative min-h-[440px]">
+          {plan && <Stage plan={plan} orders={live?.orders} shown={shown} on={on} kitchenLink={kitchen?.url} look={looks.find(l => l.name === near) || null} onPick={setPicked} />}
           {picked && plan && <Opened picked={picked} at={at} shown={shown} plan={plan} live={live} kitchenLink={kitchen?.url} onClose={() => setPicked(null)} />}
         </div>
         <Section title={'Screens at ' + (venue?.name || 'this venue')} hint="Tap one to see what it shows now. Nothing at the venue changes from here." testid="scene-screens">
