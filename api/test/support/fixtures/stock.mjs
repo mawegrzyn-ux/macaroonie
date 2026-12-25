@@ -188,7 +188,10 @@ async function fillLabels(ctx) {
   const body = { what: 'recipe', recipe_id: ids.stockBatchRecipe }
   await step('label pickers', () => get(`/api/stock/venues/${V}/labels/pickers`))
   await step('label preview', () => post(`/api/stock/venues/${V}/labels/preview`, body))
-  if (made.printer) await step('label print', () => post(`/api/stock/venues/${V}/labels/print`, { ...body, printer_id: made.printer.id, copies: 2 }))
+  if (!made.printer) return
+  const job = await step('label print', () => post(`/api/stock/venues/${V}/labels/print`, { ...body, printer_id: made.printer.id, copies: 2 }))
+  // Printed, as far as the queue goes: left waiting, the next test's hub would collect it with its own tickets.
+  if (job) await step('label printed', () => sql`UPDATE pos_print_jobs SET status = 'printed', printed_at = now() WHERE id = ${job.id} AND tenant_id = ${ctx.tenantId} RETURNING id`)
 }
 
 // The forecast and the suggested order (phase 9a, migrations 319 and 320), late: after usage from sales
