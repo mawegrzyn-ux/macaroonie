@@ -161,6 +161,17 @@ export function Section() {
         to try things out. It sends no emails and takes no real card payments, and its tills, kiosks and kitchen screens can be switched
         on in its <strong>Live restaurant</strong>. Never tick it for a restaurant that is open: its guests would get no emails.
       </P>
+      <P>
+        A new practice group is empty. Open it on the Platform page and use <strong>Copy a restaurant into it</strong>: pick the
+        restaurant group and the venue, then <strong>Copy it</strong>. Its menus, till and kiosk screens, kitchen, floor plan and
+        its devices&apos; settings come across. The real restaurant is only read.
+      </P>
+      <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li>The first time, it shows a <strong>PIN</strong> to sign in to the practice tills with. Note it: it isn&apos;t shown again. You can change it under Till staff and PINs.</li>
+        <li>Staff, guests, sales, stock, printers and payment keys are never copied. A device with a card machine gets the test one.</li>
+        <li>Copy again when the real menus change. What was copied is put back to what the real restaurant has now, so changes you made to it in the practice group go. Sales, linked devices and menus you added there stay.</li>
+        <li>A menu taken away in the real restaurant stays in the practice group until you delete it there.</li>
+      </ul>
 
     </section>
   )

@@ -97,7 +97,7 @@ function Opened({ venueId, picked, at, linked, shown, plan, live, kitchenLink, c
           <SwitchOff onClick={() => { seats.turnOff(key); onClose() }} />
           <IconBtn icon={X} label="Close" onClick={onClose} />
         </div>
-        {(!device || !device.online) && <LinkCode key={key + (device?.id || '')} venueId={venueId} place={place} device={device} />}
+        {seats.asks[key] && <LinkCode key={key + (device?.id || '')} venueId={venueId} place={place} device={device} />}
       </div>
     )
   }
@@ -172,8 +172,8 @@ function Restaurant({ venueId, venue }) {
   // What hangs in the picture, then those the plan has no place for: they are in the list below it.
   const shown = useMemo(() => Object.fromEntries([
     ...Object.entries(at).filter(([, d]) => shows(d)), ...rest.filter(shows).map(d => ['more:' + d.id, d]),
-    ...places.filter(p => seats.urls[p.place]).map(p => [p.place, { seat: seats.urls[p.place], takes: p.takes, name: linked.has(p.place) ? at[p.place].name : p.name, online: true }]),
-  ]), [at, rest, places, linked, seats.urls])
+    ...places.filter(p => seats.urls[p.place]).map(p => [p.place, { seat: seats.urls[p.place], takes: p.takes, name: linked.has(p.place) ? at[p.place].name : p.name, online: true, onCode: seats.onCode[p.place] }]),
+  ]), [at, rest, places, linked, seats.urls, seats.onCode])
   const inUse = picked && shown[picked.screen || picked.item]?.seat ? picked.screen || picked.item : null
   const using = useMemo(() => (inUse ? { place: inUse, ...taken } : null), [inUse, taken])
 

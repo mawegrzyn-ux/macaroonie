@@ -712,4 +712,10 @@ next edit). Cost is estimated from each message's tokens at list prices; cached 
 
 | Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Rounds | Notes |
 |---|---|---|---|---|---|---|---|---|
-| Practice groups, a store for each device in one browser, and a till, kiosk or kitchen screen switched on, linked and used in the picture (`docs/RESTAURANT_SCENE.md` 8, a in part, b, c) | none made before starting | 30 min (22:40 to 23:10) | | | 62 files, migration 414 | claude-opus-5-6 / not shown by the session | no spec round, no review round | Steps a to c in one branch: none is of use without the others |
+| Practice groups, a store for each device in one browser, and a till, kiosk or kitchen screen switched on, linked and used in the picture (`docs/RESTAURANT_SCENE.md` 8, a in part, b, c) | none made before starting | 30 min (22:40 to 23:10) | 36 min (PR #751 opened 23:13:47, one CI fix round, CI green 23:49:28, merged 23:50:08) | **66 min** | 62 files, migration 414 | claude-opus-5-6 / not shown by the session | no spec round, no review round | Steps a to c in one branch: none is of use without the others |
+
+### A restaurant copied into a practice group (26 Dec 2026)
+
+| Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Rounds | Notes |
+|---|---|---|---|---|---|---|---|---|
+| A venue's menus, devices, kitchen and floor plan copied into a practice group, and again to bring it up to date (`docs/RESTAURANT_SCENE.md` 8, the rest of a) | none made before starting | 16 min (00:21 to 00:37) | | | 20 files, no migration | claude-opus-5-6 / not shown by the session | no spec round, no review round | The browser run found a refusal the API test had missed |

@@ -282,7 +282,7 @@ export default function Stage({ plan, orders, shown, on, kitchenLink, look, usin
             if (there.seat) {
               const [w, h] = [SEAT_WIDE[there.takes], SEAT_WIDE[there.takes] * slot.tall / slot.wide]
               const mine = using?.place === slot.key ? front : null
-              return <Laid key={slot.key} slot={slot} keep={keep} w={w} h={h} front={mine}><SeatFrame url={there.seat} name={there.name} w={w} h={h} front={!!mine} /></Laid>
+              return <Laid key={slot.key} slot={slot} keep={keep} w={w} h={h} front={mine}><SeatFrame url={there.seat} name={there.name} w={w} h={h} front={!!mine} onCode={there.onCode} /></Laid>
             }
             if (there.kitchen) return kitchenLink ? <Laid key={slot.key} slot={slot} keep={keep} {...KITCHEN_SIZE}><KitchenScreen link={kitchenLink} id={there.id} name={there.name} /></Laid> : null
             return there.board ? <LaidBoard key={slot.key} slot={slot} keep={keep} data={there.board} /> : null

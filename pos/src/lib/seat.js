@@ -33,3 +33,8 @@ export const kept = {
   setItem: (k, v) => localStorage.setItem(seated(k), v),
   removeItem: k => localStorage.removeItem(seated(k)),
 }
+
+/** Tells the page round a seat whether its device is showing a code now, so it asks for one only then. */
+export function tellCode(shown) {
+  if (SEAT_TOKEN && window.parent !== window) window.parent.postMessage({ type: 'seat.code', shown }, '*')
+}

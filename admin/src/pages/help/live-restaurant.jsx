@@ -54,11 +54,11 @@ export function Section() {
       <H3>Switch a till, kiosk or kitchen screen on here</H3>
       <P>
         In a <strong>practice group</strong> you can use the devices in the picture. A practice group is a restaurant group for
-        trying things out: ask Macaroonie to mark one for you. You need Manage on Store tech and a saved floor plan.
+        trying things out: ask Macaroonie to make one for you, with your restaurant copied into it. You need Manage on Store tech and a saved floor plan.
       </P>
       <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
         <li>Tap a till, a kiosk or a kitchen screen, in the picture or under <strong>Devices you can switch on</strong>, then <strong>Switch it on here</strong>.</li>
-        <li>It opens large and shows a code, as a new device does. Type the code in the box, give it a name and tap <strong>Link it</strong>.</li>
+        <li>It opens large and shows a code, as a new device does. Type the code in the box and tap <strong>Link it</strong>. A device copied from your restaurant has its name and settings already; give a new one a name.</li>
         <li>It starts. Use it as you would the real one: a till needs a PIN from Till staff and PINs, and a menu to sell from.</li>
         <li>Close it and it goes on running at its place in the picture. Tap it to use it again.</li>
       </ol>
