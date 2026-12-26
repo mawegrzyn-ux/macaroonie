@@ -61,9 +61,9 @@ export function lookAgain(qc, error, venueId, list) {
   }
 }
 
-export function useStockMeta() {
+export function useStockMeta(venueId) {
   const api = useApi()
-  return useQuery({ queryKey: ['stock', 'meta'], queryFn: () => api.get('/stock/meta'), staleTime: 60_000 })
+  return useQuery({ queryKey: ['stock', 'meta', venueId ?? null], queryFn: () => api.get('/stock/meta' + (venueId ? '?venue_id=' + venueId : '')), staleTime: 60_000 })
 }
 
 /** The venue's stock list: every active item with on hand and its count units. */

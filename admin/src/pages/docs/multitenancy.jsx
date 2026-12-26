@@ -68,6 +68,7 @@ const rows = await sql\`SELECT * FROM venues WHERE id = \${venueId}\``}</Code>
           ['config/venueTables.js', 'Each tenant table\'s class (venue, every, open, unknown, ends, parent, scope, special, group, hidden). A new table calls venue_policy() in its migration.'],
           ['venueAccess/<area>.js', 'Each signed-in route\'s answer: open, group (refused: every venue shares it) or later (refused: not ready). No answer is refused.'],
           ['middleware/venueLimit.js', 'enforceVenueLimit(), last on every route: works out the limit, then refuses (403, code venue_limit) a route that isn\'t open and any id that is a venue not theirs.'],
+          ['middleware/stockLevel.js', 'user_venues.stock_level (migration 417): the person\'s Stock level at the venue of the record, the lower of it and the role. /me sends stock_at; the admin reads it with useStockPermission(venueId).'],
           ['config/venueLimit.js', 'runAs(limit, fn) for work outside the person\'s request; asSystem(reason, fn), without which system mode throws for a limited person; wholeGroup(tx, fn) for a group-wide number or check.'],
           ['test/venue-sweep.test.mjs', 'Every open route asked for the other venue\'s rows, by venue and by id; every write sent again. A route or table with no answer fails.'],
         ]}

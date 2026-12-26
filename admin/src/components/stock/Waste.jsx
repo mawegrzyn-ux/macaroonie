@@ -133,7 +133,7 @@ function WeekSummary({ venueId, to }) {
 const aDay = d => (/^\d{4}-\d{2}-\d{2}$/.test(d || '') ? d : null)
 
 export default function Waste({ venueId, askedDay = null, picked = null }) {
-  const meta = useStockMeta()
+  const meta = useStockMeta(venueId)
   const [day, setDay] = useState(aDay(askedDay))
   useEffect(() => { if (aDay(askedDay)) setDay(askedDay) }, [askedDay])
   const { data, isLoading, error } = useWasteDay(venueId, day)

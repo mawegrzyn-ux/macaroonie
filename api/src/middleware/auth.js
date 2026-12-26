@@ -656,7 +656,7 @@ async function accountLevels(req, moduleKeys) {
 }
 
 export function requirePermission(moduleKey, requiredLevel = 'view') {
-  return async function (req, reply) {
+  const guard = async function (req, reply) {
     if (req.isPlatformAdmin && !req.acting) return
     if (!req.tenantId) return reply.code(400).send({ error: 'No tenant context' })
 
@@ -665,6 +665,9 @@ export function requirePermission(moduleKey, requiredLevel = 'view') {
       return reply.code(403).send({ error: permissionMessage(moduleKey, actual, requiredLevel) })
     }
   }
+  // What it asks, for app.js to read off a route (a venue's own Stock level, middleware/stockLevel.js).
+  guard.needs = { module: moduleKey, level: requiredLevel }
+  return guard
 }
 
 /** Passes when the caller has `requiredLevel` on at least one of `moduleKeys`. */

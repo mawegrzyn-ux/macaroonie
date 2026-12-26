@@ -58,10 +58,12 @@ const UpdateBody = z.object({
 // Which venues a login has: null for every venue, else the ones ticked
 // (docs/VENUE_ACCESS.md). None ticked is refused: stop the login instead.
 const Venues = z.array(z.string().uuid()).min(1, 'Tick at least one venue').max(500).nullable()
-const VenuesBody = z.object({ venue_ids: Venues })
+// The most they have on Stock at a venue, below what their role gives (migration 417); none: as the role.
+const StockLevels = z.record(z.string().uuid(), z.enum(['view', 'use', 'manage']).nullable()).default({})
+const VenuesBody = z.object({ venue_ids: Venues, stock: StockLevels })
 
 /** Saves the list whole. Every id is one of the group's venues, or nothing is saved. */
-async function saveVenues(tx, tenantId, userId, venueIds) {
+async function saveVenues(tx, tenantId, userId, venueIds, stock = {}) {
   const ids = [...new Set(venueIds || [])]
   if (ids.length) {
     const own = await tx`SELECT id FROM venues WHERE tenant_id = ${tenantId} AND id = ANY(${ids}::uuid[])`
@@ -72,8 +74,8 @@ async function saveVenues(tx, tenantId, userId, venueIds) {
      WHERE id = ${userId} AND tenant_id = ${tenantId} RETURNING id, venues_limited`
   if (!u) throw httpError(404, 'User not found')
   await tx`DELETE FROM user_venues WHERE user_id = ${userId} AND tenant_id = ${tenantId}`
-  for (const id of ids) await tx`INSERT INTO user_venues (tenant_id, user_id, venue_id) VALUES (${tenantId}, ${userId}, ${id})`
-  return { ...u, venue_ids: ids }
+  for (const id of ids) await tx`INSERT INTO user_venues (tenant_id, user_id, venue_id, stock_level) VALUES (${tenantId}, ${userId}, ${id}, ${stock[id] ?? null})`
+  return { ...u, venue_ids: ids, stock: Object.fromEntries(ids.filter(id => stock[id]).map(id => [id, stock[id]])) }
 }
 
 // Fetches the tenant's own auth0_org_id from the DB.
@@ -139,7 +141,9 @@ export default async function teamRoutes(app) {
              CASE WHEN tr.is_builtin = false THEN tr.label        ELSE NULL END AS custom_role_name,
              u.is_active, u.auth0_user_id, u.last_login_at,
              u.invited_at, u.invited_by, u.created_at, u.venues_limited,
-             ARRAY(SELECT uv.venue_id FROM user_venues uv WHERE uv.user_id = u.id AND uv.tenant_id = u.tenant_id) AS venue_ids
+             ARRAY(SELECT uv.venue_id FROM user_venues uv WHERE uv.user_id = u.id AND uv.tenant_id = u.tenant_id) AS venue_ids,
+             (SELECT COALESCE(jsonb_object_agg(uv.venue_id, uv.stock_level) FILTER (WHERE uv.stock_level IS NOT NULL), '{}'::jsonb)
+                FROM user_venues uv WHERE uv.user_id = u.id AND uv.tenant_id = u.tenant_id) AS stock
         FROM users u
    LEFT JOIN tenant_roles tr ON tr.id = u.custom_role_id
        WHERE u.tenant_id = ${req.tenantId}
@@ -328,19 +332,20 @@ export default async function teamRoutes(app) {
   })
 
   // ── PUT /team/:userId/venues ────────────────────────────
-  // Which venues the login has: { venue_ids: null | [ids] }. Held from its
+  // Which venues the login has: { venue_ids: null | [ids], stock: { [venue id]:
+  // level } }, saved whole. Held from its
   // next request on. Owners only, so nobody gives a venue they don't have.
   app.put('/:userId/venues', {
     preHandler: requireRole('owner'),
   }, async (req) => {
     if (!req.tenantId) throw httpError(400, 'No tenant context')
-    const { venue_ids: venueIds } = VenuesBody.parse(req.body)
+    const { venue_ids: venueIds, stock } = VenuesBody.parse(req.body)
     return withTenant(req.tenantId, async tx => {
       const [target] = await tx`SELECT id, role, auth0_user_id FROM users WHERE id = ${req.params.userId} AND tenant_id = ${req.tenantId}`
       if (!target) throw httpError(404, 'User not found')
       if (target.auth0_user_id && target.auth0_user_id === req.user.sub) throw httpError(422, 'Cannot change your own venues')
       if (venueIds && ['owner', 'admin'].includes(target.role)) throw httpError(422, 'An owner or admin always has every venue. Change their role first')
-      return saveVenues(tx, req.tenantId, target.id, venueIds)
+      return saveVenues(tx, req.tenantId, target.id, venueIds, stock)
     })
   })
 

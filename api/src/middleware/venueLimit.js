@@ -9,6 +9,8 @@ import { sql, withTenant } from '../config/db.js'
 import { runAs, VENUE_WORDS, GROUP_WORDS, LATER_WORDS } from '../config/venueLimit.js'
 import { answerFor } from '../venueAccess/index.js'
 import { headerOf, DEVICE_HEADER, findDevice } from './sharedDevice.js'
+import { enforceStockLevel } from './stockLevel.js'
+import { permissionAtLeast } from '../config/modules.js'
 import { httpError } from './error.js'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -19,19 +21,26 @@ const MAX_NODES = 20000
  * venue, else the ids. An owner or admin has every venue whatever is stored.
  * Nobody by that name has none.
  */
-export async function personLimit(tenantId, { sub = null, userId = null }) {
+export async function personLimit(tenantId, who) {
+  return (await personVenues(tenantId, who)).limit
+}
+
+/** personLimit(), and the person's Stock level at the venues that have one: { limit, stock: { [venueId]: level } }. */
+export async function personVenues(tenantId, { sub = null, userId = null }) {
   const [u] = await runAs(null, () => withTenant(tenantId, tx => tx`
     SELECT u.venues_limited AND u.role NOT IN ('owner', 'admin') AS limited,
-           ARRAY(SELECT uv.venue_id::text FROM user_venues uv WHERE uv.user_id = u.id AND uv.tenant_id = u.tenant_id) AS venues
+           ARRAY(SELECT uv.venue_id::text FROM user_venues uv WHERE uv.user_id = u.id AND uv.tenant_id = u.tenant_id) AS venues,
+           (SELECT COALESCE(jsonb_object_agg(uv.venue_id, uv.stock_level) FILTER (WHERE uv.stock_level IS NOT NULL), '{}'::jsonb)
+              FROM user_venues uv WHERE uv.user_id = u.id AND uv.tenant_id = u.tenant_id) AS stock
       FROM users u
      WHERE u.tenant_id = ${tenantId} AND ${userId ? tx`u.id = ${userId}` : tx`u.auth0_user_id = ${sub}`}
      LIMIT 1`))
   if (!u) {
     // A platform admin works in groups they have no login in.
     const [pa] = sub ? await sql`SELECT 1 FROM platform_admins WHERE auth0_user_id = ${sub} AND is_active = true LIMIT 1` : []
-    return pa ? null : []
+    return { limit: pa ? null : [], stock: {} }
   }
-  return u.limited ? u.venues : null
+  return u.limited ? { limit: u.venues, stock: u.stock } : { limit: null, stock: {} }
 }
 
 /** What two limits share (null = every venue). */
@@ -45,11 +54,24 @@ const groupHasLimited = tenantId => runAs(null, () => withTenant(tenantId, async
   return !!r
 }))
 
-/** The limit of the request's person: the login's, cut by who is switched in and by the device. */
+/** The lower of two people's Stock levels, venue by venue. */
+function bothStock(a, b) {
+  const out = { ...a }
+  for (const [v, level] of Object.entries(b)) if (!out[v] || permissionAtLeast(out[v], level)) out[v] = level
+  return out
+}
+
+/** The limit of the request's person: the login's, cut by who is switched in and by the device. Sets req.venueStock. */
 export async function requestLimit(req) {
-  let limit = req.isPlatformAdmin ? null : await personLimit(req.tenantId, { sub: req.user.sub })
+  const own = req.isPlatformAdmin ? { limit: null, stock: {} } : await personVenues(req.tenantId, { sub: req.user.sub })
+  let limit = own.limit
+  req.venueStock = own.stock
   if (!headerOf(req, DEVICE_HEADER)) return limit
-  if (req.acting?.kind === 'office') return bothLimits(limit, await personLimit(req.tenantId, { userId: req.acting.userId }))
+  if (req.acting?.kind === 'office') {
+    const theirs = await personVenues(req.tenantId, { userId: req.acting.userId })
+    req.venueStock = bothStock(own.stock, theirs.stock)
+    return bothLimits(limit, theirs.limit)
+  }
   // Nobody switched in, or a till PIN (which is no login): whoever holds the
   // device sees its own venue only, once anyone in the group is limited.
   if (await groupHasLimited(req.tenantId)) {
@@ -91,8 +113,9 @@ export async function enforceVenueLimit(req) {
   idsIn(req.body, ids, state, answer.except)
   if (state.tooBig) throw httpError(413, 'That is too much to check at once. Save it in smaller parts.')
   const asked = [...ids].filter(id => !req.venueLimit.includes(id))
-  if (!asked.length) return
+  if (!asked.length) return enforceStockLevel(req)
   const [other] = await runAs(null, () => withTenant(req.tenantId, tx => tx`
     SELECT 1 FROM venues WHERE tenant_id = ${req.tenantId} AND id = ANY(${asked}::uuid[]) LIMIT 1`))
   if (other) throw httpError(403, VENUE_WORDS, { code: 'venue_limit' })
+  return enforceStockLevel(req)
 }

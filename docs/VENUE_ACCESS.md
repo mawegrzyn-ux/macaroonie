@@ -71,7 +71,8 @@ Staff on the rota and in Cash-up belong to a venue, so only the person's venues'
 
 ## 5. Stock levels per venue
 
-*The levels are the second part, not built yet (outstanding 552). The transfer rules below hold now.*
+*Built 26 Dec 2026, migration 417: `api/src/middleware/stockLevel.js`. It governs the Stock pages, routes and tools. A delivery
+booked in follows Supplier orders, and reports follow the role.*
 
 `user_venues.stock_level`: empty (as the role), `view`, `use` or `manage`. The role stays the
 ceiling, so the level at a venue is the lower of the two, on a shared device too. It is judged at

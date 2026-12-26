@@ -123,6 +123,8 @@ export async function buildApp() {
     // Then whether the person has the venue at all, and whether the route is
     // open to someone limited to certain venues (docs/VENUE_ACCESS.md).
     if (!pre.includes(refuseOtherTenantsVenues)) r.preHandler = [...pre, refuseOtherTenantsVenues, enforceVenueLimit]
+    const stock = pre.find(f => f.needs?.module === 'stock')
+    if (stock) r.config = { ...r.config, stockLevel: stock.needs.level }
     // The route's own work runs with the request's limit on every transaction.
     // Wrapped here, not only entered in onRequest below: reading a body can
     // lose the async context. (A HEAD route shares its GET's wrapped handler.)
