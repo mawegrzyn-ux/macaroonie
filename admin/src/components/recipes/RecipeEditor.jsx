@@ -159,7 +159,7 @@ function OneRecipe({ id, venueId, basis, onVenue, onBasis, onOpen, onClose, onOp
       <ErrorNote error={error} />
       {waitsForCheck(server) && (
         <Note testid="recipe-needs-check">
-          {SOURCES[server.source]}. Check each ingredient, the method and what it makes against the recipe card, then set it to Live under What it makes and save.
+          {SOURCES[server.source]}. Check each ingredient, the method and what it makes{server.source === 'pack' ? ' (its allergens are unknown until your own products are)' : ' against the recipe card'}, then set it to Live under What it makes and save.
           Until then it, and every dish linked to it, shows as partly costed.
         </Note>
       )}
@@ -186,12 +186,31 @@ function OneRecipe({ id, venueId, basis, onVenue, onBasis, onOpen, onClose, onOp
           <Used recipe={server} edit={edit} onOpen={asked(onOpen)} onOpenDish={asked(onOpenDish)} />
           {/* Phase 8a: the recipe's own suggested allergens, as saved, at each venue's supplier products (lazy). */}
           <Suspense fallback={null}><RecipeSuggestion recipeId={server.id} stamp={server.updated_at} /></Suspense>
+          {server.pack && <FromPack pack={server.pack} />}
           {/* Recipe history (migration 379): its kept versions, loaded on a tap (lazy). */}
           <Suspense fallback={null}><RecipeHistory recipeId={server.id} venueId={venueId} stamp={server.updated_at} /></Suspense>
           {edit && <More recipe={server} onOpen={onOpen} onClose={onClose} />}
         </div>
       </div>
     </Frame>
+  )
+}
+
+/** Taken from another group's pack (docs/INVENTORY.md 5.7): whose, and what the last take wrote over, to look at. */
+function FromPack({ pack }) {
+  const was = pack.replaced
+  const day = t => new Date(t).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+  return (
+    <Fold id="recipe-pack" title="From a recipe pack" says={pack.pack_name + ' from ' + pack.from_name + ', version ' + pack.version} testid="recipe-pack">
+      <p className="text-sm">Taken from {pack.pack_name} by {pack.from_name}, version {pack.version}, on {day(pack.taken_at)}. It is yours: a new version changes it only if you take it on the Packs tab.</p>
+      {was && (
+        <div className="space-y-2 text-sm" data-testid="recipe-pack-before">
+          <p className="font-semibold">What yours said before</p>
+          <ul className="list-disc pl-5">{was.lines.map((l, i) => <li key={i} className="break-words">{l}</li>)}</ul>
+          {was.method && <p className="whitespace-pre-wrap break-words">{was.method}</p>}
+        </div>
+      )}
+    </Fold>
   )
 }
 

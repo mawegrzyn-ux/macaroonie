@@ -11,7 +11,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - The Recipe costs report subject costs at standard prices only, today's; there is no history of what a recipe cost on a past day (D9: open days are recomputed, closed periods never change, comes with periods in phase 6) Periods came with phase 6a (27 Nov 2026): a closed period freezes its variance figures and its days' usage; recipe costs themselves still have no history. Built 22 Dec 2026 (recipe history, migration 379): item 530 lists what it left.
 - Recipe photos come from the media library through `PicturePick`, which needs the person to be able to upload to Media: a cook with Recipes manage but no media access sees the upload refused. (Built 23 Dec 2026: Recipes manage uploads into the recipes scope, item 534.)
 - No allergens, calories or labels from recipes (phase 8), and `shelf_life_hours` is kept but nothing prints a label with it. Allergens built 27 Nov 2026 (phase 8a, migration 316): item 80 lists what it left; calories are 8b, labels phase 10. Labels built 25 Dec 2026 (wave 11, migration 415): stock item 551 lists what they left.
-- Recipes are per group: nothing passes recipes from a franchisor to its franchisees (phase 10).
+- Recipes are per group. A franchisor passes them to its franchisees as packs since 26 Dec 2026 (items 554 and 555).
 - ~~Pepper's link to a recipe searches the Recipes page by its name (`?q=`) instead of opening the recipe: two recipes whose names contain the same words both show. Opening one straight from a name needs a link the page resolves by name.~~ Built 23 Dec 2026 (`?name=`, item 534).
 - ~~After an item's base unit changes, deliveries booked in under the old unit are left out of Last paid and Average paid; the gap then says nothing was booked in. It doesn't say the old deliveries were in another unit.~~ Built 23 Dec 2026 (`old_unit`, item 534).
 - This phase made the pepper area's `api/src/ai/tools/util.js` public in `areas.json` (every area's Pepper tool file uses it; four baseline crossings went with it). It is another area's public surface: name it in the pull request's title.
@@ -151,3 +151,19 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - **`accept_allergen_check` is told to take only the allergens the person named; nothing checks it against their words.** What holds is the card (every change on it), its typed word, and that it runs in the staff chat only.
 - **A card with more than 40 prices or alerts** lists 40 and says how many more; the stamp covers them all.
 - **The staff connector lists `push_scenario_prices` with Costing manage alone** (`toolAllowed()` takes any one module); it refuses without Menus manage.
+
+**554. Recipe packs: questions for the owner** *(26 Dec 2026, inventory.franchisor-recipes, migration 421, `docs/INVENTORY.md` 5.7)*
+- **Locking**: should a franchisor be able to stop a franchisee changing a recipe it took? Left out: a taken recipe is the franchisee's.
+- **Who follows**: should the franchisor see which version each franchisee has? Left out: it sees a name and a day, and the franchisee is told so before accepting. Changing it means asking every franchisee again.
+- **Passing on**: a master franchisee can't put a franchisor's recipes in a pack of its own for the groups under it. Say if it should be able to, and whether the franchisor must agree.
+- **One code for each pack and group**: ten packs for fifty franchisees are 500 codes. Say if one link should cover several packs.
+
+**555. Recipe packs: what the first version left for later** *(same step)*
+- A pack's prep recipe or dish can't be matched to one the franchisee already has: it always comes as a recipe of its own.
+- Nothing tells a franchisee of a new version but the Packs tab: no Today card, notice or email.
+- The page says a recipe has a photo and that it changed, and doesn't show it before it is taken.
+- A taken photo that is changed to a new version leaves the old picture in the franchisee's library; a deleted pack leaves its pictures in the private store (area `recipe-packs`), which no address reaches.
+- New recipes are made live with one tick for all of them in a take, not one by one.
+- What a take wrote over is kept once: the next take of the recipe replaces it.
+- An ordinary recipe save that adds an unknown item to a dish with an accepted allergen check leaves it accepted (as before this step); only a take opens it.
+- An own unit in a recipe (a cup) comes as the base unit when the franchisee's item doesn't know it: the pack doesn't add units to its items.
