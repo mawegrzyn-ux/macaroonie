@@ -6,7 +6,7 @@ SET LOCAL lock_timeout = '4s';
 DO $$
 DECLARE t text;
 BEGIN
-  FOREACH t IN ARRAY ARRAY['customers', 'loyalty_members', 'loyalty_member_rewards', 'loyalty_codes', 'loyalty_sessions', 'loyalty_identities',
+  FOREACH t IN ARRAY ARRAY['customers', 'loyalty_members', 'loyalty_member_rewards', 'loyalty_codes', 'loyalty_sessions',
     'loyalty_ledger', 'loyalty_redemptions', 'loyalty_wallet_devices',
     'vouchers', 'voucher_batches', 'voucher_emails', 'voucher_holds', 'voucher_issues', 'voucher_sales'] LOOP
     EXECUTE format('CREATE POLICY practice_none ON %I AS RESTRICTIVE USING ((SELECT practice_here()) IS NULL)', t);
