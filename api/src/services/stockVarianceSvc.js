@@ -288,12 +288,12 @@ export async function usualKinds(tx, tenantId, itemIds) {
 /**
  * One price per item for the period: the weighted average paid at the venue
  * at its end (carried through the ledger, costLookup()), else the last paid, else the standard price
- * (chooseQuote()'s). -> Map(item_id -> { per_base, how } | null)
+ * (chooseQuote()'s). moves: costLookup()'s. -> Map(item_id -> { per_base, how } | null)
  */
-export async function pricesAt(tx, tenantId, venueId, itemIds, at) {
+export async function pricesAt(tx, tenantId, venueId, itemIds, at, { moves = null } = {}) {
   const out = new Map()
   if (!itemIds.length) return out
-  const paid = await costLookup(tx, tenantId, [venueId], itemIds, at, { how: true })
+  const paid = await costLookup(tx, tenantId, [venueId], itemIds, at, { how: true, moves })
   const missing = []
   for (const id of itemIds) {
     const p = paid(venueId, id, at)
@@ -312,7 +312,7 @@ export async function pricesAt(tx, tenantId, venueId, itemIds, at) {
   }
   if (missing.length) {
     const holds = (await loadHolds(tx, tenantId)).filter(h => missing.includes(h.item_id))
-    const ctx = await loadCosting(tx, tenantId, venueId, { basis: 'standard', ...(holds.length ? {} : { recipes: new Map() }), itemIds: missing })
+    const ctx = await loadCosting(tx, tenantId, venueId, { basis: 'standard', only: true, ...(holds.length ? {} : { recipes: new Map() }), itemIds: missing })
     for (const id of missing) {
       const item = ctx.items.get(id)
       // A prep batch nobody has logged making yet costs what its recipe does.
@@ -327,14 +327,16 @@ export async function pricesAt(tx, tenantId, venueId, itemIds, at) {
  * A period's figures worked out now (a stored period, or the current one to
  * now): every item at the venue with a move in it or stock at either end,
  * by periodVariance() over itemVariance() per item. itemIds narrows the
- * items (one item for By venue); sales: false skips net food sales.
+ * items (one item for By venue); sales: false skips net food sales; usualRead: a Map kept from one
+ * period to the next by a reader of many (what items are usually sold as, the same at every venue).
  * -> { period, rows: [{ item_id, name, base_unit, category, how, ...figures }],
  *      totals, food_cost, drink_cost, band, flagged, settings, sales: { net_food_pence, net_drink_pence, net_pence, late_food_pence }, worked_at }
  */
-export async function periodFigures(tx, tenantId, period, { itemIds = null, settings = null, now = new Date(), sales = true } = {}) {
+export async function periodFigures(tx, tenantId, period, { itemIds = null, settings = null, now = new Date(), sales = true, usualRead = null } = {}) {
   const to = period.to_at || now
   const [moves, late, set, money] = await Promise.all([
-    loadStockMoves(tx, tenantId, { venueIds: [period.venue_id], itemIds, to }),
+    // The days before the period only make its opening figure.
+    loadStockMoves(tx, tenantId, { venueIds: [period.venue_id], itemIds, to, fold: period.from_at }),
     landed(tx, tenantId, period),
     settings ? varianceSettings(settings) : loadBand(tx, tenantId),
     sales ? foodSales(tx, tenantId, period, { now }) : null,
@@ -351,7 +353,7 @@ export async function periodFigures(tx, tenantId, period, { itemIds = null, sett
       SELECT i.id, i.name, i.base_unit, i.is_active, c.name AS category FROM inv_items i
         LEFT JOIN inv_categories c ON c.id = i.category_id AND c.tenant_id = i.tenant_id
        WHERE i.tenant_id = ${tenantId} AND i.id = ANY(${ids}::uuid[])` : [],
-    pricesAt(tx, tenantId, period.venue_id, ids, to),
+    pricesAt(tx, tenantId, period.venue_id, ids, to, { moves }),
   ])
   const itemOf = new Map(items.map(i => [i.id, i]))
   const rows = ids.filter(id => itemOf.has(id)).map(id => {
@@ -361,7 +363,12 @@ export async function periodFigures(tx, tenantId, period, { itemIds = null, sett
     return { item_id: id, name: i.name, base_unit: i.base_unit, category: i.category ?? null, active: i.is_active, how: p?.how ?? null, ...r }
   })
   const unused = rows.filter(r => !Object.values(r.kinds).some(Boolean)).map(r => r.item_id)
-  const usual = await usualKinds(tx, tenantId, unused)
+  // The same for every venue: a reader of many periods (a report) keeps what was asked already in `usualRead`.
+  const known = usualRead || new Map()
+  const ask = unused.filter(id => !known.has(id))
+  const found = await usualKinds(tx, tenantId, ask)
+  for (const id of ask) known.set(id, found.get(id) ?? null)
+  const usual = new Map(unused.filter(id => known.get(id)).map(id => [id, known.get(id)]))
   for (const r of rows) if (usual.has(r.item_id) && unused.includes(r.item_id)) r.usual_kinds = usual.get(r.item_id)
   const view = periodVariance({ items: rows, net_food_pence: money ? money.net_food_pence : null, net_drink_pence: money ? money.net_drink_pence : null, settings: set })
   return { period, ...view, sales: money, worked_at: new Date().toISOString() }
@@ -486,7 +493,7 @@ export async function keyFigures(tx, tenantId, venueId, { from, to = new Date() 
   const ids = keyed.map(r => r.item_id)
   if (!ids.length) return []
   const [moves, items, prices] = await Promise.all([
-    loadStockMoves(tx, tenantId, { venueIds: [venueId], itemIds: ids, to }),
+    loadStockMoves(tx, tenantId, { venueIds: [venueId], itemIds: ids, to, fold: from }),
     tx`SELECT id, name, base_unit FROM inv_items WHERE tenant_id = ${tenantId} AND id = ANY(${ids}::uuid[])`,
     pricesAt(tx, tenantId, venueId, ids, to),
   ])

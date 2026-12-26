@@ -131,7 +131,8 @@ export default async function stockRoutes(app) {
     const access = await stockAccess(req)
     return withTenant(req.tenantId, async tx => {
       const venueId = req.params.venueId
-      const rows = await loadStockOnHand(tx, req.tenantId, { venueIds: [venueId], allItems: true })
+      let moves
+      const rows = await loadStockOnHand(tx, req.tenantId, { venueIds: [venueId], allItems: true, read: m => { moves = m } })
       const ids = rows.map(r => r.item_id)
       const [items, cats, pars, areas, values, taken, [venue]] = await Promise.all([
         loadCountItems(tx, req.tenantId, ids),
@@ -147,7 +148,7 @@ export default async function stockRoutes(app) {
              FROM stock_area_items ai JOIN stock_areas a ON a.id = ai.area_id AND a.tenant_id = ai.tenant_id
             WHERE ai.tenant_id = ${req.tenantId} AND a.venue_id = ${venueId}
             GROUP BY ai.item_id`,
-        access.sees_values ? itemCostsAt(tx, req.tenantId, venueId, ids) : null,
+        access.sees_values ? itemCostsAt(tx, req.tenantId, venueId, ids, null, { moves }) : null,
         salesTakenOff(tx, req.tenantId, [venueId]),
         tx`SELECT timezone FROM venues WHERE id = ${venueId} AND tenant_id = ${req.tenantId}`,
       ])

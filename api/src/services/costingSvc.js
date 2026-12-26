@@ -15,7 +15,7 @@
 //   loadRecipesAt(tx, tenantId, at, { strict, later, recipes })
 //                                        { recipes, unknown, added, versions }: every
 //                                        recipe as it was at `at`
-//   loadCosting(tx, tenantId, venueId, { basis, recipes, itemIds })
+//   loadCosting(tx, tenantId, venueId, { basis, recipes, itemIds, only })
 //                                        the ctx recipeCost() / explain() take
 //                                        (itemIds: items no recipe line uses
 //                                        to price too, as option rules' items):
@@ -175,8 +175,12 @@ export async function loadPaidMany(tx, tenantId, venueIds, itemIds) {
  * The cost engine's ctx for one venue (null = the group's own prices) on a
  * basis: every recipe (passed in when already loaded), the items their lines
  * use, those items' prices and what was received of them.
+ * only: this basis is the only one asked of it. On standard prices nothing is
+ * read then of what was paid (every delivery and, at a venue, its whole stock
+ * ledger): asked for another basis such a ctx throws (itemCost()).
  */
-export async function loadCosting(tx, tenantId, venueId = null, { basis = 'standard', recipes = null, itemIds: more = [] } = {}) {
+export async function loadCosting(tx, tenantId, venueId = null, { basis = 'standard', recipes = null, itemIds: more = [], only = false } = {}) {
+  const bare = only && !['last', 'average'].includes(basis)
   const all = recipes || await loadRecipes(tx, tenantId)
   // The items the recipes' lines use, and any more asked for (the items option rules add or swap in).
   const itemIds = [...new Set([...[...all.values()].flatMap(r => r.lines.map(l => l.item_id).filter(Boolean)), ...more.filter(Boolean)])]
@@ -184,12 +188,12 @@ export async function loadCosting(tx, tenantId, venueId = null, { basis = 'stand
     loadCostItems(tx, tenantId, itemIds),
     loadItemQuotes(tx, tenantId, itemIds),
     loadPreferred(tx, tenantId, itemIds),
-    loadReceipts(tx, tenantId, itemIds, venueId),
+    bare ? { receipts: {}, since: null, old_units: new Map() } : loadReceipts(tx, tenantId, itemIds, venueId),
     // At a venue on every basis: the recipe page's columns show Last and Average paid beside Standard.
-    venueId ? loadPaid(tx, tenantId, venueId, itemIds) : null,
+    venueId && !bare ? loadPaid(tx, tenantId, venueId, itemIds) : null,
   ])
   return {
-    items, recipes: all, quotes, preferred, receipts: got.receipts, since: got.since, old_units: got.old_units, ...(paid ? { paid } : {}),
+    items, recipes: all, quotes, preferred, receipts: got.receipts, since: got.since, old_units: got.old_units, ...(paid ? { paid } : {}), ...(bare ? { standard_only: true } : {}),
     venueId: venueId ?? null, basis: BASIS_KEYS.includes(basis) ? basis : 'standard',
   }
 }

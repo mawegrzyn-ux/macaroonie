@@ -503,7 +503,7 @@ export async function loadPickMix(tx, tenantId, dealIds, { from, to, venueIds = 
 export async function coverageCtx(tx, tenantId) {
   const [live, draft] = await Promise.all([menusFor(tx, tenantId, 'live'), menusFor(tx, tenantId, 'draft')])
   const menus = [...live, ...draft]
-  const base = await loadDishCosting(tx, tenantId, null, { menus })
+  const base = await loadDishCosting(tx, tenantId, null, { menus, only: true })
   const dishes = dishMap(menus)
   const itemsById = Object.fromEntries([...dishes].map(([id, d]) => [id, d]))
   const ctx = { ...base, dishes, combo: { itemsById, sectionItems: sectionItemsOf(menus) } }

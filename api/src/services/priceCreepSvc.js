@@ -179,7 +179,7 @@ export async function priceCreep(tx, tenantId, change = {}) {
   // A recipe saved: every recipe in the ctx (the one saved may have held a prep recipe it holds no more).
   const ctxRecipes = recipeIds.length ? recipes : recipesFor(recipes, links, need)
   const [ctx, types, rates, settings, venueRows, [{ now }]] = await Promise.all([
-    loadDishCosting(tx, tenantId, null, { basis, recipes: ctxRecipes, itemIds: snap?.itemIds || [] }),
+    loadDishCosting(tx, tenantId, null, { basis, recipes: ctxRecipes, itemIds: snap?.itemIds || [], only: true }),
     tx`SELECT id, name FROM order_types WHERE tenant_id = ${tenantId} AND is_active ORDER BY sort_order, name`,
     loadTaxRates(tx, tenantId), loadCostingSettings(tx, tenantId),
     tx`SELECT id, name, timezone FROM venues WHERE tenant_id = ${tenantId} AND is_active ORDER BY created_at`,
