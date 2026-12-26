@@ -19,6 +19,7 @@
 
 import { sql, systemSql, withTenant } from '../config/db.js'
 import { permissionLevel, permissionLevels, INTERNAL_CALL_HEADER, INTERNAL_CALL_SECRET } from '../middleware/auth.js'
+import { outsideRequest } from '../config/venueLimit.js'
 import { MODULES, PERMISSION_RANK } from '../config/modules.js'
 import { sharedHeaders } from '../middleware/sharedDevice.js'
 
@@ -89,10 +90,11 @@ export async function callApi(ctx, method, url, { body, headers: extra } = {}) {
     // A shared device's token and its person: the route checks them again.
     Object.assign(headers, ctx.auth.shared || {})
   }
-  const res = await ctx.app.inject({
+  // Outside this request's venue limit: the call signs in and gets its own.
+  const res = await outsideRequest(() => ctx.app.inject({
     method, url, headers,
     payload: body !== undefined ? JSON.stringify(body) : undefined,
-  })
+  }))
   let data = null
   try { data = res.json() } catch { data = null }
   if (res.statusCode >= 400) {

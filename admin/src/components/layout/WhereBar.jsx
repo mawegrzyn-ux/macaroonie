@@ -15,15 +15,18 @@ import { useOfficeVenue } from './venue'
 const pill = 'h-12 rounded-full bg-background shadow-[0_0_0_1px_hsl(212_12%_80%)] flex items-center gap-2.5 px-4 touch-manipulation'
 
 function Where() {
+  const api = useApi()
   const { venues, venue, venueId, pick, dropsWork, inUse } = useOfficeVenue()
   // Another venue closes what is open for this one: asked about when it holds work not saved.
   const leave = useLeaveQuestion()
   const choose = id => (dropsWork() ? leave(() => pick(id)) : pick(id))
-  if (!venues.length) return null
+  // Someone limited to certain venues (Logins): "every venue" is only theirs.
+  const { data: me } = useQuery({ queryKey: ['me'], queryFn: () => api.get('/me'), staleTime: 120_000 })
+  if (!venues.length) return me?.venues_limited ? <span className="px-2 text-sm font-semibold text-muted-foreground" data-testid="where-none">Your login has no venue. Ask an owner to add one.</span> : null
   if (!inUse) {
     return (
       <span className="h-12 px-2 flex items-center gap-2.5 font-semibold text-muted-foreground min-w-0" data-testid="where-group">
-        <Building2 className="w-5 h-5 shrink-0" /><span className="truncate">{venues.length > 1 ? 'Every venue' : venues[0].name}</span>
+        <Building2 className="w-5 h-5 shrink-0" /><span className="truncate">{venues.length > 1 ? (me?.venues_limited ? 'Your venues' : 'Every venue') : venues[0].name}</span>
       </span>
     )
   }

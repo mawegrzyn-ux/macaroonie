@@ -32,11 +32,12 @@
 
 import { z } from 'zod'
 import { withTenant } from '../config/db.js'
+import { wholeGroup } from '../config/venueLimit.js'
 import { requireAuth, requirePermission } from '../middleware/auth.js'
 import { httpError } from '../middleware/error.js'
 import { requireOwnVenue } from '../middleware/venue.js'
 import { entriesToBase, entriesText, lostInTransit, stillToCome, transitAge, TRANSFER_STATUSES, COUNT_BACK_DAYS } from '../../../shared/stock.js'
-import { loadCountItems, itemCostsAt, saveMark, savedBefore, changedSince } from '../services/stockSvc.js'
+import { loadCountItems, transferVenueNames, itemCostsAt, saveMark, savedBefore, changedSince } from '../services/stockSvc.js'
 import { stockAccess, stockPerson, venueProblem } from './stock.js'
 import { formatBase } from '../../../shared/procurement.js'
 
@@ -108,7 +109,7 @@ async function withLines(tx, tenantId, transfers) {
          FROM stock_transfer_lines l JOIN inv_items i ON i.id = l.item_id AND i.tenant_id = l.tenant_id
         WHERE l.tenant_id = ${tenantId} AND l.transfer_id = ANY(${tids}::uuid[])
         ORDER BY l.sort_order, lower(i.name)`,
-    tx`SELECT id, name FROM venues WHERE tenant_id = ${tenantId}`,
+    transferVenueNames(tx, tenantId, tids),
     tx`SELECT r.id, r.transfer_id, r.received_at, r.received_by, r.note, r.final,
               COALESCE(json_agg(json_build_object('line_id', rl.line_id, 'qty', rl.qty::float8, 'unit', rl.unit, 'qty_base', rl.qty_base::float8))
                 FILTER (WHERE rl.id IS NOT NULL), '[]'::json) AS lines
@@ -211,7 +212,8 @@ function assertAsOpened(given, lines) {
 }
 
 const checkToVenue = async (tx, tenantId, id) => {
-  const [to] = await tx`SELECT id FROM venues WHERE id = ${id} AND tenant_id = ${tenantId}`
+  // Any venue of the group, for someone limited too: goods may go where they can't look.
+  const [to] = await wholeGroup(tx, () => tx`SELECT id FROM venues WHERE id = ${id} AND tenant_id = ${tenantId}`)
   if (!to) throw httpError(404, 'Venue not found')
   return to
 }
@@ -234,6 +236,8 @@ export default async function stockTransferRoutes(app) {
       const list = (await withLines(tx, req.tenantId, rows)).map(t => ({ ...transferView(t, req, access), direction: t.from_venue_id === venueId ? 'out' : 'in' }))
       list.sort((a, b) => (a.status === 'sent' ? 0 : 1) - (b.status === 'sent' ? 0 : 1) || new Date(b.sent_at) - new Date(a.sent_at))
       return {
+        // Where it may go: every open venue of the group, by name only.
+        venues: await wholeGroup(tx, () => tx`SELECT id, name FROM venues WHERE tenant_id = ${req.tenantId} AND is_active AND id <> ${venueId} ORDER BY name`),
         sees_values: access.sees_values, can_send: access.can_count && !venueProblem(req, venueId),
         incoming: list.filter(t => t.direction === 'in' && t.status === 'sent'),
         outgoing: list.filter(t => t.direction === 'out' && t.status === 'sent'),
@@ -273,7 +277,7 @@ export default async function stockTransferRoutes(app) {
       }
       const to = await checkToVenue(tx, req.tenantId, b.to_venue_id)
       await tx`SELECT pg_advisory_xact_lock(hashtext(${'stock_transfer:' + req.tenantId}))`
-      const [{ next }] = await tx`SELECT COALESCE(max(number), 0)::int + 1 AS next FROM stock_transfers WHERE tenant_id = ${req.tenantId}`
+      const [{ next }] = await wholeGroup(tx, () => tx`SELECT COALESCE(max(number), 0)::int + 1 AS next FROM stock_transfers WHERE tenant_id = ${req.tenantId}`)
       const [t] = await tx`
         INSERT INTO stock_transfers (tenant_id, number, from_venue_id, to_venue_id, status, note, sent_at, sent_by, save_key, save_hash)
         VALUES (${req.tenantId}, ${next}, ${from}, ${to.id}, 'sent', ${b.note || null}, ${at}, ${by}, ${mark.save_key}, ${mark.save_hash})

@@ -75,7 +75,7 @@ const TOKEN_RE = /^(sd|sp)_[0-9a-f]{64}$/
 
 export const hashToken = token => createHash('sha256').update(String(token)).digest('hex')
 
-function headerOf(req, name) {
+export function headerOf(req, name) {
   const v = req.headers[name]
   return typeof v === 'string' && TOKEN_RE.test(v) ? v : null
 }

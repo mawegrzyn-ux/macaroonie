@@ -10,17 +10,40 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Check, ChevronRight, Copy, KeyRound, Loader2, MailCheck, UserMinus, UserPlus } from 'lucide-react'
+import { Check as Tick, ChevronRight, Copy, KeyRound, Loader2, MailCheck, UserMinus, UserPlus } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { roleAsk, deactivateAsk, deleteLoginAsk } from '@/lib/accessAsks'
 import { roleByValue, roleSummary } from '@/lib/roleSummary'
 import { inRole } from '@/components/InRole'
-import { isWaiting, lastWords, loginsSentence } from '@/components/team/loginWords'
+import { isWaiting, lastWords, loginsSentence, venueWords } from '@/components/team/loginWords'
 import {
-  Ask, Btn, Chip, ErrorNote, Field, Modal, Note, PageHeader, Pick, Section, ViewOnly, inputCls,
+  Ask, Btn, Check, Chip, ErrorNote, Field, Modal, Note, PageHeader, Pick, SaveRow, Section, Segmented, ViewOnly, inputCls,
 } from '@/components/kit'
 
 const nameOf = m => m.full_name || m.email
+
+// Owners and admins always have every venue (docs/VENUE_ACCESS.md).
+const canLimit = role => role !== 'owner' && role !== 'admin'
+const sameList = (a, b) => a === b || (!!a && !!b && a.length === b.length && a.every(id => b.includes(id)))
+
+/** Which venues: every one (null), or the ones ticked. */
+function VenuesPick({ venues, value, onChange }) {
+  return (
+    <div data-testid="team-venues">
+      <Segmented value={value === null ? 'every' : value === undefined ? '' : 'some'} label="Which venues"
+        onChange={v => onChange(v === 'every' ? null : value || [])}
+        options={[{ value: 'every', label: 'Every venue', testid: 'team-venues-every' }, { value: 'some', label: 'Only some', testid: 'team-venues-some' }]} />
+      {Array.isArray(value) && (
+        <div className="mt-2">
+          {venues.map(v => (
+            <Check key={v.id} label={v.name} checked={value.includes(v.id)} testid="team-venue"
+              onChange={on => onChange(on ? [...value, v.id] : value.filter(id => id !== v.id))} />
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
 
 function Team() {
   const api = useApi()
@@ -43,6 +66,9 @@ function Team() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['team'] }),
   })
 
+  const venueList = useQuery({ queryKey: ['venues'], queryFn: () => api.get('/venues'), enabled: isOwner })
+  const venues = venueList.data ?? []
+
   const mailed = mail?.invitations_ready !== false, noSignIn = mail?.group_ready === false
   const members = team.data ?? []
   const active = members.filter(m => m.is_active), off = members.filter(m => !m.is_active)
@@ -53,11 +79,11 @@ function Team() {
     <div className="h-full flex flex-col overflow-hidden">
       <PageHeader title="Logins" says={team.data ? loginsSentence(members, mailed) : ' '}>
         {me && <ViewOnly perm={{ loaded: true, canView: true, canManage: isOwner }} />}
-        {isOwner && <Btn kind="main" disabled={noSignIn} onClick={() => setInviting(true)} data-testid="team-invite"><UserPlus className="w-4 h-4" /> Invite someone</Btn>}
+        {isOwner && <Btn kind="main" disabled={noSignIn || !venueList.data} onClick={() => setInviting(true)} data-testid="team-invite"><UserPlus className="w-4 h-4" /> Invite someone</Btn>}
       </PageHeader>
       <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10">
         <div className="max-w-4xl space-y-6">
-          <ErrorNote error={team.error || back.error} />
+          <ErrorNote error={team.error || back.error || venueList.error} />
           {me && !canSee && <Note tone="info" testid="team-not-yours">Only owners and admins can see the logins.</Note>}
           {isOwner && noSignIn && (
             <Note testid="team-no-sign-in">Nobody can be added yet: your group&apos;s sign-in isn&apos;t set up. Ask Macaroonie support.</Note>
@@ -78,6 +104,7 @@ function Team() {
                     <span className="flex-1 min-w-0">
                       <span className="block text-base font-semibold break-words">{nameOf(m)}{self && <span className="font-normal text-muted-foreground"> (you)</span>}</span>
                       <span className="block text-sm text-muted-foreground break-words">{m.full_name ? m.email + '. ' : ''}{lastWords(m, mailed)}.</span>
+                      {m.venues_limited && canLimit(m.role) && <span className="block text-sm break-words" data-testid="team-member-venues">{venueWords(m, venues)}</span>}
                     </span>
                     <Chip tone={isWaiting(m) ? 'due' : 'plain'} testid="team-role">{roleLabel(m)}</Chip>
                   </>
@@ -119,14 +146,14 @@ function Team() {
           )}
         </div>
       </div>
-      {inviting && <InviteWindow roles={roles} modules={modules} canMail={!!mail?.invitations_ready} onClose={() => setInviting(false)} />}
-      {open && <PersonWindow member={open} roles={roles} modules={modules} groupName={me?.current_tenant?.name} canMail={!!mail?.invitations_ready} onClose={() => setOpenId(null)} />}
+      {inviting && <InviteWindow venues={venues} roles={roles} modules={modules} canMail={!!mail?.invitations_ready} onClose={() => setInviting(false)} />}
+      {open && <PersonWindow key={open.id} venues={venues} member={open} roles={roles} modules={modules} groupName={me?.current_tenant?.name} canMail={!!mail?.invitations_ready} onClose={() => setOpenId(null)} />}
     </div>
   )
 }
 
-/** One person's login: their role, a new password or invitation, stopping it, deleting it. */
-function PersonWindow({ member: m, roles, modules, groupName, canMail, onClose }) {
+/** One person's login: their role, their venues, a new password or invitation, stopping it, deleting it. */
+function PersonWindow({ member: m, venues, roles, modules, groupName, canMail, onClose }) {
   const api = useApi()
   const qc = useQueryClient()
   const name = nameOf(m), waiting = isWaiting(m)
@@ -141,6 +168,16 @@ function PersonWindow({ member: m, roles, modules, groupName, canMail, onClose }
     onSuccess: () => setAsking(null),
     onSettled: () => qc.invalidateQueries({ queryKey: ['team'] }),
   })
+  // Their venues, saved on their own: null for every venue.
+  const kept = m.venues_limited ? m.venue_ids : null
+  const [list, setList] = useState(kept)
+  const saveVenues = useMutation({
+    mutationFn: venue_ids => api.put(`/team/${m.id}/venues`, { venue_ids }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['team'] }),
+  })
+  // Compared with what was saved last, so it reads as saved before the list is read again.
+  const base = saveVenues.isSuccess ? saveVenues.data.venues_limited ? saveVenues.data.venue_ids : null : kept
+  const listChanged = !sameList(list, base)
   // Given to mutate(): only while this window is still open, never the next person's.
   const closes = { onSuccess: () => onClose() }
   const done = act.isSuccess && !asking ? act.variables.done : null
@@ -149,13 +186,22 @@ function PersonWindow({ member: m, roles, modules, groupName, canMail, onClose }
   const change = asking?.role ? roleAsk({ name, from: roleOf(roleNow), to: roleOf(asking.role), modules }) : null
   const stop = deactivateAsk({ name, group: groupName }), gone = deleteLoginAsk({ name })
   return (
-    <Modal title={name} onClose={onClose} dirty={false} testid="team-person" footer={<Btn onClick={onClose}>Close</Btn>}>
+    <Modal title={name} onClose={onClose} dirty={listChanged} testid="team-person" footer={<Btn onClick={onClose}>Close</Btn>}>
       <p className="text-sm text-muted-foreground">{m.full_name ? m.email + '. ' : ''}{lastWords(m, canMail)}.</p>
       <Field label="Role" hint={roleSummary(roleOf(roleNow), modules)}>
         <Pick value={roleNow} label={'Role of ' + name} className="w-full" onChange={role => ask({ role })} options={roles.filter(r => r.is_active || r.value === roleNow).map(r => ({ value: r.value, label: r.label }))} />
       </Field>
       {change && <Ask key={asking.role} title={change.question} text={change.detail} yes={change.yes} no={change.no} busy={act.isPending} error={act.error} testid="team-role-ask"
         onYes={() => act.mutate({ go: () => api.patch(`/team/${m.id}`, { role: asking.role }), done: 'role' })} onNo={() => ask(null)} />}
+      {canLimit(m.role) ? (
+        <Field group label="Venues" hint={list === null
+          ? 'They see and work at every venue, new ones too.'
+          : 'They see and work at the venues ticked, and no others. What every venue shares (menus, suppliers, recipes) they can look at but not change.'}>
+          <VenuesPick venues={venues} value={list} onChange={setList} />
+          <SaveRow dirty={listChanged} mine={!(saveVenues.isSuccess && listChanged)} mutation={saveVenues} testid="team-venues-save" label="Save venues"
+            disabled={!!list && !list.length} refused={list && !list.length ? 'Tick at least one venue' : undefined} onSave={() => saveVenues.mutate(list)} />
+        </Field>
+      ) : <p className="text-sm text-muted-foreground" data-testid="team-venues-all">An owner or admin always has every venue.</p>}
       <div className="flex flex-wrap gap-2">
         {waiting && canMail && <Btn busy={act.isPending && act.variables?.done === 'invited'} onClick={() => { setAsking(null); act.mutate({ go: () => api.post(`/team/${m.id}/resend-invite`, {}), done: 'invited' }) }}><MailCheck className="w-4 h-4" /> Send the invitation again</Btn>}
         {!waiting && canMail && <Btn busy={act.isPending && act.variables?.done === 'password'} onClick={() => { setAsking(null); act.mutate({ go: () => api.post(`/team/${m.id}/reset-password`, {}), done: 'password' }) }}><KeyRound className="w-4 h-4" /> Email them a new password link</Btn>}
@@ -175,7 +221,7 @@ function PersonWindow({ member: m, roles, modules, groupName, canMail, onClose }
           {link && (
             <span className="flex flex-wrap items-center gap-2 mt-2">
               <span className="flex-1 basis-60 min-w-0 truncate">{link}</span>
-              <Btn className="text-foreground" onClick={() => navigator.clipboard.writeText(link).then(() => setCopied(true), () => {})}>{copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}{copied ? 'Copied' : 'Copy the link'}</Btn>
+              <Btn className="text-foreground" onClick={() => navigator.clipboard.writeText(link).then(() => setCopied(true), () => {})}>{copied ? <Tick className="w-4 h-4" /> : <Copy className="w-4 h-4" />}{copied ? 'Copied' : 'Copy the link'}</Btn>
             </span>
           )}
         </Note>
@@ -184,20 +230,24 @@ function PersonWindow({ member: m, roles, modules, groupName, canMail, onClose }
   )
 }
 
-function InviteWindow({ roles, modules, canMail, onClose }) {
+function InviteWindow({ venues, roles, modules, canMail, onClose }) {
   const api = useApi()
   const qc = useQueryClient()
   const [email, setEmail] = useState('')
   const [name, setName] = useState('')
   const [role, setRole] = useState('operator')
+  // Asked, never assumed: nothing is picked until they pick. One venue needs no question.
+  const asks = canLimit(role) && venues.length > 1
+  const [list, setList] = useState(undefined)
+  const chosen = !asks || list === null || !!list?.length
   const invite = useMutation({
-    mutationFn: () => api.post('/team/invite', { email: email.trim().toLowerCase(), full_name: name.trim() || undefined, role }),
+    mutationFn: () => api.post('/team/invite', { email: email.trim().toLowerCase(), full_name: name.trim() || undefined, role, venue_ids: asks ? list : null }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['team'] }),
   })
   return (
     <Modal title="Invite someone" onClose={onClose} dirty={!!(email.trim() || name.trim())} testid="team-invite-window"
       footer={<>
-        <Btn kind="main" busy={invite.isPending} disabled={!/^\S+@\S+\.\S+$/.test(email.trim())} onClick={() => invite.mutate(undefined, { onSuccess: () => onClose() })}>{canMail ? 'Send the invitation' : 'Add them'}</Btn>
+        <Btn kind="main" busy={invite.isPending} disabled={!chosen || !/^\S+@\S+\.\S+$/.test(email.trim())} onClick={() => invite.mutate(undefined, { onSuccess: () => onClose() })}>{canMail ? 'Send the invitation' : 'Add them'}</Btn>
         <Btn onClick={onClose}>Cancel</Btn>
       </>}>
       <Field label="Their email">
@@ -207,6 +257,11 @@ function InviteWindow({ roles, modules, canMail, onClose }) {
       <Field label="Role" hint={<span data-testid="team-invite-hint">{roleSummary(roles.find(r => r.value === role), modules)}</span>}>
         <Pick value={role} label="Role" className="w-full" onChange={setRole} options={roles.filter(r => r.is_active).map(r => ({ value: r.value, label: r.label }))} />
       </Field>
+      {asks && (
+        <Field group label="Venues" hint={list === undefined ? 'Pick which venues they see and work at.' : list === null ? 'They see and work at every venue, new ones too.' : 'They see and work at the venues ticked, and no others.'}>
+          <VenuesPick venues={venues} value={list} onChange={setList} />
+        </Field>
+      )}
       {/* In a tab of its own: what is typed here stays. */}
       <Link to="/access" target="_blank" rel="noopener noreferrer" data-testid="team-invite-access-link" className="inline-flex items-center min-h-[48px] text-sm underline touch-manipulation">
         See everything each role can do, in Roles and access

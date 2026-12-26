@@ -111,3 +111,12 @@ Built: a device marked shared for a venue; Who is this? before any change (a nam
 - ~~A manager who set it believed the whole team saw it.~~ It is the group's, saved on the server with an explicit Save, and so is whether the menu takes it or is dark (migration 402, `components/settings/OfficeLook.jsx`). Colours people had set in their own browser are gone: the group starts from the standard one.
 - ~~Card bands followed the website's accent.~~ Gone with step 1; the accent marks the key you are in.
 - Left: Settings is one long column with several ways of saving (its page's step). The Timeline's colours and defaults are still this browser's, and now say so.
+
+**552. Venues per person: what the first part left** *(26 Dec 2026, inventory.venues-per-person, migration 416, `docs/VENUE_ACCESS.md`)*
+- **Stock levels per venue** (Manage at one, Use at another) are the second part: until then a role's Stock level holds at each of the person's venues.
+- **Not open yet to a login limited to certain venues** (`later` in `api/src/venueAccess/`): gift vouchers, loyalty, allergen checks, Loyverse, Square, GloriaFood and Deliveroo set-up, sales import, email monitoring, remote access, card machine accounts, the order flows page, rules made from a sentence, new locations, connecting an AI app by sign-in (an access token works), test data, reading reviews from other sites, sending a test email, Report a problem. Each is refused in words. Twelve pages of about 100 make such a call; most are left out of the person's menu.
+- **What every venue shares can't be changed** by a limited login, also where only their venue uses it (their own menu, a supplier only they use), and marking a supplier's product out of stock is refused for the same reason.
+- **A signed link already opened** (the live kitchen view, previews) runs to its end, 8 to 12 hours, after a list changes.
+- **Every guest's name and contact details** are seen by a limited login with Customers: guests belong to the group. Help says so.
+- **Someone in Pepper's chat** sees what their login does; a chat held before they were limited no longer opens.
+- **`table_combination_members`** has no tenant or venue of its own and no row security: it is only ever read through its combination.

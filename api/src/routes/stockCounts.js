@@ -69,6 +69,7 @@ import {
 } from '../../../shared/stock.js'
 import {
   loadStockOnHand, loadCountItems, loadStockSettings, loadVenueSettings, countScope, itemCostsAt,
+  transferVenueNames,
 } from '../services/stockSvc.js'
 import { stockAccess, stockPerson, who } from './stock.js'
 import { stampOf } from '../services/stamp.js'
@@ -564,24 +565,28 @@ export default async function stockCountRoutes(app) {
       }))
       // Transfers on their way here (phase 4b): sent, not received or cancelled yet; part of it
       // taken in already (wave 6), and late once in transit past TRANSFER_CHASE_HOURS.
-      const incoming = (await tx`
-        SELECT t.id, t.number, t.status, t.sent_at, t.sent_by, v.name AS from_name,
+      const coming = (await tx`
+        SELECT t.id, t.number, t.status, t.sent_at, t.sent_by, t.from_venue_id AS other,
                (SELECT count(*)::int FROM stock_transfer_lines l WHERE l.transfer_id = t.id AND l.tenant_id = t.tenant_id) AS lines,
                EXISTS (SELECT 1 FROM stock_transfer_receipts r WHERE r.transfer_id = t.id AND r.tenant_id = t.tenant_id) AS part
-          FROM stock_transfers t JOIN venues v ON v.id = t.from_venue_id AND v.tenant_id = t.tenant_id
+          FROM stock_transfers t
          WHERE t.tenant_id = ${req.tenantId} AND t.to_venue_id = ${venueId} AND t.status = 'sent'
-         ORDER BY t.sent_at`).map(x => ({ ...x, ...transitWords(x) }))
+         ORDER BY t.sent_at`)
       // Wave 6 (inventory.transfer-notices): what this venue sent that is still in transit past
       // TRANSFER_CHASE_HOURS (chased at the sender too), and what arrived lately (the sender told).
-      const sent = await tx`
-        SELECT t.id, t.number, t.status, t.sent_at, t.received_at, t.received_by, v.name AS to_name,
+      const going = await tx`
+        SELECT t.id, t.number, t.status, t.sent_at, t.received_at, t.received_by, t.to_venue_id AS other,
                (SELECT count(*)::int FROM stock_transfer_lines l WHERE l.transfer_id = t.id AND l.tenant_id = t.tenant_id) AS lines,
                (SELECT count(*)::int FROM stock_transfer_lines l WHERE l.transfer_id = t.id AND l.tenant_id = t.tenant_id
                    AND l.received_base IS NOT NULL AND l.received_base < l.qty_base) AS short_lines
-          FROM stock_transfers t JOIN venues v ON v.id = t.to_venue_id AND v.tenant_id = t.tenant_id
+          FROM stock_transfers t
          WHERE t.tenant_id = ${req.tenantId} AND t.from_venue_id = ${venueId}
            AND (t.status = 'sent' OR (t.status = 'received' AND t.received_at > now() - make_interval(hours => ${TRANSFER_ARRIVED_HOURS})))
          ORDER BY t.sent_at`
+      // The other end by name, which someone limited to this venue is shown too.
+      const ends = new Map((await transferVenueNames(tx, req.tenantId, [...coming, ...going].map(t => t.id))).map(v => [v.id, v.name]))
+      const incoming = coming.map(({ other, ...x }) => ({ ...x, from_name: ends.get(other), ...transitWords(x) }))
+      const sent = going.map(({ other, ...x }) => ({ ...x, to_name: ends.get(other) }))
       const outgoingLate = sent.filter(x => x.status === 'sent').map(x => ({ ...x, ...transitWords(x) })).filter(x => x.late)
       const arrived = sent.filter(x => x.status === 'received')
       // Phase 6a: closed periods with flagged items nobody has reviewed yet (reviewing is Stock manage).

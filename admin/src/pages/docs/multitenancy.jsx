@@ -54,6 +54,24 @@ const rows = await sql\`SELECT * FROM venues WHERE id = \${venueId}\``}</Code>
         widget, ordering, website, till and screen pairing, MCP and access tokens, memberships,
         GloriaFood push, the feature board, platform pages, background jobs).
       </InfoBox>
+      <H3>Venues per person (migration 416)</H3>
+      <P>
+        A login can be limited to certain venues (<Mono>users.venues_limited</Mono>, <Mono>user_venues</Mono>, set with{' '}
+        <Mono>PUT /api/team/:userId/venues</Mono>, owner only). The limit is read on every request, never kept in memory, and
+        set on each transaction as <Mono>app.venue_ids</Mono>; the restrictive policy <Mono>venue_limit</Mono> on every table
+        that holds a venue&apos;s data then lets through only those venues&apos; rows. The whole design is in{' '}
+        <Mono>docs/VENUE_ACCESS.md</Mono>.
+      </P>
+      <DataTable
+        head={['Part', 'What it does']}
+        rows={[
+          ['config/venueTables.js', 'Each tenant table\'s class (venue, every, open, unknown, ends, parent, scope, special, group, hidden). A new table calls venue_policy() in its migration.'],
+          ['venueAccess/<area>.js', 'Each signed-in route\'s answer: open, group (refused: every venue shares it) or later (refused: not ready). No answer is refused.'],
+          ['middleware/venueLimit.js', 'enforceVenueLimit(), last on every route: works out the limit, then refuses (403, code venue_limit) a route that isn\'t open and any id that is a venue not theirs.'],
+          ['config/venueLimit.js', 'runAs(limit, fn) for work outside the person\'s request; asSystem(reason, fn), without which system mode throws for a limited person; wholeGroup(tx, fn) for a group-wide number or check.'],
+          ['test/venue-sweep.test.mjs', 'Every open route asked for the other venue\'s rows, by venue and by id; every write sent again. A route or table with no answer fails.'],
+        ]}
+      />
       <DataTable
         head={['Special case', 'Policy']}
         rows={[

@@ -1,0 +1,60 @@
+// src/venueAccess/dashboards.js: what the area's routes do for someone limited to certain
+// venues (index.js says what each answer means).
+
+import { open, group, later } from './answers.js'
+
+export const answers = {
+  // The database gives a limited person only their venues.
+  ...open(
+    'GET /api/cash-dashboards/dashboards',
+    'POST /api/cash-dashboards/dashboards',
+    'DELETE /api/cash-dashboards/dashboards/:id',
+    'PATCH /api/cash-dashboards/dashboards/:id',
+    'GET /api/cash-dashboards/dashboards/:id/widgets',
+    'POST /api/cash-dashboards/dashboards/:id/widgets',
+    'DELETE /api/cash-dashboards/dashboards/:id/widgets/:widgetId',
+    'PATCH /api/cash-dashboards/dashboards/:id/widgets/:widgetId',
+    'PUT /api/cash-dashboards/dashboards/:id/widgets/reorder',
+    'PUT /api/cash-dashboards/dashboards/reorder',
+    'GET /api/custom-dashboards/dashboards',
+    'POST /api/custom-dashboards/dashboards',
+    'DELETE /api/custom-dashboards/dashboards/:id',
+    'PATCH /api/custom-dashboards/dashboards/:id',
+    'GET /api/custom-dashboards/dashboards/:id/widgets',
+    'POST /api/custom-dashboards/dashboards/:id/widgets',
+    'DELETE /api/custom-dashboards/dashboards/:id/widgets/:widgetId',
+    'PATCH /api/custom-dashboards/dashboards/:id/widgets/:widgetId',
+    'PUT /api/custom-dashboards/dashboards/:id/widgets/reorder',
+    'PUT /api/custom-dashboards/dashboards/reorder',
+    'GET /api/dashboard-tiles',
+    'GET /api/dashboard-tiles/catalog',
+    'GET /api/dashboard-tiles/hs-status',
+    'GET /api/hs-dashboards/dashboards',
+    'POST /api/hs-dashboards/dashboards',
+    'DELETE /api/hs-dashboards/dashboards/:id',
+    'PATCH /api/hs-dashboards/dashboards/:id',
+    'GET /api/hs-dashboards/dashboards/:id/widgets',
+    'POST /api/hs-dashboards/dashboards/:id/widgets',
+    'DELETE /api/hs-dashboards/dashboards/:id/widgets/:widgetId',
+    'PATCH /api/hs-dashboards/dashboards/:id/widgets/:widgetId',
+    'PUT /api/hs-dashboards/dashboards/:id/widgets/reorder',
+    'PUT /api/hs-dashboards/dashboards/reorder',
+    'GET /api/rota-dashboards/dashboards',
+    'POST /api/rota-dashboards/dashboards',
+    'DELETE /api/rota-dashboards/dashboards/:id',
+    'PATCH /api/rota-dashboards/dashboards/:id',
+    'GET /api/rota-dashboards/dashboards/:id/widgets',
+    'POST /api/rota-dashboards/dashboards/:id/widgets',
+    'DELETE /api/rota-dashboards/dashboards/:id/widgets/:widgetId',
+    'PATCH /api/rota-dashboards/dashboards/:id/widgets/:widgetId',
+    'PUT /api/rota-dashboards/dashboards/:id/widgets/reorder',
+    'PUT /api/rota-dashboards/dashboards/reorder',
+  ),
+  // Changes something every venue shares.
+  ...group(
+    'POST /api/dashboard-tiles',
+    'DELETE /api/dashboard-tiles/:id',
+    'PATCH /api/dashboard-tiles/:id',
+    'PATCH /api/dashboard-tiles/reorder',
+  ),
+}

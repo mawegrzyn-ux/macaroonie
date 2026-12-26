@@ -76,7 +76,7 @@ export async function keepCopy(made) {
     SELECT c.relname AS name,
            EXISTS (SELECT 1 FROM pg_trigger t WHERE t.tgrelid = c.oid AND NOT t.tgisinternal AND (t.tgtype & 4) = 4) AS on_insert,
            EXISTS (SELECT 1 FROM pg_policies p WHERE p.schemaname = 'public' AND p.tablename = c.relname
-                    AND p.cmd IN ('ALL', 'INSERT') AND COALESCE(p.with_check, p.qual) !~ 'app.bypass_rls') AS by_parent
+                    AND p.cmd IN ('ALL', 'INSERT') AND p.policyname NOT LIKE 'venue_limit%' AND COALESCE(p.with_check, p.qual) !~ 'app.bypass_rls') AS by_parent
       FROM pg_class c
      WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p') AND NOT c.relispartition
        AND c.relname <> 'schema_migrations'
@@ -92,6 +92,7 @@ export async function keepCopy(made) {
   // checked when a statement ends, so tables that point at each other need no
   // order. A table whose security rule reads its parent's row (rather than
   // letting system mode through) can only be written once that row is there.
+  // (venue_limit, migration 416, asks nothing here: no person is being served.)
   const triggers = kept.filter(t => t.on_insert)
   const turn = how => triggers.map(t => `ALTER TABLE ${named(t)} ${how} TRIGGER USER;`).join('\n')
   const insert = rows => (rows.length

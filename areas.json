@@ -10,6 +10,7 @@
   "shared/emails/{area}.js",
   "api/src/areas/{area}.js",
   "api/src/forms/{area}.js",
+  "api/src/venueAccess/{area}.js",
   "api/test/support/fixtures/{area}.mjs"
  ],
  "shared": [
@@ -32,7 +33,14 @@
   "scripts/session-timings.mjs",
   ".claude/skills/**",
   ".claude/hooks/**",
-  "api/src/forms/files.js"
+  "api/src/forms/files.js",
+  "api/src/venueAccess/index.js",
+  "api/src/venueAccess/answers.js",
+  "api/src/venueAccess/files.js",
+  "api/src/venueAccess/modules.js",
+  "docs/VENUE_ACCESS.md",
+  "api/test/venue-access.test.mjs",
+  "api/test/venue-sweep.test.mjs"
  ],
  "areas": {
   "bookings": {
