@@ -826,7 +826,9 @@ async function wastePlan(ctx, input) {
 async function sendPlan(ctx, input) {
   if (!levelAtLeast(await levelOf(ctx), 'use')) throw new ToolError('You don\'t have permission to send stock. Ask an owner or admin.', 403)
   const from = await venueFor(ctx, input.from)
-  const to = await venueFor(ctx, input.to)
+  // Any open venue of the group, one the person can't look into too (docs/VENUE_ACCESS.md 5).
+  const { venues } = await callApi(ctx, 'GET', `/api/stock/venues/${from.id}/transfers`)
+  const to = pickByName([from, ...venues], input.to, v => v.name, 'venue')
   if (from.id === to.id) throw new ToolError('Stock is sent to another venue: ' + from.name + ' is both.', 422)
   const st = await stockList(ctx, from)
   const seen = new Set()

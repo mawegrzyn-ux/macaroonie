@@ -19,3 +19,11 @@ export function lastWords(m, mailed = true) {
   if (isWaiting(m)) return mailed ? 'Invited, hasn\'t signed in yet' : 'Added, with no invitation sent'
   return m.last_login_at ? 'Last signed in ' + day(m.last_login_at) : 'Hasn\'t signed in yet'
 }
+
+/** Which venues someone limited has: "Only Hertford", "Only Hertford and Ware", "Only 4 of 9 venues", "No venue". */
+export function venueWords(m, venues) {
+  const names = venues.filter(v => m.venue_ids?.includes(v.id)).map(v => v.name)
+  if (!names.length) return m.venue_ids?.length ? 'Only some venues' : 'No venue: tick one, or they see nothing'
+  return names.length > 3 ? 'Only ' + names.length + ' of ' + venues.length + ' venues'
+    : 'Only ' + (names.length === 1 ? names[0] : names.slice(0, -1).join(', ') + ' and ' + names.at(-1))
+}

@@ -20,6 +20,7 @@
 //   GET    /api/team                          — list members
 //   POST   /api/team/invite                   — invite a new user
 //   PATCH  /api/team/:userId                  — update role / active status
+//   PUT    /api/team/:userId/venues           — which venues they have (docs/VENUE_ACCESS.md)
 //   DELETE /api/team/:userId                  — deactivate + remove from Auth0 org
 //   POST   /api/team/:userId/reset-password   — send password reset email
 //   GET    /api/team/roles                    — list available roles
@@ -45,6 +46,7 @@ const InviteBody = z.object({
   email:     z.string().email(),
   full_name: z.string().min(1).max(200).optional(),
   role:      z.string().default('operator'), // built-in enum value OR custom role UUID
+  venue_ids: z.array(z.string().uuid()).min(1, 'Tick at least one venue').max(500).nullable().optional(), // null: every venue. Asked of anyone who can be limited
 })
 
 const UpdateBody = z.object({
@@ -52,6 +54,27 @@ const UpdateBody = z.object({
   full_name: z.string().max(200).nullable().optional(),
   is_active: z.boolean().optional(),
 })
+
+// Which venues a login has: null for every venue, else the ones ticked
+// (docs/VENUE_ACCESS.md). None ticked is refused: stop the login instead.
+const Venues = z.array(z.string().uuid()).min(1, 'Tick at least one venue').max(500).nullable()
+const VenuesBody = z.object({ venue_ids: Venues })
+
+/** Saves the list whole. Every id is one of the group's venues, or nothing is saved. */
+async function saveVenues(tx, tenantId, userId, venueIds) {
+  const ids = [...new Set(venueIds || [])]
+  if (ids.length) {
+    const own = await tx`SELECT id FROM venues WHERE tenant_id = ${tenantId} AND id = ANY(${ids}::uuid[])`
+    if (own.length !== ids.length) throw httpError(404, 'Venue not found')
+  }
+  const [u] = await tx`
+    UPDATE users SET venues_limited = ${venueIds !== null}, updated_at = now()
+     WHERE id = ${userId} AND tenant_id = ${tenantId} RETURNING id, venues_limited`
+  if (!u) throw httpError(404, 'User not found')
+  await tx`DELETE FROM user_venues WHERE user_id = ${userId} AND tenant_id = ${tenantId}`
+  for (const id of ids) await tx`INSERT INTO user_venues (tenant_id, user_id, venue_id) VALUES (${tenantId}, ${userId}, ${id})`
+  return { ...u, venue_ids: ids }
+}
 
 // Fetches the tenant's own auth0_org_id from the DB.
 // Must NOT use req.auth0OrgId — that reflects the calling user's JWT org
@@ -115,7 +138,8 @@ export default async function teamRoutes(app) {
              CASE WHEN tr.is_builtin = false THEN u.custom_role_id ELSE NULL END AS custom_role_id,
              CASE WHEN tr.is_builtin = false THEN tr.label        ELSE NULL END AS custom_role_name,
              u.is_active, u.auth0_user_id, u.last_login_at,
-             u.invited_at, u.invited_by, u.created_at
+             u.invited_at, u.invited_by, u.created_at, u.venues_limited,
+             ARRAY(SELECT uv.venue_id FROM user_venues uv WHERE uv.user_id = u.id AND uv.tenant_id = u.tenant_id) AS venue_ids
         FROM users u
    LEFT JOIN tenant_roles tr ON tr.id = u.custom_role_id
        WHERE u.tenant_id = ${req.tenantId}
@@ -180,7 +204,10 @@ export default async function teamRoutes(app) {
     // Insert local row first so a unique-conflict surfaces before we
     // hit Auth0. If Auth0 fails we DELETE this row before returning.
     // Custom roles: store 'operator' as the base enum + set custom_role_id.
-    const [user] = await withTenant(req.tenantId, tx => tx`
+    if (body.venue_ids === undefined && !['owner', 'admin'].includes(body.role)) throw httpError(422, 'Say which venues they have: every venue, or the ones you tick')
+    const limited = !!body.venue_ids && !['owner', 'admin'].includes(body.role)
+    const user = await withTenant(req.tenantId, async tx => {
+      const [u] = await tx`
       INSERT INTO users (tenant_id, email, full_name, role, custom_role_id, invited_at, invited_by)
       VALUES (
         ${req.tenantId}, ${email}, ${body.full_name ?? null},
@@ -189,7 +216,9 @@ export default async function teamRoutes(app) {
         now(), ${invitedBy}
       )
       RETURNING *
-    `)
+    `
+      return limited ? { ...u, ...await saveVenues(tx, req.tenantId, u.id, body.venue_ids) } : u
+    })
 
     // Send Auth0 invitation if configured. The Login Action reads
     // app_metadata.role and injects it as a JWT claim, so seeding it
@@ -296,6 +325,23 @@ export default async function teamRoutes(app) {
     }
 
     return updated
+  })
+
+  // ── PUT /team/:userId/venues ────────────────────────────
+  // Which venues the login has: { venue_ids: null | [ids] }. Held from its
+  // next request on. Owners only, so nobody gives a venue they don't have.
+  app.put('/:userId/venues', {
+    preHandler: requireRole('owner'),
+  }, async (req) => {
+    if (!req.tenantId) throw httpError(400, 'No tenant context')
+    const { venue_ids: venueIds } = VenuesBody.parse(req.body)
+    return withTenant(req.tenantId, async tx => {
+      const [target] = await tx`SELECT id, role, auth0_user_id FROM users WHERE id = ${req.params.userId} AND tenant_id = ${req.tenantId}`
+      if (!target) throw httpError(404, 'User not found')
+      if (target.auth0_user_id && target.auth0_user_id === req.user.sub) throw httpError(422, 'Cannot change your own venues')
+      if (venueIds && ['owner', 'admin'].includes(target.role)) throw httpError(422, 'An owner or admin always has every venue. Change their role first')
+      return saveVenues(tx, req.tenantId, target.id, venueIds)
+    })
   })
 
   // ── DELETE /team/:userId ────────────────────────────────

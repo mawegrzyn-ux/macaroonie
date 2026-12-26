@@ -32,6 +32,7 @@
 // tellPeople() sends a notice about something that just happened (a supplier
 // order asked for, placed or sent back), by the same people's settings.
 
+import { personLimit, hasVenue } from '../middleware/venueLimit.js'
 import { createHash } from 'node:crypto'
 import webpush from 'web-push'
 import { sql, systemSql, withTenant } from '../config/db.js'
@@ -101,7 +102,7 @@ export function inQuietHours(time, from, to) {
 /** Whether a person wants this notice and can act on the task. */
 export function wants(person, { venueId, task, kind, time }) {
   const s = person.settings
-  if (!s.enabled) return false
+  if (!s.enabled || !hasVenue(person.venues ?? null, venueId)) return false
   if (s.venue_ids.length && !s.venue_ids.includes(venueId)) return false
   if (s.areas.length && !s.areas.includes(task.area)) return false
   if (kind === 'due_soon' && !s.due_soon) return false
@@ -126,7 +127,7 @@ export function minutesLate(task, now, since, nowMs = Date.now()) {
 /** Whether a manager wants an escalation: their settings (the late switch) and Manage on the task's module. */
 export function wantsEscalation(person, { venueId, task, time }) {
   const s = person.settings
-  if (!s.enabled || !s.late) return false
+  if (!s.enabled || !s.late || !hasVenue(person.venues ?? null, venueId)) return false
   if (s.venue_ids.length && !s.venue_ids.includes(venueId)) return false
   if (s.areas.length && !s.areas.includes(task.area)) return false
   if (inQuietHours(time, s.quiet_from, s.quiet_to)) return false
@@ -221,6 +222,7 @@ export async function noticePeople(tenantId) {
   const people = [...bySub.values()]
   for (const p of people) {
     p.levels = await permissionLevels({ tenantId, user: { sub: p.sub }, isPlatformAdmin: false }, OPS_MODULES)
+    p.venues = await personLimit(tenantId, { sub: p.sub })   // null = every venue
   }
   return people
 }
@@ -242,7 +244,7 @@ export async function tellPeople(tenantId, { venueId, area, module, level, toEma
   let reached = 0
   for (const p of await noticePeople(tenantId)) {
     const s = p.settings
-    if (!s.enabled || (s.venue_ids.length && !s.venue_ids.includes(venueId)) || (s.areas.length && !s.areas.includes(area))) continue
+    if (!s.enabled || !hasVenue(p.venues, venueId) || (s.venue_ids.length && !s.venue_ids.includes(venueId)) || (s.areas.length && !s.areas.includes(area))) continue
     if (inQuietHours(time, s.quiet_from, s.quiet_to) || !permissionAtLeast(p.levels[module], level)) continue
     if ((toEmail && !is(p, toEmail)) || (exceptEmail && is(p, exceptEmail))) continue
     reached += await sendToDevices(tenantId, p.devices, { title, body, url, tag })

@@ -46,6 +46,7 @@
 // units). The recipe editor's suggestion has the recipe's own energy.
 //   caloriesToReview(tx, tenantId, venueId)   the marked open calorie checks
 
+import { wholeGroup } from '../config/venueLimit.js'
 import { loadDishCosting, menusFor } from './dishCostSvc.js'
 import { dishMap } from '../../../shared/costing.js'
 import { menuCtx } from '../../../shared/combos.js'
@@ -337,6 +338,8 @@ async function calorieKept(tx, tenantId, rows) {
 
 /** The list's rows: worked out now and (store) kept, the allergen check and (phase 8b) the calorie check. */
 export async function checkRows(tx, tenantId, { dishIds = null, store = true, bundle = null, perVenue = false } = {}) {
+  // Kept checks are every venue's: never kept from a limited person's view of them.
+  if (store && !bundle) return wholeGroup(tx, async () => checkRows(tx, tenantId, { dishIds, store, bundle: await loadAllergenCtx(tx, tenantId), perVenue }))
   const b = bundle || await loadAllergenCtx(tx, tenantId)
   const rows = workOut(b, { dishIds, perVenue })
   if (store) {
@@ -410,11 +413,12 @@ const names = (rows, key = 'name') => [...new Set(rows.map(r => r[key]).filter(B
  * out the dishes the change can alter (dishesToCheck()), keeps their checks
  * (storeChecks() with the change in words: a check opened, opened again or
  * changed by it goes on Today) and returns { worked: [dish ids], marked:
- * [dish ids] }. Never call it in a dry run.
+ * [dish ids] }. Never call it in a dry run. A check is every venue's, so it is
+ * worked out with the whole group in view, whoever made the change.
  */
 export async function allergensChanged(tx, req, change = {}) {
   try {
-    const r = await tx.savepoint(sp => recheck(sp, req.tenantId, change))
+    const r = await tx.savepoint(sp => wholeGroup(sp, () => recheck(sp, req.tenantId, change)))
     // inventory.allergen-notices: a check this change opened again tells the group's rules
     // (allergen_check_opened), once the change was answered (firesRuleEvents()).
     if (r.events?.length) (req.ruleEvents ||= []).push(...r.events)

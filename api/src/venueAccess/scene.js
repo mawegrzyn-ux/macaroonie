@@ -1,0 +1,18 @@
+// src/venueAccess/scene.js: what the area's routes do for someone limited to certain
+// venues (index.js says what each answer means).
+
+import { open, group, later } from './answers.js'
+
+export const answers = {
+  // The database gives a limited person only their venues.
+  ...open(
+    'GET /api/scene/venues/:venueId',
+    'POST /api/scene/venues/:venueId/kitchen-link',
+    'PUT /api/scene/venues/:venueId/links',
+    'DELETE /api/scene/venues/:venueId/plan',
+    'GET /api/scene/venues/:venueId/plan',
+    'PUT /api/scene/venues/:venueId/plan',
+    'GET /api/scene/venues/:venueId/screens/:id',
+    'POST /api/scene/venues/:venueId/seat',
+  ),
+}

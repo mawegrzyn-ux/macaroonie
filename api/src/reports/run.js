@@ -21,6 +21,7 @@
 
 import crypto from 'node:crypto'
 import { withReport, withTenant } from '../config/db.js'
+import { currentLimit } from '../config/venueLimit.js'
 import { env } from '../config/env.js'
 import { normaliseReport, reportProblems, resolveParams, rowId, valueSubject, venueScope, LIMITS } from '../../../shared/reports/spec.js'
 import { todayIn, addDays } from '../../../shared/reports/period.js'
@@ -60,7 +61,9 @@ function atOf(ctx) {
 function cacheKey(ctx, spec, params, mode, cap) {
   const levels = CATALOGUE_MODULES.map(k => k + ':' + (ctx.levels?.[k] || 'none')).sort().join(',')
   return crypto.createHash('sha1')
-    .update(JSON.stringify([ctx.tenantId, ctx.userKey || '', levels, spec, params, mode, cap ?? null, atOf(ctx)?.toISOString() ?? null]))
+    .update(JSON.stringify([ctx.tenantId, ctx.userKey || '', levels, spec, params, mode, cap ?? null, atOf(ctx)?.toISOString() ?? null,
+      // The venues the person has now (docs/VENUE_ACCESS.md): a changed list never answers from an older run.
+      currentLimit()?.slice().sort() ?? null]))
     .digest('hex')
 }
 

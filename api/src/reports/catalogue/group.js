@@ -38,6 +38,7 @@ export const decisions = {
   settings: [
     'tenant_modules',
     'tenants', // the group's own name
+    'user_venues', // which venues a login has (migration 416): on Logins
   ],
   out: {
     'Secrets and keys': ['platform_secrets', 'user_office_pins'],

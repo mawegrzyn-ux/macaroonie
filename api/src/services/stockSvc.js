@@ -75,6 +75,7 @@
 
 import { createHash } from 'node:crypto'
 import { systemSql, withSystem, withTenant } from '../config/db.js'
+import { wholeGroup } from '../config/venueLimit.js'
 import { httpError } from '../middleware/error.js'
 import { stockOnHand, countUnits, defaultCountUnit, voidReason, transferLineMoves, paidLedgers, WASTE_REASON_SEEDS } from '../../../shared/stock.js'
 import { itemsOf } from '../../../shared/stockItems.js'
@@ -1081,3 +1082,14 @@ export async function savedBefore(tx, tenantId, table, venueId, mark) {
 /** The refusal of a save changed since its last try, which did get there: said: what is saved, instead: what to do about it. */
 export const changedSince = (id, said, instead) => httpError(409,
   'Your last try did get there: ' + said + '. What you changed since isn\'t saved: ' + instead + '.', { code: 'saved_before', id })
+
+/**
+ * The names of both ends of transfers the person can see: [{ id, name }]. The
+ * one thing about a venue that isn't theirs someone limited is shown
+ * (docs/VENUE_ACCESS.md 5). The transfers are read with their limit first.
+ */
+export async function transferVenueNames(tx, tenantId, transferIds) {
+  const seen = await tx`SELECT from_venue_id, to_venue_id FROM stock_transfers WHERE tenant_id = ${tenantId} AND id = ANY(${transferIds}::uuid[])`
+  const ids = [...new Set(seen.flatMap(t => [t.from_venue_id, t.to_venue_id]))]
+  return wholeGroup(tx, () => tx`SELECT id, name FROM venues WHERE tenant_id = ${tenantId} AND id = ANY(${ids}::uuid[])`)
+}

@@ -21,6 +21,7 @@
 // best free table that fits, or the Unallocated row if none does. A table in
 // use is never taken (no free table and no limit passed: refused).
 
+import { asSystem } from '../../config/venueLimit.js'
 import { z } from 'zod'
 import { sql, withTenant, tenantSql } from '../../config/db.js'
 import { ToolError, callApi, audit, requireStaffPermission, isStaff } from '../context.js'
@@ -64,7 +65,7 @@ async function staffBooking(ctx, idOrRef) {
   `
   if (!rows.length) throw new ToolError('Booking not found.', 404)
   if (rows.length > 1) throw new ToolError('More than one booking has that reference. Use find_bookings and the booking_id.', 409)
-  const booking = await loadBookingById(rows[0].id)
+  const booking = await asSystem('a booking just found with the person\'s own venues', () => loadBookingById(rows[0].id))
   if (!booking || booking.t_tenant_id !== ctx.tenantId) throw new ToolError('Booking not found.', 404)
   return booking
 }

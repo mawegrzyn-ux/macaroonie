@@ -7,6 +7,7 @@
 
 import postgres from 'postgres'
 import { env } from './env.js'
+import { currentLimit, limitTransaction, guardSystemMode } from './venueLimit.js'
 
 export const sql = postgres(env.DATABASE_URL, {
   max:         20,
@@ -29,8 +30,11 @@ export async function withTenant(tenantId, fn) {
     err.statusCode = 400
     throw err
   }
+  // Someone limited to certain venues: their rows only (docs/VENUE_ACCESS.md).
+  const limit = currentLimit()
   return sql.begin(async tx => {
     await tx`SELECT set_config('app.tenant_id', ${tenantId}, true)`
+    await limitTransaction(tx, limit)
     return fn(tx)
   })
 }
@@ -47,10 +51,24 @@ export async function withTenant(tenantId, fn) {
  * jobs and sweeps; the platform pages. Anything that knows its tenant uses
  * withTenant(), and a system query still filters tenant_id where it can.
  */
-export const systemSql = postgres(env.DATABASE_URL, {
+const systemPool = postgres(env.DATABASE_URL, {
   max:          5,
   idle_timeout: 30,
   connection:   { 'app.bypass_rls': 'on' },
+})
+// While someone limited to certain venues is served, system mode is refused
+// unless the code says why: asSystem() in config/venueLimit.js.
+const OPENS = new Set(['begin', 'unsafe', 'file', 'reserve'])
+export const systemSql = new Proxy(systemPool, {
+  apply(target, self, args) {
+    guardSystemMode()
+    return Reflect.apply(target, self, args)
+  },
+  get(target, key) {
+    const v = Reflect.get(target, key)
+    if (!OPENS.has(key)) return v
+    return (...args) => { guardSystemMode(); return v.apply(target, args) }
+  },
 })
 
 /**
@@ -78,9 +96,11 @@ export async function withReport(tenantId, { timeoutMs = 20000, before = null } 
     err.statusCode = 400
     throw err
   }
+  const limit = currentLimit()
   const mode = before ? 'isolation level repeatable read' : 'isolation level repeatable read read only'
   return reportSql.begin(mode, async tx => {
     await tx`SELECT set_config('app.tenant_id', ${tenantId}, true)`
+    await limitTransaction(tx, limit)
     await tx`SELECT set_config('statement_timeout', ${String(Math.max(1000, Math.round(timeoutMs)))}, true)`
     if (!before) return fn(tx)
     const ready = await before(tx)

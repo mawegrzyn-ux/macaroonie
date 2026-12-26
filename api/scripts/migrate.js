@@ -100,7 +100,14 @@ async function applied() {
   return new Set(rows.map(r => r.version))
 }
 
-async function runOne({ version, filename, path: p }) {
+// A migration that sets a lock_timeout gives way to the running app rather than
+// hold it up (55P03), and one that met it in another order is ended by Postgres
+// (40P01). Both rolled back whole, so it is tried again, a little later each time.
+const GAVE_WAY = new Set(['55P03', '40P01'])
+const TRIES = 12
+
+async function runOne(m, tried = 1) {
+  const { version, filename, path: p } = m
   const body = await fs.readFile(p, 'utf-8')
   try {
     await sql.begin(async tx => {
@@ -110,6 +117,11 @@ async function runOne({ version, filename, path: p }) {
     })
     ok(`applied  ${filename}`)
   } catch (e) {
+    if (GAVE_WAY.has(e.code) && tried < TRIES) {
+      console.log(`waited   ${filename}: the app was using a table (try ${tried} of ${TRIES})`)
+      await new Promise(r => setTimeout(r, 1000 + tried * 500))
+      return runOne(m, tried + 1)
+    }
     err(`failed   ${filename}`)
     err(`  ${e.message}`)
     throw e

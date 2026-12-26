@@ -62,6 +62,9 @@
 import crypto from 'node:crypto'
 import { z } from 'zod'
 import { withTenant, systemSql } from '../config/db.js'
+import { runAs } from '../config/venueLimit.js'
+import { mostOfAll } from '../venueAccess/modules.js'
+import { personLimit, bothLimits } from '../middleware/venueLimit.js'
 import { requireAuth, requirePermission } from '../middleware/auth.js'
 import { viaPepper } from '../middleware/via.js'
 import { httpError } from '../middleware/error.js'
@@ -375,10 +378,18 @@ export async function reportPrintRoutes(app) {
     if (!link) return say(404, 'This print page isn\'t there', 'Go back to the report and press Print again.')
     if (new Date(link.expires_at).getTime() <= Date.now()) return gone()
 
+    // With the venues the person has now (docs/VENUE_ACCESS.md 9.1): the link itself is nobody's sign-in.
+    // No more than it was made with either (venue_scope: a shared device's own venue).
+    const limit = bothLimits(link.venue_scope, await personLimit(link.tenant_id, { sub: link.user_sub }))
+    const levels = mostOfAll(limit, link.levels || {})
     const p = {
-      tenantId: link.tenant_id, sub: link.user_sub, email: link.user_email, levels: link.levels || {},
-      ctx: { tenantId: link.tenant_id, userKey: link.user_sub, levels: link.levels || {} },
+      tenantId: link.tenant_id, sub: link.user_sub, email: link.user_email, levels,
+      ctx: { tenantId: link.tenant_id, userKey: link.user_sub, levels },
     }
+    return runAs(limit, () => draw(req, reply, link, p, say))
+  })
+
+  async function draw(req, reply, link, p, say) {
     // A layout's preview (the Layouts page's frame) has no bar and no script, and isn't a run to record.
     const preview = !!link.preview
     const nonce = preview ? null : crypto.randomBytes(16).toString('base64')
@@ -418,7 +429,7 @@ export async function reportPrintRoutes(app) {
       }
       throw e
     }
-  })
+  }
 }
 
 // ── Routes ───────────────────────────────────────────────────

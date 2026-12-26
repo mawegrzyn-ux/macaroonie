@@ -36,6 +36,7 @@
 //   cleanUpPrintLinks()      hourly: print links a day after they ran out
 
 import { withTenant, systemSql } from '../config/db.js'
+import { asSystem, currentLimit } from '../config/venueLimit.js'
 import { permissionLevels } from '../middleware/auth.js'
 import { httpError } from '../middleware/error.js'
 import { effectiveRoleId } from '../services/roles.js'
@@ -51,7 +52,10 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 export async function reportPerson(req) {
   const levels = await permissionLevels(req, [...CATALOGUE_MODULES, 'reports'])
-  const level = levels.reports || 'none'
+  // Everyone's reports are the group's: someone limited to certain venues keeps
+  // their own and opens what is shared with them (docs/VENUE_ACCESS.md 4).
+  const limited = currentLimit() !== null
+  const level = limited && levels.reports === 'manage' ? 'use' : levels.reports || 'none'
   const canManage = permissionAtLeast(level, 'manage')
   // The catalogue with the group's own fields (migration 285), read once per request.
   const catalogue = await tenantCatalogue(req.tenantId)
@@ -152,8 +156,8 @@ export async function refuseOtherVenues(p, spec, params = {}) {
   const ids = namedVenues(spec, params)
   if (!ids.length) return
   // System mode: it has to see other groups' venues to refuse them.
-  const [other] = await systemSql`
-    SELECT 1 FROM venues WHERE id = ANY(${ids}::uuid[]) AND tenant_id <> ${p.tenantId} LIMIT 1`
+  const [other] = await asSystem('only whether an id is another group\'s venue', () => systemSql`
+    SELECT 1 FROM venues WHERE id = ANY(${ids}::uuid[]) AND tenant_id <> ${p.tenantId} LIMIT 1`)
   if (other) throw httpError(404, 'Venue not found')
 }
 

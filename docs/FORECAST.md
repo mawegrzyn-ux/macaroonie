@@ -258,7 +258,7 @@ salesByChannel(tx, tenantId, {
 }
 ```
 
-Corrected in F1: `venueIds: null` reads every venue of the tenant (no venue-level access exists to narrow
+Corrected in F1: `venueIds: null` reads every venue of the tenant (a login limited to certain venues is narrowed by the database since 26 Dec 2026, `docs/VENUE_ACCESS.md`; no venue-level access existed to narrow
 it); the caller narrows by `channels`. Each row is one channel at one venue and day (and slot); `slot` is
 null when `by` is `'day'`. `test_pence` is the till's generated sales inside `sales_pence`. `venues` gives
 each venue's trading day now, zone and currency, so a caller needs no second read.
