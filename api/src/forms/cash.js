@@ -19,6 +19,7 @@ export const forms = {
       notes:        { label: 'Notes', kind: 'textarea' },
     },
     leave: {
+      items: 'The lines of a receipt: the reader fills them in, and Cash-up and the phone\'s Expenses change them',
       category: 'An old free-text category: the form picks one of the venue\'s categories',
     },
   },

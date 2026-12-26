@@ -13,7 +13,9 @@
 import { useCallback, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { format, parseISO } from 'date-fns'
-import { ArrowLeft, Loader2, Settings } from 'lucide-react'
+import { ArrowLeft, Loader2, Receipt, Settings } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { pageLink } from '@shared/nav/links.js'
 import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
@@ -42,6 +44,7 @@ const LOOK = 'maca_cash_week' // the grid or the days, as this person left it
 function WeekPage({ venueId, weekStart, setWeekStart, onSelectDay, onSelectWages, onSettings }) {
   const api = useApi()
   const leave = useLeaveQuestion()
+  const navigate = useNavigate()
   const { canUse } = usePermission('cash_recon')
   const [look, setLook] = useState(() => localStorage.getItem(LOOK) || 'grid')
   // What saves the cells typed in the grid and not saved yet; none while the days show.
@@ -65,6 +68,7 @@ function WeekPage({ venueId, weekStart, setWeekStart, onSelectDay, onSelectWages
        <div className="flex flex-wrap items-center gap-2">
         <WeekNav weekStart={weekStart} onChange={go} />
         <Segmented value={look} label="How the week is shown" onChange={pickLook} options={[{ value: 'grid', label: 'Grid' }, { value: 'days', label: 'Days' }]} />
+        <Btn onClick={() => leave(() => navigate(pageLink('/cash-recon/receipts', { venue: venueId, week: weekStart })))} data-testid="week-receipts"><Receipt className="w-4 h-4" /> Receipts</Btn>
         <RetrieveButton venueId={venueId} dates={isoWeekDates(weekStart)} before={() => grid.current?.flush()} onApplied={() => grid.current?.clear()} />
         <IconBtn icon={Settings} label="Cash-up settings" onClick={() => leave(onSettings)} />
         <WeekSubmitButton venueId={venueId} weekStart={weekStart} beforeSubmit={() => grid.current?.flush()} />

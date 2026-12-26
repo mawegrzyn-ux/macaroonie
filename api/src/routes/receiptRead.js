@@ -9,7 +9,12 @@
 //        A petty cash receipt: { merchant, description, date, amount,
 //        vat_amount, paid_by_card, category_id, notes, parts }. parts: what
 //        falls into different expense categories, [{ description, amount,
-//        vat_amount, category_id }], only when they make up the total.
+//        vat_amount, category_id, items }], only when they make up the total.
+//        items: the lines bought, [{ what, qty, amount }].
+//   POST /receipts/items   { venue_id, expense_id }
+//        The lines off a receipt saved already, read from its stored picture:
+//        { expenses: [{ id, items }] }, one for each part of a split receipt.
+//        PUT .../cash-recon/expenses/items saves them.
 //   POST /statements/read  { venue_id, file }
 //        A bank or card statement: { rows, left_out, unread, cut, notes }. rows: the
 //        money out, [{ date, merchant, description, amount, category_id,
@@ -17,7 +22,7 @@
 //        payments in and refunds weren't taken; unread: how many lines had
 //        no amount that could be read; cut: how many rows were over
 //        the limit; sent_in: that day takes no more expenses.
-//                                  Both: Cash-up use + Pepper
+//                                  All: Cash-up use + Pepper
 
 import { z } from 'zod'
 import { withTenant } from '../config/db.js'
@@ -25,7 +30,8 @@ import { requireAuth, requirePermission } from '../middleware/auth.js'
 import { httpError } from '../middleware/error.js'
 import { pepperOn } from '../services/aiJson.js'
 import { FileIn, checkFiles, b64, MAX_PDF } from '../services/readFiles.js'
-import { readReceipt } from '../services/receiptReadAi.js'
+import { readReceipt, readReceiptItems } from '../services/receiptReadAi.js'
+import { receiptForModel } from '../services/receiptPictures.js'
 import { readStatement } from '../services/statementReadAi.js'
 import { STATEMENT_DAYS, matchStatement, payments } from '../../../shared/cashExpenses.js'
 
@@ -33,6 +39,8 @@ const ReadBody = z.object({
   venue_id: z.string().uuid(),
   file: FileIn,
 })
+
+const ItemsBody = z.object({ venue_id: z.string().uuid(), expense_id: z.string().uuid() })
 
 async function venueForReading(tenantId, venueId) {
   return withTenant(tenantId, async tx => {
@@ -64,6 +72,31 @@ export default async function receiptReadRoutes(app) {
   }
 
   app.post('/receipts/read', guards, async req => readReceipt((await asked(req)).ask))
+
+  app.post('/receipts/items', guards, async req => {
+    const { venue_id, expense_id } = ItemsBody.parse(req.body)
+    await pepperOn(req.tenantId)
+    const { currency } = await venueForReading(req.tenantId, venue_id)
+    // Every part of the receipt: the same day, the same photo.
+    const expenses = await withTenant(req.tenantId, tx => tx`
+      SELECT e.id, e.description, e.amount, e.receipt_url, COALESCE(c.name, e.category) AS category
+        FROM cash_expenses one
+        JOIN cash_daily_reports r ON r.id = one.report_id AND r.tenant_id = ${req.tenantId}
+        JOIN cash_expenses e ON e.report_id = one.report_id AND e.tenant_id = ${req.tenantId} AND e.receipt_url = one.receipt_url
+        LEFT JOIN cash_expense_categories c ON c.id = e.category_id AND c.tenant_id = ${req.tenantId}
+       WHERE one.id = ${expense_id} AND one.tenant_id = ${req.tenantId} AND r.venue_id = ${venue_id}
+       ORDER BY e.created_at, e.id
+    `)
+    if (!expenses.length) throw httpError(404, 'That expense has no receipt to read.')
+    const file = await receiptForModel(expenses[0].receipt_url)
+    if (!file) throw httpError(422, 'The receipt\'s picture can\'t be opened, so its items can\'t be read. You can type them in.')
+    const items = await readReceiptItems({
+      tenantId: req.tenantId, person: { sub: req.user?.sub, email: req.user?.email }, file, currency,
+      expenses: expenses.map(e => ({ description: e.description, category: e.category, amount: Number(e.amount) })),
+    })
+    if (!items.some(i => i.length)) throw httpError(422, 'No items could be read on that receipt. You can type them in.')
+    return { expenses: expenses.map((e, i) => ({ id: e.id, items: items[i] })) }
+  })
 
   app.post('/statements/read', guards, async req => {
     const { venueId, ask } = await asked(req)

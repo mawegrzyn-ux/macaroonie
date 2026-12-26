@@ -9,9 +9,10 @@
 // Dashboard's petty cash widget.
 
 import { useState, useEffect, useRef } from 'react'
+import { Link } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { format, addDays, parseISO } from 'date-fns'
-import { Plus, X, Camera, Trash2, Receipt, ChevronLeft, ChevronRight, Lock } from 'lucide-react'
+import { Plus, X, Camera, Trash2, ReceiptText, ChevronLeft, ChevronRight, Lock } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn, openPicker } from '@/lib/utils'
 import { PaidByCardToggle, CardBadge, useReconWeek, getMonday } from '@/pages/CashRecon'
@@ -20,7 +21,11 @@ import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import { ReadReceiptButton, ReceiptNote } from '@/components/cashRecon/ReceiptRead'
 import { SplitEditor, SplitOffer, startParts } from '@/components/cashRecon/SplitReceipt'
 import { StatementButton } from '@/components/cashRecon/StatementRead'
-import { Btn } from '@/components/kit'
+import { Btn, btnCls } from '@/components/kit'
+import { ItemList, ItemsField, changedItems } from '@/components/cashRecon/ReceiptItems'
+import { ReceiptThumb, ReceiptViewer, isPdf, useReceiptViewer } from '@/components/cashRecon/ReceiptViewer'
+import { cleanItems } from '@shared/cashExpenses.js'
+import { pageLink } from '@shared/nav/links.js'
 import { useFormFill, FilledMark, filledClass } from '@/components/forms/fill'
 import { photoCapture } from '../../lib/officeApp'
 
@@ -51,6 +56,8 @@ function ExpenseModal({ venueId, date, categories, initial, onClose, onSave, onS
   const [vatAmount, setVatAmount] = useState(initial?.vat_amount != null ? String(initial.vat_amount) : v.vat_amount != null ? String(v.vat_amount) : '')
   const [notes, setNotes] = useState(initial?.notes ?? v.notes ?? '')
   const [paidByCard, setPaidByCard] = useState(isEdit ? !!initial?.paid_by_card : !!v.paid_by_card)
+  const [items, setItems] = useState(() => cleanItems(initial?.items))
+  const [looking, setLooking] = useState(false) // at the receipt, over this window
   // A field the person changes loses Pepper's mark, and goes into the draft.
   const edit = (key, set, asValue = x => x) => x => { set(x); fill?.clear(key); fill?.change(key, asValue(x)) }
   const asNum = x => (x === '' ? null : Number(x))
@@ -75,6 +82,7 @@ function ExpenseModal({ venueId, date, categories, initial, onClose, onSave, onS
     if (r.vat_amount != null) setVatAmount(String(r.vat_amount))
     if (r.paid_by_card != null) setPaidByCard(r.paid_by_card)
     if (r.category_id) setCategoryId(r.category_id)
+    if (r.items?.length) setItems(r.items)
     pickPhoto(file)
     setRead(r)
     setOnReceiptDay(false)
@@ -83,7 +91,7 @@ function ExpenseModal({ venueId, date, categories, initial, onClose, onSave, onS
 
   const canSave = description.trim().length > 0 && amount !== ''
   const maySplit = !isEdit && !isSaving && Number(amount) > 0
-  const splitUp = () => setSplit(p => ({ on: true, parts: p?.parts ?? startParts({ read, form: { description, category_id: categoryId, amount } }) }))
+  const splitUp = () => setSplit(p => ({ on: true, parts: p?.parts ?? startParts({ read, form: { description, category_id: categoryId, amount, items } }) }))
   const otherDay = !isEdit && read?.date && read.date !== date ? read.date : null
 
   return (
@@ -155,6 +163,8 @@ function ExpenseModal({ venueId, date, categories, initial, onClose, onSave, onS
             </div>
           </div>
 
+          <ItemsField items={items} amount={amount} onChange={setItems} />
+
           <div className={cn('rounded-lg', filledClass(fill, 'paid_by_card', has('paid_by_card')))}>
             <PaidByCardToggle checked={paidByCard} onChange={edit('paid_by_card', setPaidByCard)} />
           </div>
@@ -173,8 +183,19 @@ function ExpenseModal({ venueId, date, categories, initial, onClose, onSave, onS
             {/* The photo big enough to read the receipt, with Retake (and Remove for a new one). */}
             {photo?.preview || initial?.receipt_url ? (
               <div className="space-y-2" data-testid="expense-photo">
-                <img src={photo?.preview || initial.receipt_url} alt={photo ? 'Receipt preview' : 'Receipt'}
-                  className="block w-full max-h-[60vh] object-contain rounded-lg border bg-muted/40" />
+                {isPdf(photo ? null : initial.receipt_url, photo?.file)
+                  ? <ReceiptThumb expense={{ description: description || 'this expense', receipt_url: photo?.preview || initial.receipt_url, file: photo?.file || { type: 'application/pdf' } }} onOpen={() => setLooking(true)} className="h-20 w-20" />
+                  : (
+                    <button type="button" onClick={() => setLooking(true)} aria-label="Look at the receipt closer" className="block w-full rounded-lg border bg-muted/40 touch-manipulation overflow-hidden">
+                      <img src={photo?.preview || initial.receipt_url} alt={photo ? 'Receipt preview' : 'Receipt'} className="block w-full max-h-[60vh] object-contain" />
+                    </button>
+                  )}
+                {looking && (
+                  <ReceiptViewer at={0} onClose={() => setLooking(false)} receipts={[{
+                    key: 'photo', date: photo ? null : date, file: photo?.file, receipt_url: photo?.preview || initial.receipt_url, amount: Number(amount) || 0,
+                    parts: [{ description, amount: Number(amount) || 0, vat_amount: vatAmount, paid_by_card: paidByCard, notes, category_name: categories.find(c => c.id === categoryId)?.name, items: cleanItems(items) }],
+                  }]} />
+                )}
                 <div className="grid grid-cols-2 gap-2">
                   <button type="button" onClick={() => fileRef.current?.click()} data-testid="expense-photo-retake"
                     className="inline-flex items-center justify-center gap-2 min-h-[48px] px-3 rounded-lg border text-sm font-medium touch-manipulation hover:bg-muted">
@@ -197,7 +218,7 @@ function ExpenseModal({ venueId, date, categories, initial, onClose, onSave, onS
           </div>
 
           <button type="button" disabled={!canSave || isSaving}
-            onClick={() => onSave({ description: description.trim(), category_id: categoryId, amount: Number(amount) || 0, vat_amount: Number(vatAmount) || 0, paid_by_card: paidByCard, notes: notes.trim() || null }, photo?.file, onReceiptDay ? otherDay : null)}
+            onClick={() => onSave({ description: description.trim(), category_id: categoryId, amount: Number(amount) || 0, vat_amount: Number(vatAmount) || 0, paid_by_card: paidByCard, notes: notes.trim() || null, ...(isEdit ? changedItems(items, initial.items) : { items: cleanItems(items) }) }, photo?.file, onReceiptDay ? otherDay : null)}
             className="w-full bg-primary text-primary-foreground rounded-lg px-4 py-2.5 text-sm font-medium min-h-[44px] disabled:opacity-50 touch-manipulation">
             {isSaving ? 'Saving…' : isEdit ? 'Save changes' : 'Add expense'}
           </button>
@@ -274,7 +295,7 @@ function useExpenseActions(venueId, onDone, onSaved = null) {
     onDone()
     rows.forEach(r => onSaved?.(r, false))
   }
-  return { create, update, remove, split, error: create.error || update.error || remove.error }
+  return { create, update, remove, split, invalidate, error: create.error || update.error || remove.error }
 }
 
 // Opens ExpenseModal for `target` ({ date, expense | null }) and saves it.
@@ -299,18 +320,12 @@ function ExpenseEditor({ venueId, categories, target, onClose, actions }) {
   )
 }
 
-function ExpenseRow({ exp, cat, onClick }) {
+// The receipt opens in the viewer, the rest of the row opens the expense.
+function ExpenseRow({ exp, cat, onClick, onReceipt }) {
   const body = (
     <>
-      {exp.receipt_url ? (
-        <img src={exp.receipt_url} alt="" className="w-10 h-10 rounded object-cover shrink-0" />
-      ) : (
-        <span className="w-10 h-10 rounded bg-muted flex items-center justify-center shrink-0 text-muted-foreground">
-          <Receipt className="w-4 h-4" />
-        </span>
-      )}
       <span className="flex-1 min-w-0">
-        <span className="block text-sm font-medium truncate">{exp.description}</span>
+        <span className="block text-sm font-medium break-words">{exp.description}</span>
         {cat && <span className="block text-xs text-muted-foreground truncate">{cat.name}</span>}
         {exp.paid_by_card && <span className="block mt-0.5"><CardBadge /></span>}
       </span>
@@ -320,10 +335,18 @@ function ExpenseRow({ exp, cat, onClick }) {
       </span>
     </>
   )
-  const cls = 'w-full flex items-center gap-3 border rounded-lg px-3 py-2.5 text-left bg-background min-h-[56px]'
-  return onClick
-    ? <button type="button" onClick={onClick} className={cn(cls, 'hover:bg-accent touch-manipulation')}>{body}</button>
-    : <div className={cls}>{body}</div>
+  const cls = 'flex-1 min-w-0 flex items-center gap-3 text-left min-h-[48px] rounded-md'
+  return (
+    <div className="border rounded-lg px-3 py-2 bg-background" data-expense={exp.id}>
+      <div className="flex items-center gap-3">
+        <ReceiptThumb expense={exp} onOpen={onReceipt} className="h-12 w-12" />
+        {onClick
+          ? <button type="button" onClick={onClick} className={cn(cls, 'hover:bg-accent touch-manipulation')}>{body}</button>
+          : <div className={cls}>{body}</div>}
+      </div>
+      <ItemList items={exp.items} amount={exp.amount} limit={4} className="mt-1 pl-[3.75rem]" />
+    </div>
+  )
 }
 
 // One venue + date: day totals, expense list, add / edit. Exported so the
@@ -366,6 +389,7 @@ export function PettyCashPanel({ venueId, date, listOnly = false }) {
   const total     = expenses.filter(e => !e.paid_by_card).reduce((s, e) => s + Number(e.amount || 0), 0)
   const cardTotal = expenses.filter(e =>  e.paid_by_card).reduce((s, e) => s + Number(e.amount || 0), 0)
   const isSubmitted = daily?.status === 'submitted'
+  const receipts = useReceiptViewer({ venueId, expenses: expenses.map(e => ({ ...e, date })), categories: config?.expense_categories, canChange: canUse, onItems: () => actions.invalidate(date) })
 
   return (
     <div className="space-y-3">
@@ -394,7 +418,7 @@ export function PettyCashPanel({ venueId, date, listOnly = false }) {
         <div className="space-y-2">
           {expenses.map(exp => (
             <ExpenseRow key={exp.id} exp={exp} cat={exp.category_id ? catById[exp.category_id] : null}
-              onClick={canUse ? () => setTarget({ date, expense: exp }) : null} />
+              onReceipt={() => receipts.open(exp)} onClick={canUse ? () => setTarget({ date, expense: exp }) : null} />
           ))}
         </div>
       )}
@@ -407,6 +431,7 @@ export function PettyCashPanel({ venueId, date, listOnly = false }) {
       )}
 
       <ExpenseEditor venueId={venueId} categories={categories} target={target} onClose={() => setTarget(null)} actions={actions} />
+      {receipts.viewer}
     </div>
   )
 }
@@ -424,7 +449,8 @@ function WeekExpensesPanel({ venueId, weekStart }) {
   const today = todayStr()
   const dates = detail?.dates ?? Array.from({ length: 7 }, (_, i) => format(addDays(parseISO(weekStart), i), 'yyyy-MM-dd'))
   const open = Array.isArray(detail?.open_dates) ? new Set(detail.open_dates) : null
-  const all = dates.flatMap(d => detail?.days?.[d]?.expenses ?? [])
+  const all = dates.flatMap(d => (detail?.days?.[d]?.expenses ?? []).map(e => ({ ...e, date: d })))
+  const receipts = useReceiptViewer({ venueId, expenses: all, categories: config?.expense_categories, canChange: canUse, onItems: () => dates.forEach(actions.invalidate) })
   const sum = rows => rows.reduce((s, e) => s + Number(e.amount || 0), 0)
   const cashTotal = sum(all.filter(e => !e.paid_by_card))
   const cardTotal = sum(all.filter(e => e.paid_by_card))
@@ -455,6 +481,8 @@ function WeekExpensesPanel({ venueId, weekStart }) {
         <p className="text-[11px] text-muted-foreground">{all.length} expense{all.length === 1 ? '' : 's'} this week</p>
       </div>
 
+      <Link to={pageLink('/cash-recon/receipts', { venue: venueId, week: weekStart }).replace('/cash-recon/receipts', '/mobile/expenses/receipts')}
+        className={btnCls('plain', 'w-full h-12')} data-testid="all-receipts"><ReceiptText className="w-4 h-4" /> See the receipts on one page</Link>
       {canUse && <StatementButton venueId={venueId} categories={categories} />}
 
       {dates.map(date => {
@@ -489,7 +517,7 @@ function WeekExpensesPanel({ venueId, weekStart }) {
               <div className="p-2 space-y-2">
                 {expenses.map(exp => (
                   <ExpenseRow key={exp.id} exp={exp} cat={exp.category_id ? catById[exp.category_id] : null}
-                    onClick={submitted || !canUse ? null : () => setTarget({ date, expense: exp })} />
+                    onReceipt={() => receipts.open(exp)} onClick={submitted || !canUse ? null : () => setTarget({ date, expense: exp })} />
                 ))}
               </div>
             )}
@@ -505,6 +533,7 @@ function WeekExpensesPanel({ venueId, weekStart }) {
       {actions.error && <p className="text-xs text-red-700">{actions.error.message || 'Could not save'}</p>}
 
       <ExpenseEditor venueId={venueId} categories={categories} target={target} onClose={() => setTarget(null)} actions={actions} />
+      {receipts.viewer}
     </div>
   )
 }

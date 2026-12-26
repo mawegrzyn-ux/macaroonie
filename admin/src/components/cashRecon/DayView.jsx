@@ -167,7 +167,8 @@ export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
       }),
       sc: active.sc.map(s => ({ source_id: s.id, amount: parseNum(values.sc[s.id] ?? 0), notes: notes.sc[s.id] ?? '' })),
       takings: active.takings.map(c => ({ channel_id: c.id, amount: parseNum(values.takings[c.id] ?? 0), notes: notes.takings[c.id] ?? '' })),
-      expenses,
+      // Without their items, which save by themselves: this day's copy may be older.
+      expenses: expenses.map(({ items, ...e }) => e),
     }
   }
 

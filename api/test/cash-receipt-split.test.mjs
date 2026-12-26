@@ -73,8 +73,8 @@ test('a receipt with two kinds of thing gives its parts, made to add up; one tha
   const r = await read({})
   assert.equal(r.amount, 32.4)
   assert.deepEqual(r.parts, [
-    { description: 'Tesco: Milk and eggs', amount: 20.01, vat_amount: 0, category_id: food },
-    { description: 'Tesco: Bleach', amount: 12.39, vat_amount: 2.07, category_id: cleaning },
+    { description: 'Tesco: Milk and eggs', amount: 20.01, vat_amount: 0, category_id: food, items: [] },
+    { description: 'Tesco: Bleach', amount: 12.39, vat_amount: 2.07, category_id: cleaning, items: [] },
   ])
   assert.deepEqual((await read({ total: '33.00' })).parts, [], 'the parts don\'t make up the total')
   assert.deepEqual((await read({ parts: RECEIPT.parts.map(p => ({ ...p, category: 'Food' })) })).parts, [], 'one category')

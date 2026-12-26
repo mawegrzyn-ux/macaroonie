@@ -10,7 +10,7 @@
 //
 //   <ReadReceiptButton venueId onRead={(fields, file) => ...} />
 //   fields: { description, amount, vat_amount, paid_by_card, category_id,
-//             date, merchant, notes, parts } (null where the receipt didn't
+//             date, merchant, notes, items, parts } (null where the receipt didn't
 //             say; parts: SplitReceipt.jsx)
 //   applyReceipt(form, fields): the form's values with the read ones laid
 //             over (empty ones left as they were).
@@ -79,6 +79,7 @@ export function applyReceipt(form, r) {
     ...(r.vat_amount != null ? { vat_amount: String(r.vat_amount) } : {}),
     ...(r.paid_by_card != null ? { paid_by_card: r.paid_by_card } : {}),
     ...(r.category_id ? { category_id: r.category_id } : {}),
+    ...(r.items?.length ? { items: r.items } : {}),
   }
 }
 

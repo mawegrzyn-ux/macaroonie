@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { receiptParts, splitState, matchStatement, payments } from '../cashExpenses.js'
+import { receiptParts, splitState, matchStatement, payments, byReceipt, cleanItems, itemsState, itemsToParts, expenseTotals, MAX_ITEMS } from '../cashExpenses.js'
 
 const part = (description, amount, vat_amount, category_id) => ({ description, amount, vat_amount, category_id })
 
@@ -66,4 +66,40 @@ test('a receipt split into parts is one payment on a statement', () => {
     { date: '2026-12-01', amount: 3, description: 'Ice' },
     { date: '2026-12-01', amount: 3, description: 'Ice again' },
   ])
+})
+
+test('the lines of a receipt: nothing is made up, empty ones go', () => {
+  assert.deepEqual(cleanItems([{ what: ' Milk  2L ', qty: 2, amount: 2.499 }, { what: '', qty: 3, amount: null }, { amount: -1 }, { what: 'Eggs', qty: 0, amount: NaN }, null]),
+    [{ what: 'Milk 2L', qty: 2, amount: 2.5 }, { what: 'Item', qty: null, amount: -1 }, { what: 'Eggs', qty: null, amount: null }])
+  assert.deepEqual(cleanItems(undefined), [])
+  assert.equal(cleanItems(Array(MAX_ITEMS + 5).fill({ what: 'x' })).length, MAX_ITEMS)
+})
+
+test('what the lines come to beside what was paid', () => {
+  const items = [{ what: 'a', amount: 0.1 }, { what: 'b', amount: 0.2 }]
+  assert.deepEqual(itemsState({ amount: 0.3, items }), { count: 2, unread: 0, total: 0.3, off: 0, adds_up: true })
+  assert.equal(itemsState({ amount: 0.36, items }).off, 0.06)
+  assert.equal(itemsState({ amount: '0.25', items }).off, -0.05)
+  assert.deepEqual(itemsState({ amount: 0.3, items: [...items, { what: 'c', amount: null }] }), { count: 3, unread: 1, total: 0.3, off: 0, adds_up: false })
+  assert.equal(itemsState({ amount: 5, items: [] }).adds_up, true, 'none is nothing to say')
+})
+
+test('each line goes on the part of its category, one of none on the biggest', () => {
+  const parts = [{ amount: 3, category_id: 'clean' }, { amount: 5, category_id: 'food' }]
+  const line = (what, category_id) => ({ what, qty: null, amount: 1, category_id })
+  assert.deepEqual(itemsToParts([line('Milk', 'food'), line('Bleach', 'clean'), line('Bag')], parts).map(p => p.items.map(i => i.what)), [['Bleach'], ['Milk', 'Bag']])
+  assert.deepEqual(itemsToParts([line('Milk')], []), [])
+})
+
+test('a receipt is one row with its parts, and a period keeps cash and card apart', () => {
+  const list = [
+    { id: 1, date: '2026-11-01', receipt_url: 'a', amount: '0.10', vat_amount: '0', category_id: 'f', category_name: 'Food' },
+    { id: 2, date: '2026-11-01', receipt_url: null, amount: '5.00', category: 'Old name' },
+    { id: 3, date: '2026-11-01', receipt_url: 'a', amount: '0.20', paid_by_card: true, category_id: 'c', category_name: 'Cleaning' },
+    { id: 4, date: '2026-11-02', receipt_url: 'a', amount: '1.00', category_id: 'f', category_name: 'Food' },
+  ]
+  assert.deepEqual(byReceipt(list).map(r => [r.amount, r.parts.map(p => p.id)]), [[0.3, [1, 3]], [5, [2]], [1, [4]]])
+  const t = expenseTotals(list)
+  assert.deepEqual([t.cash, t.card, t.count, t.without_receipt], [6.1, 0.2, 4, 1])
+  assert.deepEqual(t.by_category.map(c => [c.name, c.cash, c.card]), [['Old name', 5, 0], ['Food', 1.1, 0], ['Cleaning', 0, 0.2]])
 })

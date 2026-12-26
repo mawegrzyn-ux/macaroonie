@@ -5,18 +5,19 @@
 //
 //   saveExpenses(tx, tenantId, venueId, list)  -> { expenses, already }
 //       list: [{ id?, date, description, category?, category_id, amount,
-//       vat_amount, paid_by_card, notes }]. All or nothing, in the caller's
+//       vat_amount, paid_by_card, notes, items }]. All or nothing, in the caller's
 //       transaction. An id is the page's own, made once for what it holds:
 //       a second go after an answer that got lost finds the expenses there
 //       and gives them back (already: true) instead of adding them twice.
-//   deleteUnusedReceipts(tenantId, urls)
-//       Deletes receipt photos no expense shows any more. Parts split off one
+//   deleteUnusedReceipts(tenantId, rows)   [{ receipt_url, receipt_small_url }]
+//       Deletes receipt photos (and their small pictures) no expense shows any more. Parts split off one
 //       receipt share its photo, so one of them letting go of it mustn't take
 //       it from the others. Call it once the change is committed.
 
 import { withTenant } from '../config/db.js'
 import { httpError } from '../middleware/error.js'
 import { getStorage } from './storageSvc.js'
+import { cleanItems } from '../../../shared/cashExpenses.js'
 
 const pence = n => Math.round((Number(n) || 0) * 100)
 const dayWords = d => new Date(d + 'T00:00:00Z').toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).replace(',', '')
@@ -24,7 +25,8 @@ const listWords = a => (a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + 
 
 const same = (row, e) => row.date === e.date && row.description === e.description && (row.category_id ?? null) === (e.category_id ?? null) &&
   pence(row.amount) === pence(e.amount) && pence(row.vat_amount) === pence(e.vat_amount) &&
-  row.paid_by_card === !!e.paid_by_card && (row.notes || null) === (e.notes || null)
+  row.paid_by_card === !!e.paid_by_card && (row.notes || null) === (e.notes || null) &&
+  JSON.stringify(cleanItems(row.items)) === JSON.stringify(cleanItems(e.items))
 
 /** The categories are this venue's own. */
 export async function assertExpenseCategories(tx, tenantId, venueId, ids) {
@@ -84,9 +86,9 @@ export async function saveExpenses(tx, tenantId, venueId, list) {
     // created_at, and parts saved together would tie and swap places.
     const [row] = await tx`
       INSERT INTO cash_expenses
-             (id, tenant_id, report_id, description, category, category_id, amount, vat_amount, paid_by_card, notes, created_at)
+             (id, tenant_id, report_id, description, category, category_id, amount, vat_amount, paid_by_card, notes, items, created_at)
       VALUES (COALESCE(${e.id ?? null}::uuid, gen_random_uuid()), ${tenantId}, ${days[e.date].id}, ${e.description},
-              ${e.category ?? null}, ${e.category_id ?? null}, ${e.amount}, ${e.vat_amount ?? 0}, ${!!e.paid_by_card}, ${e.notes ?? null}, clock_timestamp())
+              ${e.category ?? null}, ${e.category_id ?? null}, ${e.amount}, ${e.vat_amount ?? 0}, ${!!e.paid_by_card}, ${e.notes ?? null}, ${tx.json(cleanItems(e.items))}, clock_timestamp())
       RETURNING *
     `
     expenses.push({ ...row, date: e.date })
@@ -94,12 +96,15 @@ export async function saveExpenses(tx, tenantId, venueId, list) {
   return { expenses, already: false }
 }
 
-export async function deleteUnusedReceipts(tenantId, urls) {
-  const want = [...new Set(urls.filter(Boolean))]
-  if (!want.length) return
+export async function deleteUnusedReceipts(tenantId, rows) {
+  const small = new Map(rows.filter(r => r?.receipt_url).map(r => [r.receipt_url, r.receipt_small_url]))
+  if (!small.size) return
   const kept = await withTenant(tenantId, tx => tx`
-    SELECT DISTINCT receipt_url FROM cash_expenses WHERE tenant_id = ${tenantId} AND receipt_url = ANY(${want}::text[])
+    SELECT DISTINCT receipt_url FROM cash_expenses WHERE tenant_id = ${tenantId} AND receipt_url = ANY(${[...small.keys()]}::text[])
   `)
   const used = new Set(kept.map(r => r.receipt_url))
-  for (const url of want) if (!used.has(url)) await getStorage().delete(url).catch(() => null)
+  for (const [url, its] of small) {
+    if (used.has(url)) continue
+    for (const u of [url, its]) if (u) await getStorage().delete(u).catch(() => null)
+  }
 }
