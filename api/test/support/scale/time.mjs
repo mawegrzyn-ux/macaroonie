@@ -39,7 +39,8 @@ const me = as(limited ? A.operator : A.owner, T.id)
 const get = url => () => ok(me.get(url), url)
 const report = spec => () => ok(me.post('/api/reports/preview', { spec, fresh: true }), JSON.stringify(spec).slice(0, 60))
 const st = '/api/stock/venues/' + V
-const week = [{ field: 'date', op: 'between', value: { from: day(-7), to: day(0) } }]
+// Without a period a report works the whole history out.
+const last = n => ({ params: [{ key: 'period', type: 'period', default: { relative: 'last_n_days', n } }], filters: [{ field: 'date', op: 'in_period', param: 'period' }] })
 
 const cases = {
   'on hand': get(st),
@@ -68,9 +69,9 @@ const cases = {
   'menu engineering': get(`/api/menu-margins/engineering?menu_id=${MENU}`),
   'allergen checks': get('/api/allergen-checks'),
   'report: on hand': report({ subject: 'stock.on_hand', kind: 'summary', rows: ['venue.name'], measures: [{ measure: 'value' }] }),
-  'report: moves, a week': report({ subject: 'stock.moves', kind: 'list', rows: ['date', 'item_name', 'kind', 'change', 'balance'], filters: week }),
-  'report: variance': report({ subject: 'stock.variance', kind: 'list', rows: ['item_name', 'variance', 'unexplained'], filters: [{ field: 'date', op: 'between', value: { from: day(-28), to: day(0) } }] }),
-  'report: count lines': report({ subject: 'stock.count_lines', kind: 'list', rows: ['item_name', 'difference', 'value'], filters: week }),
+  'report: moves, a week': report({ subject: 'stock.moves', kind: 'list', rows: ['date', 'item_name', 'kind', 'change', 'balance'], ...last(7) }),
+  'report: variance': report({ subject: 'stock.variance', kind: 'list', rows: ['item_name', 'variance', 'unexplained'], ...last(28) }),
+  'report: count lines': report({ subject: 'stock.count_lines', kind: 'list', rows: ['item_name', 'difference', 'value'], ...last(7) }),
   'report: recipe costs': report({ subject: 'recipes.costs', kind: 'list', rows: ['recipe', 'cost'] }),
 }
 // Changing something: timed once and put back, so the next run starts from the same place.

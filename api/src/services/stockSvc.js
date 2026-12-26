@@ -557,6 +557,9 @@ export const MOVE_SOURCES = [
  */
 export async function loadStockMoves(tx, tenantId, { venueIds = null, itemIds = null, from = null, to = null, kinds = null, costs = false, exceptCountId = null, ledger = false, fold = null } = {}) {
   if ((venueIds && !venueIds.length) || (itemIds && !itemIds.length)) return []
+  // Postgres guesses these dear (every row's venue rules are costed as if each looked its parent up) and compiles
+  // them first: a quarter of a second for a read of 30 ms. Off for the rest of this transaction.
+  await tx`SELECT set_config('jit', 'off', true)`
   // ledger: read for the paid ledger only (quantities and paid-in costs): a till void not yet broken in
   // gives its quantities without a cost and is not kept, as its cost would read this ledger again.
   const load = (sources, cut) => Promise.all(sources.map(s => s.load(tx, tenantId, { venueIds, exceptCountId, ledger, ...cut })))
