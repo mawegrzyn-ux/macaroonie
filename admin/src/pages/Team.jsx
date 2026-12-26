@@ -40,7 +40,7 @@ function VenuesPick({ venues, value, onChange, stock, onStock }) {
         onChange={v => onChange(v === 'every' ? null : value || [])}
         options={[{ value: 'every', label: 'Every venue', testid: 'team-venues-every' }, { value: 'some', label: 'Only some', testid: 'team-venues-some' }]} />
       {Array.isArray(value) && (
-        <div className="mt-2">
+        <div className="mt-2 space-y-1.5">
           {venues.map(v => (
             <div key={v.id} className="flex flex-wrap items-center gap-x-3">
               <Check className="flex-1 basis-40" label={v.name} checked={value.includes(v.id)} testid="team-venue"
