@@ -55,7 +55,7 @@ function LaidBoard({ data, ...at }) {
 
 const middle = s => s.o.map((v, i) => v + (s.u[i] + s.v[i]) / 2)
 
-export default function Stage({ plan, orders, taken, shown, on, kitchenLink, look, using, onPick }) {
+export default function Stage({ plan, orders, taken, asking, shown, on, kitchenLink, look, using, onPick }) {
   const host = useRef(null)
   const glass = useRef(null)
   const tags = useRef(null)
@@ -81,7 +81,8 @@ export default function Stage({ plan, orders, taken, shown, on, kitchenLink, loo
   }, [])
 
   const cast = useMemo(() => makeCast(plan, makeWalk(plan), { accent: plan.accent }), [plan])
-  useEffect(() => { if (orders) { cast.orders(orders); wake.current() } }, [cast, orders])
+  // The orders first: whoever has been served goes on as their order's guest.
+  useEffect(() => { if (orders) { cast.orders(orders); cast.asking(asking); wake.current() } }, [cast, orders, asking])
   useEffect(() => { cast.taken(taken); wake.current() }, [cast, taken])
 
   // The room, and the loop that draws it while something in it moves.
@@ -128,18 +129,18 @@ export default function Stage({ plan, orders, taken, shown, on, kitchenLink, loo
     function numbers() {
       const here = new Set()
       for (const p of cast.people) {
-        if (p.role !== 'guest' || !p.paid || !p.number) continue
+        if (p.role !== 'guest' || (p.asks ? p.leaving : !p.paid || !p.number)) continue
         here.add(p.id)
         let el = labels.get(p.id)
         if (!el) {
           el = document.createElement('div')
           el.className = 'scene-ticket'
-          el.textContent = p.number
+          el.textContent = p.asks ? 'Wants to order' : p.number
           el.dataset.testid = 'scene-ticket'
           holder.appendChild(el)
           labels.set(p.id, el)
         }
-        el.dataset.ready = p.ready ? 'yes' : ''
+        el.dataset.ready = p.ready ? 'yes' : p.asks ? 'asks' : ''
         const [x, y] = w.project([p.pos[0], p.pos[1], 1.92])
         el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`
       }
@@ -259,7 +260,7 @@ export default function Stage({ plan, orders, taken, shown, on, kitchenLink, loo
       const [[px, foot], [, head]] = [w.project([...p.pos, 0]), w.project([...p.pos, 1.8])]
       return Math.abs(x - px) < 24 && y < foot + 8 && y > head - 30
     })
-    if (person && !hit?.screen) return onPick({ order: person.id })
+    if (person && !hit?.screen) return onPick(person.asks ? { asks: person.id.slice(4) } : { order: person.id })
     if (hit?.screen) return onPick({ screen: hit.screen })
     // A tap close to a screen means the screen: they are small in the picture.
     let best = null
@@ -298,6 +299,7 @@ export default function Stage({ plan, orders, taken, shown, on, kitchenLink, loo
           .scene-ticket { position: absolute; left: 0; top: 0; background: #fffaf0; color: #23242f; font: 800 14px/1 ui-sans-serif, system-ui, sans-serif; padding: 5px 8px;
             border-radius: 8px; box-shadow: 0 2px 6px rgba(0, 0, 0, .5); white-space: nowrap; }
           .scene-ticket[data-ready="yes"] { background: #7ddb9a; }
+          .scene-ticket[data-ready="asks"] { background: #ffd36b; font-size: 13px; }
         `}</style>
       </div>
       {!failed && !front && (

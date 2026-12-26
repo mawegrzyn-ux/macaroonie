@@ -1,13 +1,17 @@
 // Staff and customers that run by themselves in a practice group
 // (services/practiceCrew.js): customers order at the till and the kiosk by the
 // real rules, are paid for, cooked and collected; a device someone has on is
-// left alone; only one beat at a time; never in a real group.
+// left alone, with customers of its own at a till; only one beat at a time; never in a real group.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { as, ok, sql, closeApp } from './support/app.mjs'
 import { resetAndSeed, A, PLATFORM } from './support/seed.mjs'
 import { linkDevice } from './support/devices.mjs'
 import { fillTenant } from './support/fixtures.mjs'
+import { withTenant } from '../src/config/db.js'
+import { tillConfig } from '../src/services/posSvc.js'
+import { takeEvents } from '../src/routes/posApi.js'
+import { tillOrder } from '../src/services/liveOrders.js'
 import { kitchenTaps } from '../src/services/practiceCrew.js'
 
 let ids, P, there, V, realVenue, owner, url
@@ -88,21 +92,73 @@ test('what a kiosk left to the till is paid, and the kitchen makes and hands ove
 })
 
 test('a device someone has on is theirs: no customer goes to it, and its stations are left to them', async () => {
-  await online('terminal', true)
+  await online('kiosk', true)
   await online('kds', true)
   const { crew: c } = await ok(there.get(url))
-  assert.deepEqual([c.tills, c.stations], [[], []])
+  assert.deepEqual([c.kiosks, c.stations], [[], []])
   assert.ok(c.yours.length >= 2)
   const before = await checks()
   for (let i = 0; i < 6; i += 1) { await later(); await beat(); await cooked() }
   const now = (await checks()).slice(before.length)
   assert.ok(now.length >= 4)
-  assert.ok(now.every(x => x.kind === 'kiosk'))
+  assert.ok(now.every(x => x.kind === 'terminal'))
   const kitchen = await sql`SELECT state FROM kds_orders WHERE venue_id = ${V} AND id = ANY(${now.map(x => x.id)}::text[])`
   assert.ok(kitchen.length && kitchen.every(k => k.state.items.every(i => !Object.keys(i.done || {}).length)), 'nobody else bumps')
-  await online('terminal', false)
+  await online('kiosk', false)
   await online('kds', false)
-  assert.ok((await ok(there.get(url))).crew.tills.length, 'given back')
+  assert.ok((await ok(there.get(url))).crew.kiosks.length, 'given back')
+})
+
+test('customers walk up to a till someone has, and the next order put through there is theirs', async () => {
+  await ok(crew(false)); await ok(crew(true))
+  const terminal = await sql`SELECT id, short_code FROM pos_devices WHERE venue_id = ${V} AND kind = 'terminal' ORDER BY created_at, id`
+  await online('terminal', true)
+  await online('kiosk', true)
+  const asking = async () => (await ok(there.get(url))).crew.asking
+  const before = (await checks()).length
+  for (let i = 0; i < 30; i += 1) { await later(); await beat(); await cooked() }
+  const line = await asking()
+  assert.ok(line.length >= 2)
+  assert.equal((await checks()).length, before, 'nobody else serves them')
+  for (const t of terminal) assert.ok(line.filter(g => g.device_id === t.id).length <= 3, 'a line no longer than three')
+  const [g] = line
+  assert.ok(g.name && ['cash', 'card'].includes(g.pays) && g.lines.every(l => l.name && l.qty > 0 && !('key' in l)), JSON.stringify(g))
+  // An order put through on that till, as a person would: made here with the till's own rules.
+  const config = await withTenant(P, tx => tillConfig(tx, P, V))
+  const device = config.devices.find(d => d.id === g.device_id)
+  const put = async seed => {
+    const { events } = tillOrder({ config, device, staff: config.staff[0], numbers: { date: '2020-01-01', check: 0, order: null }, date: '2020-01-02', seed })
+    const from = { ...device, tenant_id: P, venue_id: V }
+    const { results } = await takeEvents({ log: console }, from, events.map(raw => ({ raw, device: from })))
+    assert.ok(results.every(r => r.ok), JSON.stringify(results))
+    return events[0].check_id
+  }
+  const id = await put('someone')
+  const now = await asking()
+  assert.equal(now.find(x => x.id === g.id).served.check_id, id)
+  assert.equal(now.filter(x => x.served).length, 1, 'one order, one customer')
+  await later({ due: false }); await beat()
+  assert.equal((await asking()).find(x => x.id === g.id).served.check_id, id, 'said for a moment')
+  // Told a while ago: gone. Nobody serves the rest: they leave.
+  await sql`UPDATE pos_events SET created_at = '2020-01-01' WHERE venue_id = ${V}`
+  await sql`UPDATE scene_crews SET asking = (SELECT jsonb_agg(CASE WHEN x ? 'told_at' THEN x || '{"told_at":"2026-01-01T00:00:00Z"}' ELSE x || '{"came_at":"2026-01-01T00:00:00Z"}' END) FROM jsonb_array_elements(asking) x) WHERE venue_id = ${V}`
+  await later({ due: false }); await beat()
+  assert.deepEqual([await asking(), (await sql`SELECT asking FROM scene_crews WHERE venue_id = ${V}`)[0].asking], [[], []])
+  await online('terminal', false)
+  await online('kiosk', false)
+})
+
+test('a device is its person\'s the moment it is switched on in the picture, and given back the moment it is off', async () => {
+  const [k] = await sql`SELECT id FROM pos_devices WHERE venue_id = ${V} AND kind = 'kiosk'`
+  await ok(there.put(url + '/links', { links: [{ place: 'kiosk-1', device_id: k.id }] }))
+  await sql`UPDATE pos_devices SET secret_hash = 'x', last_seen_at = now() - interval '1 day' WHERE id = ${k.id}`
+  const state = async () => { const { crew: c } = await ok(there.get(url)); return [c.works.includes(k.id), c.yours.includes('Kiosk 1')] }
+  assert.deepEqual(await state(), [true, false])
+  await ok(there.post(url + '/seat', { place: 'kiosk-1' }))
+  assert.deepEqual(await state(), [false, true])
+  await ok(there.post(url + '/seat/off', { place: 'kiosk-1' }))
+  assert.deepEqual(await state(), [true, false])
+  assert.equal((await owner.post('/api/scene/venues/' + realVenue + '/seat/off', { place: 'kiosk-1' })).status, 422, 'never in a real group')
 })
 
 test('one beat at a time, however many pages ask; one that never ended is given up', async () => {
