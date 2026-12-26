@@ -351,7 +351,7 @@ Each thing that moves stock is its own record:
 | Adjustment | `stock_adjustments` (a reason is required) | New |
 | Return to supplier | `purchase_returns`, `purchase_return_lines` | Built in phase 9b (migration 321): kind `return` |
 | Usage from sales | `stock_usage_days` | New, section 7 |
-| Production | `stock_production` | New, phase 10 |
+| Production | `stock_production` | Built in wave 11 (25 Dec 2026, migration 414), with `stock_batches` for when a prep recipe was kept |
 
 `loadStockMoves(tx, tenantId, { venueIds, itemIds, from, to })` reads them as one ledger: item,
 venue, time, kind, signed quantity in base units, cost at the time, the record it came from.
@@ -414,7 +414,8 @@ venue's trading day:
 | Till and kiosk | `pos_checks.state` of closed checks on the day | Lines not voided. *As built: voids marked wasted are left out too: they are waste already (phase 4b), so variance counts them in waste, not usage.* Options and deal picks come from the state; generated test sales are left out. |
 | Online orders | `order_items` with the counted statuses | Dish by id; options by label matched within the dish's groups; deal parts as stored. |
 | Loyverse, Square | `ext_line_parts` of sales not cancelled | Dish and option ids from the mapping. A mapped deal uses its typical picks. Refund receipts give stock back only when a rule says the goods came back (off by default). |
-| GloriaFood | - | By name only today. Counted as "sold without a recipe" until its orders go through the item mapping tool (a follow-up). |
+| GloriaFood | `gloriafood_orders` that count | *Built 25 Dec 2026 (migration 413):* its dishes through the item mapping by name; one not mapped is listed as sold without a recipe, never guessed; at a venue that rings the orders up on another till too they take nothing off. |
+| Remakes | `kds_log` | *Built 25 Dec 2026 (migration 413):* a dish the kitchen made again, with its line's options, for no money: in usage and the week's food cost, never in what sold. |
 
 It writes `stock_usage_days` (venue, day, item, quantity, cost at the average, how much came from
 each channel) and `dish_cost_days` (venue, day, dish, quantity sold, net sales, theoretical cost,
@@ -428,8 +429,8 @@ how many were uncosted). The second feeds margins by day without walking recipes
 - **Size**: a day's checks for ten venues is about 1,200 states to read; the job is light.
 - With usage in place `SALES_COUNTED` turns on: stock on hand becomes last count + received +
   transfers in - transfers out - waste - usage, and "sales aren't taken off" disappears.
-- **Remakes**: the kitchen logs a remake by dish name. Until it carries the dish id (a small till
-  change), remakes are not in usage; they show as a known gap in the variance notes.
+- **Remakes** are usage since 25 Dec 2026 (migration 413): the log keeps the dish, the line and the
+  quantity, read from the ticket by the cloud.
 
 ## 8. Variance, margins and the menu
 
@@ -538,7 +539,9 @@ unexplained       = variance - logged waste
   while the differences (allergen, kind, levels) are the same. Checks are worked out when the tab or Pepper asks; 8b
   reopens them on changes and adds the Today item.*
 - **Labels** for food packed before it is ordered (PPDS): the ingredients list with allergens in
-  bold and a use-by from the shelf life, printed through the hub. Phase 10.
+  bold and a use-by from the shelf life, printed through the hub. *Built in wave 11 (migration 415): a guest's label
+  prints only when everything on it is known and it agrees with the live menu; a kitchen label for a batch says what isn't
+  (`shared/foodLabels.js`). Whether it meets the law is for the operator to confirm.*
 
 ## 9. Ordering from stock
 
@@ -735,7 +738,7 @@ is in `docs/claude/outstanding/` (recipes 69 to 71 and 78 to 81, stock 72 to 82,
   `recipe_coverage`; the plain form New recipe. Evaluation `api/eval/tasks/recipes.mjs`.
 - **What the build changed in the plan**: a draft is costed, marked, not left uncosted (5.6); coverage judges a dish's
   options by what it offers, not by what each sale picked (the picks need phase 5's reading of sales); GloriaFood
-  orders stay out of coverage until the item mapping takes them (phase 10).
+  orders are in it since 25 Dec 2026, through their mapping.
 
 ### Phase 4a as built (27 Nov 2026)
 
@@ -1106,7 +1109,7 @@ is in `docs/claude/outstanding/` (recipes 69 to 71 and 78 to 81, stock 72 to 82,
 | D2 | Recipes per group or per venue | One recipe for the group; a venue can have its own version where it really differs. Built in phase 1 as variations (`variant_of`); which one a dish uses per venue, revenue stream and order type comes with the links in phase 2. |
 | D3 | How options change a recipe | Rules on the library option (add, remove, swap, scale, own recipe), with a per-dish exception. |
 | D4 | Stock per storage area or per venue | Per venue. Areas order the count sheet only. |
-| D5 | Prep batches (sauces, marinades) as stock | Not at first: a counted batch is turned into its ingredients by the recipe. Held as stock with production in phase 10. |
+| D5 | Prep batches (sauces, marinades) as stock | Not at first: a counted batch is turned into its ingredients by the recipe. Held as stock with production in phase 10. *Built in wave 11 (migration 414): the group picks which; from then on a dish takes the batch.* |
 | D6 | Allergens from recipes | A check and a suggestion a person accepts, never an automatic declaration. |
 | D7 | Who sees costs | A `costing` module apart from `recipes`, so a kitchen can read methods without seeing margins. |
 | D8 | Currencies | Each venue's own; no exchange rates or base currency. |
@@ -1125,8 +1128,8 @@ is in `docs/claude/outstanding/` (recipes 69 to 71 and 78 to 81, stock 72 to 82,
 - **Options by label.** Online orders and a dish's own options are matched by label; renaming one
   breaks the match until its rule is repointed. The usage job reports what it could not match.
 - **Deals from other tills** are costed at typical picks, not actual.
-- **GloriaFood and remakes** are outside usage until their follow-ups are built; variance for a
-  venue with much GloriaFood trade will read high, and says why.
+- **GloriaFood** dishes nobody has mapped take nothing off; variance for a venue with much of that
+  trade reads high until they are mapped, and says why.
 - **Costs meet pence in one place.** Purchasing is in pounds, the till in pence; a second place
   that mixes them would be a bug waiting.
 - **The menu save.** Anything pointing at a dish must survive it. The links are plain ids; a test

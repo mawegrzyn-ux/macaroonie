@@ -147,7 +147,7 @@ export const subjects = [
     list: ['date', 'bumped_at', 'venue.name', 'station_name', 'order_number', 'dishes', 'ticket_time', 'on_time'],
     sort: [{ by: 'bumped_at', dir: 'desc' }],
     // When the log row was written.
-    skip: ['created_at'],
+    skip: ['created_at', 'line_id', 'dish_id'],
   }),
 
   subject({
@@ -165,11 +165,13 @@ export const subjects = [
     fields: {
       remade_at: moment('at', { label: 'Remade at' }),
       dish: text('item_name', { label: 'Dish' }),
+      how_many: number('qty', { label: 'How many', adds: true, decimals: 0, about: 'As many as the ticket\'s line had. Empty for a remake from before it was kept.' }),
       reason: text('reason', { label: 'Why' }),
       ...logFields(),
     },
     measures: {
       remakes: count({ label: 'Remakes' }),
+      dishes_remade: sum('qty', { label: 'Dishes made again' }),
     },
     links: {
       station: one('kitchen.stations', 'station_id', { label: 'Station' }),
@@ -178,6 +180,8 @@ export const subjects = [
     },
     list: ['date', 'remade_at', 'venue.name', 'station_name', 'dish', 'reason', 'order_number'],
     sort: [{ by: 'remade_at', dir: 'desc' }],
+    // Which line of the order it was, and its menu dish (a plain id).
+    skip: ['line_id', 'dish_id'],
   }),
 
   // Every tap a kitchen screen sent (OUTSTANDING 44.8): by screen and station.

@@ -127,6 +127,7 @@ function GroupList({ groups, onOpen }) {
           className="w-full min-h-[68px] px-4 py-3 flex items-center gap-3 text-left hover:bg-accent touch-manipulation">
           <span className="flex-1 min-w-0">
             <span className="text-base font-semibold flex flex-wrap items-center gap-2"><span className="break-words min-w-0">{g.name}</span><Chip>{planWord(g.plan)}</Chip>
+              {g.is_practice && <Chip tone="info" testid="tenant-practice">Practice</Chip>}
               {!g.auth0_org_id && <Chip tone="late">Nobody can sign in: no Auth0 organisation</Chip>}
               {g.stripe_mode === 'own' && <Chip tone={g.stripe_own_ready ? 'info' : 'due'} testid="tenant-own-stripe">Own Stripe{g.stripe_own_ready ? '' : ', keys not added'}</Chip>}
             </span>
@@ -140,6 +141,7 @@ function GroupList({ groups, onOpen }) {
 }
 
 const nameHint = 'Used wherever a group has no Brand name.'
+const PRACTICE_HINT = 'A group to try things out in. Its emails are not sent and it takes no real card payments. Tills, kitchen screens and kiosks can be switched on in its live restaurant.'
 const slugHint = 'Small letters, digits and hyphens. No two groups share one.'
 
 function NewGroup({ onClose, onCreated }) {
@@ -149,11 +151,12 @@ function NewGroup({ onClose, onCreated }) {
   const [slug, setSlug] = useState('')
   const [plan, setPlan] = useState('starter')
   const [orgId, setOrgId] = useState('')
+  const [practice, setPractice] = useState(false)
   const [autoProvision, setAutoProvision] = useState(true)
   const [made, setMade] = useState(null)   // the group, when its sign-in couldn't be set up
   const create = useMutation({
     mutationFn: () => api.post('/platform/tenants', {
-      name: name.trim(), slug: slug.trim().toLowerCase(), plan,
+      name: name.trim(), slug: slug.trim().toLowerCase(), plan, is_practice: practice,
       auth0_org_id: orgId.trim() || undefined,
       auto_provision: autoProvision && !orgId.trim(),
     }),
@@ -185,6 +188,7 @@ function NewGroup({ onClose, onCreated }) {
         <Field label="Account name" hint={nameHint}><input value={name} onChange={e => setName(e.target.value)} maxLength={200} placeholder="Wingstop UK" className={inputCls} /></Field>
         <Field label="Short name" hint={slugHint}><input value={slug} onChange={e => setSlug(slugOf(e.target.value))} maxLength={100} placeholder="wingstop-uk" className={cn(inputCls, 'font-mono')} /></Field>
         <Field label="Plan"><Pick value={plan} onChange={setPlan} options={PLANS} className="w-full" /></Field>
+        <Check checked={practice} onChange={setPractice} label="For practice only" hint={PRACTICE_HINT} />
         {!orgId.trim() && (
           <Check checked={autoProvision} onChange={setAutoProvision} label="Set up its sign-in for me"
             hint="Makes the group's Auth0 organisation, with passwords and Google sign-in. Macaroonie's Auth0 app needs the create:organizations and create:organization_connections permissions." />
@@ -208,6 +212,7 @@ function GroupDrawer({ group, onClose }) {
   return (
     <Drawer wide title={group.name} subtitle={groupLine(group) + ', since ' + dayWords(group.created_at)} onClose={onClose} dirty={details || payments}>
       <GroupDetails group={group} onDirty={setDetails} />
+      {group.is_practice && <CopyVenue group={group} />}
       <CardPayments group={group} onDirty={setPayments} />
     </Drawer>
   )
@@ -216,12 +221,12 @@ function GroupDrawer({ group, onClose }) {
 function GroupDetails({ group: g, onDirty }) {
   const api = useApi()
   const qc = useQueryClient()
-  const [f, setF] = useState({ name: g.name, slug: g.slug, plan: g.plan, orgId: g.auth0_org_id || '', active: g.is_active, fee: String(Number(g.ordering_fee_percent ?? 0)) })
+  const [f, setF] = useState({ name: g.name, slug: g.slug, plan: g.plan, orgId: g.auth0_org_id || '', active: g.is_active, practice: !!g.is_practice, fee: String(Number(g.ordering_fee_percent ?? 0)) })
   const set = (k, v) => setF(x => ({ ...x, [k]: v }))
   const [asking, setAsking] = useState(false)
   const fee = feeOf(f.fee)
-  const body = { name: f.name.trim(), slug: f.slug.trim().toLowerCase(), plan: f.plan, auth0_org_id: f.orgId.trim() || null, is_active: f.active, ordering_fee_percent: fee }
-  const now = { name: g.name, slug: g.slug, plan: g.plan, auth0_org_id: g.auth0_org_id || null, is_active: g.is_active, ordering_fee_percent: Number(g.ordering_fee_percent ?? 0) }
+  const body = { name: f.name.trim(), slug: f.slug.trim().toLowerCase(), plan: f.plan, auth0_org_id: f.orgId.trim() || null, is_active: f.active, is_practice: f.practice, ordering_fee_percent: fee }
+  const now = { name: g.name, slug: g.slug, plan: g.plan, auth0_org_id: g.auth0_org_id || null, is_active: g.is_active, is_practice: !!g.is_practice, ordering_fee_percent: Number(g.ordering_fee_percent ?? 0) }
   const dirty = Object.keys(now).some(k => body[k] !== now[k])
   useEffect(() => { onDirty(dirty) }, [dirty, onDirty])
   const save = useMutation({
@@ -230,6 +235,12 @@ function GroupDetails({ group: g, onDirty }) {
     onError: () => setAsking(false),
   })
   const turnsOff = g.is_active && !f.active
+  // What each of the two that need asking about does, when it is being changed.
+  const asks = [
+    turnsOff && 'Everyone in the group is shut out until it is switched on again. Nothing is deleted.',
+    f.practice && !g.is_practice && 'It becomes a practice group: guests and suppliers get no emails from it, and it takes no real card payments. Never do this to a restaurant that is open.',
+    !f.practice && g.is_practice && 'It is no longer for practice: its emails go out and its card payments are real. The sales tried out in it stay in its figures.',
+  ].filter(Boolean)
   return (
     <Section title="The group">
       <div className="grid sm:grid-cols-2 gap-4">
@@ -239,6 +250,7 @@ function GroupDetails({ group: g, onDirty }) {
         <Field label="Switched on"><Pick value={f.active ? 'on' : 'off'} onChange={v => set('active', v === 'on')} className="w-full"
           options={[{ value: 'on', label: 'On: its people can sign in' }, { value: 'off', label: 'Off: nobody can sign in' }]} /></Field>
       </div>
+      <Check checked={f.practice} onChange={v => set('practice', v)} label="For practice only" hint={PRACTICE_HINT} />
       <Field label="Auth0 organisation id" error={f.orgId.trim() ? null : 'Nobody can sign in to the group without one.'}>
         <input value={f.orgId} onChange={e => set('orgId', e.target.value)} placeholder="org_..." className={cn(inputCls, 'font-mono')} />
       </Field>
@@ -247,11 +259,54 @@ function GroupDetails({ group: g, onDirty }) {
         <input value={f.fee} onChange={e => set('fee', e.target.value.replace(/[^\d.,]/g, ''))} inputMode="decimal" className={cn(inputCls, 'w-28 block tabular-nums')} />
       </Field>
       {asking ? (
-        <Ask title={'Switch off ' + g.name + '?'} text="Everyone in the group is shut out until it is switched on again. Nothing is deleted. Your other changes here are saved with it."
-          yes="Yes, switch it off" busy={save.isPending} onYes={() => save.mutate()} onNo={() => setAsking(false)} testid="group-off" />
+        <Ask title={(turnsOff ? 'Switch off ' : 'Change ') + g.name + '?'} text={asks.join(' ') + ' Your other changes here are saved with it.'}
+          yes={turnsOff ? 'Yes, switch it off' : 'Yes, change it'} busy={save.isPending} onYes={() => save.mutate()} onNo={() => setAsking(false)} testid="group-off" />
       ) : (
-        <SaveRow dirty={dirty} mutation={save} mine={!(save.isSuccess && dirty)} label="Save changes" disabled={!body.name || !body.slug || fee == null} onSave={() => (turnsOff ? setAsking(true) : save.mutate())} />
+        <SaveRow dirty={dirty} mutation={save} mine={!(save.isSuccess && dirty)} label="Save changes" disabled={!body.name || !body.slug || fee == null} onSave={() => (asks.length ? setAsking(true) : save.mutate())} />
       )}
+    </Section>
+  )
+}
+
+/** A real restaurant copied into a practice group (POST /api/platform/tenants/:id/copy-venue). */
+function CopyVenue({ group: g }) {
+  const api = useApi()
+  const qc = useQueryClient()
+  const [from, setFrom] = useState('')
+  const [venueId, setVenueId] = useState('')
+  const [asking, setAsking] = useState(false)
+  const sources = useQuery({ queryKey: ['practice-sources'], queryFn: () => api.get('/platform/practice-sources') })
+  const groups = sources.data?.groups || []
+  const venues = groups.find(x => x.id === from)?.venues || []
+  const venue = venues.find(v => v.id === venueId)
+  const copy = useMutation({
+    mutationFn: () => api.post('/platform/tenants/' + g.id + '/copy-venue', { copy: venueId }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['platform-tenants'] }),
+    onSettled: () => setAsking(false),
+  })
+  const done = copy.data
+  const pick = id => { setVenueId(id); setAsking(false); copy.reset() }
+  return (
+    <Section title="Copy a restaurant into it" testid="copy-venue"
+      hint="Its menus, till and kiosk screens, kitchen, floor plan and its devices' settings. Nobody's name, no sales and no keys are copied. The real restaurant is only read.">
+      <ErrorNote error={sources.error || copy.error} />
+      <div className="grid sm:grid-cols-2 gap-4">
+        <Field label="Restaurant group"><Pick value={from} onChange={v => { setFrom(v); const only = groups.find(x => x.id === v)?.venues; pick(only?.length === 1 ? only[0].id : '') }} className="w-full" data-testid="copy-group"
+          options={[{ value: '', label: 'Pick a group' }, ...groups.map(x => ({ value: x.id, label: x.name }))]} /></Field>
+        <Field label="Venue"><Pick value={venueId} onChange={pick} disabled={!from} className="w-full" data-testid="copy-from"
+          options={[{ value: '', label: 'Pick a venue' }, ...venues.map(v => ({ value: v.id, label: v.name }))]} /></Field>
+      </div>
+      {done && (
+        <Note tone="done" testid="copy-done">
+          <p className="font-semibold">{done.venue_name} is copied: {done.menus === 1 ? '1 menu' : done.menus + ' menus'}, {done.dishes === 1 ? '1 dish' : done.dishes + ' dishes'}, {done.devices === 1 ? '1 device' : done.devices + ' devices'}{done.plan ? ' and its floor plan' : ''}.</p>
+          {!done.plan && <p className="mt-1">It has no floor plan saved: open one in the practice group&apos;s Live restaurant.</p>}
+          {done.staff && <p className="mt-1">Sign in to its tills as <strong>{done.staff.name}</strong> with PIN <strong className="tabular-nums">{done.staff.pin}</strong>. Note it now: it isn&apos;t shown again.</p>}
+        </Note>
+      )}
+      {asking ? (
+        <Ask title={'Copy ' + venue?.name + ' into ' + g.name + '?'} text="If it was copied before, its menus and settings there are put back to what the real restaurant has now. What was sold there stays."
+          yes="Yes, copy it" busy={copy.isPending} onYes={() => copy.mutate()} onNo={() => setAsking(false)} testid="copy-ask" />
+      ) : <Btn disabled={!venue || copy.isPending} onClick={() => { copy.reset(); setAsking(true) }}>Copy it</Btn>}
     </Section>
   )
 }

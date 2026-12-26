@@ -153,6 +153,8 @@ export default async function recipeOptionRoutes(app) {
       const itemIds = [...new Set(ruleThings(v).map(t => t.item_id).filter(Boolean))]
       const items = await loadCostItems(tx, req.tenantId, itemIds)
       if (items.size !== itemIds.length) throw httpError(404, 'Item not found')
+      const [batch] = itemIds.length ? await tx`SELECT name FROM inv_items WHERE tenant_id = ${req.tenantId} AND id = ANY(${itemIds}::uuid[]) AND prep_recipe_id IS NOT NULL LIMIT 1` : []
+      if (batch) throw httpError(422, batch.name + ' is a prep recipe you keep as stock: pick the prep recipe itself', { code: 'prep_batch' })
       // Each line it also adds: the group's prep recipes, units spelled as the item or recipe spells them.
       const alsoSubs = [...new Set(v.also.map(l => l.sub_recipe_id).filter(Boolean))]
       const subs = alsoSubs.length ? await tx`SELECT id, name, kind, yield_unit FROM recipes WHERE tenant_id = ${req.tenantId} AND id = ANY(${alsoSubs}::uuid[])` : []

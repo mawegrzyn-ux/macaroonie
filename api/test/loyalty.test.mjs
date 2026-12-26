@@ -70,10 +70,17 @@ async function call(method, url, { body, headers = {} } = {}) {
 const device = (d, method, url, body) => call(method, url, { body, headers: { authorization: `Device ${d.device_id}.${d.secret}` } })
 const guest = (session, method, path, body) => call(method, '/loyalty-api/t/' + SLUG + path, { body, headers: session ? { authorization: 'Loyalty ' + session } : {} })
 
-async function lastCode(email) {
+const mailsTo = email => sent.filter(x => x.body.personalizations[0].to[0].email === email.toLowerCase())
+/**
+ * Asks for a code by email and gives the one that request sent. The email goes
+ * after the answer, so the last one there may still be an earlier request's.
+ */
+async function askCode(email) {
+  const before = mailsTo(email).length
+  assert.equal((await guest(null, 'POST', '/code', { email })).status, 200)
   const end = Date.now() + 4000
   while (Date.now() < end) {
-    const m = [...sent].reverse().find(x => x.body.personalizations[0].to[0].email === email)
+    const m = mailsTo(email)[before]
     if (m) return /(\d{6})/.exec(m.body.content[0].value.replace(/<[^>]+>/g, ' '))?.[1]
     await new Promise(r => setTimeout(r, 30))
   }
@@ -82,8 +89,7 @@ async function lastCode(email) {
 
 /** Join through the web app: code, verify, join (loyalty: the programme tick; left out = the programme's words; extra: more body keys). */
 async function joinByWeb(email, name, { marketing = false, loyalty, extra = {} } = {}) {
-  assert.equal((await guest(null, 'POST', '/code', { email })).status, 200)
-  const code = await lastCode(email)
+  const code = await askCode(email)
   assert.ok(code, 'a code was emailed')
   const v = await guest(null, 'POST', '/verify', { email, code })
   assert.equal(v.status, 200, JSON.stringify(v.json))
@@ -297,10 +303,8 @@ test('the web app: a code by email, join with consent, welcome points; signing i
   assert.ok(row.customer_id, 'linked to a customer')
   assert.equal(row.email_hash.length, 64)
   // Signing in again: no join, a session.
-  assert.equal((await guest(null, 'POST', '/code', { email: 'Sam@ZQX.test' })).status, 200)
-  sent.length = 0
-  await guest(null, 'POST', '/code', { email: 'sam@zqx.test' })
-  const code = await lastCode('sam@zqx.test')
+  assert.ok(await askCode('Sam@ZQX.test'))
+  const code = await askCode('sam@zqx.test')
   const again = await guest(null, 'POST', '/verify', { email: 'sam@zqx.test', code })
   assert.ok(again.json.session && !again.json.join_ticket)
   const me = await guest(again.json.session, 'GET', '/me')
@@ -360,8 +364,7 @@ test('an account only with the programme on: asked to join; nothing earned until
   const venue = mine.ids.venue
   // Signing in again: the Join prompt, and still no card.
   sent.length = 0
-  await guest(null, 'POST', '/code', { email: 'alex@zqx.test' })
-  const v = await guest(null, 'POST', '/verify', { email: 'alex@zqx.test', code: await lastCode('alex@zqx.test') })
+  const v = await guest(null, 'POST', '/verify', { email: 'alex@zqx.test', code: await askCode('alex@zqx.test') })
   assert.ok(v.json.session, JSON.stringify(v.json))
   const session = v.json.session
   assert.equal(v.json.member.parts.join, true)

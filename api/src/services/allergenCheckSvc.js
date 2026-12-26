@@ -72,7 +72,7 @@ export async function loadSubstitutes(tx, tenantId) {
            po.number, (po.received_at AT TIME ZONE COALESCE(v.timezone, 'Europe/London'))::date::text AS day,
            s.name AS supplier_name,
            q.id AS q_id, q.supplier_code AS q_code, q.product_name AS q_name, q.allergens_contains, q.allergens_may_contain,
-           q.allergens_checked_at, q.allergens_checked_by, q.allergens_source, qs.name AS q_supplier
+           q.allergens_checked_at, q.allergens_checked_by, q.allergens_source, q.ingredients_text, qs.name AS q_supplier
       FROM purchase_order_lines pl
       JOIN purchase_orders po ON po.id = pl.po_id AND po.tenant_id = pl.tenant_id
       JOIN venues v ON v.id = po.venue_id AND v.tenant_id = po.tenant_id
@@ -88,7 +88,7 @@ export async function loadSubstitutes(tx, tenantId) {
     const quote = r.q_id ? {
       id: r.q_id, supplier_code: r.q_code, product_name: r.q_name, supplier_name: r.q_supplier,
       allergens_contains: r.allergens_contains, allergens_may_contain: r.allergens_may_contain,
-      allergens_checked_at: r.allergens_checked_at, allergens_checked_by: r.allergens_checked_by, allergens_source: r.allergens_source,
+      allergens_checked_at: r.allergens_checked_at, allergens_checked_by: r.allergens_checked_by, allergens_source: r.allergens_source, ingredients_text: r.ingredients_text,
     } : null
     const known = substituteKnown({ invoice_code: r.invoice_code, invoice_name: r.invoice_name, quote })
     out.set(r.item_id + '|' + r.venue_id, [{

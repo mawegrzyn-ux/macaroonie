@@ -80,7 +80,7 @@ export async function processOrderEmailJob({ data, log }) {
   let result
   let error = null
   try {
-    result = await sendEmail({ provider, credentials, from, to: order.guest_email, replyTo, subject, html, text })
+    result = await sendEmail({ tenantId, provider, credentials, from, to: order.guest_email, replyTo, subject, html, text })
   } catch (err) {
     error = err
   }

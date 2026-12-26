@@ -122,6 +122,9 @@ export function itemVariance({ moves = [], from, to = null, price = null, late =
   const transfers_in = sum(['transfer_in', 'merged_in'])
   const transfers_out = round4(-sum(['transfer_out', 'lost_in_transit', 'merged_out']))
   const lost_in_transit = round4(-sum(['lost_in_transit']))
+  // Prep batches (migration 414): what was made of it here came in, what went into batches went out.
+  const made = sum(['made'])
+  const prepped = round4(-sum(['used_in_prep'])) || 0
   const waste = round4(-sum(['waste']))
   const adjusted = sum(['adjustment'])
   const lateQty = round4(num(late))
@@ -133,13 +136,13 @@ export function itemVariance({ moves = [], from, to = null, price = null, late =
   // Phase 9b: what went back to the supplier (the 'return' moves, below zero on the ledger).
   const returns = round4(-sum(['return'])) || 0
   const closing = closingMove ? round4(num(closingMove.qty_base)) : null
-  const actual = opening == null || closing == null ? null : round4(opening + received + transfers_in - transfers_out - returns - closing)
+  const actual = opening == null || closing == null ? null : round4(opening + received + transfers_in + made - transfers_out - returns - prepped - closing)
   const variance = actual == null ? null : round4(actual - theoretical)
   const explained = round4(waste - adjusted)
   const unexplained = variance == null ? null : round4(variance - explained)
   const p = price == null || !Number.isFinite(Number(price)) ? null : Number(price)
   return {
-    opening, received, transfers_in, transfers_out, lost_in_transit, returns, closing,
+    opening, received, transfers_in, transfers_out, lost_in_transit, returns, made, prepped, closing,
     closing_at: closingMove?.at ?? null, counted: !!closingMove, opening_known: opening != null,
     actual, theoretical, kinds, late: lateQty, waste, adjusted, explained, variance, unexplained,
     price: p,
@@ -147,7 +150,7 @@ export function itemVariance({ moves = [], from, to = null, price = null, late =
     adjusted_value: priced(adjusted, p), explained_value: priced(explained, p), returns_value: priced(returns, p),
     variance_value: priced(variance, p), unexplained_value: priced(unexplained, p),
     // Unexplained as a share of what sales took (null with no sales: any loss is all of it).
-    unexplained_pct: unexplained == null || !(theoretical > 0) ? null : round2(unexplained / theoretical * 100),
+    unexplained_pct: unexplained == null || !(theoretical + prepped > 0) ? null : round2(unexplained / (theoretical + prepped) * 100),
     // The lowest the ledger went in the window (below zero: a missed delivery or a recipe too light).
     lowest: lowestOf(list, fromT, endT),
   }
@@ -195,7 +198,9 @@ export function itemFlag(row, settings = VARIANCE_DEFAULTS) {
   if (!row || row.unexplained == null) return { flagged: false, why: row && !row.counted ? 'not_counted' : null }
   if (row.unexplained_value == null) return { flagged: false, why: 'no_price' }
   const pounds = Math.abs(row.unexplained_value)
-  const pct = row.theoretical > 0 ? Math.abs(row.unexplained) / row.theoretical * 100 : Infinity
+  // Over all the documents say was used: sales, and what went into prep batches.
+  const used = num(row.theoretical) + num(row.prepped)
+  const pct = used > 0 ? Math.abs(row.unexplained) / used * 100 : Infinity
   return pounds > s.item_pounds && pct > s.item_pct ? { flagged: true, why: row.unexplained > 0 ? 'loss' : 'gain' } : { flagged: false, why: null }
 }
 
@@ -218,7 +223,7 @@ export function periodVariance({ items = [], net_food_pence = null, net_drink_pe
   // The band and an item's share are over food and drink sales together: an item is in both.
   const net = netOf.food == null ? null : netOf.food + netOf.drink
   const quiet = r => !num(r.opening) && !num(r.closing) && !num(r.received) && !num(r.transfers_in) && !num(r.transfers_out)
-    && !num(r.theoretical) && !num(r.waste) && !num(r.adjusted) && !num(r.returns)
+    && !num(r.theoretical) && !num(r.waste) && !num(r.adjusted) && !num(r.returns) && !num(r.made) && !num(r.prepped)
   const rows = (items || []).filter(r => !quiet(r)).map(r => {
     const f = itemFlag(r, s)
     return { ...r, flagged: f.flagged, flag_why: f.why, share_pct: net == null ? null : costShare(r.unexplained_value, net) }
@@ -308,7 +313,14 @@ export const EVIDENCE_KINDS = {
   returned: { label: 'Returned to the supplier', fix: 'What went back is taken out of what was used, so it isn\'t loss: check the return and its credit note on the Supplier orders page.', page: '/purchasing?tab=returns' },
   lost_in_transit: { label: 'Lost on the way', fix: 'What didn\'t arrive is on the transfer; it isn\'t in this variance.', page: '/stock?tab=transfers' },
   late_sales: { label: 'Late sales from a closed period', fix: 'Sales that reached a closed period late count here: they make this period look better, the closed one worse.', page: '/stock?tab=usage' },
-  remakes: { label: 'Remakes', fix: 'The kitchen logs remakes by dish name, so what they used isn\'t taken off yet: it shows as loss.', page: null },
+  remakes: { label: 'Remakes', fix: 'What the kitchen made again is taken off with the sales, so it isn\'t loss: see why dishes are made again on the Remakes and why report.', page: '/reports' },
+}
+
+// The same for a prep recipe kept as stock (item.batch): it is made, not bought, so it is put right on Prep.
+const BATCH_FIXES = {
+  no_price: { fix: 'Log a batch of it, or fill in what its recipe is missing (a price, a quantity), so what its variance is worth is known.', page: '/stock?tab=prep' },
+  negative: { fix: 'Most often a batch was made and not logged: log it on the Prep tab, at the time it was made.', page: '/stock?tab=prep' },
+  unit_changed: { fix: 'Check what its recipe makes on the Recipes page.', page: '/recipes' },
 }
 
 const fmt = (n, unit) => {
@@ -334,7 +346,7 @@ const dayText = at => {
  * { kind, label, text, fix, page } (page: where it is put right, no ids:
  * the Stock page adds its own; Pepper gives it as it is). facts (gathered
  * by the API, services/stockVarianceSvc.js):
- *   item { name, base_unit }, row (itemVariance()'s), sees_values,
+ *   item { name, base_unit, batch (a prep recipe kept as stock) }, row (itemVariance()'s), sees_values,
  *   uncosted [{ name, qty, why }]   dishes sold in the period without a full
  *                                   recipe whose name or recipe names the item
  *   corrected [{ label, received_at, changed_at }]   deliveries of it booked in
@@ -344,16 +356,16 @@ const dayText = at => {
  *   waste { entries, voids }        the waste entries and till voids behind row.waste
  *   in_transit [{ label, qty_base, direction }]   transfers of it sent, not received
  *   returns n                       returns to the supplier behind row.returns (phase 9b)
- *   remakes n                       remakes of dishes whose recipe uses it
- * A gap that applies to every item (remakes) is listed only when there were
- * some; the rest only when they bear on this item.
+ *   remakes qty                     what dishes made again took of it, in what
+ *                                   sales took (usage's remake channel)
+ * Each is listed only when it bears on this item.
  */
 export function explainVariance(facts = {}) {
   const { item = {}, row = {}, sees_values: sv = false } = facts
   const unit = item.base_unit
   const out = []
   const add = (kind, text) => {
-    const k = EVIDENCE_KINDS[kind]
+    const k = { ...EVIDENCE_KINDS[kind], ...(item.batch ? BATCH_FIXES[kind] : {}) }
     out.push({ kind, label: k.label, text, fix: k.fix, page: k.page })
   }
   if (row.counted === false) add('not_counted', (item.name || 'It') + ' hasn\'t been counted since the period began, so what was used isn\'t known.')
@@ -384,7 +396,7 @@ export function explainVariance(facts = {}) {
   if (transit.length) add('in_transit', transit.slice(0, 4).map(t => t.label + ' (' + fmt(t.qty_base, unit) + (t.direction === 'in' ? ', on its way here' : ', sent from here') + ')').join('; ') + ' not received yet.')
   if (num(row.lost_in_transit) > 0) add('lost_in_transit', fmt(row.lost_in_transit, unit) + ' sent from here didn\'t arrive at the other venue.')
   if (num(row.late) !== 0) add('late_sales', fmt(row.late, unit) + ' of what sales took came from sales that reached a closed period late.')
-  if (num(facts.remakes) > 0) add('remakes', plural(num(facts.remakes), 'remake') + ' of dishes that use ' + (item.name || 'it') + ' were logged in the period, and what remakes use isn\'t taken off yet.')
+  if (num(facts.remakes) > 0) add('remakes', fmt(facts.remakes, unit) + ' of what sales took went into dishes the kitchen made again: it is taken off with them, not counted as loss.')
   return out
 }
 

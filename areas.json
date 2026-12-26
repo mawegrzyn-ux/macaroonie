@@ -127,6 +127,7 @@
   "cash": {
    "paths": [
     "admin/src/components/cashRecon/GloriaFood.jsx",
+    "admin/src/components/cashRecon/GloriaMapping.jsx",
     "admin/src/components/cashRecon/Loyverse.jsx",
     "admin/src/components/cashRecon/MappingTools.jsx",
     "admin/src/components/cashRecon/Retrieve.jsx",
@@ -165,6 +166,7 @@
     "api/src/jobs/sales-sync.js",
     "api/src/routes/cashRecon.js",
     "api/src/routes/gloriafood.js",
+    "api/src/routes/gloriafoodMapping.js",
     "api/src/routes/integrations.js",
     "api/src/routes/itemMapping.js",
     "api/src/routes/itemMappingAi.js",
@@ -173,6 +175,7 @@
     "api/src/routes/square.js",
     "api/src/services/connectors/**",
     "api/src/services/cashExpenseSvc.js",
+    "api/src/services/gloriafoodMappingSvc.js",
     "api/src/services/gloriafoodSvc.js",
     "api/src/services/itemMappingAi.js",
     "api/src/services/itemMappingMake.js",
@@ -204,6 +207,7 @@
     "shared/cashExpenses.js",
     "shared/externalSales.js",
     "shared/gloriafood.js",
+    "shared/gloriafoodMapping.js",
     "shared/itemMapping.js",
     "shared/loyverse.js",
     "shared/test/cashRecon.test.mjs",
@@ -214,6 +218,7 @@
    ],
    "public": [
     "admin/src/components/orders/shared.jsx",
+    "api/src/services/gloriafoodMappingSvc.js",
     "api/src/services/gloriafoodSvc.js",
     "api/src/services/loyverseSvc.js",
     "api/src/services/reconFill.js",
@@ -231,6 +236,9 @@
   },
   "core": {
    "paths": [
+    "api/src/services/practice.js",
+    "api/src/services/practiceCopy.js",
+    "api/test/core-practice-copy.test.mjs",
     "admin/src/components/platform/feedbackWords.js",
     "admin/src/components/platform/parts.jsx",
     "admin/src/components/platform/platformWords.js",
@@ -337,6 +345,7 @@
     "scripts/ensure-secrets-key.sh"
    ],
    "public": [
+    "api/src/services/practice.js",
     "admin/src/components/platform/parts.jsx",
     "admin/src/components/platform/platformWords.js",
     "admin/src/components/SharedDevice.jsx"
@@ -1343,6 +1352,7 @@
     "shared/calorieCheck.js",
     "shared/costing.js",
     "shared/engineering.js",
+    "shared/foodLabels.js",
     "shared/priceCreep.js",
     "shared/recipeHistory.js",
     "shared/scenarios.js",
@@ -1351,6 +1361,7 @@
     "shared/test/costing.test.mjs",
     "shared/test/dishCost.test.mjs",
     "shared/test/engineering.test.mjs",
+    "shared/test/foodLabels.test.mjs",
     "shared/test/priceCreep.test.mjs",
     "shared/test/recipeCoverage.test.mjs",
     "shared/test/recipeHistory.test.mjs",
@@ -1370,6 +1381,7 @@
     "shared/calorieCheck.js",
     "shared/costing.js",
     "shared/engineering.js",
+    "shared/foodLabels.js",
     "shared/nav/recipes.js",
     "shared/priceCreep.js",
     "shared/scenarios.js"
@@ -1756,6 +1768,7 @@
     "shared/scene/**",
     "shared/test/scene.test.mjs",
     "api/src/routes/scene.js",
+    "api/src/services/sceneSvc.js",
     "api/test/scene.test.mjs",
     "admin/src/components/scene/**",
     "admin/src/pages/LiveRestaurant.jsx",
@@ -1764,6 +1777,7 @@
     "docs/RESTAURANT_SCENE.md"
    ],
    "public": [
+    "api/src/services/sceneSvc.js",
     "shared/nav/scene.js"
    ]
   },
@@ -1810,6 +1824,8 @@
     "api/src/routes/stockCounts.js",
     "api/src/routes/stockFoodCost.js",
     "api/src/routes/stockForecast.js",
+    "api/src/routes/stockProduction.js",
+    "api/src/routes/foodLabels.js",
     "api/src/routes/stockSetup.js",
     "api/src/routes/stockTransfers.js",
     "api/src/routes/stockUsage.js",
@@ -1817,6 +1833,7 @@
     "api/src/routes/stockWaste.js",
     "api/src/services/stockFoodCostSvc.js",
     "api/src/services/stockForecastSvc.js",
+    "api/src/services/stockBatchSvc.js",
     "api/src/services/stockSvc.js",
     "api/src/services/stockUsageSvc.js",
     "api/src/services/stockVarianceSvc.js",
@@ -1846,6 +1863,7 @@
     "api/src/ai/tools/stockManage.js",
     "api/src/services/stockFoodCostSvc.js",
     "api/src/services/stockForecastSvc.js",
+    "api/src/services/stockBatchSvc.js",
     "api/src/services/stockSvc.js",
     "api/src/services/stockUsageSvc.js",
     "api/src/services/stockVarianceSvc.js",
@@ -1881,6 +1899,9 @@
   },
   "till": {
    "paths": [
+    "api/src/services/deviceSeats.js",
+    "api/test/till-device-seats.test.mjs",
+    "pos/src/lib/seat.js",
     "admin/public/installer-192.png",
     "admin/public/installer-512.png",
     "admin/public/installer-apple-touch-icon.png",
@@ -2103,6 +2124,8 @@
     "api/test/till-setup-pages.test.mjs"
    ],
    "public": [
+    "api/src/services/deviceSeats.js",
+    "pos/src/lib/seat.js",
     "admin/src/components/pos/shared.jsx",
     "api/src/services/linkCodes.js",
     "api/src/services/orderFlowSvc.js",

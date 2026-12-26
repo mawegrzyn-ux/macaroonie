@@ -348,7 +348,7 @@ export default async function emailTemplateRoutes(app) {
       const out = await drawDraft({ tenantId: req.tenantId, ...data }, body, data.look, { fields: { guest_email: body.to } })
       subject = '[TEST] ' + out.subject
       try {
-        result = await sendEmail({ provider, credentials, from, to: body.to, replyTo, subject, html: out.html, text: out.text })
+        result = await sendEmail({ tenantId: req.tenantId, provider, credentials, from, to: body.to, replyTo, subject, html: out.html, text: out.text })
       } catch (err) {
         throw httpError(422, `Test email failed: ${err.message}`)
       }
@@ -402,7 +402,7 @@ export default async function emailTemplateRoutes(app) {
 
     let result
     try {
-      result = await sendEmail({ provider, credentials, from, to: body.to, replyTo, subject, html: out.html, text: out.text })
+      result = await sendEmail({ tenantId: req.tenantId, provider, credentials, from, to: body.to, replyTo, subject, html: out.html, text: out.text })
     } catch (err) {
       await logTest(req.tenantId, body.type + '_test', body.to, subject, provider, null, 'failed', err.message)
       throw httpError(422, `Test email failed: ${err.message}`)

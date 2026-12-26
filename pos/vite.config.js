@@ -36,9 +36,10 @@ export default defineConfig({
         // The whole app is cached so the till opens with the internet down.
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
         navigateFallback: '/index.html',
-        // A kiosk design preview (shown inside the admin) comes from the
+        // A kiosk design preview, or a device in the live restaurant (both
+        // shown inside the admin), comes from the
         // server, which lets the admin frame it (api/src/routes/posSite.js).
-        navigateFallbackDenylist: [/^\/pos-api/, /^\/receipt\//, /^\/hub\/?$/, /^\/android\/?$/, /^\/remote\/?$/, /^\/remote-api/, /^\/ws/, /^\/uploads/, /[?&]kiosk_preview=/, /[?&]kiosk_share=/, /[?&]kitchen_test=/, /[?&]kitchen_live=/],
+        navigateFallbackDenylist: [/^\/pos-api/, /^\/receipt\//, /^\/hub\/?$/, /^\/android\/?$/, /^\/remote\/?$/, /^\/remote-api/, /^\/ws/, /^\/uploads/, /[?&]kiosk_preview=/, /[?&]kiosk_share=/, /[?&]kitchen_test=/, /[?&]kitchen_live=/, /[?&]seat=/],
         runtimeCaching: [
           { urlPattern: /\/pos-api\//, handler: 'NetworkOnly' },
           // Kiosks: dish photos and the design's fonts stay on the device, so

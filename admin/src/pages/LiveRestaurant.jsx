@@ -1,9 +1,11 @@
 // src/pages/LiveRestaurant.jsx
 //
 // The restaurant scene (/live-restaurant, docs/RESTAURANT_SCENE.md): the
-// venue's floor as isometric pixel art, with its real menu boards and kitchen
+// venue's floor in 3D, seen from above, with its real menu boards and kitchen
 // screens on the walls and a guest for each counter order in the kitchen. It
-// only watches: nothing at the venue changes from here.
+// only watches: nothing at the venue changes from here. In a practice group
+// its tills, kiosks and kitchen screens can be switched on in it and used
+// (components/scene/Seat.jsx).
 //
 // The floor is the plan saved for the venue, the same for everyone, or the
 // made-up sample until there is one. Store tech at Manage opens a plan's file,
@@ -19,6 +21,7 @@ import { Btn, Chip, EmptyPage, ErrorNote, IconBtn, Note, PageHeader, Section, Se
 import { usePosVenue } from '@/components/pos/shared'
 import { usePermission } from '@/hooks/usePermission'
 import Stage from '@/components/scene/Stage'
+import { LinkCode, SwitchOff, SwitchOn, useSeats } from '@/components/scene/Seat'
 import { DraftPlan, FloorPlan, PlaceLinks } from '@/components/scene/Setup'
 import { Board, KITCHEN_SIZE, KitchenScreen, useBoardNow } from '@/components/scene/live'
 import { SAMPLE_PLAN } from '@shared/scene/plans/sample.js'
@@ -64,16 +67,40 @@ function OpenBoard({ data }) {
 
 const State = ({ online }) => <Chip tone={online ? 'done' : 'plain'}>{online ? 'On' : 'Off'}</Chip>
 
-function Opened({ picked, at, shown, plan, live, kitchenLink, onClose }) {
+function Opened({ venueId, picked, at, linked, shown, plan, live, kitchenLink, canSwitch, seats, onTall, onClose }) {
   const key = picked.screen || picked.item
   const place = placesOf(plan).find(p => p.place === key)
   const item = plan.items.find(i => i.id === (place?.item || key))
-  const on = key ? at[key] || shown[key] : null
+  const on = key ? shown[key] || at[key] : null
   const order = picked.order ? live?.orders.find(o => o.id === picked.order) : null
   // A tall board gets a narrow card, so no black stands beside it.
   const tall = Object.values(on?.board?.config?.designs || {})[0]
   const width = tall && tall.height > tall.width ? 'w-[17rem]' : 'w-[min(46%,34rem)] min-w-[17rem]'
   const title = picked.order ? 'Order ' + (order?.number || '') : on?.name || place?.name || item?.name || 'Nothing here'
+  // Switched on here: the device itself is in front of the picture, under this card (Stage.jsx).
+  const card = useRef(null)
+  const seat = !!on?.seat
+  // A kiosk is tall: its card stands beside it where there is room.
+  const beside = on?.takes === 'kiosk' && window.innerWidth >= 900
+  useEffect(() => {
+    if (!seat) return undefined
+    const ro = new ResizeObserver(() => onTall({ above: beside ? 0 : card.current.offsetHeight + 12, beside: beside ? card.current.offsetWidth + 12 : 0 }))
+    ro.observe(card.current)
+    return () => ro.disconnect()
+  }, [seat, beside, onTall])
+  if (seat) {
+    const device = linked.has(key) ? at[key] : null
+    return (
+      <div ref={card} className={'absolute top-3 z-10 rounded-xl border bg-background shadow-lg ' + (beside ? 'right-3 w-80' : 'inset-x-3')} data-testid="scene-opened">
+        <div className="flex items-center gap-2 pl-4 pr-1 min-h-[52px]">
+          <p className="font-semibold text-sm min-w-0 truncate flex-1">{title}</p>
+          <SwitchOff onClick={() => { seats.turnOff(key); onClose() }} />
+          <IconBtn icon={X} label="Close" onClick={onClose} />
+        </div>
+        {seats.asks[key] && <LinkCode key={key + (device?.id || '')} venueId={venueId} place={place} device={device} />}
+      </div>
+    )
+  }
   return (
     <div className={'absolute right-3 top-3 z-10 rounded-xl border bg-background shadow-lg overflow-hidden ' + width} data-testid="scene-opened">
       <div className="flex items-center gap-2 pl-4 pr-1 min-h-[52px]">
@@ -84,6 +111,7 @@ function Opened({ picked, at, shown, plan, live, kitchenLink, onClose }) {
       {on?.kitchen && kitchenLink && <Fitted {...KITCHEN_SIZE}><KitchenScreen link={kitchenLink} id={on.id} name={on.name} /></Fitted>}
       {on?.board && <OpenBoard data={on.board} />}
       {place && !on && <p className="px-4 pb-4 text-sm text-muted-foreground">{place.takes === 'screen' && live && !live.can_screens ? 'You need Menu screens access to see this screen.' : 'None of this venue\'s devices is here yet.'}</p>}
+      {canSwitch && place && place.takes !== 'screen' && <SwitchOn onClick={() => seats.turnOn(key)} />}
       {order && <p className="px-4 pb-4 text-sm">{order.status === 'active' ? `${order.made} of ${count(order.dishes, 'dish', 'dishes')} made.` : 'Ready to collect.'}{order.type ? ' ' + order.type + '.' : ''}</p>}
       {picked.order && !order && <p className="px-4 pb-4 text-sm">Collected.</p>}
     </div>
@@ -103,6 +131,7 @@ function Restaurant({ venueId, venue }) {
   const [draft, setDraft] = useState(null)   // a plan opened here and not saved yet
   const [picked, setPicked] = useState(null)
   const [near, setNear] = useState('all')
+  const [taken, setTaken] = useState({ above: 64, beside: 0 })     // what the card of a device in use takes of the picture
   const top = useRef(null)
 
   const { data: live, error } = useQuery({
@@ -136,10 +165,21 @@ function Restaurant({ venueId, venue }) {
   })
   const devices = useMemo(() => devicesOf(live, boards), [live?.screens, live?.devices, boards]) // eslint-disable-line react-hooks/exhaustive-deps
   const { at, linked, rest } = useMemo(() => (plan ? placeDevices(plan, devices, links) : { at: {}, linked: new Set(), rest: [] }), [plan, devices, links])
+  // In a practice group the tills, kiosks and kitchen screens can be switched on here.
+  const canSwitch = !!(live?.practice && version && !draft && perm.canManage)
+  const places = useMemo(() => (plan ? placesOf(plan) : []), [plan])
+  const seats = useSeats(venueId, places, canSwitch)
   // What hangs in the picture, then those the plan has no place for: they are in the list below it.
   const shown = useMemo(() => Object.fromEntries([
     ...Object.entries(at).filter(([, d]) => shows(d)), ...rest.filter(shows).map(d => ['more:' + d.id, d]),
-  ]), [at, rest])
+    ...places.filter(p => seats.urls[p.place]).map(p => [p.place, { seat: seats.urls[p.place], takes: p.takes, name: linked.has(p.place) ? at[p.place].name : p.name, online: true, onCode: seats.onCode[p.place] }]),
+  ]), [at, rest, places, linked, seats.urls, seats.onCode])
+  const inUse = picked && shown[picked.screen || picked.item]?.seat ? picked.screen || picked.item : null
+  const using = useMemo(() => (inUse ? { place: inUse, ...taken } : null), [inUse, taken])
+
+  // Tills and kiosks that are on: their screens are lit, not shown.
+  const onKey = Object.entries(at).filter(([, d]) => !shows(d) && d.online).map(([place]) => place).sort().join('|')
+  const on = useMemo(() => new Set(onKey.split('|')), [onKey])
 
   function look(next) { setDraft(next); setPicked(null); setNear('all'); top.current?.scrollTo({ top: 0 }) }
 
@@ -155,12 +195,19 @@ function Restaurant({ venueId, venue }) {
         {looks.length > 0 && <Segmented label="How close" value={near} onChange={setNear} testid="scene-near" options={[{ value: 'all', label: 'Whole floor' }, ...looks.map(l => ({ value: l.name, label: l.name }))]} />}
       </PageHeader>
       <div className="px-4 pb-6 space-y-4 office:px-6">
-        <ErrorNote error={error || planError} />
+        <ErrorNote error={error || planError || seats.error} />
         {draft && <DraftPlan venueId={venueId} venue={venue} draft={draft} live={live} onDone={() => look(null)} />}
-        <div className="relative min-h-[420px]">
-          {plan && <Stage plan={plan} orders={live?.orders} shown={shown} kitchenLink={kitchen?.url} look={looks.find(l => l.name === near) || null} onPick={setPicked} />}
-          {picked && plan && <Opened picked={picked} at={at} shown={shown} plan={plan} live={live} kitchenLink={kitchen?.url} onClose={() => setPicked(null)} />}
+        <div className="relative min-h-[440px]">
+          {plan && <Stage plan={plan} orders={live?.orders} shown={shown} on={on} kitchenLink={kitchen?.url} look={looks.find(l => l.name === near) || null} using={using} onPick={setPicked} />}
+          {picked && plan && <Opened venueId={venueId} canSwitch={canSwitch} seats={seats} onTall={setTaken} linked={linked} picked={picked} at={at} shown={shown} plan={plan} live={live} kitchenLink={kitchen?.url} onClose={() => setPicked(null)} />}
         </div>
+        {canSwitch && (
+          <Section title="Devices you can switch on" hint="This is a practice group. Tap a till, a kiosk or a kitchen screen, here or in the picture, to switch it on and use it. It is a real device: what it sells counts in this group." testid="scene-switch">
+            <div className="flex flex-wrap gap-2">
+              {places.filter(p => p.takes !== 'screen').map(p => <Btn key={p.place} onClick={() => { setPicked({ screen: p.place }); top.current?.scrollTo({ top: 0 }) }} aria-pressed={picked?.screen === p.place}>{p.name} <State online={!!seats.urls[p.place]} /></Btn>)}
+            </div>
+          </Section>
+        )}
         <Section title={'Screens at ' + (venue?.name || 'this venue')} hint="Tap one to see what it shows now. Nothing at the venue changes from here." testid="scene-screens">
           {live && !live.can_screens && <Note tone="info">You need Menu screens access to see the menu screens.</Note>}
           {live && !hung.length && <EmptyPage icon={MonitorOff} title="No screens to show" text="Link a menu screen or a kitchen screen at this venue and it appears on the wall." />}

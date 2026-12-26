@@ -24,7 +24,7 @@ import { movedWords } from '@/components/stock/stockWords'
 
 const KIND_TONE = { delivery: 'done', count: 'info', adjustment: 'due' }
 // A day's sales (phase 5): how much came from each channel.
-const CHANNEL_WORDS = { till: 'till', kiosk: 'kiosk', online: 'online', imported: 'other tills' }
+const CHANNEL_WORDS = { till: 'till', kiosk: 'kiosk', online: 'online', imported: 'other tills', gloriafood: 'GloriaFood', remake: 'made again' }
 const splitText = (channels, unit) => Object.entries(channels || {}).filter(([, v]) => Number(v)).map(([k, v]) => (CHANNEL_WORDS[k] || k) + ' ' + qty(v, unit)).join(', ')
 
 function Fact({ label, children }) {

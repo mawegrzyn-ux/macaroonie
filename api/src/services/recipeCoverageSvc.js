@@ -32,9 +32,15 @@
 //            sold, counted under a section) is listed by its name; an
 //            ignored line is not a sale. A mapped line's extra dishes are
 //            in its main dish's value. Imported sales have no order type.
-// GloriaFood orders carry no dish ids (by name only) and are left out of
-// coverage until they go through the item mapping (docs/INVENTORY.md phase
-// 10); usage lists them as sold without a recipe.
+//   gloriafood GloriaFood's accepted orders, each dish the one the item
+//            mapping's GloriaFood rules put its name on (services/
+//            gloriafoodMappingSvc.js, migration 413); one with no rule is
+//            listed by its name, never guessed. Orders also rung up on a till
+//            (the venue's own answer) are that till's sales and are left out;
+//            at a venue with another till connected and no answer yet they are
+//            listed and nothing is taken off.
+// Usage also reads what the kitchen made again (channel 'remake', from the
+// kitchen's log): dishes made and not sold, so never in coverage.
 //
 //   loadSold(tx, tenantId, { venueIds, from, to, byDay })   the rows, summed
 //   loadSoldLines(tx, tenantId, { venueId, from, to, refunds })   each sold
@@ -58,6 +64,7 @@ import { salesCoverage, dishMap, COVERAGE_DAYS } from '../../../shared/costing.j
 import { sectionItemsOf } from '../../../shared/combos.js'
 import { vatIncluded } from '../../../shared/orderPricing.js'
 import { countsInRecon } from '../../../shared/gloriafood.js'
+import { gloriaMapper } from './gloriafoodMappingSvc.js'
 
 const COUNTED = [...OWN_COUNTED]
 
@@ -75,6 +82,16 @@ export async function lastDays(tx, days = COVERAGE_DAYS) {
 // ── What counts as sold, once per channel ─────────────────────────────
 // Each fragment is the FROM and WHERE of one channel's sold lines between
 // two trading days (inclusive) at some venues (null: every venue).
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+/** An online order's (o) order type: its own, else what Ordering setup gives its fulfilment, else the group's of that name. */
+const onlineType = tx => tx`COALESCE(o.order_type_id,
+               (SELECT CASE WHEN (os.order_type_ids->>o.fulfilment) ~ '^[0-9a-f-]{36}$' THEN (os.order_type_ids->>o.fulfilment)::uuid END
+                  FROM ordering_settings os WHERE os.venue_id = o.venue_id AND os.tenant_id = o.tenant_id),
+               (SELECT ot.id FROM order_types ot WHERE ot.tenant_id = o.tenant_id AND ot.is_active
+                   AND lower(ot.name) = replace(o.fulfilment, '_', ' ') ORDER BY ot.sort_order LIMIT 1))`
+/** A meal deal's parts on an online order as picks, null for a dish. */
+const onlinePicks = parts => (Array.isArray(parts) ? parts.map(p => ({ step_id: p.step_id, item_id: p.item_id, options: p.options || [] })) : null)
 
 const venueCut = (tx, col, venues) => (venues ? tx`AND ${tx(col)} = ANY(${venues}::uuid[])` : tx``)
 
@@ -164,10 +181,11 @@ export async function loadSold(tx, tenantId, { venueIds = null, from, to, byDay 
       ${SOLD_FROM.imported(tx, tenantId, venues, from, to, { main: 'none' })}
        GROUP BY 3, 4, 7, 10`,
   ])
+  const gloria = await loadGloriaSold(tx, tenantId, venues, from, to, byDay)
   return [
     ...till.map(r => ({ ...r, picked: (r.picked || []).map(String) })),
     ...online.map(({ picked_words, ...r }) => ({ ...r, picked_labels: (picked_words || []).map(w => { const [group, label] = String(w).split('\u001f'); return { group: group || null, label } }) })),
-    ...mapped, ...unmapped,
+    ...mapped, ...unmapped, ...gloria,
   ].map(r => ({ ...r, sales_pence: Number(r.sales_pence) || 0, qty: Number(r.qty) || 0 }))
 }
 
@@ -189,12 +207,18 @@ export async function loadSold(tx, tenantId, { venueIds = null, from, to, byDay 
  *              options mapped with it, and each extra dish on its own; a line
  *              mapped to no dish has dish_id null and its mapping; a refund
  *              (refunds: the group's setting) has qty below zero
- *   gloriafood by name only (dish_id null), counted as GloriaFood's own
- *              reports count (accepted, not test orders), on its day
+ *   gloriafood counted as GloriaFood's own reports count (accepted, not test
+ *              orders), on its day; one row per dish its mapping made of an
+ *              order's dish, an option no rule names by its words; not mapped:
+ *              dish_id null; uncounted: true for one also rung up on a till (that
+ *              till's sale) or no sale at all, kept with the day and counted nowhere. mapping 'ask': nobody has said
+ *              whether the venue's other till has these orders too
+ *   remake     a dish the kitchen made again (kds_log), with the options and
+ *              picks of the line it was, for no money
  */
 export async function loadSoldLines(tx, tenantId, { venueId, from, to, refunds = false } = {}) {
   const venues = [venueId]
-  const [till, online, imported, parts, gloria] = await Promise.all([
+  const [till, online, imported, parts, gloria, remakes] = await Promise.all([
     tx`
       SELECT (CASE WHEN k.id IS NOT NULL THEN 'kiosk' ELSE 'till' END) AS channel, d.business_date::text AS day,
              COALESCE(c.closed_at, c.updated_at) AS at, l.id AS line_id, l.item_id AS dish_id, l.name, l.qty::float8 AS qty,
@@ -207,11 +231,7 @@ export async function loadSoldLines(tx, tenantId, { venueId, from, to, refunds =
              i.id AS line_id, i.menu_item_id AS dish_id, i.name, i.qty::float8 AS qty,
              (i.line_total_pence - i.discount_pence)::int AS sales_pence, i.vat_rate::float8 AS vat_rate, o.venue_id,
              o.revenue_stream_id,
-             COALESCE(o.order_type_id,
-               (SELECT CASE WHEN (os.order_type_ids->>o.fulfilment) ~ '^[0-9a-f-]{36}$' THEN (os.order_type_ids->>o.fulfilment)::uuid END
-                  FROM ordering_settings os WHERE os.venue_id = o.venue_id AND os.tenant_id = o.tenant_id),
-               (SELECT ot.id FROM order_types ot WHERE ot.tenant_id = o.tenant_id AND ot.is_active
-                   AND lower(ot.name) = replace(o.fulfilment, '_', ' ') ORDER BY ot.sort_order LIMIT 1)) AS order_type_id,
+             ${onlineType(tx)} AS order_type_id,
              i.options, i.parts
       ${SOLD_FROM.online(tx, tenantId, venues, from, to)}`,
     tx`
@@ -226,6 +246,7 @@ export async function loadSoldLines(tx, tenantId, { venueId, from, to, refunds =
          AND p.line_id IN (SELECT l.id ${SOLD_FROM.imported(tx, tenantId, venues, from, to, { refunds })})
        ORDER BY p.line_id, p.part_no`,
     loadGloriaLines(tx, tenantId, venueId, from, to),
+    loadRemakes(tx, tenantId, venueId, from, to),
   ])
   const out = []
   for (const r of till) {
@@ -243,7 +264,7 @@ export async function loadSoldLines(tx, tenantId, { venueId, from, to, refunds =
       sales_pence: r.sales_pence, net_pence: r.sales_pence - vatIncluded(r.sales_pence, r.vat_rate || 0),
       venue_id: r.venue_id, revenue_stream_id: r.revenue_stream_id, order_type_id: r.order_type_id,
       options: Array.isArray(r.options) ? r.options : [],
-      picks: Array.isArray(r.parts) ? r.parts.map(p => ({ step_id: p.step_id, item_id: p.item_id, options: p.options || [] })) : null,
+      picks: onlinePicks(r.parts),
       mapping: null, refund: false,
     })
   }
@@ -277,7 +298,7 @@ export async function loadSoldLines(tx, tenantId, { venueId, from, to, refunds =
       out.push({ ...base, dish_id: p.item_id, name: r.name, qty: sign * Math.abs(p.qty || r.qty), sales_pence: sign * Math.abs(p.net_pence), net_pence: sign * Math.abs(exVat(p.net_pence)), options: [], mapping: null })
     }
   }
-  return [...out, ...gloria]
+  return [...out, ...gloria, ...remakes]
 }
 
 /**
@@ -292,8 +313,8 @@ export async function loadSoldLines(tx, tenantId, { venueId, from, to, refunds =
  */
 export async function gloriaDayRows(tx, tenantId, venueId, from, to, { items = true } = {}) {
   const rows = await tx`
-    SELECT x.id, x.status, x.source, ${items ? tx`x.items` : tx`x.subtotal_pence, x.tax_pence`}, x.updated_at, x.at, x.day::text AS day FROM (
-      SELECT g.id, g.status, g.source, ${items ? tx`g.items` : tx`g.subtotal_pence, g.tax_pence`}, g.updated_at,
+    SELECT x.id, x.status, x.source, ${items ? tx`x.items, x.order_type, x.items_pence, x.subtotal_pence, x.discount_pence, x.tax_pence, x.delivery_fee_pence, x.service_fee_pence` : tx`x.subtotal_pence, x.tax_pence`}, x.updated_at, x.at, x.day::text AS day FROM (
+      SELECT g.id, g.status, g.source, ${items ? tx`g.items, g.order_type, g.items_pence, g.subtotal_pence, g.discount_pence, g.tax_pence, g.delivery_fee_pence, g.service_fee_pence` : tx`g.subtotal_pence, g.tax_pence`}, g.updated_at,
              COALESCE(CASE WHEN gl.day_basis = 'accepted' THEN g.accepted_at ELSE g.fulfill_at END, g.accepted_at) AS at,
              ((COALESCE(CASE WHEN gl.day_basis = 'accepted' THEN g.accepted_at ELSE g.fulfill_at END, g.accepted_at)
                - (COALESCE(gl.day_starts_at, '00:00') || ':00')::interval) AT TIME ZONE COALESCE(v.timezone, 'Europe/London'))::date AS day
@@ -306,21 +327,141 @@ export async function gloriaDayRows(tx, tenantId, venueId, from, to, { items = t
   return rows.filter(countsInRecon)
 }
 
-/** GloriaFood orders' dishes at a venue on its trading days, by name only. */
+/**
+ * GloriaFood orders' dishes at a venue on its trading days, each as its mapping
+ * has it. Not mapped, kept as sold, or at a venue nobody has answered for: by its
+ * name (dish_id null). One that is no sale, or rung up on a till too: uncounted.
+ */
 async function loadGloriaLines(tx, tenantId, venueId, from, to) {
   const rows = await gloriaDayRows(tx, tenantId, venueId, from, to)
+  if (!rows.length) return []
+  const map = await gloriaMapper(tx, tenantId, [venueId])
+  const takes = map.takes(venueId)
   const out = []
   for (const g of rows) {
-    for (const [i, d] of (Array.isArray(g.items) ? g.items : []).entries()) {
-      const pence = Math.round(Number(d.total_pence) || 0)
-      out.push({
-        channel: 'gloriafood', day: g.day, at: g.at, line_id: g.id + ':' + i, dish_id: null, name: String(d.name || 'A dish'),
-        qty: Number(d.qty) || 1, sales_pence: pence, net_pence: pence, venue_id: venueId, revenue_stream_id: null,
-        order_type_id: null, options: [], picks: null, mapping: null, refund: false,
-      })
+    const base = {
+      channel: 'gloriafood', day: g.day, at: g.at, venue_id: venueId, revenue_stream_id: null, order_type_id: map.typeOf(venueId, g),
+      picks: null, refund: false,
+    }
+    for (const d of map.items(venueId, g)) {
+      const line_id = g.id + ':' + d.index
+      // What the order says, whatever its mapping makes of it: how a closed day knows the line again (changedLines()).
+      const src = { src: line_id, src_qty: d.qty, ...(takes === 'no' || d.state === 'ignored' ? { uncounted: true } : {}) }
+      if (takes !== 'yes' || d.state !== 'mapped') {
+        out.push({ ...base, ...src, line_id, dish_id: null, name: d.name, qty: d.qty, sales_pence: d.sales_pence, net_pence: d.net_pence, options: [], mapping: takes === 'ask' ? 'ask' : d.state })
+        continue
+      }
+      for (const x of d.dishes) out.push({ ...base, ...src, line_id, dish_id: x.dish_id, name: d.name, qty: x.qty, sales_pence: x.sales_pence, net_pence: x.net_pence, options: x.options, mapping: null })
     }
   }
   return out
+}
+
+/** The same summed for coverage (loadSold()'s rows): by dish, or the name with none, order type and options. */
+async function loadGloriaSold(tx, tenantId, venues, from, to, byDay) {
+  const at = await tx`SELECT DISTINCT venue_id FROM gloriafood_orders WHERE tenant_id = ${tenantId} ${venueCut(tx, 'venue_id', venues)}`
+  const sums = new Map()
+  for (const { venue_id } of at) {
+    for (const l of await loadGloriaLines(tx, tenantId, venue_id, from, to)) {
+      if (l.uncounted) continue
+      const picked = l.options.filter(o => o.option_id).map(o => String(o.option_id)).sort()
+      const picked_labels = l.options.filter(o => !o.option_id).map(o => ({ group: o.group || null, label: o.label }))
+      const day = byDay ? l.day : null
+      const key = JSON.stringify([l.dish_id || l.name.toLowerCase(), venue_id, l.order_type_id, l.mapping, picked, picked_labels, day])
+      const r = sums.get(key) || sums.set(key, {
+        channel: 'gloriafood', dish_id: l.dish_id, name: l.name, venue_id, revenue_stream_id: null, order_type_id: l.order_type_id,
+        mapping: l.mapping, qty: 0, sales_pence: 0, day, ...(l.dish_id ? { picked, picked_labels } : {}),
+      }).get(key)
+      r.qty += l.qty
+      r.sales_pence += l.sales_pence
+    }
+  }
+  return [...sums.values()]
+}
+
+/**
+ * What the kitchen made again at a venue on its trading days (kds_log's
+ * remakes: inventory.remakes-usage), as the line it was: its options and a meal
+ * deal's picks from the till's check or the online order, a GloriaFood dish by
+ * its mapping, as many as the ticket's line had. The dish made first is the sale
+ * (or the void marked wasted) itself, so only the one made again is here. Test
+ * till sales and GloriaFood's test orders are left out, and a remake kept before
+ * migration 413 (no line).
+ */
+async function remakeRows(tx, tenantId, venueId, from, to) {
+  return tx`
+    SELECT x.* FROM (
+      SELECT k.id, k.at, k.item_name, k.dish_id, k.line_id, COALESCE(k.qty, 1)::float8 AS qty, k.order_source, k.kitchen_order_id,
+             ((k.at - (COALESCE(ps.day_starts_at, '04:00') || ':00')::interval) AT TIME ZONE COALESCE(v.timezone, 'Europe/London'))::date::text AS day
+        FROM kds_log k
+        JOIN venues v ON v.id = k.venue_id AND v.tenant_id = k.tenant_id
+        LEFT JOIN pos_settings ps ON ps.venue_id = v.id AND ps.tenant_id = v.tenant_id
+       WHERE k.tenant_id = ${tenantId} AND k.venue_id = ${venueId} AND k.kind = 'remake' AND k.line_id IS NOT NULL
+         AND NOT (k.order_source = 'till' AND EXISTS (SELECT 1 FROM pos_check_lines l JOIN pos_checks c ON c.id = l.check_id AND c.tenant_id = l.tenant_id
+                                                       WHERE l.id = k.line_id AND l.tenant_id = k.tenant_id AND c.is_generated))
+         AND NOT (k.order_source = 'gloriafood' AND EXISTS (SELECT 1 FROM gloriafood_orders g WHERE 'gf-' || g.id = k.kitchen_order_id AND g.tenant_id = k.tenant_id AND g.source = 'admin'))
+         AND k.at >= ${from}::date - 1 AND k.at < ${to}::date + 3
+    ) x WHERE x.day::date BETWEEN ${from}::date AND ${to}::date ORDER BY x.at`
+}
+
+async function loadRemakes(tx, tenantId, venueId, from, to) {
+  const rows = await remakeRows(tx, tenantId, venueId, from, to)
+  if (!rows.length) return []
+  const of = source => rows.filter(r => r.order_source === source)
+  const orderId = r => { const id = String(r.kitchen_order_id).replace(/^(web|gf)-/, ''); return UUID.test(id) ? id : null }
+  const ids = list => [...new Set(list.map(orderId).filter(Boolean))]
+  const till = of('till'), online = of('online'), gloria = of('gloriafood')
+  const [lines, items, orders, map] = await Promise.all([
+    till.length ? tx`
+      SELECT l.id, COALESCE(l.revenue_stream_id, c.revenue_stream_id) AS revenue_stream_id, c.order_type_id,
+             (SELECT j FROM jsonb_array_elements(c.state->'lines') j WHERE j->>'id' = l.id LIMIT 1) AS line
+        FROM pos_check_lines l JOIN pos_checks c ON c.id = l.check_id AND c.tenant_id = l.tenant_id
+       WHERE l.tenant_id = ${tenantId} AND c.venue_id = ${venueId} AND l.id = ANY(${till.map(r => r.line_id)}::text[])` : [],
+    online.length ? tx`
+      SELECT i.id::text AS id, i.options, i.parts, o.revenue_stream_id, ${onlineType(tx)} AS order_type_id
+        FROM order_items i JOIN orders o ON o.id = i.order_id AND o.tenant_id = i.tenant_id
+       WHERE i.tenant_id = ${tenantId} AND o.venue_id = ${venueId} AND i.order_id = ANY(${ids(online)}::uuid[])` : [],
+    gloria.length ? tx`SELECT id, items, order_type FROM gloriafood_orders WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND id = ANY(${ids(gloria)}::uuid[])` : [],
+    gloria.length ? gloriaMapper(tx, tenantId, [venueId]) : null,
+  ])
+  const out = []
+  for (const r of rows) {
+    const base = {
+      channel: 'remake', day: r.day, at: r.at, line_id: 'remake:' + r.id, src: 'remake:' + r.id, src_qty: r.qty, dish_id: r.dish_id, name: r.item_name || 'A dish', qty: r.qty,
+      sales_pence: 0, net_pence: 0, venue_id: venueId, revenue_stream_id: null, order_type_id: null, options: [], picks: null, mapping: null, refund: false,
+    }
+    if (r.order_source === 'till') {
+      const l = lines.find(x => x.id === r.line_id)
+      out.push({
+        ...base, revenue_stream_id: l?.revenue_stream_id ?? null, order_type_id: l?.order_type_id ?? null,
+        options: Array.isArray(l?.line?.modifiers) ? l.line.modifiers : [], picks: Array.isArray(l?.line?.combo) ? l.line.combo : null,
+      })
+    } else if (r.order_source === 'online') {
+      const i = items.find(x => x.id === r.line_id)
+      out.push({ ...base, revenue_stream_id: i?.revenue_stream_id ?? null, order_type_id: i?.order_type_id ?? null, options: Array.isArray(i?.options) ? i.options : [], picks: onlinePicks(i?.parts) })
+    } else {
+      // The kitchen finds a GloriaFood dish on the menu by its name for its tickets only: what it takes off is its mapping's.
+      const g = orders.find(x => x.id === orderId(r))
+      const d = g ? map.items(venueId, g)[Number(r.line_id)] : null
+      const order_type_id = g ? map.typeOf(venueId, g) : null
+      if (d?.state === 'ignored') { out.push({ ...base, dish_id: null, uncounted: true }); continue }
+      if (d?.state !== 'mapped') { out.push({ ...base, dish_id: null, name: d?.name || base.name, order_type_id, mapping: 'gloriafood' }); continue }
+      for (const x of d.dishes) out.push({ ...base, dish_id: x.dish_id, name: d.name, qty: x.qty, options: x.options, order_type_id })
+    }
+  }
+  return out
+}
+
+/** Each trading day's remakes at a venue as the kitchen logged them, before any mapping, for the usage job's fingerprints: [{ day, n, q, t }]. */
+export async function remakeMarks(tx, tenantId, venueId, from, to) {
+  const days = new Map()
+  for (const r of await remakeRows(tx, tenantId, venueId, from, to)) {
+    const d = days.get(r.day) || days.set(r.day, { day: r.day, n: 0, q: 0, t: null }).get(r.day)
+    d.n++
+    d.q += r.qty
+    if (!d.t || new Date(r.at) > new Date(d.t)) d.t = r.at
+  }
+  return [...days.values()]
 }
 
 /**

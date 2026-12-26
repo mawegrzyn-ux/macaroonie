@@ -236,7 +236,7 @@ const ACCOUNT_COLS = sql`id, name, stripe_account_id, stripe_charges_enabled, st
   stripe_mode, stripe_own_secret, stripe_own_secret_hint, stripe_own_publishable, stripe_own_account_id,
   stripe_own_account_name, stripe_own_livemode, stripe_own_charges_enabled, stripe_own_checked_at,
   stripe_own_key_refused_at, stripe_own_webhook_id, stripe_own_webhook_secret, stripe_own_domains, stripe_own_set_by, stripe_own_set_at,
-  stripe_own_accounts`
+  stripe_own_accounts, is_practice`
 
 /** The group's Stripe row, secrets still sealed (system mode). Never sent anywhere as it is: stripeView() is what a route returns. */
 export async function tenantStripe(tenantId) {
@@ -300,6 +300,7 @@ function ownProblem(t) {
  */
 export function ownProblemWords(problem, where = 'Online ordering setup, Card machines or Gift vouchers, Settings') {
   if (problem === 'key_refused') return OWN_KEY_REFUSED_WORDS
+  if (problem === 'practice') return 'This is a practice group: it takes test payments only'
   if (problem === 'charges_off') {
     return 'Stripe can\'t take payments on your Stripe account yet: finish activating it in your Stripe dashboard, then press Check again (' + where + ', Your Stripe account)'
   }
@@ -308,7 +309,7 @@ export function ownProblemWords(problem, where = 'Online ordering setup, Card ma
 
 /** A 422 in ownProblemWords(), its code the problem ('own_keys' for no keys), for a stripeFor() answer in own mode that isn't ready. */
 export function ownNotReadyError(s, where) {
-  const code = s.problem === 'key_refused' || s.problem === 'charges_off' ? s.problem : 'own_keys'
+  const code = ['key_refused', 'charges_off', 'practice'].includes(s.problem) ? s.problem : 'own_keys'
   return httpError(422, ownProblemWords(s.problem, where), { code })
 }
 
@@ -316,6 +317,13 @@ export function ownNotReadyError(s, where) {
 const liveOf = key => keyMode(key) === 'live' ? true : keyMode(key) === 'test' ? false : null
 
 async function credentialsOf(t) {
+  const s = await groupCredentials(t)
+  // A practice group (services/practice.js) takes test payments only.
+  if (!t?.is_practice || s.livemode === false) return s
+  return { ...s, ready: false, publishable_key: null, key: null, via: null, problem: 'practice' }
+}
+
+async function groupCredentials(t) {
   if (t?.stripe_mode === 'own') {
     const ready = ownReady(t)
     const key = ready ? ownKey(t) : null

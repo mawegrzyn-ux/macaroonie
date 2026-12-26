@@ -8,18 +8,14 @@ Each section is replaced, not added to; git keeps the earlier ones. Check a clai
 code before acting on it, as with a compacted summary. Names and where things live only, never a
 credential or secret value.
 
-Last written: 24 Dec 2026 at about 23:30Z. Merged since the file before this one (#730), each on the owner's
-"merge when green" with every check green on the merged head:
-- Inventory wave 10 (25 Dec, 01:41Z): #737 (no migration; `pepper-stock-manage`, `pepper-costing-changes`,
-  `pepper-returns-credits`, `pepper-suggest`, `pepper-evals`). Pepper's new cards hold what they showed, and Confirm
-  refuses if it has changed (`cardStamp()` in `api/src/ai/tools/util.js`, `stampOf()` in `api/src/services/stamp.js`).
-- Stock: a transfer received twice (#731) and a stock save sent again (#732, migration 410) after a lost answer
-  count once. A form that makes a record uses that save key (`useSaveKey()`, `savedBefore()`).
-- Inventory wave 9: #733 (migration 410, catalogue: `merge-items`, `substitutes`) and #734 (migration 411:
-  `invoice-matching`, `invoice-files`, `no-order-more`, `credit-notes-more`, `receipt-split`).
-- Tests: the nightly fake clock run ends again (#736, no migration). Its first full run is 25 Dec at 02:23 UTC: read it.
+Last written: 25 Dec 2026 at about 23:45Z. Merged since the file before this one, on the owner's word and with every
+check green on the merged head:
+- Inventory wave 11 (25 Dec): #745 (migration 413; `inventory.remakes-usage`, `gloriafood-usage`: what the kitchen
+  makes again and GloriaFood orders come off stock) and #749 (migrations 414 and 415; `inventory.production`,
+  `inventory.labels`: prep batches kept as stock, and food labels).
+- The live restaurant: #743, #746 to #748 and #750 (see In flight).
 
-Main's highest migration is 411 (there are two each of 406, 407, 408 and 410; the runner tracks names). The next
+Main's highest migration is 415 (there are two each of 406, 407, 408 and 410; the runner tracks names). The next
 session starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be started
 without them.
 
@@ -47,6 +43,8 @@ what order, what is not to be touched.
 - **No fix spirals, no scope growth.** CLAUDE.md rule 32: one fix round the aim, two the limit,
   then stop and ask the owner. One review round for a step; do what was
   asked and record the rest in `docs/claude/outstanding/`, not in the build. Ask before widening.
+- **Real floor plans**: only the Arena plan may be in the code (the owner, 25 Dec, with its cash machine). Any other
+  needs the owner's yes for that plan (`docs/claude/areas/scene.md`).
 - **Never** try the live server, macaroonie.com or onethai.com from a session, call the real
   model from a test or check, or let an agent call GitHub's API (the lead uses `gh api` REST).
 - **The test platform's decisions** are under Decisions at the top of `docs/TESTING.md`: D1 the test suites, D2
@@ -69,6 +67,9 @@ what order, what is not to be touched.
   after the last commit, before a push. On main its advice is to leave what the deploy ran.
 - **The admin's main bundle** is about 5,351,000 bytes, some 918 KB under the 6 MiB precache limit
   (6,291,456). Load the next big page or panel lazily (rule 24).
+- **Local test runs share one Postgres** (25 Dec): five or more at once use up its 100 connections, and tests then fail
+  at random with "Internal server error" (`ALTER SYSTEM SET max_connections = 300`, then restart it). Never start a
+  test on a database another run is using: it empties it, and the sweep then reads as a leak between groups.
 - **In a cloud container Postgres and Redis stop now and then.** API tests that fail at once on every file, or
   an empty `DATABASE_URL` after `scripts/test-env.sh`, mean that: start both, then run it again
   (`macaroonie-test-db`). Never pipe the `eval`: its settings are lost in the subshell.
@@ -163,6 +164,9 @@ Questions put to the owner with no answer yet, and the work that stops until the
 - **The test platform** (`docs/claude/outstanding/testing.md`): the items marked as questions for the
   owner, among them 473 (an October clock-change moment), 474 (a missed Monday mail), 493 (the parked
   till and hub trials) and 494 ("ordering on 8 real devices").
+- **The live restaurant, for the owner to try** (`docs/claude/outstanding/scene.md` item 780): the 3D page on a real
+  tablet and phone (speed, dragging, pinching). Before step 3: whether an existing test venue becomes the practice
+  venue or each group gets one of its own.
 - **Vouchers**: the owner questions in `docs/claude/outstanding/vouchers.md` (item 455, one rule
   for spending vouchers while they are switched off), and the Connect webhook's dispute events to
   switch on at Stripe (until then Today's dispute card shows only vouchers already put on hold for
@@ -206,6 +210,10 @@ Questions put to the owner with no answer yet, and the work that stops until the
     split receipts and card statements (items 543 and 544) hasn't been tried on real papers;
   - from wave 10 (25 Dec): the 60 evaluation tasks for stock, orders and costing need a run with the live model
     (item 548), started by the owner;
+  - from wave 11 (25 Dec): on the Item mapping page, say what each GloriaFood dish is, and at each venue with another
+    till whether its GloriaFood orders are rung up there too: until then they take nothing off stock (item 549).
+    Print a food label on each kind of printer (none has come out of a real one), and confirm what the law asks of
+    a label where they trade: nobody has checked (item 551). Nothing is kept as a prep batch until they pick it (item 550);
   - the checks and decisions that are the owner's: `inventory.spec-reader-live-check` and
     `invoice-live-check` (real spec sheets and invoices with the live model),
     `purchasing-device-check` (a real tablet and phone), `calorie-law-confirm` (which labelling
@@ -255,10 +263,17 @@ Branches, worktrees, pull requests and background runs still open when the sessi
   owner's "start wave 9, merge when green"): #733 (merged 22:07Z as a67963c5) and #734 (merged 22:40Z as
   d5a1cb28). Rows IF12 and IF13; outstanding 541 to 544. Wave 10, Pepper for stock, ordering and costing
   (session_01N2DW2zJfSLA22gc4E5DKk7, on the owner's "Start wave 10"): #737 (merged 01:41Z on 25 Dec as
-  b8516eb5). Row IF14; outstanding 545 to 548. No inventory work is running. Not started, one after
-  another, each on the owner's word: 11, production and labels; 12, venues per person, central kitchen and
-  franchisor recipes. Its numbers: outstanding 549 to 559; a migration takes the
-  next number above main's highest when its branch starts, checked again before pushing.
+  b8516eb5). Row IF14; outstanding 545 to 548. Wave 11, production and
+  labels (session_01N2DW2zdL6VBftthXFmCD15, on the owner's "Start wave 11"): #745 (merged 21:14Z on 25 Dec as
+  02219899) and #749 (merged 23:34Z as 052fe70e, a third fix round of two lines of test data on the owner's "Go
+  ahead"). Row IF15; outstanding 549 to 551. No inventory work is running. Not started, on the owner's word: 12,
+  venues per person, central kitchen and franchisor recipes. Its numbers: outstanding 552 to 559; a migration takes
+  the next number above main's highest when its branch starts, checked again before pushing.
+- **The live restaurant** (session_01N2DW32JW4uXgWpt7KgMwZf, 25 Dec): done, nothing open. #743 (floor plans saved for
+  a venue, each device linked to its place, migration 412; merged 20:23Z as 705725c1), #746 (drawn in 3D in place of
+  the pixel art, at the owner's wish; merged 21:28Z as 8219e110) and #747 (the Arena floor plan ready to use; merged
+  21:48Z as b98f0786). Outstanding 776, 779 and 780. Next in `docs/RESTAURANT_SCENE.md` section 7 are step 2 (kiosk and
+  till screens, table and online orders) and step 3 (a practice venue, the riskiest), each on the owner's word.
 - **Table bookings** (session_01N2DW31DF3ULXMWWLv6EoE2): done. All five waves merged on 23 Dec
   (#670, #672 to #675), with their estimate rows complete; its branches and worktrees are removed.
 - Nothing else in flight once this file's pull request is merged; it has no estimate row of its own.

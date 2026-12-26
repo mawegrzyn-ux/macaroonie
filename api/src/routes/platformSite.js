@@ -97,7 +97,7 @@ async function notify(row, log) {
     + lines.map(([k, v]) => `<tr><td style="padding:2px 12px 2px 0;color:#666">${k}</td><td>${esc(v).replace(/\n/g, '<br>')}</td></tr>`).join('')
     + `</table><p><a href="${officeOrigin()}/platform">Open in Macaroonie</a></p>`
   await sendEmail({
-    provider: 'sendgrid', credentials: { apiKey: env.SENDGRID_API_KEY },
+    tenantId: null, provider: 'sendgrid', credentials: { apiKey: env.SENDGRID_API_KEY },
     from: env.EMAIL_FROM, to, replyTo: row.email,
     subject: `Interest: ${row.name}${row.company ? ' (' + row.company + ')' : ''}`, html,
   }).catch(err => log.warn({ err }, 'interest notification email failed'))

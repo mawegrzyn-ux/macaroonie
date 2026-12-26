@@ -92,6 +92,7 @@ import { PULL_TIMES } from '../../../shared/pos/pullTimes.js'
 import { cleanOrderRange, rangesOverlap, freeOrderRange, ORDER_NO_MAX } from '../../../shared/pos/numbers.js'
 import { deviceOrigin, installerOrigin } from '../services/platformHost.js'
 import { linkCodeHash } from '../services/linkCodes.js'
+import { standAt } from '../services/sceneSvc.js'
 import { hubRelease } from '../services/hubRelease.js'
 import { hubFirstWait } from '../services/hubFirstSvc.js'
 import { forgetDevice } from './posApi.js'
@@ -1300,10 +1301,13 @@ export default async function posSetupRoutes(app) {
       await ownVenue(tx, req.tenantId, venueId)
       // Codes have no tenant until linked; lock this one.
       const [p] = await tx`
-        SELECT id, app, secret_hash, device_info, expires_at, device_id FROM pos_pairings
+        SELECT id, app, secret_hash, device_info, expires_at, device_id, seat_venue_id, seat_place FROM pos_pairings
          WHERE code_hash = ${linkCodeHash(body.code)} FOR UPDATE`
       if (!p || p.device_id || new Date(p.expires_at) <= new Date()) {
         throw httpError(422, 'That code isn\'t right or has run out: check the device shows the same code')
+      }
+      if (p.seat_venue_id && p.seat_venue_id !== venueId) {
+        throw httpError(422, 'That code is on a device in the live restaurant of another venue: link it at that venue')
       }
       const kind = p.app || body.kind || 'terminal'
       if (p.app && body.kind && body.kind !== p.app) {
@@ -1339,6 +1343,7 @@ export default async function posSetupRoutes(app) {
         id = d.id
       }
       await tx`UPDATE pos_pairings SET claimed_at = now(), device_id = ${id}, tenant_id = ${req.tenantId} WHERE id = ${p.id}`
+      if (p.seat_place) await standAt(tx, { tenantId: req.tenantId, venueId, place: p.seat_place, deviceId: id, kind })
       const [fresh] = await tx`SELECT * FROM pos_devices WHERE id = ${id} AND tenant_id = ${req.tenantId}`
       return { device: deviceView(fresh), replaced: !!body.device_id }
     })

@@ -43,6 +43,7 @@ import { seedInventoryCategories } from '../services/purchasingSvc.js'
 import { BRAND_DEFAULTS, themeColours } from '../services/themeColours.js'
 import { weatherKeyInfo, checkWeatherKey, saveWeatherKey, removeWeatherKey } from '../services/weatherKey.js'
 import { platformStatus, lightStatus } from '../services/platformStatus.js'
+import { practiceSources, copyToPractice } from '../services/practiceCopy.js'
 import { STRIPE_MODES, setStripeMode } from '../services/stripeConnect.js'
 
 const TenantBody = z.object({
@@ -55,6 +56,8 @@ const TenantBody = z.object({
   // When true (default), creates the Auth0 organization automatically
   // and enables Username-Password + Google connections on it.
   auto_provision:    z.boolean().default(true),
+  // For practice (migration 414, services/practice.js): emails and real payments don't go out.
+  is_practice:       z.boolean().default(false),
 })
 
 const InterestPatch = z.object({
@@ -69,6 +72,7 @@ const TenantPatch = z.object({
   auth0_org_id:      z.string().nullable().optional(),
   stripe_account_id: z.string().nullable().optional(),
   is_active:         z.boolean().optional(),
+  is_practice:       z.boolean().optional(),
   // Platform fee on web orders, % of the order subtotal (migration 122).
   ordering_fee_percent: z.number().min(0).max(20).optional(),
 })
@@ -265,7 +269,7 @@ export default async function platformRoutes(app) {
     const queryPromise = (async () => {
       const tenants = await sql`
         SELECT id, name, slug, plan, auth0_org_id, stripe_account_id,
-               ordering_fee_percent, is_active, created_at, updated_at,
+               ordering_fee_percent, is_active, is_practice, created_at, updated_at,
                stripe_mode, stripe_own_account_id, stripe_own_account_name, stripe_own_livemode,
                (stripe_own_webhook_id IS NOT NULL AND stripe_own_secret IS NOT NULL) AS stripe_own_ready
           FROM tenants
@@ -340,11 +344,11 @@ export default async function platformRoutes(app) {
     }
 
     const [tenant] = await sql`
-      INSERT INTO tenants (name, slug, plan, auth0_org_id, stripe_account_id, is_active)
+      INSERT INTO tenants (name, slug, plan, auth0_org_id, stripe_account_id, is_active, is_practice)
       VALUES (${body.name}, ${body.slug}, ${body.plan},
               ${auth0OrgId},
               ${body.stripe_account_id ?? null},
-              ${body.is_active})
+              ${body.is_active}, ${body.is_practice})
       RETURNING *
     `
 
@@ -406,6 +410,22 @@ export default async function platformRoutes(app) {
     if (!id.success) throw httpError(404, 'Tenant not found')
     const { mode } = StripeModeBody.parse(req.body || {})
     return setStripeMode(id.data, mode, { by: req.user?.email || null, log: req.log })
+  })
+
+  // GET /api/platform/practice-sources: the real groups and their venues, to copy one from.
+  app.get('/platform/practice-sources', { preHandler: [requireAuth, requirePlatformAdmin] }, async () => ({ groups: await practiceSources() }))
+
+  // POST /api/platform/tenants/:id/copy-venue { copy: <venue id> }: a real group's
+  // venue, with its menus, devices and floor plan, copied into the practice
+  // group :id (services/practiceCopy.js). Again: what was copied is put as it
+  // is in the real one now. Answers what it copied and, the first time, the PIN
+  // of the person made to sign in to its tills. The venue is another group's on
+  // purpose, so it isn't called venue_id (refuseOtherTenantsVenues): the copy checks it.
+  app.post('/platform/tenants/:id/copy-venue', { preHandler: [requireAuth, requirePlatformAdmin] }, async req => {
+    const id = z.string().uuid().safeParse(req.params.id)
+    if (!id.success) throw httpError(404, 'Tenant not found')
+    const { copy } = z.object({ copy: z.string().uuid() }).parse(req.body)
+    return copyToPractice({ to: id.data, venueId: copy, by: req.user?.email || null, log: req.log })
   })
 
   // GET /api/platform/tenants/:id/stats

@@ -72,6 +72,46 @@ export function Section() {
         DISTINCT). Existing counts became approved full counts with their lines as typed in the base unit. Every
         table has RLS enabled and forced. Migration 305: the module; 307: the menu link after Recipes.
       </P>
+      <H3>Prep batches kept as stock (migration 414)</H3>
+      <P>
+        <Mono>stock_batches</Mono> (tenant, recipe, item, <Mono>held_from</Mono>, <Mono>held_until</Mono>; one open row a
+        recipe) says when each prep recipe was kept. Its stock item is an <Mono>inv_items</Mono> row with{' '}
+        <Mono>prep_recipe_id</Mono> (left out of Items and prices, imports, merges and recipe lines; a trigger refuses a
+        supplier price on it). <Mono>stock_production</Mono> with <Mono>stock_production_items</Mono> is a batch made: the
+        amount as typed and in the base unit, <Mono>cost</Mono> and <Mono>cost_per_base</Mono> (null when an ingredient has
+        no price or couldn&apos;t be measured), <Mono>gaps</Mono>, <Mono>use_by</Mono>, who, undone, and the save key.{' '}
+        <Mono>productionMoves()</Mono> in <Mono>stockSvc.js</Mono> gives the ledger its moves: <Mono>made</Mono> (in, a
+        price paid like a delivery&apos;s, so the item has one weighted average) and <Mono>used_in_prep</Mono> (out).
+      </P>
+      <P>
+        <Mono>services/stockBatchSvc.js</Mono>: <Mono>loadHolds()</Mono> and <Mono>heldAt(holds)(ctx, moment)</Mono> hand the
+        cost engine what was kept at a moment (<Mono>ctx.held</Mono>), so <Mono>usageOf()</Mono>,{' '}
+        <Mono>recipeUsage()</Mono> and <Mono>itemsOf()</Mono> stop at a held batch. Only what comes off stock sets it
+        (usage, waste, tills&apos; voids, batches); recipe costs, margins, allergens and price creep never do. A held batch
+        nobody has made yet is priced by its recipe (<Mono>batchCost()</Mono>). The usage forecast adds what went into
+        batches to an ingredient&apos;s use. <Mono>routes/stockProduction.js</Mono>: <Mono>GET /venues/:id/production</Mono>,{' '}
+        <Mono>POST .../production/preview</Mono> and <Mono>.../production</Mono> (Use), <Mono>POST
+        /production/:id/undo</Mono>, <Mono>PUT /production/recipes/:id</Mono> (Manage, <Mono>{'{ keep }'}</Mono>). Report
+        subject <Mono>stock.production</Mono>; <Mono>made</Mono> and <Mono>prepped</Mono> on Stock moves and Variance.
+      </P>
+      <H3>Food labels (migration 415)</H3>
+      <P>
+        <Mono>shared/foodLabels.js</Mono> is the whole rule: <Mono>dishLabel()</Mono> (a guest&apos;s: <Mono>can_print</Mono>{' '}
+        only with nothing in <Mono>missing</Mono>), <Mono>prepLabel()</Mono> (the kitchen&apos;s) and{' '}
+        <Mono>labelOps()</Mono> (what prints). What is in one is <Mono>madeOf()</Mono> in{' '}
+        <Mono>shared/allergenCheck.js</Mono>: the cost engine&apos;s walk with the allergen check&apos;s roll-up. The words
+        come from <Mono>inv_quotes.ingredients_text</Mono> (saved with the product&apos;s allergens), the order from
+        quantities and <Mono>inv_items.each_weight_g</Mono>; <Mono>inv_items.not_food</Mono> is left off.{' '}
+        <Mono>writtenAs()</Mono> finds the allergens&apos; names in the words and adds in brackets one that isn&apos;t named.
+        A text operation may carry <Mono>spans</Mono> (<Mono>[[start, length]]</Mono>), bold within the line in ESC/POS,
+        Star and the preview (<Mono>wrapSpans()</Mono>); a hub from before it prints the same words, allergens in capitals.
+      </P>
+      <P>
+        <Mono>routes/foodLabels.js</Mono>, under <Mono>/api/stock/venues/:id/labels</Mono>: <Mono>GET /pickers</Mono>,{' '}
+        <Mono>POST /preview</Mono> (View), <Mono>POST /print</Mono> (Use): a <Mono>pos_print_jobs</Mono> row of kind{' '}
+        <Mono>label</Mono> with a cut after each copy, refused (422 <Mono>label_incomplete</Mono>) while anything is
+        missing.
+      </P>
       <H3>Routes (/api/stock)</H3>
       <P>
         <Mono>routes/stock.js</Mono>: <Mono>GET /meta</Mono> (levels, settings, <Mono>me</Mono>),{' '}
@@ -353,8 +393,9 @@ export function Section() {
         combo from <Mono>pos_checks.state</Mono>; online: the counted statuses on <Mono>service_date</Mono>, the order
         type the order&apos;s, else Online ordering setup&apos;s for its fulfilment, else the type of that name; imported:{' '}
         <Mono>ext_line_parts</Mono> main, options and extra dishes, VAT out by the line&apos;s tax share, refunds only
-        with <Mono>stock_settings.refunds_return_stock</Mono>; GloriaFood by name, <Mono>gloriaDayRows()</Mono> on
-        the link&apos;s day basis). <Mono>loadPickMix()</Mono> reads the last 30 days&apos; picks of the deals that
+        with <Mono>stock_settings.refunds_return_stock</Mono>; GloriaFood by <Mono>gloriaDayRows()</Mono> on
+        the link&apos;s day basis and its own mapping, below; and what the kitchen made again, channel{' '}
+        <Mono>remake</Mono>). <Mono>loadPickMix()</Mono> reads the last 30 days&apos; picks of the deals that
         need them.
       </P>
       <P>
@@ -409,6 +450,29 @@ export function Section() {
         fixtures recompute late (<Mono>fillLate</Mono>, after the till&apos;s sales).
       </P>
 
+      <H3>Remakes and GloriaFood in usage (migration 413)</H3>
+      <P>
+        <strong>Remakes.</strong> <Mono>kds_log</Mono> has <Mono>line_id</Mono>, <Mono>dish_id</Mono> and <Mono>qty</Mono> on a
+        remake. The kitchen screen&apos;s event names the ticket and its line only; the cloud&apos;s sequencer reads the dish and
+        the quantity from the ticket (<Mono>shared/pos/kitchen.js</Mono>), so an older hub or till bundle sends all it needs
+        to. <Mono>loadRemakes()</Mono> in <Mono>services/recipeCoverageSvc.js</Mono> gives each back with its line&apos;s options and
+        picks as a sold line for no money on channel <Mono>remake</Mono>. A row with no <Mono>line_id</Mono> (from before) is left
+        out. In <Mono>dish_cost_days</Mono> a remake&apos;s cost counts in the week&apos;s food cost; every reader of what sold leaves the
+        channel out (<Mono>channel &lt;&gt; &apos;remake&apos;</Mono>).
+      </P>
+      <P>
+        <strong>GloriaFood.</strong> <Mono>gloriafood_map_rules</Mono> (venue or null, <Mono>what</Mono> dish | option,{' '}
+        <Mono>ref</Mono> the name in lower case, <Mono>action</Mono> map | ignore | keep, targets as plain ids).{' '}
+        <Mono>shared/gloriafoodMapping.js</Mono> hands an order to the item mapping&apos;s <Mono>mapCheck()</Mono> with the names
+        as refs; <Mono>services/gloriafoodMappingSvc.js</Mono> loads the rules and <Mono>gfPence()</Mono> shares the
+        order&apos;s discounts and tax over its dishes. Routes under <Mono>/api/gloriafood/mapping</Mono>: <Mono>GET /</Mono>,{' '}
+        <Mono>GET /venues</Mono>, <Mono>PUT /rules</Mono>, <Mono>DELETE /rules/:gloriaRuleId</Mono>,{' '}
+        <Mono>PUT /venues/:venueId/till</Mono> (Cash-up view reads, manage changes).{' '}
+        <Mono>gloriafood_venue_links.rung_up_on_till</Mono>: true, the orders are kept with the day&apos;s lines (<Mono>uncounted</Mono>) and
+        counted nowhere; null with another till connected, listed as <Mono>gloriafood_till</Mono> and nothing taken off
+        (<Mono>gfTakes()</Mono>). On a closed day a GloriaFood line or a remake is known by its place in its order (<Mono>src</Mono>), so a rule made
+        since never makes late sales; an order cancelled since does.
+      </P>
       <H3>Stock periods and variance (phase 6a)</H3>
       <P>
         Migration 312 (<Mono>docs/INVENTORY.md</Mono> 8.1, decision D9): <Mono>stock_periods</Mono> (tenant, venue,{' '}

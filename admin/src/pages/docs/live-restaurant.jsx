@@ -13,8 +13,8 @@ export function Section() {
     <section id="live-restaurant">
       <H2>Live restaurant</H2>
       <P>
-        <Mono>/live-restaurant</Mono> draws a venue as isometric pixel art with its real
-        menu boards and kitchen screens in it. It only watches. The design is <Mono>docs/RESTAURANT_SCENE.md</Mono>.
+        <Mono>/live-restaurant</Mono> draws a venue in 3D, seen from above, with its real
+        menu boards and kitchen screens in it. It only watches, but for the devices switched on in a practice group. The design is <Mono>docs/RESTAURANT_SCENE.md</Mono>.
       </P>
       <H3>Tables (migration 412)</H3>
       <DataTable
@@ -27,7 +27,8 @@ export function Section() {
       <P>
         <Mono>shared/scene/places.js</Mono> says which places a plan has and what each takes
         (<Mono>placesOf()</Mono>), and which device is at each (<Mono>placeDevices()</Mono>: linked ones first, then
-        by kind and order).
+        by kind and order). Plans that come with Macaroonie are in <Mono>shared/scene/plans/index.js</Mono>
+        (<Mono>READY_PLANS</Mono>).
       </P>
       <H3>Routes</H3>
       <DataTable
@@ -40,19 +41,34 @@ export function Section() {
           ['PUT /api/scene/venues/:venueId/links', 'pos_setup manage', '{ links: [{ place, device_id | screen_id | null }] }. Only the places named change. Each device must be this venue\'s and of the kind the place takes. Menu screens\' places need Screens view.'],
           ['GET /api/scene/venues/:venueId/screens/:id', 'screens view', 'What that menu screen shows (screenConfig(), as the screen itself is told), with the order numbers when a board needs them.'],
           ['POST /api/scene/venues/:venueId/kitchen-link', 'pos_setup view', 'A 12-hour link to the kitchen\'s live view that can never bump, with watch=1.'],
+          ['POST /api/scene/venues/:venueId/seat', 'pos_setup manage, a practice group', '{ place }: a 12-hour link that opens a till, kiosk or kitchen screen at that place on the saved plan. 422 in any other group.'],
         ]}
       />
       <H3>Drawing</H3>
       <P>
-        <Mono>shared/scene/</Mono> turns a plan (JSON, millimetres) into a small canvas with a depth for each pixel,
-        and has no browser code. <Mono>Stage.jsx</Mono> lays the real screens on it with a CSS matrix, then a second
-        canvas with the people and whatever stands in front of a screen.
+        three.js, loaded with this page only. <Mono>shared/scene/frame.js</Mono> has the arithmetic, with no 3D library
+        in it: where a plan&apos;s screens are, how far back the camera stands, and the CSS <Mono>matrix3d</Mono> that lays a
+        page on a screen. <Mono>admin/src/components/scene/three/</Mono> builds the room from the plan and draws it.
+        The real screens lie behind the canvas, which leaves a hole at each, so whatever is in front of one hides it.
+      </P>
+      <P>
+        It draws at most 30 times a second and only while something moves. A device that takes over 70 ms a frame loses
+        sharpness, then shadows (<Mono>LEVELS</Mono> in <Mono>world.js</Mono>).
+      </P>
+      <H3>Devices switched on in the picture (migration 414)</H3>
+      <P>
+        In a practice group (<Mono>tenants.is_practice</Mono>, Docs, Team and platform) <Mono>Seat.jsx</Mono> opens the device&apos;s own app in a frame
+        with <Mono>?seat=</Mono>, a signed token for one venue and place (<Mono>services/deviceSeats.js</Mono>). The app keeps
+        what it stores under the place&apos;s name (<Mono>pos/src/lib/seat.js</Mono>), so several stand in one browser, and sends the token with
+        its code. <Mono>pos_pairings.seat_venue_id</Mono> and <Mono>seat_place</Mono> hold where the code belongs: it links at that venue
+        only, and the device takes its place (<Mono>standAt()</Mono>, <Mono>services/sceneSvc.js</Mono>). The token signs nobody in, and the
+        group&apos;s mark is read again each time it is used.
       </P>
       <H3>Framing</H3>
       <P>
-        The kitchen app may be framed by the platform&apos;s own addresses only for previews and for
-        {' '}<Mono>?kitchen_live=...&amp;watch=1</Mono> (<Mono>framedPreview()</Mono> in <Mono>posSite.js</Mono>).
-        In that mode <Mono>Live.jsx</Mono> shows one screen, ignores taps and never allows bumping, whatever the link says.
+        The kitchen app may be framed by the platform&apos;s own addresses only for previews, for a
+        device switched on in the picture (a valid <Mono>?seat=</Mono>) and for <Mono>?kitchen_live=...&amp;watch=1</Mono> (<Mono>framedPreview()</Mono> in <Mono>posSite.js</Mono>).
+        With <Mono>watch=1</Mono>, <Mono>Live.jsx</Mono> shows one screen, ignores taps and never allows bumping, whatever the link says.
       </P>
     </section>
   )

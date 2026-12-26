@@ -40,6 +40,7 @@ import { orderNo } from '../../../shared/procurement.js'
 import { loadStockMoves, costLookup, DAY_STARTS_AT } from './stockSvc.js'
 import { loadCosting } from './costingSvc.js'
 import { itemMerges, nowItem } from './itemMerges.js'
+import { loadHolds, batchCost } from './stockBatchSvc.js'
 
 export const PERIOD_COLS = 'id, venue_id, opening_count_id, closing_count_id, from_at, to_at, status, days_from::text AS days_from, days_to::text AS days_to, figures, closed_by, closed_at, reopened_by, reopened_at, reopen_note, history, created_at, updated_at'
 
@@ -310,10 +311,12 @@ export async function pricesAt(tx, tenantId, venueId, itemIds, at) {
     }
   }
   if (missing.length) {
-    const ctx = await loadCosting(tx, tenantId, venueId, { basis: 'standard', recipes: new Map(), itemIds: missing })
+    const holds = (await loadHolds(tx, tenantId)).filter(h => missing.includes(h.item_id))
+    const ctx = await loadCosting(tx, tenantId, venueId, { basis: 'standard', ...(holds.length ? {} : { recipes: new Map() }), itemIds: missing })
     for (const id of missing) {
       const item = ctx.items.get(id)
-      const s = item ? itemCost(item, venueId, ctx, 'standard').per_base : null
+      // A prep batch nobody has logged making yet costs what its recipe does.
+      const s = holds.some(h => h.item_id === id) ? batchCost(holds, ctx, id).per_base : item ? itemCost(item, venueId, ctx, 'standard').per_base : null
       out.set(id, s == null ? null : { per_base: s, how: 'standard' })
     }
   }
@@ -379,8 +382,8 @@ const GENERIC = new Set(['fresh', 'frozen', 'large', 'small', 'whole', 'sliced',
  * gaps name the item), deliveries of it booked in the period and changed after
  * the closing count, its own units added or changed, deliveries in an old base
  * unit, its waste entries and till voids, transfers sent not received, the
- * returns to the supplier it went back on (phase 9b), and remakes of dishes
- * whose recipe uses it.
+ * returns to the supplier it went back on (phase 9b), and what dishes the
+ * kitchen made again took of it.
  */
 export async function itemFacts(tx, tenantId, period, item, row, { now = new Date() } = {}) {
   const to = period.to_at || now
@@ -392,7 +395,7 @@ export async function itemFacts(tx, tenantId, period, item, row, { now = new Dat
          FROM dish_cost_days d
          JOIN stock_usage_marks m ON m.tenant_id = d.tenant_id AND m.venue_id = d.venue_id AND m.day = d.day
         WHERE d.tenant_id = ${tenantId} AND d.venue_id = ${v} AND m.last_sale_at > ${period.from_at} AND m.last_sale_at <= ${to}
-          AND (d.uncosted_qty > 0) AND d.left_out IS NULL AND d.late_id IS NULL
+          AND (d.uncosted_qty > 0) AND d.left_out IS NULL AND d.late_id IS NULL AND d.channel <> 'remake'
         GROUP BY d.dish_id, d.name, d.recipe_name`,
     // Recipes using the item, directly or in a prep recipe inside (two levels are plenty for a name match).
     tx`SELECT DISTINCT r.id, r.name FROM recipes r
@@ -446,16 +449,14 @@ export async function itemFacts(tx, tenantId, period, item, row, { now = new Dat
   const uncosted = dishes.filter(namesIt).sort((a, b) => b.uncosted - a.uncosted).map(d => ({
     name: d.name, qty: d.uncosted, why: (Array.isArray(d.gaps) ? d.gaps : [])[0]?.text || null,
   }))
-  // Remakes of dishes whose recipe uses the item (the kitchen logs them by dish name).
-  const dishNames = recipes.length ? await tx`
-    SELECT DISTINCT lower(d.name) AS name FROM dish_cost_days d
-     WHERE d.tenant_id = ${tenantId} AND d.venue_id = ${v} AND d.recipe_id = ANY(${recipes.map(r => r.id)}::uuid[])` : []
-  const [remakes] = dishNames.length ? await tx`
-    SELECT count(*)::int AS n FROM kds_log
-     WHERE tenant_id = ${tenantId} AND venue_id = ${v} AND kind = 'remake' AND at > ${period.from_at} AND at <= ${to}
-       AND lower(item_name) = ANY(${dishNames.map(d => d.name)}::text[])` : [{ n: 0 }]
+  // What dishes the kitchen made again took of it, on the days whose sales are in the period.
+  const [remakes] = await tx`
+    SELECT sum((u.channels->>'remake')::float8) AS qty FROM stock_usage_days u
+      JOIN stock_usage_marks m ON m.tenant_id = u.tenant_id AND m.venue_id = u.venue_id AND m.day = u.day
+     WHERE u.tenant_id = ${tenantId} AND u.venue_id = ${v} AND u.item_id = ${item.id} AND m.last_sale_at > ${period.from_at} AND m.last_sale_at <= ${to}`
+  const [kept] = await tx`SELECT prep_recipe_id IS NOT NULL AS batch FROM inv_items WHERE id = ${item.id} AND tenant_id = ${tenantId}`
   return {
-    item: { name: item.name, base_unit: item.base_unit }, row,
+    item: { name: item.name, base_unit: item.base_unit, batch: !!kept?.batch }, row,
     uncosted,
     corrected: corrected.map(c => ({ label: orderNo(c.number) + (c.supplier ? ' from ' + c.supplier : ''), received_at: c.received_at, changed_at: c.updated_at })),
     unit_changes: units.map(u => ({ name: u.name, at: u.at })),
@@ -466,7 +467,7 @@ export async function itemFacts(tx, tenantId, period, item, row, { now = new Dat
       qty_base: t.qty_base, direction: t.from_venue_id === v ? 'out' : 'in',
     })),
     returns: returned[0]?.n || 0,
-    remakes: remakes?.n || 0,
+    remakes: remakes?.qty || 0,
   }
 }
 

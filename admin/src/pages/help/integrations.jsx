@@ -117,6 +117,20 @@ export function Section() {
         a code that is the same first, then a code that starts the same (the longer first), then a name,
         then a category, then a category to a section.
       </P>
+      <H3>GloriaFood on the item mapping</H3>
+      <P>
+        Pick <strong>GloriaFood</strong> under Connection (it is there once a venue is linked to GloriaFood in Cash-up
+        settings). It lists the dish and option names of the last 30 days&apos; orders, the ones not mapped first. Tap{' '}
+        <strong>Yes, that&apos;s it</strong> on a suggestion, or <strong>Pick</strong> another dish. A size in the name (Large latte)
+        goes under Always with. <strong>Keep as sold</strong> leaves it a sale that uses no stock; <strong>Not a sale</strong> is for a gift
+        card or a deposit. An option called the same as one on the dish is found by its name and needs nothing. With no
+        venue picked, what you say is for every venue.
+      </P>
+      <P>
+        For a venue with another till, the page asks whether its GloriaFood orders are <strong>rung up on a till as
+        well</strong>. Until you answer, they take nothing off stock. This mapping is for stock, recipes and food cost: Cash-up
+        and the sales figures don&apos;t change, and days in a closed stock period stay as they are.
+      </P>
       <H3>Suggestions</H3>
       <P>
         With a venue picked, <strong>Suggestions</strong> lists what is still not mapped there with the

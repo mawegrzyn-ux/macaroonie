@@ -284,6 +284,31 @@ export function wrap(text, width) {
 }
 
 /**
+ * A wrapped line of a text cut where its bold words start and end (a food
+ * label's allergens: op.spans, [[start, length]] in the text), for every
+ * line of wrap(): [[{ text, bold }]]. With no spans each line is one piece.
+ */
+export function wrapSpans(text, width, spans = null, bold = false) {
+  const lines = wrap(text, width)
+  if (!spans?.length) return lines.map(l => [{ text: l, bold: !!bold }])
+  const all = String(text ?? '')
+  const on = i => !!bold || spans.some(([at, n]) => i >= at && i < at + n)
+  let from = 0
+  return lines.map(l => {
+    // A line is the text's own, less the spaces wrap() leaves out where it cuts.
+    const at = l ? all.indexOf(l, from) : from
+    from = at + l.length
+    const out = []
+    for (let i = 0; i < l.length; i++) {
+      const b = on(at + i)
+      if (out.length && out.at(-1).bold === b) out.at(-1).text += l[i]
+      else out.push({ text: l[i], bold: b })
+    }
+    return out.length ? out : [{ text: '', bold: !!bold }]
+  })
+}
+
+/**
  * Lay a pair out on one line (left, gap, right), wrapping the left side when
  * both don't fit. Returns lines of exactly `width` characters or fewer.
  */

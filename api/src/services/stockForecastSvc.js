@@ -75,7 +75,7 @@ export async function loadHistory(tx, tenantId, venueId, itemIds, today) {
   // What sales took of an item merged into one of these is its history too (migration 410).
   const merges = await itemMerges(tx, tenantId)
   if (merges.length) itemIds = withMerged(merges, itemIds)
-  const [marks, rows, now] = await Promise.all([
+  const [marks, sales, now, prep] = await Promise.all([
     tx`SELECT day::text AS day FROM stock_usage_marks
         WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND day BETWEEN ${from}::date AND ${to}::date`,
     tx`SELECT item_id, day::text AS day, qty_base::float8 AS qty, channels FROM stock_usage_days
@@ -83,7 +83,13 @@ export async function loadHistory(tx, tenantId, venueId, itemIds, today) {
           AND day BETWEEN ${from}::date AND ${to}::date`,
     tx`SELECT item_id, qty_base::float8 AS qty FROM stock_usage_days
         WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND item_id = ANY(${itemIds}::uuid[]) AND day = ${today}::date`,
+    // What went into prep batches kept as stock is what the kitchen uses of an ingredient, as sales took it before.
+    tx`SELECT x.item_id, p.day::text AS day, sum(x.qty_base)::float8 AS qty FROM stock_production_items x
+         JOIN stock_production p ON p.id = x.production_id AND p.tenant_id = x.tenant_id
+        WHERE x.tenant_id = ${tenantId} AND p.venue_id = ${venueId} AND p.undone_at IS NULL AND x.item_id = ANY(${itemIds}::uuid[])
+          AND p.day BETWEEN ${from}::date AND ${today}::date GROUP BY 1, 2`,
   ])
+  const rows = [...sales, ...prep.filter(r => r.day <= to)]
   const usage = new Map(), channels = new Map()
   for (const r of rows) {
     const id = nowItem(merges, r.item_id)
@@ -94,7 +100,7 @@ export async function loadHistory(tx, tenantId, venueId, itemIds, today) {
     for (const [k, v] of Object.entries(r.channels || {})) day[k] = round4((day[k] || 0) + Number(v || 0))
   }
   const usedToday = new Map()
-  for (const r of now) usedToday.set(nowItem(merges, r.item_id), round4((usedToday.get(nowItem(merges, r.item_id)) || 0) + r.qty))
+  for (const r of [...now, ...prep.filter(r => r.day === today)]) usedToday.set(nowItem(merges, r.item_id), round4((usedToday.get(nowItem(merges, r.item_id)) || 0) + r.qty))
   return { marked: marks.map(m => m.day), usage, channels, usedToday }
 }
 
@@ -304,7 +310,7 @@ export async function suggestFor(tx, tenantId, { venue, supplier, items, deliver
 /**
  * What a supplier sells the venue that the venue orders or sales use: items
  * whose usual price at the venue (chooseQuote()) is this supplier's and that
- * are on one of the venue's active order lists, or that sales used in the
+ * are on one of the venue's active order lists, or that sales or prep batches used in the
  * weeks the forecast looks back over. -> [{ item_id, name, base_unit, quote, par_base }]
  */
 export async function supplierItems(tx, tenantId, venue, supplierId, { today }) {
@@ -319,7 +325,9 @@ export async function supplierItems(tx, tenantId, venue, supplierId, { today }) 
                       JOIN order_list_venues lv ON lv.list_id = l.id AND lv.tenant_id = l.tenant_id AND lv.venue_id = ${venue.id}
                      WHERE li.item_id = i.id AND li.tenant_id = i.tenant_id)
             OR EXISTS (SELECT 1 FROM stock_usage_days u
-                        WHERE u.tenant_id = i.tenant_id AND u.venue_id = ${venue.id} AND u.item_id = i.id AND u.day >= ${from}::date))`
+                        WHERE u.tenant_id = i.tenant_id AND u.venue_id = ${venue.id} AND u.item_id = i.id AND u.day >= ${from}::date)
+            OR EXISTS (SELECT 1 FROM stock_production_items x JOIN stock_production p ON p.id = x.production_id AND p.tenant_id = x.tenant_id
+                        WHERE x.tenant_id = i.tenant_id AND x.item_id = i.id AND p.venue_id = ${venue.id} AND p.undone_at IS NULL AND p.day >= ${from}::date))`
   if (!rows.length) return []
   const ids = rows.map(r => r.item_id)
   const [{ picks }, pars] = await Promise.all([resolveQuotes(tx, tenantId, venue.id, ids), venuePars(tx, tenantId, venue.id, ids)])

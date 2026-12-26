@@ -106,7 +106,8 @@ import {
   KITCHEN_FLOW_SWITCH, withFlowInUse, flowReadyForScreens,
 } from '../../../shared/pos/kitchen.js'
 import { businessDate } from '../../../shared/pos/reports.js'
-import { typeLabel as gfTypeLabel, TYPE_LABELS as GF_TYPE_LABELS } from '../../../shared/gloriafood.js'
+import { typeLabel as gfTypeLabel } from '../../../shared/gloriafood.js'
+import { gloriaFoodTypes, GF_TYPES } from './gloriafoodMappingSvc.js'
 import { createHash } from 'node:crypto'
 import { makeLink, readLink } from './previewLinks.js'
 import { printLayouts, designLayouts } from './printDesignSvc.js'
@@ -1397,40 +1398,12 @@ export async function applyOnlineMoves(tenantId, venueId, moves, { actor, log = 
 
 // ── GloriaFood orders (migration 178) ────────────────────────────
 
-// The names an order type is matched by for each GloriaFood order type when
-// Store tech hasn't picked one (pos_settings.kds_gloriafood_types).
-const GF_TYPE_NAMES = {
-  pickup:            ['collection', 'take out', 'takeaway'],
-  delivery:          ['delivery'],
-  dine_in:           ['eat in', 'dine in'],
-  order_ahead:       ['collection', 'take out', 'takeaway'],
-  table_reservation: ['eat in', 'dine in'],
-}
-export const GF_TYPES = Object.keys(GF_TYPE_LABELS)
 // An order whose time is further behind us than this isn't sent: a push or
 // poll that comes very late, or an old order sent again because it changed.
 const GF_LATE_HOURS = 2
+// Which order type each of GloriaFood's goes to is one rule for the kitchen and for usage from sales.
+export { gloriaFoodTypes, GF_TYPES }
 const GF_TO_KITCHEN = { ready: 'ready', completed: 'collected' }
-
-/**
- * Which of the tenant's order types each GloriaFood order type goes to:
- * { [gloriafood type]: order type id | null }. A type Store tech picked (or
- * set to none) stays; one it left out is matched by name.
- */
-export async function gloriaFoodTypes(tx, tenantId, saved = {}) {
-  const types = await tx`SELECT id, name, is_active FROM order_types WHERE tenant_id = ${tenantId} ORDER BY sort_order, name`
-  const out = {}
-  for (const k of GF_TYPES) {
-    if (saved && Object.hasOwn(saved, k)) {
-      out[k] = types.some(t => t.id === saved[k]) ? saved[k] : null
-      continue
-    }
-    const active = types.filter(t => t.is_active)
-    const hit = (GF_TYPE_NAMES[k] || []).map(n => active.find(t => t.name.trim().toLowerCase() === n)).find(Boolean)
-    out[k] = hit?.id || null
-  }
-  return { map: out, names: Object.fromEntries(types.map(t => [t.id, t.name])) }
-}
 
 const dishKey = s => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ')
 

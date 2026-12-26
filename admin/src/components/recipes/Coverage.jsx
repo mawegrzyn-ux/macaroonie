@@ -136,7 +136,7 @@ function UncostedRow({ d, money, onOpenDish, onOpenRecipe, onOpenOption }) {
         {recipeFix && <Btn onClick={() => onOpenRecipe(recipeFix.recipe_id)} data-testid="recipe-coverage-open-recipe">Open {d.recipe?.name || 'the recipe'}</Btn>}
         {optionFix && <Btn onClick={() => onOpenOption(optionFix.option_id)}>Say what the option does</Btn>}
         {partFix && <Btn onClick={() => onOpenDish(partFix.dish_id)}>Open the dish in the deal</Btn>}
-        {kinds.includes('map') && <Link to="/integrations/mapping" className={btnCls('plain')}>Item mapping</Link>}
+        {kinds.includes('map') && <Link to={d.fixes.some(f => f.source === 'gloriafood') ? '/integrations/mapping?connection=gloriafood' : '/integrations/mapping'} className={btnCls('plain')}>Item mapping</Link>}
       </div>
     </li>
   )

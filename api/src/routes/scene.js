@@ -1,7 +1,7 @@
 // src/routes/scene.js
 //
 // The restaurant scene (docs/RESTAURANT_SCENE.md): what a venue's floor drawn
-// as pixel art needs to show the venue as it is now, its floor plan and which
+// in 3D needs to show the venue as it is now, its floor plan and which
 // device is which thing on it. Nothing here changes a device. /api/scene:
 //
 //   GET /venues/:venueId   the venue's tills, kiosks and kitchen screens
@@ -21,6 +21,10 @@
 //                          order numbers when one of its boards shows them
 //   POST /venues/:venueId/kitchen-link   a 12-hour link to watch the kitchen
 //                          screens in frames; it can never bump, whoever asks
+//   POST /venues/:venueId/seat   { place }: a 12-hour link to switch a till, a
+//                          kiosk or a kitchen screen on at its place on the
+//                          saved plan, in a practice group only
+//                          (services/deviceSeats.js); it is a real device
 
 import { z } from 'zod'
 import { withTenant } from '../config/db.js'
@@ -30,7 +34,10 @@ import { requireOwnVenue } from '../middleware/venue.js'
 import { httpError } from '../middleware/error.js'
 import { kitchenLiveToken, readKitchenLiveToken, boardFor } from '../services/kitchenSvc.js'
 import { screenConfig } from '../services/screenSvc.js'
+import { lockPlaces, saveLinks } from '../services/sceneSvc.js'
 import { deviceOrigin } from '../services/platformHost.js'
+import { makeSeat } from '../services/deviceSeats.js'
+import { isPractice } from '../services/practice.js'
 import { checkPlan } from '../../../shared/scene/plan.js'
 import { lostPlaces, placesOf } from '../../../shared/scene/places.js'
 import { deviceOnline, seenState, SCREEN_ONLINE_MS } from '../../../shared/techBoard.js'
@@ -87,6 +94,7 @@ export default async function sceneRoutes(app) {
     const venueId = UUID.parse(req.params.venueId)
     const levels = await permissionLevels(req, ['screens'])
     const canScreens = permissionAtLeast(levels.screens, 'view')
+    const practice = await isPractice(req.tenantId)
     return withTenant(req.tenantId, async tx => {
       const devices = await tx`
         SELECT id, kind, name, short_code, secret_hash, last_seen_at FROM pos_devices
@@ -109,6 +117,7 @@ export default async function sceneRoutes(app) {
         plan_version: plan?.version ?? null,
         links: links.filter(l => canScreens || !l.screen_id),
         can_screens: canScreens,
+        practice,
         devices: devices.map(d => ({ id: d.id, kind: d.kind, name: d.name, short_code: d.short_code, online: deviceOnline(d) })),
         screens: screens.map(s => ({ id: s.id, name: s.name, short_code: s.short_code, online: seenState(s.last_seen_at, SCREEN_ONLINE_MS) === 'online' })),
         orders: orders.map(r => sceneOrder(r.state)),
@@ -163,9 +172,8 @@ export default async function sceneRoutes(app) {
     const levels = await permissionLevels(req, ['screens'])
     const canScreens = permissionAtLeast(levels.screens, 'view')
     return withTenant(req.tenantId, async tx => {
-      const [row] = await tx`SELECT plan FROM scene_plans WHERE tenant_id = ${req.tenantId} AND venue_id = ${venueId} FOR UPDATE`
-      if (!row) throw httpError(422, 'Save a floor plan first')
-      const places = new Map(placesOf(row.plan).map(p => [p.place, p]))
+      const places = await lockPlaces(tx, req.tenantId, venueId)
+      if (!places) throw httpError(422, 'Save a floor plan first')
       const devices = links.map(l => l.device_id).filter(Boolean)
       const screens = links.map(l => l.screen_id).filter(Boolean)
       if (new Set([...devices, ...screens]).size !== devices.length + screens.length) throw httpError(422, 'A device can be in one place only')
@@ -183,15 +191,7 @@ export default async function sceneRoutes(app) {
         if (!kinds.has(id)) throw httpError(404, l.screen_id ? 'Screen not found' : 'Device not found')
         if (kinds.get(id) !== p.takes) throw httpError(422, p.name + ' takes another kind of device')
       }
-      // A device goes from where it was, at another venue too, to its new place.
-      await tx`
-        DELETE FROM scene_links WHERE tenant_id = ${req.tenantId}
-           AND ((venue_id = ${venueId} AND place = ANY(${links.map(l => l.place)})) OR device_id = ANY(${devices}::uuid[]) OR screen_id = ANY(${screens}::uuid[]))`
-      for (const l of links) {
-        if (l.device_id || l.screen_id) await tx`
-          INSERT INTO scene_links (tenant_id, venue_id, place, device_id, screen_id)
-          VALUES (${req.tenantId}, ${venueId}, ${l.place}, ${l.device_id ?? null}, ${l.screen_id ?? null})`
-      }
+      await saveLinks(tx, req.tenantId, venueId, links)
       return { links: (await linksOf(tx, req.tenantId, venueId)).filter(l => canScreens || !l.screen_id) }
     })
   })
@@ -213,5 +213,18 @@ export default async function sceneRoutes(app) {
     const token = await kitchenLiveToken({ tenantId: req.tenantId, venueId, canBump: false, by: req.user?.email || null })
     const { expiresAt } = await readKitchenLiveToken(token)
     return { url: deviceOrigin('kds') + '/?kitchen_live=' + encodeURIComponent(token) + '&watch=1', expires_at: expiresAt }
+  })
+
+  app.post('/venues/:venueId/seat', { preHandler: canSetup }, async req => {
+    const venueId = UUID.parse(req.params.venueId)
+    const { place } = z.object({ place: z.string().min(1).max(100) }).parse(req.body)
+    if (!await isPractice(req.tenantId)) throw httpError(422, 'Devices can be switched on here in a practice group only')
+    const [row] = await withTenant(req.tenantId, tx => tx`SELECT plan FROM scene_plans WHERE tenant_id = ${req.tenantId} AND venue_id = ${venueId}`)
+    if (!row) throw httpError(422, 'Save a floor plan first')
+    const at = placesOf(row.plan).find(p => p.place === place)
+    if (!at) throw httpError(422, 'The floor plan has changed: open the page again')
+    if (at.takes === 'screen') throw httpError(422, 'Menu screens can\'t be switched on here yet')
+    const { token, expires_at } = await makeSeat({ tenantId: req.tenantId, venueId, place, app: at.takes })
+    return { url: deviceOrigin(at.takes) + '/?seat=' + encodeURIComponent(token), expires_at }
   })
 }

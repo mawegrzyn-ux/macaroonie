@@ -121,7 +121,7 @@ export function startPlatformAlerts(log = null) {
     let sent = 0
     for (const to of admins) {
       try {
-        await sendEmail({ provider, credentials, from: { name: 'Macaroonie status', email: env.EMAIL_FROM }, to, subject: SUBJECTS[r.send.kind], html })
+        await sendEmail({ tenantId: null, provider, credentials, from: { name: 'Macaroonie status', email: env.EMAIL_FROM }, to, subject: SUBJECTS[r.send.kind], html })
         sent++
       } catch (err) { log?.warn?.({ err }, 'a platform alert email wasn\'t sent') }
     }

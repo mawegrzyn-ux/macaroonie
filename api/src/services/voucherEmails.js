@@ -251,7 +251,7 @@ async function sendOne(r, log, now = new Date()) {
     secrets = parts.secrets
     // Drawn after the tenant's transaction (MJML compiles off it).
     const { subject, html, text } = await renderGuestEmail(parts.email)
-    await sendEmail({ provider: parts.provider, credentials: parts.credentials, from: parts.from, to: parts.to, replyTo: parts.replyTo, subject, html, text })
+    await sendEmail({ tenantId: r.tenant_id, provider: parts.provider, credentials: parts.credentials, from: parts.from, to: parts.to, replyTo: parts.replyTo, subject, html, text })
     await withTenant(r.tenant_id, async tx => {
       await stillSame(tx, r, parts.sent)
       // The address goes once it is sent: the hint stays for the office. Sent

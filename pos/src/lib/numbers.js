@@ -7,15 +7,16 @@
 
 import { nextNumbers, mergeNumbers, cleanNumbers } from '@shared/pos/numbers.js'
 import { businessDate } from '@shared/pos/reports.js'
+import { kept } from './seat.js'
 
 const key = id => 'pos_numbers_' + id
 
 export function loadNumbers(deviceId) {
-  try { return cleanNumbers(JSON.parse(localStorage.getItem(key(deviceId)) || 'null')) } catch { return null }
+  try { return cleanNumbers(JSON.parse(kept.getItem(key(deviceId)) || 'null')) } catch { return null }
 }
 
 function saveNumbers(deviceId, n) {
-  try { localStorage.setItem(key(deviceId), JSON.stringify(n)) } catch { /* private mode: counts from the server's */ }
+  try { kept.setItem(key(deviceId), JSON.stringify(n)) } catch { /* private mode: counts from the server's */ }
 }
 
 /** What the server saw from this device (a sync or config reply's numbers). */

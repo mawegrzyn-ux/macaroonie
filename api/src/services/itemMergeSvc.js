@@ -45,6 +45,8 @@ async function whatStops(tx, tenantId, keep, from) {
   if (keep.id === from.id) return ['Pick another item: this is the one you are keeping.']
   if (keep.merged_into) return [`${keep.name} was merged into another item. Open that one instead.`]
   if (from.merged_into) return [`${from.name} was already merged into another item.`]
+  const batch = [keep, from].find(i => i.prep_recipe_id)
+  if (batch) return [`${batch.name} is a prep batch you keep as stock: it is made by its recipe, so it can't be merged with an item.`]
   if (!keep.is_active) out.push(`${keep.name} is switched off. Switch it on first, or keep the other one.`)
   if (keep.base_unit !== from.base_unit) {
     out.push(`${keep.name} is kept by ${COUNTED[keep.base_unit]} and ${from.name} by ${COUNTED[from.base_unit]}, so their prices, recipes and counts are in amounts that can't be added up. ` +

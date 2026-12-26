@@ -24,6 +24,7 @@ import { ulid } from '@shared/pos/ids.js'
 import { createDeviceLink, TRY_TIMEOUT_MS } from '@shared/pos/deviceLink.js'
 import { soldOutMap as sharedSoldOutMap } from '@shared/pos/offers.js'
 import * as idb from './idb.js'
+import { kept, SEAT_TOKEN } from './seat.js'
 import { createTransport, OfflineError, APP_VERSION } from './transport.js'
 import { startTapUpload } from './taps.js'
 import { printTickets } from './print.js'
@@ -79,12 +80,12 @@ const subscribe = fn => { listeners.add(fn); return () => listeners.delete(fn) }
 export function useTill() { return useSyncExternalStore(subscribe, getState) }
 
 function loadPrefs() {
-  try { return { print_bills: true, ...(JSON.parse(localStorage.getItem(PREFS_KEY)) || {}) } }
+  try { return { print_bills: true, ...(JSON.parse(kept.getItem(PREFS_KEY)) || {}) } }
   catch { return { print_bills: true } }
 }
 export function setPrefs(patch) {
   const prefs = { ...state.prefs, ...patch }
-  try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)) } catch { /* private mode */ }
+  try { kept.setItem(PREFS_KEY, JSON.stringify(prefs)) } catch { /* private mode */ }
   setState({ prefs })
 }
 
@@ -255,7 +256,7 @@ export async function requestLinkCode() {
     ua: navigator.userAgent.slice(0, 300),
     app_version: APP_VERSION,
   }
-  return t.post('/pos-api/pairings', { app: HOST_APP || undefined, device })
+  return t.post('/pos-api/pairings', { app: HOST_APP || undefined, device, seat: SEAT_TOKEN || undefined })
 }
 
 /**

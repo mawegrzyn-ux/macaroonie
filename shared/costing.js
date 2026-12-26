@@ -1167,7 +1167,15 @@ function qtyGapsOf(rc, recipe, note) {
  * the one with its skin), its share of the batch, or null when not known;
  * tr.eat is the usable share of the batch above (a prep recipe's line yield).
  * Never a fourth walk: the cost, usage, allergens and calories all hear this one.
+ * ctx.held (inventory.production; set only for what comes off stock, by services/
+ * stockBatchSvc.js): the prep recipes kept as stock. One inside another recipe is
+ * its own stock item then, and its ingredients aren't taken again (heldBatch()).
  */
+/** A prep recipe kept as stock (ctx.held: recipe id -> { item_id, per_unit }) as its stock item: { item_id, qty_base }, or null. */
+export function heldBatch(recipe, qty, ctx = {}) {
+  const h = recipe && ctx.held ? get(ctx.held, recipe.id) : null
+  return h && qty != null ? { item_id: h.item_id, qty_base: num(qty) * h.per_unit } : null
+}
 function batchItems(recipe, qty, ctx, add, note, stack = [], tr = null) {
   const rc = recipeCost(recipe, ctx)
   const counting = qty != null
@@ -1187,6 +1195,8 @@ function batchItems(recipe, qty, ctx, add, note, stack = [], tr = null) {
     if (!sub) continue
     const subQty = l.bought_qty != null && f != null ? l.bought_qty * f : null
     if (subQty == null && !tr) continue
+    const held = tr ? null : heldBatch(sub, subQty, ctx)
+    if (held) { add(held.item_id, held.qty_base); continue }
     if (sub.id === recipe.id || stack.includes(sub.id)) {
       if (subQty != null) note({ reason: 'cycle', text: sub.name + ' is inside itself', fix: FIX.cycle(sub.name), recipe_id: recipe.id })
       continue
@@ -1234,7 +1244,7 @@ function idOptions(dish, options, note) {
   for (const u of m.unmatched) {
     note({
       reason: 'option_label', text: (dish?.name || 'A dish') + ': "' + u.label + '"' + (u.group ? ' (' + u.group + ')' : '') + ' is not one of its options now',
-      fix: 'An online order keeps its options by name: one renamed or taken off the menu since can\'t be matched, so what it adds is left out. Name it as it was, or leave it.',
+      fix: 'This order keeps its options by name: one renamed or taken off the menu since can\'t be matched, so what it adds is left out. Name it as it was, map it on the Item mapping page (GloriaFood), or leave it.',
     })
   }
   return [...list.filter(o => o.option_id), ...m.options]
@@ -1327,6 +1337,8 @@ export function usageOf(sold = {}, scope = {}, ctx = {}, { trace = null } = {}) 
       const sub = get(ctx.recipes, l.sub_recipe_id || l.recipe_id)
       if (!sub) continue
       const tr = trace ? { trace, via: [...via, sub.name], from: l.from, eat: eatOf(l.yield_pct) } : null
+      const held = tr ? null : heldBatch(sub, l.bought == null ? null : l.bought * times, ctx)
+      if (held) { a.add(held.item_id, held.qty_base); continue }
       if (l.bought != null) batchItems(sub, l.bought * times, ctx, a.add, a.note, [dc.recipe.id], tr)
       else if (tr) batchItems(sub, null, ctx, NOOP, NOOP, [dc.recipe.id], tr)
     }
@@ -1819,7 +1831,9 @@ export function marginSteps(row) {
 // another till's line with no dish is not costed, to be mapped to one.
 
 export const COVERAGE_DAYS = 30
-export const SALE_CHANNELS = { till: 'Till', kiosk: 'Kiosk', online: 'Online orders', imported: 'Other tills' }
+export const SALE_CHANNELS = { till: 'Till', kiosk: 'Kiosk', online: 'Online orders', imported: 'Other tills', gloriafood: 'GloriaFood' }
+// What usage from sales reads: the same, and what the kitchen made again (used, never sold: inventory.remakes-usage).
+export const USAGE_CHANNELS = { ...SALE_CHANNELS, remake: 'Remakes' }
 export const SOLD_STATES = { costed: 'Costed', uncosted: 'Not costed', left_out: 'Left out' }
 export const LEFT_OUT_WHY = { gone: 'no longer on a menu', service: 'a service: no recipe needed', open: 'not a menu dish (an open item typed in on the till): nothing to cost' }
 
@@ -1871,6 +1885,11 @@ export function optionGaps(dish, ctx = {}) {
  */
 export function soldState(sold, ctx = {}) {
   if (!sold?.dish_id) {
+    if (sold?.channel === 'gloriafood') {
+      const text = sold.mapping === 'ask' ? 'Say on the Item mapping page, GloriaFood, whether this venue rings its GloriaFood orders up on its other till too.'
+        : (sold.mapping === 'kept' ? 'It is kept as sold: map it' : 'Map it') + ' to a menu dish on the Item mapping page, GloriaFood, then link the dish to its recipe.'
+      return { state: 'uncosted', reason: 'map', why: null, recipe: null, fixes: [{ kind: 'map', source: 'gloriafood', text }] }
+    }
     // Only another till's line is mapped to a dish (the Item mapping page maps nothing else).
     if (sold?.channel !== 'imported') return { state: 'left_out', reason: 'open', why: null, recipe: null, fixes: [] }
     const how = sold?.mapping === 'kept' ? 'It is kept as sold: map it' : sold?.mapping === 'bucket' ? 'It is counted under a section: map it' : 'Map it'
@@ -1916,16 +1935,17 @@ export function soldState(sold, ctx = {}) {
  * the sale doesn't say (another till's line), so every offered option counts.
  */
 export function pickedOf(sold, dish) {
-  if (Array.isArray(sold?.picked)) return new Set(sold.picked)
+  if (Array.isArray(sold?.picked) && !sold.picked_labels?.length) return new Set(sold.picked)
   if (Array.isArray(sold?.picked_labels)) {
     // An option whose words match nothing now (renamed, taken off): not known, so every offered option counts.
     const m = matchOptions(dish, sold.picked_labels)
-    return m.unmatched.length ? null : new Set(m.options.map(o => o.option_id))
+    // A GloriaFood line has both: the options its mapping names, and the words of the rest.
+    return m.unmatched.length ? null : new Set([...(sold.picked || []), ...m.options.map(o => o.option_id)])
   }
   return null
 }
 // What a sale's picks are, in a key: sales that picked the same are judged once.
-const pickedKey = r => (Array.isArray(r.picked) ? 'p:' + r.picked.join(',') : Array.isArray(r.picked_labels) ? 'l:' + r.picked_labels.map(x => (x.group || '') + '|' + x.label).sort().join(',') : '')
+const pickedKey = r => (Array.isArray(r.picked) && !r.picked_labels?.length ? 'p:' + r.picked.join(',') : Array.isArray(r.picked_labels) ? 'l:' + (r.picked || []).join(',') + ';' + r.picked_labels.map(x => (x.group || '') + '|' + x.label).sort().join(',') : '')
 
 const emptySums = () => ({ total_pence: 0, costed_pence: 0, uncosted_pence: 0, left_out_pence: 0, qty: 0 })
 /** The share costed, in percent to one place: the item mapping's coverage rule. */
@@ -1958,7 +1978,7 @@ export function salesCoverage(rows, ctxFor, { judged = null } = {}) {
     const pence = Math.round(num(r.sales_pence))
     const qty = num(r.qty)
     // A line with no dish by its name: another till's (to map) apart from our own open items (left out).
-    const dishKey = r.dish_id || (r.channel === 'imported' ? 'name:' : 'open:') + lower(r.name)
+    const dishKey = r.dish_id || (r.channel === 'imported' ? 'name:' : r.channel === 'gloriafood' ? 'gloriafood:' : 'open:') + lower(r.name)
     const key = [dishKey, r.venue_id, r.revenue_stream_id, r.order_type_id, r.dish_id ? '' : r.mapping, pickedKey(r)].join('|')
     let st = seen.get(key)
     if (!st) {

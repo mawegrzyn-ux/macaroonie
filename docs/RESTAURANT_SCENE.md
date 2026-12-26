@@ -1,4 +1,4 @@
-# The live restaurant: a venue drawn as pixel art, with its real screens in it
+# The live restaurant: a venue in 3D, with its real screens in it
 
 The owner's ask (24 Dec 2026), after a restaurant built in 3D in another of their apps: an isometric
 pixel art restaurant that Macaroonie is really hooked up to. Every till, kiosk, menu screen and kitchen
@@ -41,19 +41,21 @@ Not shown: table orders and online orders (their guests aren't in the queue), an
 
 ## 3. How it is drawn
 
-`shared/scene/` holds the drawing and has no browser code, so it is tested as plain functions.
+In 3D since 25 Dec 2026: the owner liked the pixel art and then asked for a look like Baldur's Gate's,
+a lit 3D room seen from above at an angle, and chose it from a trial picture.
 
-- **A model in metres, drawn to a small canvas.** Every thing on the plan is a few solids. Each is
-  drawn into one array of pixels with a depth for each, so whatever is nearer wins, at any angle.
-  Ordinary pixel art tiles only turn in quarter steps, and real counters don't.
-- **Two across for one down**, seen from the bottom left corner of the plan. The walls on that side
-  aren't drawn, so the floor is open to view. A screen that faces away shows its back; tap it, or use the list.
-- **Whole pixels.** The page shows the picture 3 times over (2 on a narrow page), never a fraction.
-- **Real screens** are HTML laid on the drawn ones by a CSS matrix (`screenMatrix()`), so they stay
-  sharp when brought closer. A second canvas over them holds the people and whatever part of the
-  picture stands in front of a screen (`coverOf()`).
-- **Cost**: drawing the floor takes about 0.15 s, once. After that a frame of people takes about
-  3 ms, 12 times a second.
+- **From the same plan.** A plan is in millimetres with heights, so each thing on it is built as a
+  solid of that size. The arithmetic is in `shared/scene/frame.js`, with no 3D library, and is tested
+  as plain functions. The drawing is three.js, in `admin/src/components/scene/three/`, loaded with this
+  page only.
+- **Real screens show through it.** The pages (HTML and frames) lie behind the canvas, each placed by a
+  CSS `matrix3d` worked out from the camera, and the canvas has a hole at each screen. Whatever stands
+  in front of a screen is painted over the hole, from any side.
+- **Any side.** Drag sideways or use the buttons. A wall is left out while the camera is behind it.
+- **Surfaces are painted in code** (tiles, planks, plaster, steel): no picture or model files.
+- **Cost**: about 200 draws and 120,000 triangles a frame with eight people and shadows, at most 30
+  times a second, and nothing while nothing moves. A device that can't keep up loses sharpness, then
+  shadows. A browser with no 3D says so and keeps the list of screens.
 
 ## 4. The plan
 
@@ -67,13 +69,14 @@ A plan is JSON in millimetres: x to the right, y down the sheet, z up (`checkPla
 | `accent` | The colour of the counter, caps and aprons |
 | `rooms` | Outlines with a floor finish, and zones of another finish in them |
 | `walls` | A line, its heights and its finish |
-| `items` | Each thing: `id`, `kind` (`KIND_NAMES` in `shared/scene/build.js`), where it is (`at`, or `spot` and `size` and `turn`, or `outline`), `z`, and which way it `faces` |
+| `items` | Each thing: `id`, `kind` (the builders in `admin/src/components/scene/three/kinds.js`; one without a builder is a plain steel box), where it is (`at`, or `spot` and `size` and `turn`, or `outline`), `z`, and which way it `faces` |
 | `spots` | Where people stand: the door, the tills' staff side, the wait, the collection point, the cooks |
 | `looks` | The places the page can bring closer |
 
 A venue's plan is saved in `scene_plans`, so everyone who may open the page sees it. Store tech at
-Manage opens the file, looks at it and saves it. The repository holds a made-up sample
-and must never hold a real restaurant's plan: it is public on GitHub.
+Manage opens the file, looks at it and saves it. The repository is public on GitHub, so
+a real restaurant's plan goes in it only with the owner's yes for that plan. It holds a made-up sample,
+shown until a venue has a plan, and the Arena plan (allowed 25 Dec 2026), which the page offers ready made.
 
 `scene_links` says which device is at which place (`placesOf()`, `shared/scene/places.js`). A place
 with no link takes the next device of its kind, so a venue works at once. A device switched off or
@@ -130,7 +133,92 @@ Each step is useful on its own, and each is a pull request.
    (`sim/lib/plan.mjs`), moved to `shared/`, driven at a chosen speed through the practice devices.
 5. **Taking over a role, and playing a customer** (section 6).
 
+**Since then:** switching devices on in the picture is scoped in section 8, and recommends a practice
+*group* in place of step 3's practice venue; the store designer is section 9.
+
 **Decided for step 1:** plans are kept in Macaroonie's database, and a tenant's staff see the page
 with Store tech at View (Manage to change it), until the owner says otherwise. **For the owner before
 step 3:** whether an existing test venue
 becomes the practice venue or each group gets one of its own.
+
+## 8. Switching devices on in the picture
+
+The owner's ask (25 Dec 2026): pick a device in the picture, say what it is, have it load its screen
+with a code as a real one does, and type that code into the office to link it.
+
+**Built 25 Dec 2026** (migration 414), for tills, kiosks and kitchen screens, in a practice group: the owner's
+"Go live, then devices". A venue is copied into a practice group from the Platform page (26 Dec 2026,
+`api/src/services/practiceCopy.js`), its devices too. Left: menu screens (outstanding 782). One thing differs from the scope below: the code is typed in beside the device, in the picture, as
+leaving the page for Store tech would switch the device off.
+
+**How it goes for the person**
+
+1. Tap a till, kiosk or kitchen screen that is off, then **Switch it on here**. A two sided kiosk is
+   switched on side by side, as two kiosks.
+2. It opens large beside the picture and starts as the real app does: its code, waiting.
+3. The code is typed in where a real device's is (Store tech, or the installer), with its name and
+   settings. Nothing about linking is new or pretend.
+4. The device starts, takes the place it was switched on at by itself (`scene_links`), and its own
+   screen shows in the picture. Tapped again it can be used: section 6.
+5. Switched off here, it is as a real device unplugged. It starts linked the next time.
+
+**What is new**
+
+- **A seat for each device in one browser.** The till app keeps its pairing, checks and unsent events in
+  one store an address (`macaroonie-till`, `pos/src/lib/idb.js`, and `localStorage` in `store.js`,
+  `taps.js`, `journey.js`, `numbers.js`, `appHost.js`). Opened with a seat, every one of those is kept
+  under the seat's name. This is the till and kiosk areas' work and goes first, on its own.
+- **A signed way to frame it.** `framedPreview()` lets previews and watching be framed. A seat needs a
+  short-lived token from the office for that venue and place, or any page could frame a real till.
+- **Menu screens** the same way, on the player (`screen/`), which has a code and a store of its own.
+
+**The one danger: these are real devices.** A till switched on in the picture can sell, and its sales
+count. So it is only offered where that does no harm. Two ways:
+
+- *A practice venue* in the real group (section 7, step 3): every area that adds venues up must leave it
+  out, and what one misses puts pretend sales in real figures.
+- *A practice group* (recommended): a group of its own, with a copy of the real one's menus, devices'
+  settings and floor plan. Groups are already kept apart in every table and checked on every change by
+  the cross-tenant sweep, so nothing it sells can reach the real figures. New: a mark on the group set by
+  a platform admin (`docs/claude/outstanding/sim.md` 223) that stops its emails, notices and real card
+  payments, and copying the menus and plan across, again when they change.
+
+The API offers a seat only in a marked group, whatever the page shows.
+
+**In steps**, each a pull request: (a) the practice group's mark, what it stops, and copying a group's
+menus and floor plan into it; (b) a seat for each device in the till, kitchen and kiosk apps; (c)
+switching on in the picture, the token, and the place linked by itself; (d) menu screens. Simulated staff
+and customers (section 7, step 4) then use the same seats.
+
+## 9. The store designer (scope, not built)
+
+Today a floor plan is a file made elsewhere. The designer makes and changes one on
+`/live-restaurant`, for Store tech at Manage. It edits the same plan (section 4) and saves through the
+same route, so everything that reads plans stays as it is.
+
+**The screen.** The floor from straight above on a grid, with the 3D room beside it following each
+change. A list of things to add on the left, what is chosen on the right.
+
+**First version: the things in the room**
+
+- Start from the venue's saved plan, a ready made one, or an empty room of a typed size.
+- Add from a list grouped as people speak: Counter and tills, Kiosks, Screens, Kitchen, Fridges, Seating,
+  Doors and signs. Each comes at its usual size.
+- Drag to move (it sticks to walls, neighbours and a 5 cm grid), turn by 15 degrees or a typed angle,
+  type a size, name it, copy it, remove it. Undo and redo.
+- What a thing offers: a till's stand (low or tall), a kiosk's sides (one or two), how many menu screens
+  in the row, which way a screen looks.
+- It says what is wrong as it goes: outside the room, on top of something else, a till nobody can stand at.
+- Save, or leave without: nothing changes for others until Save. Devices keep their places.
+
+**Second version: the room itself**
+
+- Rooms by their corners, floors and zones; walls with height and finish; doors and windows (new kinds).
+- Where people stand: the door, the wait, the collection point, each cook's round, and the named views.
+- A drawing or photo laid under the grid and scaled by one known length, to trace over.
+
+**Later**: several floors, the till's table plan (`/pos/floor`) drawn from the same tables, and reading a
+drawing with Pepper.
+
+**Kept in mind**: no saved history of a plan today, so the designer brings one (the last ten, to go back
+to). A plan has at most 400 things. On a tablet a finger must do everything a mouse does.
