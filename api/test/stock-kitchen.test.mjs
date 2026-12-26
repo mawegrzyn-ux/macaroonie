@@ -237,7 +237,7 @@ test('what a kitchen supplies or was asked for is not merged, nor stopped being 
   assert.match((await owner.put('/api/stock/production/recipes/' + sauce.id, { keep: false })).body, /supplied by Prep HQ/)
   const a = await ok(ask(soho, [kg(sauceItem, 1), kg(chicken.id, 1)]))
   await ok(setup({ items: [{ item_id: chicken.id }], venue_ids: [leeds] }))
-  assert.match((await owner.put('/api/stock/production/recipes/' + sauce.id, { keep: false })).body, /not sent yet/)
+  assert.match((await owner.put('/api/stock/production/recipes/' + sauce.id, { keep: false })).body, /not sent, or not received, yet/)
   assert.equal((await ask(soho, [kg(chicken.id, 1)], { day: addDays(day, 1) })).status, 404, 'no longer supplied')
   assert.equal((await ok(operator.put('/api/purchasing/kitchen-asks/' + a.id, { day, lines: [kg(sauceItem, 2)], version: a.version }))).lines[0].qty_base, 2000)
   await ok(setup({ is_active: false }))
