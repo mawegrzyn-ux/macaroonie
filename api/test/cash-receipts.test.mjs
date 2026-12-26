@@ -153,12 +153,17 @@ test('the small pictures of receipts from before are made once', async () => {
   await systemSql`UPDATE cash_expenses SET receipt_small_url = NULL WHERE id = ${a.id}`
   await systemSql`UPDATE cash_expenses SET receipt_url = '/uploads/x/receipts/none.jpg' WHERE id = ${b.id}`
   const got = await sweepReceiptPictures()
-  assert.deepEqual(got, { made: 1, none: 1 })
+  assert.deepEqual(got, { made: 1, none: 1, later: 0 })
   const now = await row(a.id)
   assert.equal(now.receipt_url, receipt_url)
   assert.ok(now.receipt_small_url && now.receipt_small_url !== receipt_small_url && stored(now.receipt_small_url))
   assert.equal((await row(b.id)).receipt_small_url, '')
-  assert.deepEqual(await sweepReceiptPictures(), { made: 0, none: 0 })
+  // An address storage can't answer for is tried again, never given up on.
+  await systemSql`UPDATE cash_expenses SET receipt_url = 'https://files.invalid/r.jpg', receipt_small_url = NULL WHERE id = ${b.id}`
+  assert.equal((await sweepReceiptPictures()).later, 1)
+  assert.equal((await row(b.id)).receipt_small_url, null)
+  await systemSql`UPDATE cash_expenses SET receipt_url = NULL WHERE id = ${b.id}`
+  assert.deepEqual(await sweepReceiptPictures(), { made: 0, none: 0, later: 0 })
 })
 
 test('a period\'s receipts: every expense of the days, cash and card apart', async () => {

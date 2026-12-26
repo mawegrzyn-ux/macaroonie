@@ -152,7 +152,7 @@ const known = (n, most) => typeof n === 'number' && Number.isFinite(n) && Math.a
 export function cleanItems(list) {
   if (!Array.isArray(list)) return []
   return list.map(i => ({
-    what: String(i?.what ?? '').trim().replace(/\s+/g, ' ').slice(0, 200),
+    what: String(i?.what ?? '').trim().replace(/\s+/g, ' ').slice(0, 200).replace(/[\uD800-\uDBFF]$/, ''),
     qty: known(i?.qty, 100000) && i.qty > 0 ? Math.round(i.qty * 1000) / 1000 : null,
     amount: known(i?.amount, 1000000) ? pence(i.amount) / 100 : null,
   })).filter(i => i.what || i.amount !== null).map(i => (i.what ? i : { ...i, what: 'Item' })).slice(0, MAX_ITEMS)

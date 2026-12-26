@@ -79,7 +79,7 @@ export function applyReceipt(form, r) {
     ...(r.vat_amount != null ? { vat_amount: String(r.vat_amount) } : {}),
     ...(r.paid_by_card != null ? { paid_by_card: r.paid_by_card } : {}),
     ...(r.category_id ? { category_id: r.category_id } : {}),
-    items: r.items ?? [],
+    ...(r.items?.length ? { items: r.items } : {}),
   }
 }
 

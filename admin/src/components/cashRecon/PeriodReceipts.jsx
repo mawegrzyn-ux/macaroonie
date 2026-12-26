@@ -68,6 +68,7 @@ export function usePeriodReceipts(venueId, { from, to }) {
     queryKey: ['cash-receipts', venueId, from, to],
     queryFn: () => api.get(`/venues/${venueId}/cash-recon/receipts?from=${from}&to=${to}`),
     enabled: !!venueId,
+    staleTime: 0, // back from the day, with its receipt added
     // The list stays while the next week loads, dimmed; another venue's never does.
     placeholderData: (had, q) => (q?.queryKey[1] === venueId ? had : undefined),
   })
@@ -90,7 +91,8 @@ export function PeriodReceipts({ venueId, period, onDay, notice = true }) {
     venueId, expenses: data?.expenses ?? [], canChange: canUse,
     onItems: () => ['cash-receipts', 'cash-recon-week-detail', 'cash-recon-daily'].forEach(k => qc.invalidateQueries({ queryKey: [k, venueId] })),
   })
-  if (error) return <ErrorNote error={error} />
+  // A list that shows stays when reading it again fails, with what may be typed over it.
+  if (error && !data) return <ErrorNote error={error} />
   if (!data) return <p className="flex items-center gap-2 text-sm text-muted-foreground py-8" role="status"><Loader2 className="w-4 h-4 animate-spin" /> Finding the receipts…</p>
   const t = data.totals
   if (!t.count) return <EmptyPage icon={Receipt} title="No petty cash in these dates" text="What is paid out of the till, or by card, is added on the day's cash-up, with a photo of its receipt." testid="receipts-none" />
@@ -102,6 +104,7 @@ export function PeriodReceipts({ venueId, period, onDay, notice = true }) {
     <div className={cn('grid gap-4 items-start min-[1000px]:grid-cols-[minmax(0,1fr)_minmax(0,19rem)]', isPlaceholderData && 'opacity-60')} aria-busy={isPlaceholderData}>
       <aside className="min-w-0 min-[1000px]:order-2 min-[1000px]:sticky min-[1000px]:top-0"><Totals totals={t} /></aside>
       <div className="space-y-4 min-w-0">
+        <ErrorNote error={error} />
         {notice && loaded && !canUse && <ReadOnlyNotice what="the receipts" />}
         {t.without_receipt > 0 && (
           <Segmented value={show} label="Which expenses" onChange={setShow} testid="receipts-show"

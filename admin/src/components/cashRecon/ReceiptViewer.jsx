@@ -33,7 +33,7 @@ import { useUnsavedWork } from '@/components/layout/leaveGuard'
 import { useAiStatus } from '@/components/ai/ChatView'
 import { ItemList, ItemsField } from './ReceiptItems'
 import { hold, isLong, opening, toRead, whole, wholeScale, zoomed } from './receiptView'
-import { CardBadge, fmt, parseNum } from './parts'
+import { CardBadge, CashReadOnly, fmt, parseNum } from './parts'
 
 export const isPdf = (url, file) => file?.type === 'application/pdf' || /\.pdf($|[?#])/i.test(url || '')
 
@@ -150,7 +150,10 @@ export function ReceiptViewer({ venueId, receipts, at, onAt, onClose, canChange 
             {more ? <ChevronDown className="w-5 h-5" /> : <ChevronUp className="w-5 h-5" />}
           </button>
           <div className={cn('overflow-y-auto px-4 pb-4 space-y-4 min-[900px]:pt-4 min-[900px]:block', !more && 'hidden')} data-testid="receipt-details">
-            <Details key={receipt.key} venueId={venueId} receipt={receipt} canChange={canChange && !!first?.id} onItems={onItems} onDirty={setDirty} />
+            {/* canChange says who may: a day that is sent in is read-only, and takes the items. */}
+            <CashReadOnly.Provider value={false}>
+              <Details key={receipt.key} venueId={venueId} receipt={receipt} canChange={canChange && !!first?.id} onItems={onItems} onDirty={setDirty} />
+            </CashReadOnly.Provider>
             {!receipt.file && (
               <div className="flex flex-wrap gap-2 border-t pt-4">
                 <a href={receipt.receipt_url} target="_blank" rel="noopener noreferrer" className={btnCls('plain', 'h-12')}><ExternalLink className="w-4 h-4" /> Open the file</a>
@@ -169,6 +172,9 @@ export function ReceiptViewer({ venueId, receipts, at, onAt, onClose, canChange 
 function Details({ venueId, receipt, canChange, onItems, onDirty }) {
   const api = useApi()
   const { data: ai } = useAiStatus()
+  // The next receipt may show by the time an answer comes: this one's is over.
+  const here = useRef(true)
+  useEffect(() => { here.current = true; return () => { here.current = false } }, [])
   const [draft, setDraft] = useState(null) // { [expense id]: items } while they are being changed
   const [read, setRead] = useState(false)  // the draft is Pepper's reading
   const [busy, setBusy] = useState(null)   // 'read' or 'save'
@@ -184,17 +190,16 @@ function Details({ venueId, receipt, canChange, onItems, onDirty }) {
 
   async function run(what, work) {
     setBusy(what); setError(null)
-    try { await work() } catch (e) { setError(e) }
-    setBusy(null)
+    try { await work() } catch (e) { if (here.current) setError(e) }
+    if (here.current) setBusy(null)
   }
   const readThem = () => run('read', async () => {
     const { expenses } = await api.post('/ai/receipts/items', { venue_id: venueId, expense_id: parts[0].id })
-    start({ ...Object.fromEntries(parts.map(p => [p.id, []])), ...Object.fromEntries(expenses.map(e => [e.id, e.items])) }, true)
+    if (here.current) start({ ...Object.fromEntries(parts.map(p => [p.id, []])), ...Object.fromEntries(expenses.map(e => [e.id, e.items])) }, true)
   })
   const save = () => run('save', async () => {
     const { expenses } = await api.put(`/venues/${venueId}/cash-recon/expenses/items`, { expenses: parts.map(p => ({ id: p.id, items: cleanItems(draft[p.id]) })) })
-    setKept(Object.fromEntries(expenses.map(e => [e.id, e.items])))
-    stop()
+    if (here.current) { setKept(Object.fromEntries(expenses.map(e => [e.id, e.items]))); stop() }
     onItems?.(expenses)
   })
 

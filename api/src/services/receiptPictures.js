@@ -4,8 +4,9 @@
 // to 5 MB, so a page of forty of them would be over 100 MB. The whole file
 // stays as it was sent (receipt_url); the viewer shows that one.
 //
-//   receiptPicture(tenantId, buffer, mimetype)  -> its address, or '' when there
-//       is none to make (a PDF, a file that can't be read). Made as a receipt
+//   receiptPicture(tenantId, buffer, mimetype)  -> its address, '' when there
+//       is none to make (a PDF, a file that can't be read), null when it
+//       couldn't be kept now: the job tries again. Made as a receipt
 //       is attached (routes/cashRecon.js)
 //   sweepReceiptPictures(log, { most })  makes the ones still missing
 //       (receipts from before migration 424): jobs/receipt-pictures.js
@@ -35,27 +36,31 @@ const isPdf = (buffer, mimetype = '') => /pdf/i.test(mimetype) || buffer.subarra
 export async function receiptPicture(tenantId, buffer, mimetype) {
   if (isPdf(buffer, mimetype)) return ''
   const sharp = await loadSharp()
-  if (!sharp) return ''
+  if (!sharp) return null
+  let out
   try {
     const { data, info } = await sharp(buffer, { limitInputPixels: PIXELS }).rotate()
       .resize({ width: WIDE, withoutEnlargement: true }).toBuffer({ resolveWithObject: true })
-    const out = await sharp(data).extract({ left: 0, top: 0, width: info.width, height: Math.min(info.height, TALL) }).webp({ quality: 72 }).toBuffer()
-    return (await getStorage().put(tenantId, 'receipts', 'webp', 'image/webp', out)).url
+    out = await sharp(data).extract({ left: 0, top: 0, width: info.width, height: Math.min(info.height, TALL) }).webp({ quality: 72 }).toBuffer()
   } catch {
     return ''
   }
+  return getStorage().put(tenantId, 'receipts', 'webp', 'image/webp', out).then(f => f.url, () => null)
 }
 
 export async function sweepReceiptPictures(log = null, { most = 200 } = {}) {
-  const out = { made: 0, none: 0 }
+  const out = { made: 0, none: 0, later: 0 }
   // Every group's, on purpose: a platform job.
   const rows = await withSystem(tx => tx`
-    SELECT DISTINCT tenant_id, receipt_url FROM cash_expenses
+    SELECT tenant_id, receipt_url FROM cash_expenses
      WHERE receipt_url IS NOT NULL AND receipt_small_url IS NULL
-     ORDER BY tenant_id, receipt_url LIMIT ${most}`)
+     GROUP BY tenant_id, receipt_url
+     ORDER BY random() LIMIT ${most}`) // in any order, so ones that keep failing never hold up the rest
   for (const r of rows) {
     const buffer = await mediaBytes({ url: r.receipt_url }).catch(() => null)
-    const small = buffer ? await receiptPicture(r.tenant_id, buffer) : ''
+    // Gone, or too big to read: none to make. Storage that doesn't answer: another time.
+    const small = buffer ? await receiptPicture(r.tenant_id, buffer) : (await getStorage().exists(r.receipt_url)) === null ? null : ''
+    if (small === null) { out.later++; continue }
     const had = await withSystem(tx => tx`
       UPDATE cash_expenses SET receipt_small_url = ${small}
        WHERE tenant_id = ${r.tenant_id} AND receipt_url = ${r.receipt_url} AND receipt_small_url IS NULL

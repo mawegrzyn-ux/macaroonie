@@ -16,7 +16,7 @@ export const pages = [
     path: '/cash-recon/receipts', label: 'Petty cash receipts', icon: 'Receipt', module: 'cash_recon',
     section: 'Money', order: 32, catalogOrder: 442,
     accepts: ['venue', 'week'],
-    asks: ['petty cash', 'receipts', 'expense receipts', 'expenses'],
+    asks: ['receipts', 'expense receipts'],
     keywords: 'petty cash expenses receipts photos pictures period week category total paid out vat missing receipt items',
     description: 'Every petty cash expense of a week, or any dates you pick, with its receipt, category and totals.',
   },

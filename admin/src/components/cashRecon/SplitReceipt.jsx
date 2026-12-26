@@ -17,7 +17,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { Plus, X } from 'lucide-react'
-import { splitState } from '@shared/cashExpenses.js'
+import { cleanItems, splitState } from '@shared/cashExpenses.js'
 import { useApi } from '@/lib/api'
 import { Btn, ErrorNote, Field, IconBtn, Note, Pick } from '@/components/kit'
 import { ItemsField } from './ReceiptItems'
@@ -40,9 +40,18 @@ export function CategoryPick({ value, onChange, categories, label = 'Category', 
   )
 }
 
+/** Pepper's parts, with the lines as the person put them right: each on the part that has it, else the biggest. */
+function asTyped(read, items) {
+  if (JSON.stringify(items) === JSON.stringify(cleanItems(read.items))) return read.parts
+  const biggest = read.parts.reduce((a, b) => (b.amount > a.amount ? b : a))
+  const home = i => read.parts.find(p => p.items?.some(x => x.what === i.what)) ?? read.parts.find(p => p.items?.some(x => x.amount !== null && x.amount === i.amount)) ?? biggest
+  return read.parts.map(p => ({ ...p, items: items.filter(i => home(i) === p) }))
+}
+
 export function startParts({ read, form }) {
   if (read?.parts?.length > 1 && pence(read.amount) === pence(parseNum(form.amount))) {
-    return read.parts.map(p => part({ ...p, amount: text(p.amount), vat_amount: text(p.vat_amount) }))
+    const parts = asTyped(read, cleanItems(form.items))
+    return parts.map(p => part({ ...p, amount: text(p.amount), vat_amount: text(p.vat_amount) }))
   }
   return [part({ description: form.description || '', category_id: form.category_id ?? null, items: form.items ?? [] }), part()]
 }

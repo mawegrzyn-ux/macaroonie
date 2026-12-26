@@ -60,6 +60,9 @@ export function ItemList({ items, amount, limit = 6, className }) {
 let made = 0
 const rowOf = i => ({ key: ++made, what: i.what ?? '', qty: i.qty ?? null, amount: i.amount == null ? '' : Number(i.amount).toFixed(2) })
 const itemOf = r => ({ what: r.what, qty: r.qty, amount: isAmount(r.amount) ? parseNum(r.amount) : null })
+/** An expense's items, for a save: only when they were changed here, as the viewer may have changed them meanwhile. */
+export const changedItems = (now, was) => (JSON.stringify(cleanItems(now)) === JSON.stringify(cleanItems(was)) ? {} : { items: cleanItems(now) })
+
 const same = (a, b) => JSON.stringify(a.map(itemOf)) === JSON.stringify(b.map(rowOf).map(itemOf))
 
 export function ItemsField({ items = [], onChange, amount, parts, onMove, open = false }) {

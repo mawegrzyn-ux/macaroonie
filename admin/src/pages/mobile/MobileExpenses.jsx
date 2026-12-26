@@ -22,7 +22,7 @@ import { ReadReceiptButton, ReceiptNote } from '@/components/cashRecon/ReceiptRe
 import { SplitEditor, SplitOffer, startParts } from '@/components/cashRecon/SplitReceipt'
 import { StatementButton } from '@/components/cashRecon/StatementRead'
 import { Btn, btnCls } from '@/components/kit'
-import { ItemList, ItemsField } from '@/components/cashRecon/ReceiptItems'
+import { ItemList, ItemsField, changedItems } from '@/components/cashRecon/ReceiptItems'
 import { ReceiptThumb, ReceiptViewer, isPdf, useReceiptViewer } from '@/components/cashRecon/ReceiptViewer'
 import { cleanItems } from '@shared/cashExpenses.js'
 import { pageLink } from '@shared/nav/links.js'
@@ -82,7 +82,7 @@ function ExpenseModal({ venueId, date, categories, initial, onClose, onSave, onS
     if (r.vat_amount != null) setVatAmount(String(r.vat_amount))
     if (r.paid_by_card != null) setPaidByCard(r.paid_by_card)
     if (r.category_id) setCategoryId(r.category_id)
-    setItems(r.items ?? [])
+    if (r.items?.length) setItems(r.items)
     pickPhoto(file)
     setRead(r)
     setOnReceiptDay(false)
@@ -218,7 +218,7 @@ function ExpenseModal({ venueId, date, categories, initial, onClose, onSave, onS
           </div>
 
           <button type="button" disabled={!canSave || isSaving}
-            onClick={() => onSave({ description: description.trim(), category_id: categoryId, amount: Number(amount) || 0, vat_amount: Number(vatAmount) || 0, paid_by_card: paidByCard, notes: notes.trim() || null, items: cleanItems(items) }, photo?.file, onReceiptDay ? otherDay : null)}
+            onClick={() => onSave({ description: description.trim(), category_id: categoryId, amount: Number(amount) || 0, vat_amount: Number(vatAmount) || 0, paid_by_card: paidByCard, notes: notes.trim() || null, ...(isEdit ? changedItems(items, initial.items) : { items: cleanItems(items) }) }, photo?.file, onReceiptDay ? otherDay : null)}
             className="w-full bg-primary text-primary-foreground rounded-lg px-4 py-2.5 text-sm font-medium min-h-[44px] disabled:opacity-50 touch-manipulation">
             {isSaving ? 'Saving…' : isEdit ? 'Save changes' : 'Add expense'}
           </button>

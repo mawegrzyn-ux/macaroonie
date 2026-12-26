@@ -15,7 +15,7 @@ import { Ask, Btn, ConfirmDelete, ErrorNote, Field, IconBtn, Section } from '@/c
 import { ReadReceiptButton, ReceiptNote, applyReceipt } from '@/components/cashRecon/ReceiptRead'
 import { SplitEditor, SplitOffer, startParts } from '@/components/cashRecon/SplitReceipt'
 import { StatementButton } from '@/components/cashRecon/StatementRead'
-import { ItemList, ItemsField } from '@/components/cashRecon/ReceiptItems'
+import { ItemList, ItemsField, changedItems } from '@/components/cashRecon/ReceiptItems'
 import { ReceiptThumb, ReceiptViewer, isPdf, useReceiptViewer } from '@/components/cashRecon/ReceiptViewer'
 import { cleanItems } from '@shared/cashExpenses.js'
 import { AmountInput, CardBadge, CashReadOnly, PaidByCardToggle, TextInput, fmt, parseNum } from './parts'
@@ -143,6 +143,7 @@ export function ExpensesSection({ venueId, date, expenses, setExpenses, onSaved,
 /** The form of one expense: a new one (or the parts of one receipt), or `expense` to change it. The photo goes up once it is saved. onDone gets a list. */
 function ExpenseForm({ venueId, date, expense, categories, api, base, onTyping, onKept, onClose, onDone }) {
   const [form, setForm] = useState(() => (expense ? formOf(expense) : BLANK))
+  const [had] = useState(form.items)       // the items it opened with
   const [photo, setPhoto] = useState(null) // { file, preview }
   const [read, setRead] = useState(null)   // what Pepper read off the receipt
   const [split, setSplit] = useState(null) // { on, parts } once it was split; the parts stay when it goes back to one
@@ -164,7 +165,8 @@ function ExpenseForm({ venueId, date, expense, categories, api, base, onTyping, 
     setSaving(true); setError(null)
     let row = saved
     try {
-      const body = { ...form, amount: parseNum(form.amount), vat_amount: parseNum(form.vat_amount) }
+      const { items, ...rest } = form
+      const body = { ...rest, ...(expense ? changedItems(items, had) : { items }), amount: parseNum(form.amount), vat_amount: parseNum(form.vat_amount) }
       row = expense ? await api.put(`${base}/${expense.id}`, body) : row ? await api.put(`${base}/${row.id}`, body) : await api.post(base, { ...body, date })
       setSaved(row); onKept(row)
       if (photo?.file) row = { ...row, ...await api.upload(`${base}/${row.id}/receipt`, photo.file) }
