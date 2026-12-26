@@ -29,7 +29,7 @@ const unescapeHtml = t => t.replace(/&(#\d{1,7}|#x[0-9a-f]{1,6}|[a-z]{2,6});/gi,
 
 /** Every table of a page as rows of cells; a table inside another is one of its own, and its words are only its own. */
 export function htmlTables(html) {
-  const low = html.toLowerCase()
+  const low = html.replace(/[A-Z]+/g, s => s.toLowerCase())   // letter for letter: toLowerCase() alone makes two of some
   const tables = [], open = []
   let pos = 0, cells = 0
   const top = () => open[open.length - 1]
@@ -79,6 +79,8 @@ export function htmlTables(html) {
 function fromHtml(html) {
   const read = htmlTables(html).map(rows => ({ size: rows.length, ...basketFromSheet(rows, { headings: true }) }))
     .filter(r => !r.error && r.rows.some(x => !x.error))
+    // The same list once more (a copy for phones, a reply's quote) is not ordered twice.
+    .filter((r, i, l) => { r.same = JSON.stringify(r.rows.map(({ row, ...x }) => x)); return l.findIndex(o => (o.same ?? null) === r.same) === i })
   if (!read.length) return { error: NO_TABLE }
   let before = 0
   const rows = read.flatMap(r => { const at = before; before += r.size; return r.rows.map(x => ({ ...x, row: x.row + at })) })

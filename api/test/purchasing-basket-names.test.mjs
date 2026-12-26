@@ -141,7 +141,9 @@ test('a saved order email and a saved page are read by their tables', async () =
   assert.deepEqual(got(basketFromFile(b64(csv))), [['ZR5', 7]])
   assert.match(basketFromFile(b64('<html><table><tr><td>Order number</td><td>12345</td></tr></table></html>')).error, /copy the rows/)
   assert.match(basketFromFile(b64(mail('Hello', 'Content-Type: text/html'))).error, /copy the rows/)
-  assert.equal(basketFromFile(b64(`<p>${TABLE}${TABLE}`)).tables, 2)
+  assert.deepEqual(got(basketFromFile(b64(`<p>${TABLE}${TABLE}`))), want, 'the same list twice is one')
+  assert.equal(basketFromFile(b64(`<p>${TABLE}${TABLE.replace('ZMEA161', 'ZR5')}`)).tables, 2)
+  assert.deepEqual(got(basketFromFile(b64('<p>\u0130stanbul</p>' + TABLE))), want, 'a letter that has two when small')
 
   const o = await draft()
   const look = await ok(reconcile(o, { file: b64(mail(TABLE, 'Content-Type: text/html')), dry_run: true }))

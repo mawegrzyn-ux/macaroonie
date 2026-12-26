@@ -730,6 +730,7 @@ const unknownName = u => [u.code, u.name].filter(Boolean).join(' ')
 function basketWarnings(r) {
   const plain = r.unknown.filter(u => !u.near?.length)
   return [
+    ...(r.tables > 1 ? ['The file has ' + r.tables + ' lists of products: all were read, and the amounts of a product in more than one were added up.'] : []),
     ...[...r.added, ...r.changed].filter(x => x.qty_problem).slice(0, 10).map(x =>
       x.item_name + (x.code ? ' (' + x.code + ')' : '') + ': ' + fmtNum(x.basket_qty) + ' in the basket, ' + x.qty_problem.toLowerCase() + ' here, so ' + fmtNum(x.qty) + '.'),
     ...r.unknown.filter(u => u.near?.length).slice(0, 15).map(u =>

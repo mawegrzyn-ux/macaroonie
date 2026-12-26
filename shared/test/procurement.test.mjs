@@ -389,7 +389,7 @@ test('basketDiff: added, changed, taken off, unknown, switched off, on two produ
     lines: [{ item_id: 'i2', item_name: 'Pork belly', qty: 2, quote: ours('q2') }] })
   assert.equal(same.unchanged, 1)
   assert.equal(same.changed.length, 0)
-  assert.deepEqual(d.unknown, [{ rows: [6], code: 'NEW1', qty: 4, name: 'Mystery', key: 'code:new1', near: [] }])
+  assert.deepEqual(d.unknown, [{ rows: [6], code: 'NEW1', qty: 4, name: 'Mystery', key: 'code:new1|mystery', near: [] }])
   assert.deepEqual(d.switched_off, [{ rows: [4], code: 'OIL9', item_name: 'Old oil' }])
   assert.deepEqual(d.ambiguous, [{ rows: [5], code: 'DUP1', items: ['Salt', 'Sea salt'] }])
   assert.equal(d.errors.length, 1, 'a second code for the same item')
@@ -545,11 +545,11 @@ test('supplierQuickOrder: the usual layout until a supplier has its own', () => 
 })
 
 test('a layout never gives a spreadsheet a formula, however it is split', () => {
-  const bad = ['=1+1', '+44', '-2', '@SUM(A1)', 'x;=1+1', 'x,=1+1', 'x\t=1+1', 'x\r\n=1+1', ' =1', 'a, +b']
+  const bad = ['=1+1', '+44', '-2', '@SUM(A1)', 'x;=1+1', 'x,=1+1', 'x\t=1+1', 'x\r\n=1+1', ' =1', 'a, +b', 'x,"=1+1,y', 'x;\'=1+1']
   for (const separator of ['comma', 'semicolon', 'tab', 'colon', 'space']) {
     const columns = ['colon', 'space'].includes(separator) ? [{ key: 'code', title: '=T' }, { key: 'qty' }] : [{ key: 'name', title: '=N' }, { key: 'code' }, { key: 'qty' }]
     const { file } = supplierQuickOrder(bad.map((b, i) => ({ code: b + i, name: b, qty: 1 })), { as: 'file', separator, heading: true, columns })
-    for (const cell of file.content.split(/[,;\t\r\n]/)) assert.doesNotMatch(cell.replace(/^"/, ''), /^\s*[=+\-@]/, separator + ': ' + JSON.stringify(cell))
+    for (const cell of file.content.split(/[,;\t\r\n]/)) assert.doesNotMatch(cell.replace(/^"+/, ''), /^\s*[=+\-@]/, separator + ': ' + JSON.stringify(cell))
   }
 })
 
@@ -605,6 +605,8 @@ test('basketDiff: a name is filled in only when it is exactly one product, and s
   assert.equal(byText('Product,Pack,Qty\nRice,Case \u00b7 10 kg,1', quotes).added[0].quote_id, 'q4', 'two packs told apart')
   assert.deepEqual(byText('Product,Qty\nLard,1', quotes).switched_off.map(x => x.item_name), ['Lard'])
   assert.equal(byText('Product,Qty\nR1,2', quotes).added[0].by, undefined, 'codes in a column headed Product')
+  assert.deepEqual(asked('Product,Qty\nCI,2'), [], 'too short to say')
+  assert.deepEqual(byText('Product,Qty\nMEA116,2', [price('z', 'Thigh', 'MEA161')]).unknown[0].near.map(n => n.code), ['MEA161'], 'a slip in a code there')
   assert.deepEqual(byText('Product,Qty\nMystery,2', quotes).unknown[0].near, [])
 })
 
@@ -625,6 +627,47 @@ test('basketDiff: what a person picks, what is kept until they do, and a code be
   const both = byText('Code,Product,Qty\n,Chicken thigh,9\nMEA161,,5', quotes)
   assert.deepEqual(both.added.map(a => a.qty), [5])
   assert.match(both.errors[0].error, /MEA161 is Chicken thigh too/)
+})
+
+test('basketDiff: what the review found', () => {
+  const quotes = [price('a', 'Chips', null, { pack_qty: 10 }), price('b', 'Peas', null), price('c', 'Sweet Chilli', 'SC1')]
+  for (const none of ['N/A', '-', 'n.a', 'none']) {
+    assert.deepEqual(byText(`Code,Product,Qty\n${none},Chips,2\n${none},Peas,3`, quotes).added.map(x => [x.quote_id, x.qty]), [['a', 2], ['b', 3]], none)
+  }
+  const shared = byText('Code,Product,Qty\nX99,Chips,2\nX99,Peas,3', quotes)
+  assert.deepEqual(shared.added.map(x => [x.quote_id, x.qty]), [['a', 2], ['b', 3]], 'one unknown code over two products')
+  assert.deepEqual(byText('Code,Product,Qty\nSC1,Chilli,2\nSC1,Sauce,3', quotes).added.map(x => x.qty), [5], 'a code of theirs is one product, whatever it is called')
+  for (const p of ['10kg x 4', '6x2x5kg', 'pack of 4, 10 kg', '4 packs, 10kg', '4 x 10kg', '10 kg 4']) {
+    assert.equal(byText('x', [quotes[0]]).added.length, 0)
+    const d = basketDiff({ basket: mergeBasket([{ row: 1, name: 'Chips', pack: p, qty: 2 }]).lines, quotes, lines: [], supplierId: 'S' })
+    assert.deepEqual([d.added.length, d.unknown.length], [0, 1], p)
+  }
+  for (const p of ['10kg', 'Case 10 kg', '1 x 10kg', '10kg bag', 'case', 'Case \u00b7 10 kg']) {
+    assert.equal(basketDiff({ basket: mergeBasket([{ row: 1, name: 'Chips', pack: p, qty: 2 }]).lines, quotes, lines: [], supplierId: 'S' }).added.length, 1, p)
+  }
+  const wings = ['Hot', 'Mild', 'BBQ', 'Plain'].map((w, i) => price('w' + i, 'Chicken Wings ' + w, 'W' + i))
+  const plain = { item_id: wings[3].item_id, item_name: 'Plain', qty: 1, quote: { ...wings[3], supplier_id: 'S' } }
+  const d = byText('Chicken Wings, 2', wings, { lines: [plain] })
+  assert.deepEqual([d.unknown[0].near.length, d.kept.length, d.removed.length], [3, 1, 0], 'kept though it is the fourth')
+  const alike = [price('f', 'Fries', 'F', { product_name: 'Chips' }), price('g', 'Chips', 'G')]
+  assert.equal(basketDiff({ basket: mergeBasket([{ row: 1, name: 'Chips', pack: 'Case \u00b7 5 kg', qty: 2 }]).lines, quotes: alike, lines: [], supplierId: 'S' }).unknown[0].near.length, 2)
+  assert.equal(byText('Sauce, Sweet Chilli: 4', quotes).added.length, 0, 'half a name')
+  // Picks that change nothing, or clash, can still be taken back.
+  const two = byText('SC1:1,ZZ:1', quotes, { picks: { 'code:zz': 'c' } })
+  assert.deepEqual([two.errors[0].by, two.errors[0].key], ['pick', 'code:zz'])
+  const same = byText('ZZ:1', quotes, { picks: { 'code:zz': 'c' }, lines: [{ item_id: quotes[2].item_id, item_name: 'x', qty: 1, quote: { ...quotes[2], supplier_id: 'S' } }] })
+  assert.deepEqual([same.unchanged, same.picked[0].key], [1, 'code:zz'])
+})
+
+test('basketDiff: a big file for something else is looked at quickly, and takes nothing off by itself', () => {
+  const quotes = Array.from({ length: 2000 }, (_, i) => price('q' + i, 'Product number ' + i, 'AB' + (10000 + i)))
+  const rows = Array.from({ length: 2000 }, (_, i) => ({ row: i, code: 'XY' + i, name: 'Another thing ' + 'word '.repeat(9) + i, qty: 1 }))
+  const line = { item_id: quotes[0].item_id, item_name: 'x', qty: 1, quote: { ...quotes[0], supplier_id: 'S' } }
+  const t0 = Date.now()
+  const d = basketDiff({ basket: mergeBasket(rows).lines, quotes, lines: [line], supplierId: 'S' })
+  mergeBasket([{ row: 1, name: 'x '.repeat(500_000), pack: '1'.repeat(500_000), qty: 1 }])
+  assert.ok(Date.now() - t0 < 4000, 'took ' + (Date.now() - t0))
+  assert.deepEqual([d.unknown.length, d.removed.length, d.kept.length], [2000, 0, 1])
 })
 
 test('nearNames and quotesNamed', () => {

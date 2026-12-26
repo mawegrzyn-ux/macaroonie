@@ -218,7 +218,7 @@ function BasketResult({ result: r, done, canAdd, onAdd, busy, onPick, onFind }) 
   const changes = r.added.length + r.changed.length + r.removed.length
   return (
     <div className="space-y-3" data-testid="basket-result">
-      {r.tables > 1 && !done && <Note testid="basket-tables">The file has {r.tables} lists of products, and all of them were read. Check that nothing below is only offered or out of stock.</Note>}
+      {r.tables > 1 && !done && <Note testid="basket-tables">The file has {r.tables} lists of products, and all of them were read, with the amounts of a product in more than one added up. Check the amounts, and that nothing below is only offered or out of stock.</Note>}
       {done ? (
         <Note tone="done" className="flex items-start gap-2" testid="basket-done-note">
           <Check className="w-4 h-4 shrink-0 mt-0.5" /><span>The order now matches {r.supplier.name}'s basket: {[
@@ -231,6 +231,40 @@ function BasketResult({ result: r, done, canAdd, onAdd, busy, onPick, onFind }) 
           {changes ? `${count(changes, 'change')} to the order` : 'Nothing on the order would change'}{r.unchanged ? `. ${count(r.unchanged, 'item is', 'items are')} already as in the basket.` : '.'}
         </p>
       )}
+      <Part title={done ? 'Left out, not clear which' : 'Not clear which one'} of={asked.length} tone="warn" testid="basket-asked">
+        {asked.map(u => (
+          <div key={u.key} className={lineCls} data-testid="basket-asked-line">
+            <span className="basis-full"><CodeTag code={u.code} className="mr-1.5" />{[u.name, u.pack].filter(Boolean).join(', ')}
+              <span className="block text-[13px] text-muted-foreground">{fmtNum(u.qty)} in the basket, {rowsText(u.rows)}. {u.code ? 'No product of theirs here has this code.' : 'No code, and the name fits more than one or not exactly.'}</span></span>
+            {onPick && u.near.map(n => (
+              <Btn key={n.quote_id} disabled={busy} onClick={() => onPick(u.key, n.quote_id)} data-testid="basket-pick" className="!h-auto min-h-[48px] !shrink py-2 text-left justify-start">
+                <span><CodeTag code={n.code} className="mr-1.5" />{n.item_name}<span className="block text-[13px] font-normal text-muted-foreground">{packWords(n.pack)}</span></span>
+              </Btn>
+            ))}
+            {onPick && <Btn kind="quiet" disabled={busy} onClick={() => onFind(u)}>Another one</Btn>}
+            {canAdd && u.code && <Btn kind="quiet" disabled={busy} onClick={() => onAdd(u)}><Plus className="w-4 h-4" />A new code</Btn>}
+          </div>
+        ))}
+        {!done && <p className="px-3 py-2 text-[13px] text-muted-foreground">Left out until you say. Check the pack too.</p>}
+      </Part>
+      <Part title="As you said, and on the order already" of={r.picked?.length} testid="basket-picked">
+        {(r.picked || []).map(x => (
+          <div key={x.item_id} className={lineCls}>
+            <span className="flex-1 min-w-[160px]"><CodeTag code={x.code} className="mr-1.5" />{x.item_name}</span>
+            <span className="tabular-nums">{fmtNum(x.qty)}</span>
+            {byNote(x)}
+          </div>
+        ))}
+      </Part>
+      <Part title="Stays as it is on the order" of={r.kept?.length} testid="basket-kept">
+        {(r.kept || []).map(x => (
+          <div key={x.item_id} className={lineCls}>
+            <span className="flex-1 min-w-[160px]"><CodeTag code={x.code} className="mr-1.5" />{x.item_name}
+              <span className="block text-[13px] text-muted-foreground">Not taken off: one of the lines above may be it.</span></span>
+            <span className="tabular-nums">{fmtNum(x.qty)}</span>
+          </div>
+        ))}
+      </Part>
       <Part title="Add" of={r.added.length} testid="basket-added">
         {r.added.map(a => (
           <div key={a.item_id} className={lineCls} data-testid="basket-line">
@@ -264,30 +298,6 @@ function BasketResult({ result: r, done, canAdd, onAdd, busy, onPick, onFind }) 
           </div>
         ))}
       </Part>
-      <Part title={done ? 'Left out, not clear which' : 'Which one is it?'} of={asked.length} tone="warn" testid="basket-asked">
-        {asked.map(u => (
-          <div key={u.key} className={lineCls} data-testid="basket-asked-line">
-            <span className="basis-full"><CodeTag code={u.code} className="mr-1.5" />{[u.name, u.pack].filter(Boolean).join(', ')}
-              <span className="block text-[13px] text-muted-foreground">{fmtNum(u.qty)} in the basket, {rowsText(u.rows)}. {u.code ? 'No product of theirs here has this code.' : 'No code, and the name fits more than one or not exactly.'}</span></span>
-            {onPick && u.near.map(n => (
-              <Btn key={n.quote_id} disabled={busy} onClick={() => onPick(u.key, n.quote_id)} data-testid="basket-pick" className="!h-auto min-h-[48px] !shrink py-2 text-left justify-start">
-                <span><CodeTag code={n.code} className="mr-1.5" />{n.item_name}<span className="block text-[13px] font-normal text-muted-foreground">{packWords(n.pack)}</span></span>
-              </Btn>
-            ))}
-            {onPick && <Btn kind="quiet" disabled={busy} onClick={() => onFind(u)}>Another one</Btn>}
-          </div>
-        ))}
-        {!done && <p className="px-3 py-2 text-[13px] text-muted-foreground">Left out until you say. Check the pack too.</p>}
-      </Part>
-      <Part title="Stays as it is on the order" of={r.kept?.length} testid="basket-kept">
-        {(r.kept || []).map(x => (
-          <div key={x.item_id} className={lineCls}>
-            <span className="flex-1 min-w-[160px]"><CodeTag code={x.code} className="mr-1.5" />{x.item_name}
-              <span className="block text-[13px] text-muted-foreground">Not taken off: one of the lines above may be it.</span></span>
-            <span className="tabular-nums">{fmtNum(x.qty)}</span>
-          </div>
-        ))}
-      </Part>
       <Part title={`Not found at ${r.supplier.name}`} of={unknown.length} tone="warn" testid="basket-unknown">
         {unknown.map(u => (
           <div key={u.key} className={lineCls} data-testid="basket-unknown-line">
@@ -318,9 +328,10 @@ function BasketResult({ result: r, done, canAdd, onAdd, busy, onPick, onFind }) 
           <div key={i} className={lineCls}>
             <span className="flex-1 min-w-[160px]">
               <span className="text-[13px] text-muted-foreground mr-1.5">{e.row ? `Line ${e.row}` : rowsText(e.rows)}</span>
-              {e.text ? <code className="text-[13px]">{e.text}</code> : e.code ? <CodeTag code={e.code} /> : null}
+              {e.text ? <code className="text-[13px]">{e.text}</code> : e.code ? <CodeTag code={e.code} /> : e.name || null}
               <span className="block text-[13px] text-red-800">{e.error}</span>
             </span>
+            {e.by === 'pick' && onPick && <Btn kind="quiet" disabled={busy} onClick={() => onPick(e.key, null)}>Not this one</Btn>}
           </div>
         ))}
       </Part>
