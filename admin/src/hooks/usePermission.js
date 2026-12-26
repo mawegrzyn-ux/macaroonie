@@ -15,10 +15,17 @@
 import { useQuery } from '@tanstack/react-query'
 import { useApi } from '@/lib/api'
 
-export function usePermission(moduleKey) {
+const RANK = { none: 0, view: 1, use: 2, manage: 3 }
+
+/** Stock at one venue: the role's level, or the lower one an owner gave them there (Logins). */
+export const useStockPermission = venueId => usePermission('stock', me => me?.stock_at?.[venueId])
+
+export function usePermission(moduleKey, most) {
   const api = useApi()
   const { data: me } = useQuery({ queryKey: ['me'], queryFn: () => api.get('/me'), staleTime: 60_000 })
-  const level = me?.is_platform_admin ? 'manage' : (me?.permissions?.[moduleKey] ?? 'none')
+  const role = me?.is_platform_admin ? 'manage' : (me?.permissions?.[moduleKey] ?? 'none')
+  const cap = most?.(me)
+  const level = cap && RANK[cap] < RANK[role] ? cap : role
   return {
     level,
     canView:   level !== 'none',

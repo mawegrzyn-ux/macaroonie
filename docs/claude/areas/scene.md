@@ -16,6 +16,8 @@ Key files and mistakes to avoid for this area: read it before changing code here
 
 - Devices switched on in the picture (section 8 of the design, migration 414): `admin/src/components/scene/Seat.jsx` (`useSeats()`: the places on in this browser and their addresses; `SeatFrame`, `LinkCode`), `POST /venues/:venueId/seat`, `api/src/services/deviceSeats.js` (`makeSeat()`, `readSeat()`: the token, the till area's), `api/src/services/sceneSvc.js` (`standAt()`: a device linked with a seat's code takes its place), `pos/src/lib/seat.js` (each place's own storage in the app). Only in a practice group (`api/src/services/practice.js`, core). `tillOf()` in `frame.js` is the till's shape for its slot and its drawing.
 
+- The store designer (section 9 of the design, migration 417): `admin/src/pages/StoreDesigner.jsx` with `admin/src/components/scene/designer/` (`PlanSheet` the floor from above, fingers and drags; `Room3d` on `world.setPlan()`; `panels.jsx`), every rule in `shared/scene/edit.js` (`addThing()`, `moveTo()`, `turnTo()`, `sizeTo()`, `problemsOf()`, `peopleOn()`), the list of things in `shared/scene/things.js`. `PUT /plan` takes `base` and answers 409 `plan_changed`; `keepPlan()` keeps the ten before in `scene_plan_versions`. Tests: `shared/test/scene-edit.test.mjs`.
+
 ## Mistakes to avoid
 
 - **Never commit a real restaurant's floor plan without the owner's own yes for that plan.** The repository is public on GitHub, and what is pushed stays seen after it goes private. A venue's plan is saved in the database from the page. In the code are `plans/sample.js`, a made-up one, and `plans/arena.js`, a real one the owner may publish (25 Dec 2026, with its cash machine; that yes is for this plan only). Name it "Arena" and nothing more: no brand, no town, no drawings.
@@ -40,3 +42,7 @@ Key files and mistakes to avoid for this area: read it before changing code here
 - **A seat is offered, framed and given a code only in a practice group**, and each asks `isPractice()` again. A real group must never get one: what such a till sells is real.
 - **The device says when it shows a code** (`tellCode()` in `pos/src/lib/seat.js`, heard by `SeatFrame`): whether a device was seen lately says nothing about this browser's copy of it.
 - **Playwright ignores the scale of a device in use**: `locator.click()` inside its frame lands beside the button. Work out the point from the frame's own box and use `page.mouse`. PINs need https or a stand-in for `crypto.subtle`.
+- **An item on a plan is written in one of three ways** (`at`, `spot` with `size`, `outline`): go through `boxOf()`, `moveTo()`, `turnTo()` and `sizeTo()`, never its fields. Stairs also carry `options.base`, which moves with them.
+- **Two outlines exactly side along side don't cross** (`onTop()` in `edit.js`): two tills in one line, half over each other, share no crossing line. It looks at spots inside the piece they could share.
+- **A drag is one change**: `PlanSheet` draws it itself and tells the page at its end, or Undo would go back a pixel at a time.
+- **A new kind in `kinds.js` is offered only once it is in `things.js`**, with its usual size and what it stands on.

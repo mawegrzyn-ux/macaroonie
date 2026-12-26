@@ -14,7 +14,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { ChevronLeft } from 'lucide-react'
-import { usePermission } from '@/hooks/usePermission'
+import { useStockPermission } from '@/hooks/usePermission'
 import { VenuePicker, useVenues, useVenueChoice } from '@/components/staff/shared'
 import { Btn, ErrorNote, Section } from '@/components/kit'
 import { useCounts, CountRow, StartCount } from '@/components/stock/Counts'
@@ -24,9 +24,9 @@ import { countsSays } from '@/components/stock/stockWords'
 const CountSheet = lazy(() => import('@/components/stock/CountSheet'))
 
 export default function MobileStockCount() {
-  const { canView, canUse, loaded } = usePermission('stock')
   const { data: venues = [] } = useVenues()
   const [venueId, setVenueId] = useVenueChoice(venues)
+  const { canView, canUse, loaded } = useStockPermission(venueId)
   const { data, isLoading, error } = useCounts(venueId)
   const [params, setParams] = useSearchParams()
   const [openId, setOpenId] = useState(() => params.get('count') || null)

@@ -6,7 +6,10 @@ import { lazy, Suspense } from 'react'
 import { LoadingPage } from './lib/LoadingPage'
 
 const LiveRestaurant = lazy(() => import('@/pages/LiveRestaurant'))
+const StoreDesigner = lazy(() => import('@/pages/StoreDesigner'))
 
 export const routes = [
   { path: 'live-restaurant', shell: 'office', element: <Suspense fallback={<LoadingPage />}><LiveRestaurant /></Suspense> },
+  // The store designer, opened from the Live restaurant page.
+  { path: 'live-restaurant/designer', shell: 'office', element: <Suspense fallback={<LoadingPage />}><StoreDesigner /></Suspense> },
 ]

@@ -27,14 +27,15 @@ const SLOW_MS = 70
 const ease = (now, want, dt, speed = 7) => { const next = now + (want - now) * (1 - Math.exp(-speed * dt)); return Math.abs(want - next) < 1e-3 ? want : next }
 
 /** Throws when this browser can't draw 3D. */
-export function makeWorld(canvas, plan) {
+export function makeWorld(canvas, first) {
+  let plan = first
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' })
   renderer.toneMapping = THREE.ACESFilmicToneMapping
   renderer.toneMappingExposure = 1.05
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = THREE.PCFSoftShadowMap
   const mats = makeMaterials(renderer)
-  const room = buildRoom(plan, mats)
+  let room = buildRoom(plan, mats)
   const scene = new THREE.Scene()
   scene.background = new THREE.Color(BACK)
   scene.add(room.group)
@@ -45,29 +46,41 @@ export function makeWorld(canvas, plan) {
   scene.environment = surroundings.texture
   scene.environmentIntensity = 0.42
   scene.add(new THREE.HemisphereLight(0x93a6cc, 0x4a3020, 0.42))
-  const [x1, y1, x2, y2] = room.box
-  const mid = [(x1 + x2) / 2, (y1 + y2) / 2, 0.6]
-  const wide = Math.hypot(x2 - x1, y2 - y1) / 2 + 0.5
+  let mid
   const sun = new THREE.DirectionalLight(0xffd29a, 2.4)
-  sun.position.set(mid[0] - wide * 0.75, wide * 2 + 4, mid[1] + wide * 0.8)
-  sun.target.position.set(mid[0], 0, mid[1])
-  Object.assign(sun.shadow.camera, { left: -wide, right: wide, top: wide, bottom: -wide, near: 1, far: wide * 4 + 12 })
   sun.shadow.bias = -0.0004
   sun.shadow.normalBias = 0.025
   sun.castShadow = true
   scene.add(sun, sun.target)
-  for (const l of [...room.lights].sort((a, b) => b.power - a.power).slice(0, MAX_LIGHTS)) {
-    const lamp = new THREE.PointLight(l.colour, l.power, l.reach)
-    lamp.position.copy(l.at)
-    scene.add(lamp)
+  const lamps = new THREE.Group()
+  scene.add(lamps)
+  /** The sun over this floor, and the strongest lamps in it. */
+  function light() {
+    const [x1, y1, x2, y2] = room.box
+    mid = [(x1 + x2) / 2, (y1 + y2) / 2, 0.6]
+    const wide = Math.hypot(x2 - x1, y2 - y1) / 2 + 0.5
+    sun.position.set(mid[0] - wide * 0.75, wide * 2 + 4, mid[1] + wide * 0.8)
+    sun.target.position.set(mid[0], 0, mid[1])
+    Object.assign(sun.shadow.camera, { left: -wide, right: wide, top: wide, bottom: -wide, near: 1, far: wide * 4 + 12 })
+    sun.shadow.camera.updateProjectionMatrix()
+    lamps.clear()
+    for (const l of [...room.lights].sort((a, b) => b.power - a.power).slice(0, MAX_LIGHTS)) {
+      const lamp = new THREE.PointLight(l.colour, l.power, l.reach)
+      lamp.position.copy(l.at)
+      lamps.add(lamp)
+    }
   }
+  light()
 
   // A hole, a dark screen, and a till or kiosk that is on.
   const hole = new THREE.MeshBasicMaterial({ color: 0, opacity: 0, blending: THREE.NoBlending })
   const off = new THREE.MeshStandardMaterial({ color: 0x101117, roughness: 0.2 })
   const lit = new THREE.MeshBasicMaterial({ map: litScreen() })
-  for (const s of room.slots) s.face.material = off
-  for (const face of [...room.devices.values()].flat()) face.material = off
+  const dark = () => {
+    for (const s of room.slots) s.face.material = off
+    for (const face of [...room.devices.values()].flat()) face.material = off
+  }
+  dark()
 
   const camera = new THREE.PerspectiveCamera(FOV, 1, 0.5, 200)
   const cloth = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, side: THREE.DoubleSide })
@@ -118,7 +131,18 @@ export function makeWorld(canvas, plan) {
 
   const onScreen = v => [(v.x + 1) / 2 * W, (1 - v.y) / 2 * H]
   const world = {
-    view, want, slots: room.slots,
+    view, want, get slots() { return room.slots },
+    /** Another plan in the same picture, seen from where it was (the store designer). */
+    setPlan(next) {
+      plan = next
+      scene.remove(room.group)
+      room.dispose()
+      room = buildRoom(plan, mats)
+      scene.add(room.group)
+      light()
+      dark()
+      aim()
+    },
     resize(w, h) { [W, H] = [Math.max(1, w), Math.max(1, h)]; apply(); aim() },
     /** Which places show a real page, and which tills and kiosks are on. */
     show(live, on) {

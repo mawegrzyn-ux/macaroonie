@@ -31,7 +31,7 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Boxes } from 'lucide-react'
-import { usePermission } from '@/hooks/usePermission'
+import { useStockPermission } from '@/hooks/usePermission'
 import { useVenues, useVenueChoice } from '@/components/staff/shared'
 import { useLeaveQuestion } from '@/components/layout/leaveGuard'
 import { inRole } from '@/components/InRole'
@@ -64,8 +64,6 @@ const TABS = [
 const NOTHING_OPEN = { count: '', item: '', transfer: '', date: '', waste: '', period: '' }
 
 function Stock() {
-  const perm = usePermission('stock')
-  const { canManage } = perm
   const leave = useLeaveQuestion()
   const [params, setParams] = useSearchParams()
   const { data: venues = [], isSuccess, error } = useVenues()
@@ -76,6 +74,8 @@ function Stock() {
     return next
   }, { replace: true })
   const [venueId, setVenueId] = useVenueChoice(venues, { onPick: () => set(NOTHING_OPEN) })
+  const perm = useStockPermission(venueId)
+  const { canManage } = perm
   const tab = TABS.find(t => t.key === params.get('tab')) || TABS[0]
   // ?venue= (Today, a report's row, Pepper) picks the venue once.
   const asked = params.get('venue')

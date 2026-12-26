@@ -362,7 +362,7 @@ function KeyItems({ venueId }) {
 
 export default function Variance({ venueId, askedPeriod = null, canManage, onGo }) {
   const api = useApi()
-  const { data: meta } = useStockMeta()
+  const { data: meta } = useStockMeta(venueId)
   const [periodId, setPeriodId] = useState(askedPeriod || null)
   const [view, setView] = useState('items')
   const [only, setOnly] = useState(false)

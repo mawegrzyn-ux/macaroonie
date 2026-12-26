@@ -190,10 +190,11 @@ menus and floor plan into it; (b) a seat for each device in the till, kitchen an
 switching on in the picture, the token, and the place linked by itself; (d) menu screens. Simulated staff
 and customers (section 7, step 4) then use the same seats.
 
-## 9. The store designer (scope, not built)
+## 9. The store designer
 
-Today a floor plan is a file made elsewhere. The designer makes and changes one on
-`/live-restaurant`, for Store tech at Manage. It edits the same plan (section 4) and saves through the
+**First version built 26 Dec 2026** (migration 417): `/live-restaurant/designer`. The second version and Later below are not (outstanding 781).
+
+The designer makes and changes a floor plan on the page, for Store tech at Manage. It edits the same plan (section 4) and saves through the
 same route, so everything that reads plans stays as it is.
 
 **The screen.** The floor from straight above on a grid, with the 3D room beside it following each
@@ -220,5 +221,4 @@ change. A list of things to add on the left, what is chosen on the right.
 **Later**: several floors, the till's table plan (`/pos/floor`) drawn from the same tables, and reading a
 drawing with Pepper.
 
-**Kept in mind**: no saved history of a plan today, so the designer brings one (the last ten, to go back
-to). A plan has at most 400 things. On a tablet a finger must do everything a mouse does.
+**Kept in mind**: the last ten plans that were replaced are kept, to go back to. A plan has at most 400 things. On a tablet a finger must do everything a mouse does.

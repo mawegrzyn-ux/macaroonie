@@ -34,6 +34,7 @@
 // on Supplier orders setup, as on the purchasing pages and in recipes' explanation).
 
 import { VENUE_WORDS } from '../config/venueLimit.js'
+import { stockAt, stockWords } from '../middleware/stockLevel.js'
 import { z } from 'zod'
 import { withTenant } from '../config/db.js'
 import { requireAuth, requirePermission, permissionLevels } from '../middleware/auth.js'
@@ -70,6 +71,8 @@ export { stockPerson, who }
 export function venueProblem(req, venueId) {
   const limit = req.venueLimit ?? null
   if (limit !== null && !limit.includes(venueId)) return VENUE_WORDS
+  const level = stockAt(req, venueId)
+  if (level && !permissionAtLeast(level, 'use')) return stockWords(level)
   const device = req.sharedDevice
   if (device?.venue_id && device.venue_id !== venueId) {
     return 'This shared device is ' + (device.venue_name || 'another venue') + '\'s: do this on a device at the venue, or signed in as yourself'
@@ -85,6 +88,8 @@ export function venueProblem(req, venueId) {
  */
 export async function stockAccess(req) {
   const lv = await permissionLevels(req, ['stock', 'costing', PRICES_MODULE, 'pos_reports'])
+  // No more than their level at the venue this is about (middleware/stockLevel.js).
+  if (req.stockHere && permissionAtLeast(lv.stock, req.stockHere)) lv.stock = req.stockHere
   const values = permissionAtLeast(lv.costing, 'view')
   return {
     level: lv.stock || 'none',

@@ -32,11 +32,30 @@ export function Section() {
       <H3>Use your own floor</H3>
       <P>
         The page starts with a made-up restaurant. With Manage on Store tech, scroll down to <strong>Floor
-        plan</strong> and tap <strong>Open a floor plan</strong> to pick your plan&apos;s file. Only you see it at
+        plan</strong> and tap <strong>Draw a floor plan</strong> (below), or <strong>Open one from a file</strong> to pick your plan&apos;s file. Only you see it at
         first. Tap <strong>Save this floor plan</strong> and everyone who can open this page sees it, or{' '}
         <strong>Don&apos;t use it</strong> to go back. <strong>Use the Arena
-        plan</strong> does the same with a floor plan that comes with Macaroonie. <strong>Open another floor plan</strong> replaces it,
+        plan</strong> does the same with a floor plan that comes with Macaroonie. <strong>Open another from a file</strong> replaces it,
         and <strong>Remove</strong> brings the made-up restaurant back.
+      </P>
+
+      <H3>Draw or change your floor</H3>
+      <P>
+        <strong>Draw a floor plan</strong>, or <strong>Change the floor plan</strong> once there is one, opens the store designer: your
+        floor from above, with the room in 3D beside it. Start from an empty room of your size, or from a ready made plan.
+      </P>
+      <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li><strong>Add</strong>: pick a group on the left, then tap a thing. It goes to the nearest free spot: a till on a counter, a screen on a wall.</li>
+        <li><strong>Move</strong>: tap a thing, then drag it. It sticks to walls and to its neighbours. With a mouse you can drag it straight away.</li>
+        <li><strong>Change</strong>: tap a thing for its name, size, height, which way it looks, a copy of it, or to remove it. A till&apos;s stand is low or tall, a kiosk has one side or two, and you say how many menu screens hang in a row.</li>
+        <li><strong>Look around</strong>: drag the floor to move it, pinch or tap plus and minus to come closer. Drag the 3D room to turn it.</li>
+        <li><strong>Worth a look</strong> says what is outside the room, on top of something else, or a till or kiosk nobody can stand at. You can save anyway.</li>
+        <li><strong>Undo</strong> takes back each step. Nobody else sees anything until you tap <strong>Save changes</strong>.</li>
+        <li><strong>Start from another</strong>, then <strong>Saved before</strong>, has the last ten plans that were replaced or removed.</li>
+      </ul>
+      <P>
+        Devices keep their places when you move things. If you remove a till that has a device, the page says so before you save. The
+        shape of the room, its walls and its floor can&apos;t be changed here yet.
       </P>
 
       <H3>Say where each device is</H3>
