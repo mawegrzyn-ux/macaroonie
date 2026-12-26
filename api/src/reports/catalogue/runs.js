@@ -87,7 +87,7 @@ export function subjects(others, areas) {
       name: 'report',
       // The schedule a run was sent by: What was done says Sent by a schedule;
       // schedules themselves are settings, not counted.
-      skip: ['schedule_id', 'link_id'],
+      skip: ['schedule_id', 'link_id', 'practice_venue_id'],
       date: { sql: DAY, bound: '{t}.created_at', label: 'Day' },
       fields: {
         at: moment('created_at', { label: 'When' }),

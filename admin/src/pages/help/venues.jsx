@@ -37,6 +37,30 @@ export function Section() {
         the Timeline&apos;s day use the venue&apos;s time zone too.
       </P>
 
+      <H3>A practice location</H3>
+      <P>
+        A practice location is a copy of one of your venues, for training staff and trying things out. An owner or admin makes it at the bottom of
+        the <strong>Venues</strong> page: pick the venue to copy, then tap <strong>Make a practice location</strong>. Your real venue isn&apos;t changed.
+        Each restaurant group can have one.
+      </P>
+      <ol className="space-y-2 text-sm text-muted-foreground list-decimal list-inside ml-2 mb-4">
+        <li>Note the PIN it shows. You sign in to the practice tills with it, and it isn&apos;t shown again.</li>
+        <li>Tap <strong>Go to it</strong>, or pick it in the list of venues at the top of any page. Every page says <strong>Practice</strong> while you are there.</li>
+        <li>Open <strong>Live restaurant</strong> to switch on its tills, kiosks and kitchen screens in the picture, or link a real tablet to it in Store tech.</li>
+        <li>To go back, pick a real venue at the top.</li>
+      </ol>
+      <ul className="space-y-2 text-sm text-muted-foreground list-disc list-inside ml-2 mb-4">
+        <li><strong>Your figures stay clean.</strong> What is sold, booked, counted or cashed up there is only seen there. It is in no report, total or list of a real venue.</li>
+        <li><strong>Your menus are the real ones.</strong> A price or a dish you change there changes at every venue. So do items, recipes and designs.</li>
+        <li><strong>Nothing leaves it.</strong> It sends no emails or notices, prints nothing and takes no real card payments. Its card machine is a test one.</li>
+        <li><strong>No guest records, loyalty or gift vouchers.</strong> Those are your real guests&apos;, so its tills and kiosks don&apos;t use them.</li>
+        <li>Staff, sales and stock aren&apos;t copied.</li>
+      </ul>
+      <P>
+        <strong>Bring it up to date</strong> puts its tills, kitchen, tables and floor plan back to what the real venue has now. What was sold there stays.{' '}
+        <strong>Remove it</strong> takes it away with everything done there. To copy another venue instead, remove it first.
+      </P>
+
       <H3>Hiding a venue from guests</H3>
       <P>
         Tap <strong>Change</strong> on the venue, then switch <strong>Open to guests</strong> off and save. It leaves your

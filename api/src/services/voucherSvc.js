@@ -142,6 +142,7 @@ import { seal, deriveKey } from './vault.js'
 import { brandColours } from './themeColours.js'
 import { loadBusinessNames } from './businessNamesSvc.js'
 import { systemSql, withTenant } from '../config/db.js'
+import { atPracticeLocation } from './practice.js'
 import { spendProblem, available, heldOn, itemCoverProblem, saleProblem, saleDesignProblem } from '../../../shared/vouchers.js'
 
 const toDate = v => (v instanceof Date ? v : new Date(v))
@@ -2250,6 +2251,7 @@ export async function deviceVenue(tx, tenantId, venueId) {
  * sold. No card faces or pictures: the till lists names and amounts.
  */
 export async function tillVoucherConfig(tx, tenantId, venueId) {
+  if (await atPracticeLocation(tenantId)) return null
   const [row] = await tx`SELECT enabled, settings FROM voucher_settings WHERE tenant_id = ${tenantId}`
   const on = !!row?.enabled
   if (!on) {
@@ -2545,6 +2547,7 @@ async function keepRow(tx, tenantId, h) {
  * (spendProblem()).
  */
 export async function deviceVouchers(tx, tenantId, venueId, channel) {
+  if (await atPracticeLocation(tenantId)) return null
   const [s] = await tx`SELECT enabled FROM voucher_settings WHERE tenant_id = ${tenantId}`
   if (!s?.enabled) return null
   const rows = await tx`

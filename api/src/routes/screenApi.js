@@ -51,6 +51,7 @@
 
 import { z } from 'zod'
 import { sql, withTenant, systemSql, tenantSql } from '../config/db.js'
+import { serveVenue } from '../services/practice.js'
 import { httpError } from '../middleware/error.js'
 import {
   sha256, newSecret, newScreenCode, normaliseScreenCode, sameHash, verifyScreen, PAIRING_MINUTES,
@@ -85,6 +86,7 @@ async function requireScreen(req, reply) {
   if (!s.screens_enabled) return reply.code(403).send({ error: 'Menu screens are switched off for this restaurant', code: 'screens_off' })
   req.screen = s
   req.tenantId = s.tenant_id
+  req.practiceVenue = s.practice ? s.venue_id : null
 }
 
 export default async function screenApiRoutes(app) {
@@ -132,15 +134,16 @@ export default async function screenApiRoutes(app) {
     board: z.union([UUID, z.literal('all')]).optional(),
     version: z.string().max(40).optional(),
   })
-  const liveLink = async token => {
+  const liveLink = async (req, token) => {
     const p = token ? await readKitchenLiveToken(token).catch(() => null) : null
     if (!p) throw httpError(401, 'This live view has run out: open it again from Store tech, Kitchen screens', { code: 'link' })
+    await serveVenue(req, p.tenantId, p.venueId)
     return p
   }
   app.get('/live/config', { config: { rateLimit: { max: 240, timeWindow: '1 minute' } } }, async (req, reply) => {
     const q = LiveQuery.parse(req.query || {})
     if (!q.screen === !q.board) throw httpError(400, 'Name a screen or a board')
-    const p = await liveLink(q.token)
+    const p = await liveLink(req, q.token)
     reply.header('Cache-Control', 'no-store')
     const config = await withTenant(p.tenantId, tx => q.screen
       ? liveScreenConfig(tx, p.tenantId, p.venueId, q.screen)
@@ -152,7 +155,7 @@ export default async function screenApiRoutes(app) {
   })
   app.get('/live/orders', { config: { rateLimit: { max: 240, timeWindow: '1 minute' } } }, async (req, reply) => {
     const q = z.object({ token: z.string().min(10).max(4000) }).parse(req.query || {})
-    const p = await liveLink(q.token)
+    const p = await liveLink(req, q.token)
     reply.header('Cache-Control', 'no-store')
     return { orders: await boardFor(p.tenantId, p.venueId, { clearMins: 120 }), server_time: new Date().toISOString() }
   })

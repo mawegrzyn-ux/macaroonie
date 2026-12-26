@@ -17,9 +17,16 @@
 //                           lookup that filters by what it found, whose answer
 //                           says nothing about another venue. The reason is for
 //                           whoever reads the code.
+//   practiceNow()           the practice location this work is at (its id), 'both',
+//                           or null: practice locations aren't there
+//                           (docs/PRACTICE_LOCATION.md). The office sends it.
+//   atPractice(where, reason, fn)   work at a practice location, or in both
+//                           worlds ('both'), outside a request that says so
 //   wholeGroup(tx, fn)      the rest of a transaction's work on a group-wide
-//                           record (its next number, a check every venue shares):
-//                           never worked out from a limited view
+//                           record (a check every venue shares): never worked
+//                           out from a limited view
+//   everyVenue(tx, fn)      the same for a number the group counts up: the
+//                           practice location counts its own (migration 424)
 
 import { AsyncLocalStorage } from 'node:async_hooks'
 
@@ -48,7 +55,7 @@ export function currentLimit() {
 
 export const enterRequest = (req, next) => als.run({ req }, next)
 export const serveRequest = (req, fn) => als.run({ req, strict: true }, fn)
-export const runAs = (limit, fn) => als.run({ limit: limit ?? null }, fn)
+export const runAs = (limit, fn) => als.run({ limit: limit ?? null, practice: practiceNow() }, fn)
 /** Outside any request: an in-process call signs in for itself (ai/context.js). */
 export const outsideRequest = fn => als.exit(fn)
 
@@ -64,19 +71,48 @@ export function guardSystemMode() {
   if (currentLimit() !== null) throw refuse(LATER_WORDS)
 }
 
+export const PRACTICE_HEADER = 'x-practice-venue'
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+export function practiceNow() {
+  const s = als.getStore()
+  if (!s) return null
+  if ('practice' in s) return s.practice
+  // A device or a signed link is where its own venue is, whatever it sends (serveVenue(), services/practice.js).
+  if (s.req?.practiceVenue !== undefined) return s.req.practiceVenue
+  // An id that is no practice location of the group counts for nothing in the database (practice_here()).
+  const asked = s.req?.headers?.[PRACTICE_HEADER]
+  return typeof asked === 'string' && UUID.test(asked) ? asked.toLowerCase() : null
+}
+export function atPractice(where, reason, fn) {
+  if (!reason) throw new Error('atPractice() needs a reason')
+  return als.run({ ...(als.getStore() || {}), practice: where }, fn)
+}
+
 const literal = limit => (limit === null ? '' : '{' + limit.join(',') + '}')
 
-/** Set on a transaction as it starts. Nothing to do for someone with every venue. */
-export async function limitTransaction(tx, limit = currentLimit()) {
+/** Set on a transaction as it starts. Nothing to do for someone with every venue who isn't at the practice location. */
+export async function limitTransaction(tx, limit = currentLimit(), practice = practiceNow()) {
+  if (practice !== null) await tx`SELECT set_config('app.practice_venue', ${practice}, true)`
   if (limit !== null) await tx`SELECT set_config('app.venue_ids', ${literal(limit)}, true)`
 }
 
 export async function wholeGroup(tx, fn) {
-  const [{ was }] = await tx`SELECT COALESCE(current_setting('app.venue_ids', true), '') AS was`
-  if (!was) return fn(tx)
-  await tx`SELECT set_config('app.venue_ids', '', true)`
+  // Out of the practice location too: worked out from there it would hold that one venue only, or name it.
+  const [was] = await tx`SELECT COALESCE(current_setting('app.venue_ids', true), '') AS venues, COALESCE(current_setting('app.practice_venue', true), '') AS practice`
+  if (!was.venues && !was.practice) return fn(tx)
+  await tx`SELECT set_config('app.venue_ids', '', true), set_config('app.practice_venue', '', true)`
   // Not put back when fn throws: the transaction is over then.
   const out = await fn(tx)
-  await tx`SELECT set_config('app.venue_ids', ${was}, true)`
+  await tx`SELECT set_config('app.venue_ids', ${was.venues}, true), set_config('app.practice_venue', ${was.practice}, true)`
+  return out
+}
+
+export async function everyVenue(tx, fn) {
+  const [was] = await tx`SELECT COALESCE(current_setting('app.venue_ids', true), '') AS venues`
+  if (!was.venues) return fn(tx)
+  await tx`SELECT set_config('app.venue_ids', '', true)`
+  const out = await fn(tx)
+  await tx`SELECT set_config('app.venue_ids', ${was.venues}, true)`
   return out
 }

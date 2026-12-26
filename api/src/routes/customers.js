@@ -22,6 +22,7 @@
 
 import { z } from 'zod'
 import { withTenant, sql } from '../config/db.js'
+import { atPracticeLocation } from '../services/practice.js'
 import { requireAuth, requirePermission, requireRole } from '../middleware/auth.js'
 import { eraseFromAi } from '../ai/erase.js'
 import { forgetPersonalFiles, removeStored } from '../reports/fileErasure.js'
@@ -54,7 +55,7 @@ function httpError(code, msg) {
 //              (where they gave it) unless they had opted in already. Not
 //              ticking is never an unsubscribe (ordering.md).
 export async function upsertCustomer(tx, tenantId, { name, email, phone, marketing = false, source = null }) {
-  if (!email) return null
+  if (!email || await atPracticeLocation(tenantId)) return null
 
   const [existing] = await tx`
     SELECT id FROM customers
@@ -130,6 +131,8 @@ const sameName = (a, b) => String(a ?? '').trim().toLowerCase() === String(b ?? 
 const onlyOne = (list, test) => { const hit = list.filter(test); return hit.length === 1 ? hit[0] : undefined }
 
 export async function linkCustomer(tx, tenantId, { name, email, phone }, { relink = false, own = null } = {}) {
+  // A guest's record is never made or changed at the practice location.
+  if (await atPracticeLocation(tenantId)) return null
   if (email) {
     const [existing] = await tx`
       SELECT id FROM customers
@@ -172,6 +175,7 @@ export async function linkCustomer(tx, tenantId, { name, email, phone }, { relin
  * customer. A number taken off keeps the link.
  */
 export async function relinkByPhone(tx, tenantId, booking, { name, phone }) {
+  if (await atPracticeLocation(tenantId)) return null
   const key = phoneKey(phone)
   if (!key || (booking.customer_id && key === phoneKey(booking.guest_phone))) return booking.customer_id
   if (booking.customer_id && !(await withNumber(tx, tenantId, key)).length) {
