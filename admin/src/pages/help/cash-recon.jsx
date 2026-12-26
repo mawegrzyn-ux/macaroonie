@@ -54,6 +54,47 @@ export function Section() {
         the expense's receipt. Check the figures and save as usual. If the receipt has another date, the
         form says so; on the phone a new expense can go on that day instead.
       </P>
+      <H3>What was on the receipt</H3>
+      <P>
+        An expense opens with one line that sums it up, and under it the items: what each was, how many when the
+        receipt says so, and what it cost. Pepper fills them in when it reads the receipt. To type them, tap{' '}
+        <strong>List the items</strong>; to put one right, take one off or add one, tap{' '}
+        <strong>Change the items</strong>. An expense can do without them.
+      </P>
+      <P>
+        If the items don&apos;t come to what was paid, a line says by how much. VAT added at the end, a service charge or a
+        discount is usually why, and it never stops you saving. Money off goes in with a minus. An amount Pepper
+        can&apos;t read is left as <em>no amount</em>, never guessed.
+      </P>
+      <P>
+        Expenses saved before 26 December 2026 have no items. Open the receipt and tap{' '}
+        <strong>Read the items off the receipt</strong>, check what Pepper read, then <strong>Save the items</strong>.
+        Like a receipt photo, the items can be added or changed on a day that is sent in: they change none of its figures.
+      </P>
+      <H3>Looking at a receipt</H3>
+      <P>
+        Tap a receipt&apos;s picture, on the day, the receipts page, the phone or the cash dashboard, and it opens over the
+        page. Pinch, double tap or use the buttons to zoom, drag to move, and <strong>Turn</strong> one that was
+        photographed sideways. A long till receipt opens wide enough to read, from its top;{' '}
+        <strong>All of it</strong> shows the whole of it. The arrows go to the receipts before and after. What it was
+        for and its items are beside it, or under it on a phone. <strong>Open the file</strong> and{' '}
+        <strong>Download</strong> give the original. Closing it leaves you where you were.
+      </P>
+      <P>
+        A PDF shows on a computer whose browser can do that; on a phone or tablet, tap <strong>Open the PDF</strong>.
+      </P>
+      <H3>All the receipts of a week</H3>
+      <P>
+        Tap <strong>Receipts</strong> on Cash-up&apos;s week, or Money, <strong>Petty cash receipts</strong>: every
+        expense of the week on one page, day by day, with its receipt, items, category, total, and whether it came from the till or
+        was paid by card. Go back and forward a week, or tap <strong>Dates</strong> for any two dates, up to a year. The totals keep
+        the till&apos;s cash and the card apart, and add up each category.
+      </P>
+      <P>
+        <strong>No receipt</strong> marks an expense that has none, and the button at the top shows only those. A
+        receipt split into several expenses is one receipt with its parts under it. On the phone it is under
+        Expenses, <strong>See the receipts on one page</strong>.
+      </P>
       <H3>One receipt, several expenses</H3>
       <P>
         A supermarket receipt can hold food and cleaning together. When Pepper finds things for different
@@ -62,7 +103,7 @@ export function Section() {
         receipt, type the amount and tap <strong>Split it into parts</strong>: no Pepper is needed.
       </P>
       <P>
-        Each part has what it was for, its category, its amount and its VAT. The line under them says what is
+        Each part has what it was for, its category, its amount, its VAT and its items; while you change the items, one can be moved to another part. The line under them says what is
         left to share out: <strong>Put the £4.00 left here</strong> gives it to a part that has no amount yet, and{' '}
         <strong>Add a part</strong> makes another. <strong>Save</strong> works once the parts add up to the
         receipt. VAT left over is said, and doesn&apos;t stop you. The parts are saved together as expenses of

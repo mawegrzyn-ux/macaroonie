@@ -14,13 +14,18 @@ import MobileWages from '@/pages/mobile/MobileWages'
 const Integrations = lazy(() => import('@/pages/Integrations'))
 // Item mapping (sales import phase 2): reached from Integrations, not in the menu.
 const ItemMapping = lazy(() => import('@/pages/ItemMapping'))
+// Petty cash receipts of a period, the office's and the phone's.
+const CashReceipts = lazy(() => import('@/pages/CashReceipts'))
+const MobileReceipts = lazy(() => import('@/pages/mobile/MobileReceipts'))
 const Loading = () => <div className="p-6 text-sm text-muted-foreground">Loading...</div>
 
 export const routes = [
   { path: 'cash-recon', shell: 'office', element: <CashRecon /> },
+  { path: 'cash-recon/receipts', shell: 'office', element: <Suspense fallback={<Loading />}><CashReceipts /></Suspense> },
   { path: 'integrations', shell: 'office', element: <Suspense fallback={<Loading />}><Integrations /></Suspense> },
   { path: 'integrations/mapping', shell: 'office', element: <Suspense fallback={<Loading />}><ItemMapping /></Suspense> },
   { path: 'expenses', shell: 'mobile', element: <MobileExpenses /> },
+  { path: 'expenses/receipts', shell: 'mobile', element: <Suspense fallback={<Loading />}><MobileReceipts /></Suspense> },
   { path: 'cash-up', shell: 'mobile', element: <MobileCashUp /> },
   { path: 'wages', shell: 'mobile', element: <MobileWages /> },
 ]

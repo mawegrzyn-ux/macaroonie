@@ -15,12 +15,15 @@ import { Ask, Btn, ConfirmDelete, ErrorNote, Field, IconBtn, Section } from '@/c
 import { ReadReceiptButton, ReceiptNote, applyReceipt } from '@/components/cashRecon/ReceiptRead'
 import { SplitEditor, SplitOffer, startParts } from '@/components/cashRecon/SplitReceipt'
 import { StatementButton } from '@/components/cashRecon/StatementRead'
+import { ItemList, ItemsField } from '@/components/cashRecon/ReceiptItems'
+import { ReceiptThumb, ReceiptViewer, isPdf, useReceiptViewer } from '@/components/cashRecon/ReceiptViewer'
+import { cleanItems } from '@shared/cashExpenses.js'
 import { AmountInput, CardBadge, CashReadOnly, PaidByCardToggle, TextInput, fmt, parseNum } from './parts'
 
-const BLANK = { description: '', category_id: null, amount: '', vat_amount: '', paid_by_card: false, notes: '' }
+const BLANK = { description: '', category_id: null, amount: '', vat_amount: '', paid_by_card: false, notes: '', items: [] }
 const formOf = e => ({
   description: e.description, category_id: e.category_id ?? null, amount: e.amount ?? '', vat_amount: e.vat_amount ?? '',
-  paid_by_card: !!e.paid_by_card, notes: e.notes ?? '',
+  paid_by_card: !!e.paid_by_card, notes: e.notes ?? '', items: cleanItems(e.items),
 })
 const catStyle = (c, on = true) => (on && c?.colour ? { backgroundColor: c.colour + '22', borderColor: c.colour + '99' } : {})
 
@@ -54,9 +57,15 @@ export function ExpensesSection({ venueId, date, expenses, setExpenses, onSaved,
   // In the day's list as soon as the server has it, before its photo goes up:
   // the day's own save sends the whole list, and one left out is deleted.
   const keep = row => setExpenses(p => (p.some(e => e.id === row.id) ? p.map(e => (e.id === row.id ? { ...e, ...row } : e)) : [...p, row]))
-  const addReceipt = (id, file) => run(id, async () => { put(id, { receipt_url: (await api.upload(`${base}/${id}/receipt`, file)).receipt_url }) })
-  const removeReceipt = id => run(id, async () => { await api.delete(`${base}/${id}/receipt`); put(id, { receipt_url: null }) })
+  const addReceipt = (id, file) => run(id, async () => { put(id, await api.upload(`${base}/${id}/receipt`, file)) })
+  const removeReceipt = id => run(id, async () => { await api.delete(`${base}/${id}/receipt`); put(id, { receipt_url: null, receipt_small_url: null }) })
   const remove = id => run(id, async () => { await api.delete(`${base}/${id}`); setExpenses(p => p.filter(e => e.id !== id)) })
+
+  const dated = useMemo(() => expenses.map(e => ({ ...e, date })), [expenses, date])
+  const receipts = useReceiptViewer({
+    venueId, expenses: dated, categories: config?.expense_categories, canChange: !readOnly || receiptsOnly,
+    onItems: list => { list.forEach(({ id, items }) => put(id, { items })); onSaved?.() },
+  })
 
   return (
     <Section title="Petty cash" hint="Paid out of the till, with the receipt." testid="cash-expenses"
@@ -72,11 +81,7 @@ export function ExpensesSection({ venueId, date, expenses, setExpenses, onSaved,
         return (
           <div key={exp.id} className="rounded-lg border bg-background p-3 space-y-2" data-expense={exp.id}>
             <div className="flex flex-wrap items-start gap-3">
-              {exp.receipt_url && (
-                <a href={exp.receipt_url} target="_blank" rel="noopener noreferrer" aria-label={'The receipt for ' + exp.description}>
-                  <img src={exp.receipt_url} alt="" className="h-14 w-14 object-cover rounded-lg border" />
-                </a>
-              )}
+              {exp.receipt_url && <ReceiptThumb expense={exp} onOpen={() => receipts.open(exp)} />}
               <div className="flex-1 min-w-[8rem]">
                 <p className="text-sm font-semibold">{exp.description}</p>
                 <p className="flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
@@ -85,6 +90,7 @@ export function ExpensesSection({ venueId, date, expenses, setExpenses, onSaved,
                   {exp.paid_by_card && <CardBadge />}
                   {exp.notes}
                 </p>
+                <ItemList items={exp.items} amount={exp.amount} className="mt-1" />
               </div>
               <div className="text-right tabular-nums shrink-0">
                 <p className="text-base font-semibold">{fmt(exp.amount)}</p>
@@ -129,6 +135,7 @@ export function ExpensesSection({ venueId, date, expenses, setExpenses, onSaved,
             <StatementButton venueId={venueId} categories={categories} date={date} onSaved={rows => { rows.filter(r => r.date === date).forEach(keep); onSaved?.() }} />
           </div>
         )}
+      {receipts.viewer}
     </Section>
   )
 }
@@ -142,6 +149,7 @@ function ExpenseForm({ venueId, date, expense, categories, api, base, onTyping, 
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
   const [saved, setSaved] = useState(null) // saved, with its photo refused: only the photo is tried again
+  const [looking, setLooking] = useState(false) // at the photo picked, or the receipt kept
   const file = useRef(null)
   const typing = !!photo || JSON.stringify(form) !== JSON.stringify(saved ? formOf(saved) : expense ? formOf(expense) : BLANK)
   useUnsavedWork(typing)
@@ -159,7 +167,7 @@ function ExpenseForm({ venueId, date, expense, categories, api, base, onTyping, 
       const body = { ...form, amount: parseNum(form.amount), vat_amount: parseNum(form.vat_amount) }
       row = expense ? await api.put(`${base}/${expense.id}`, body) : row ? await api.put(`${base}/${row.id}`, body) : await api.post(base, { ...body, date })
       setSaved(row); onKept(row)
-      if (photo?.file) row = { ...row, receipt_url: (await api.upload(`${base}/${row.id}/receipt`, photo.file)).receipt_url }
+      if (photo?.file) row = { ...row, ...await api.upload(`${base}/${row.id}/receipt`, photo.file) }
       clearPhoto()
       onDone([row])
     } catch (e) {
@@ -207,18 +215,23 @@ function ExpenseForm({ venueId, date, expense, categories, api, base, onTyping, 
         <Field label="Amount, with VAT"><AmountInput value={form.amount ?? ''} onChange={v => set({ amount: v })} /></Field>
         <Field label="Of which VAT"><AmountInput value={form.vat_amount ?? ''} onChange={v => set({ vat_amount: v })} /></Field>
       </div>
+      <ItemsField items={form.items} amount={form.amount} onChange={items => set({ items })} />
       <PaidByCardToggle checked={!!form.paid_by_card} onChange={v => set({ paid_by_card: v })} />
       <Field label="Note"><TextInput value={form.notes ?? ''} onChange={v => set({ notes: v })} /></Field>
       <div className="flex flex-wrap items-center gap-3">
         <input type="file" accept="image/*" capture={photoCapture()} ref={file} className="hidden" onChange={e => { pick(e.target.files[0]); e.target.value = '' }} />
         {photo && (
           <span className="inline-flex items-center gap-1">
-            <img src={photo.preview} alt="The photo picked" className="h-20 w-20 object-cover rounded-lg border" />
+            <ReceiptThumb expense={{ description: form.description || 'this expense', receipt_url: photo.preview, receipt_small_url: isPdf(null, photo.file) ? null : photo.preview, file: photo.file }}
+              className="h-20 w-20" onOpen={() => setLooking(true)} />
             <IconBtn icon={X} label="Take the photo off" onClick={clearPhoto} />
           </span>
         )}
         <Btn onClick={() => file.current?.click()}><Camera className="w-4 h-4" /> {photo || expense?.receipt_url ? 'Another photo' : 'Add a photo of the receipt'}</Btn>
       </div>
+      {looking && photo && (
+        <ReceiptViewer receipts={[{ key: 'photo', date: null, file: photo.file, receipt_url: photo.preview, amount: parseNum(form.amount), parts: [{ ...form, items: cleanItems(form.items) }] }]} at={0} onClose={() => setLooking(false)} />
+      )}
       <ErrorNote error={error} />
       <div className="flex flex-wrap gap-2">
         <Btn kind="main" busy={saving} disabled={!ready} onClick={save} data-testid="expense-save">{expense ? 'Save' : 'Add it'}</Btn>

@@ -9,6 +9,11 @@
 //   splitState({ total, vat, parts })     what is left to share out, and
 //                                         whether the split can be saved
 //   matchStatement(rows, expenses)        which rows are in the cash-up already
+//   byReceipt(expenses)                   one row per receipt, its parts under it
+//   cleanItems(list)                      the lines of a receipt as they are kept
+//   itemsState({ amount, items })         what the lines come to beside what was paid
+//   itemsToParts(items, parts)            each line on the part it belongs to
+//   expenseTotals(expenses)               a period: cash and card apart, by category
 
 /** The most expenses saved in one go, and the most rows read off one statement. */
 export const MAX_AT_ONCE = 100
@@ -105,21 +110,100 @@ export function matchStatement(rows, expenses, days = STATEMENT_DAYS) {
   return out
 }
 
-/** Several expenses split off one receipt are one payment: they share its photo. Gives one line per payment. */
-export function payments(expenses) {
+/**
+ * One row per receipt, in the order given: the parts split off it (the same
+ * day, the same photo) under it, and an expense with no receipt on its own.
+ * [{ key, date, receipt_url, receipt_small_url, amount, vat_amount, parts }]
+ */
+export function byReceipt(expenses) {
   const by = new Map()
   const out = []
   for (const e of expenses) {
     const key = e.receipt_url ? e.date + '|' + e.receipt_url : null
-    const had = key && by.get(key)
-    if (had) {
-      had.amount = (pence(had.amount) + pence(e.amount)) / 100
-      had.description += ', ' + e.description
-      continue
+    let row = key && by.get(key)
+    if (!row) {
+      row = { key: key || 'expense|' + (e.id ?? out.length), date: e.date, receipt_url: e.receipt_url || null, receipt_small_url: e.receipt_small_url || null, parts: [] }
+      out.push(row)
+      if (key) by.set(key, row)
     }
-    const row = { date: e.date, amount: Number(e.amount), description: e.description }
-    out.push(row)
-    if (key) by.set(key, row)
+    row.parts.push(e)
+  }
+  for (const r of out) {
+    r.amount = sum(r.parts, 'amount') / 100
+    r.vat_amount = sum(r.parts, 'vat_amount') / 100
   }
   return out
+}
+
+/** Several expenses split off one receipt are one payment: they share its photo. Gives one line per payment. */
+export const payments = expenses => byReceipt(expenses).map(r => ({
+  date: r.date, amount: r.amount, description: r.parts.map(p => p.description).join(', '),
+}))
+
+/** The most lines kept of one expense. */
+export const MAX_ITEMS = 200
+const known = (n, most) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= most
+
+/**
+ * The lines of a receipt as they are kept: [{ what, qty, amount }]. qty is
+ * null when it wasn't printed, amount (below 0 for money off) when it couldn't be read:
+ * neither is ever made up. A line with nothing in it goes.
+ */
+export function cleanItems(list) {
+  if (!Array.isArray(list)) return []
+  return list.map(i => ({
+    what: String(i?.what ?? '').trim().replace(/\s+/g, ' ').slice(0, 200),
+    qty: known(i?.qty, 100000) && i.qty > 0 ? Math.round(i.qty * 1000) / 1000 : null,
+    amount: known(i?.amount, 1000000) ? pence(i.amount) / 100 : null,
+  })).filter(i => i.what || i.amount !== null).map(i => (i.what ? i : { ...i, what: 'Item' })).slice(0, MAX_ITEMS)
+}
+
+/**
+ * What the lines come to beside what was paid, in pounds. off: paid less the
+ * lines (above 0: something on top, VAT or service; below 0: money off).
+ * unread: lines with no amount. adds_up: nothing to say. It is only ever said:
+ * discounts, service and VAT added on are why an honest receipt doesn't.
+ */
+export function itemsState({ amount, items }) {
+  const priced = (items ?? []).filter(i => i.amount !== null && i.amount !== undefined)
+  const total = sum(priced, 'amount')
+  const count = items?.length ?? 0
+  const off = pence(amount) - total
+  return { count, unread: count - priced.length, total: total / 100, off: off / 100, adds_up: !count || (!off && priced.length === count) }
+}
+
+/**
+ * Each line on the part of its category: parts with `items`. A line of no
+ * part's category goes on the biggest, where the person sees it and can move it.
+ */
+export function itemsToParts(items, parts) {
+  if (!parts.length) return []
+  const out = parts.map(p => ({ ...p, items: [] }))
+  const biggest = out.reduce((a, b) => (pence(b.amount) > pence(a.amount) ? b : a))
+  for (const { category_id: of = null, ...i } of items) (out.find(p => (p.category_id ?? null) === of) ?? biggest).items.push(i)
+  return out.map(p => ({ ...p, items: cleanItems(p.items) }))
+}
+
+/**
+ * A period's expenses added up. cash came out of the till and counts in the
+ * cash-up; card never did, so the two are never one figure. by_category: the
+ * biggest first, null for none.
+ */
+export function expenseTotals(expenses) {
+  const add = (o, e) => { o[e.paid_by_card ? 'card' : 'cash'] += pence(e.amount); o.count++ }
+  const all = { cash: 0, card: 0, count: 0 }
+  const by = new Map()
+  for (const e of expenses) {
+    const name = e.category_name || e.category || null
+    const key = e.category_id || name
+    if (!by.has(key)) by.set(key, { category_id: e.category_id ?? null, name, colour: e.category_colour ?? null, cash: 0, card: 0, count: 0 })
+    add(all, e); add(by.get(key), e)
+  }
+  const pounds = o => ({ ...o, cash: o.cash / 100, card: o.card / 100 })
+  return {
+    ...pounds(all),
+    vat: sum(expenses, 'vat_amount') / 100,
+    without_receipt: expenses.filter(e => !e.receipt_url).length,
+    by_category: [...by.values()].sort((a, b) => (b.cash + b.card) - (a.cash + a.card) || String(a.name).localeCompare(String(b.name))).map(pounds),
+  }
 }

@@ -7,6 +7,7 @@ export const answers = {
   // The database gives a limited person only their venues.
   ...open(
     'POST /api/ai/receipts/read',
+    'POST /api/ai/receipts/items',
     'POST /api/ai/statements/read',
     'POST /api/gloriafood/venues/:venueId/apply',
     'GET /api/gloriafood/venues/:venueId/day',
@@ -45,6 +46,8 @@ export const answers = {
     'DELETE /api/venues/:venueId/cash-recon/expenses/:expenseId/receipt',
     'POST /api/venues/:venueId/cash-recon/expenses/:expenseId/receipt',
     'POST /api/venues/:venueId/cash-recon/expenses/several',
+    'PUT /api/venues/:venueId/cash-recon/expenses/items',
+    'GET /api/venues/:venueId/cash-recon/receipts',
     'GET /api/venues/:venueId/cash-recon/links',
     'GET /api/venues/:venueId/cash-recon/retrieve',
     'POST /api/venues/:venueId/cash-recon/retrieve',

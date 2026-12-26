@@ -38,6 +38,8 @@ import {
 import { STATUS_WORDS } from '@/components/cashRecon/cashWords'
 import WeekNav from '@/components/cashRecon/WeekNav'
 import { PettyCashPanel } from '@/pages/mobile/MobileExpenses'
+import { ItemList } from './ReceiptItems'
+import { ReceiptThumb, useReceiptViewer } from './ReceiptViewer'
 import { WeekWagesEditor } from './WagesTable'
 import { usePermission } from '@/hooks/usePermission'
 import { useRotaPay, useRotaPerms, tipRows, TipMoneyCell, TipsLeftNote } from '@/components/staff/rota'
@@ -644,6 +646,12 @@ function PettyCashWidget({ venueId, ctx }) {
 // day heading selects that day, which the petty cash widget follows.
 function WeekExpensesWidget({ venueId, ctx }) {
   const { config, detail, isLoading, calc } = useReconWeek(venueId, ctx.weekStart)
+  const { canUse } = usePermission('cash_recon')
+  const qc = useQueryClient()
+  const receipts = useReceiptViewer({
+    venueId, expenses: calc.dates.flatMap(date => (detail?.days?.[date]?.expenses ?? []).map(e => ({ ...e, date }))), categories: config?.expense_categories, canChange: canUse,
+    onItems: () => ['cash-recon-week-detail', 'cash-recon-daily'].forEach(k => qc.invalidateQueries({ queryKey: [k, venueId] })),
+  })
   if (isLoading && !detail) return <Loading />
 
   const catById = Object.fromEntries((config?.expense_categories ?? []).map(c => [c.id, c]))
@@ -676,7 +684,8 @@ function WeekExpensesWidget({ venueId, ctx }) {
               {expenses.map(exp => {
                 const cat = exp.category_id ? catById[exp.category_id]?.name : exp.category
                 return (
-                  <div key={exp.id} className="flex items-center gap-3 px-3 py-2">
+                  <div key={exp.id} className="flex items-start gap-3 px-3 py-2">
+                    <ReceiptThumb expense={exp} onOpen={() => receipts.open(exp)} className="h-12 w-12" />
                     <div className="flex-1 min-w-0">
                       <div className="text-sm truncate">{exp.description}</div>
                       {(cat || exp.paid_by_card || parseNum(exp.vat_amount) > 0) && (
@@ -686,6 +695,7 @@ function WeekExpensesWidget({ venueId, ctx }) {
                           {exp.paid_by_card && <CardBadge />}
                         </div>
                       )}
+                      <ItemList items={exp.items} amount={exp.amount} limit={4} />
                     </div>
                     <span className={cn('text-sm tabular-nums shrink-0', exp.paid_by_card && 'text-muted-foreground')}>
                       {fmt(exp.amount)}
@@ -702,6 +712,7 @@ function WeekExpensesWidget({ venueId, ctx }) {
         {card > 0 && <Row label="Paid by card (not in recon)" value={card} muted />}
         {vat > 0 && <Row label="Includes VAT" value={vat} muted />}
       </div>
+      {receipts.viewer}
     </div>
   )
 }
