@@ -17,7 +17,7 @@ import { ChefHat, Check, Printer, Undo2 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { useUnsavedWork } from '@/components/layout/leaveGuard'
-import { Ask, Btn, Chip, EmptyPage, ErrorNote, Field, Note, Pick, SaveError, Section, inputCls, useSaveKey } from '@/components/kit'
+import { Ask, Btn, Chip, EmptyPage, ErrorNote, Field, Modal, Note, Pick, SaveError, Section, inputCls, useSaveKey } from '@/components/kit'
 import { ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import { HowItWorks, QtyUnit, Spinner, StockHead, lookAgain, pounds, qty, when } from '@/components/stock/shared'
 import { batchAmount, count, names, prepSays } from '@/components/stock/stockWords'
@@ -29,13 +29,32 @@ function useProduction(venueId) {
   return useQuery({ queryKey: ['stock', venueId, 'production'], queryFn: () => api.get(`/stock/venues/${venueId}/production?days=15`), enabled: !!venueId })
 }
 
-/** Logging a batch: which, how much came out, and what it takes off stock. */
-function LogBatch({ venueId, kept, onLabel }) {
+/** How much of a batch there is to make (base units) as a person would type it: 2500 g as 2.5 kg. */
+const startOf = ({ base, base_unit: b }, k) => (b === 'g' || b === 'ml' ? (base >= 1000 ? { amount: base / 1000, unit: b === 'g' ? 'kg' : 'l' } : { amount: base, unit: b }) : { amount: base, unit: k?.unit || 'batch' })
+
+/** Logging a batch in a window, filled in: { recipe_id, base, base_unit } from the central kitchen's list (Kitchen.jsx). */
+export function LogBatchWindow({ venueId, start, onClose }) {
+  const { data, error } = useProduction(venueId)
+  const [label, setLabel] = useState(null)
+  const k = data?.kept.find(x => x.recipe_id === start.recipe_id)
+  return (
+    <>
+      <Modal title={k ? 'Log a batch of ' + k.name : 'Log a batch'} onClose={onClose} dirty={false} testid="prep-log-window" footer={<Btn onClick={onClose}>Close</Btn>}>
+        {!data ? (error ? <ErrorNote error={error} /> : <Spinner />) : k ? <LogBatch venueId={venueId} kept={[k]} start={startOf(start, k)} onLabel={b => setLabel({ what: 'recipe', id: b.recipe_id, name: b.name, made_at: b.made_at })} />
+          : <p className="text-sm">It isn&apos;t kept as stock any more.</p>}
+      </Modal>
+      {label && <Suspense fallback={null}><LabelWindow venueId={venueId} start={label} onClose={() => setLabel(null)} /></Suspense>}
+    </>
+  )
+}
+
+/** Logging a batch: which, how much came out, and what it takes off stock. start: { amount, unit } to begin with. */
+function LogBatch({ venueId, kept, onLabel, start = null }) {
   const api = useApi()
   const qc = useQueryClient()
   const [id, setId] = useState('')
-  const [amount, setAmount] = useState(1)
-  const [unit, setUnit] = useState('batch')
+  const [amount, setAmount] = useState(start?.amount ?? 1)
+  const [unit, setUnit] = useState(start?.unit ?? 'batch')
   const [batches, setBatches] = useState(null)
   const [at, setAt] = useState('')
   const [last, setLast] = useState(null)

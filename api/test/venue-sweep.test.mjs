@@ -127,8 +127,8 @@ const changed = (a, b) => Object.keys(b).filter(t => a[t] !== b[t])
 
 /** What an answer holds that only hidden rows do (and that wasn't sent). */
 function leaksIn(body, sent, { ids, words }) {
-  // A transfer names both its ends, the one thing they may know of another venue.
-  if (/\/api\/stock\/(transfers\/|venues\/[^/]+\/transfers|venues\/[^/]+\/today)/.test(sent)) {
+  // A transfer, and what a central kitchen was asked for, names both its ends: the one thing they may know of another venue.
+  if (/\/api\/(stock\/(transfers\/|venues\/[^/]+\/(transfers|today|kitchen))|purchasing\/(kitchen-asks\/|venues\/[^/]+\/kitchens))/.test(sent)) {
     ids = new Map([...ids].filter(([, t]) => t !== 'venues'))
     words = new Map([...words].filter(([w, t]) => t !== 'venues' || w !== ctx.filled.venueName))
   }

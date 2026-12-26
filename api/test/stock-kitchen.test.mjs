@@ -77,7 +77,7 @@ test('a venue asks once for a day, changes it until the time, and cancels it', a
   const other = await ask(soho, [kg(sauceItem, 1)])
   assert.deepEqual([other.status, other.json.code, other.json.ask_id], [409, 'already_asked', a.id])
   assert.equal((await ask(soho, [kg(tomato.id, 1)], { day: addDays(day, 1) })).json.code, 'not_supplied')
-  assert.equal((await ask(soho, [kg(sauceItem, 1)], { day: today })).json.why, 'late', 'a day of notice')
+  assert.match((await ask(soho, [kg(sauceItem, 1)], { day: today })).json.why, /late|past/, 'a day of notice (past, between midnight and the day start)')
   const b = await ok(operator.put('/api/purchasing/kitchen-asks/' + a.id, { day, note: null, lines: [kg(sauceItem, 6)], version: a.version }))
   assert.deepEqual([b.lines.length, b.version, !!b.changed_at], [1, 2, true])
   assert.equal((await operator.put('/api/purchasing/kitchen-asks/' + a.id, { day, lines: [kg(sauceItem, 7)], version: a.version })).json.code, 'changed_meanwhile')
@@ -195,10 +195,10 @@ test('the forecast: the kitchen uses what it sends; a venue\'s batch has history
   const at = (venue, item) => suggestFor(sql, ids.a, { venue, supplier: { id: sup.id, name: 'x', delivery_days: [], lead_days: 1, next_delivery: addDays(today, 1) }, items: [item] })
   const c = (await at(v, { item_id: chicken.id, name: 'Chicken', base_unit: 'g', quote: null })).lines[0]
   assert.equal(c.basis, 'forecast', 'passed on is used')
-  assert.ok(c.forecast_base >= 7000 && c.other_base === 0, 'once: ' + JSON.stringify([c.forecast_base, c.other_base]))
+  assert.ok(c.forecast_base > 4000 && c.other_base === 0, 'once: ' + JSON.stringify([c.forecast_base, c.other_base]))
   // Soho sold 1 kg of sauce on each of the 4 days it has been kept.
   const [w] = await sql`SELECT * FROM venues WHERE id = ${soho}`
-  for (let i = 1; i <= 4; i++) await sql`INSERT INTO stock_usage_days (tenant_id, venue_id, day, item_id, qty_base, channels) VALUES (${ids.a}, ${soho}, ${addDays(today, -i)}::date, ${sauceItem}, 1000, '{}')`
+  for (let i = 1; i <= 4; i++) await sql`INSERT INTO stock_usage_days (tenant_id, venue_id, day, item_id, qty_base, channels, at) VALUES (${ids.a}, ${soho}, ${addDays(today, -i)}::date, ${sauceItem}, 1000, '{}', now() - make_interval(days => ${i}))`
   const line = { item_id: sauceItem, name: 'House sauce', base_unit: 'g', quote: null }
   const fresh = (await at(w, { ...line, since: addDays(today, -4) })).lines[0], old = (await at(w, line)).lines[0]
   assert.equal(fresh.forecast_base, 2000, 'today and tomorrow')

@@ -7,6 +7,7 @@
 // next step. The words are orderWords.js. Opened by PurchasingApp (ordering.jsx), and by
 // a form sheet (OrderSheet).
 
+import { lazy, Suspense } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle, ChevronRight, ClipboardList, Hourglass, Loader2, PencilLine, Plus, Send } from 'lucide-react'
 import { Link } from 'react-router-dom'
@@ -17,6 +18,8 @@ import { LoadFailed, money, fmtDate, useOpenOrders } from '@/components/purchasi
 import { when } from './deliveries'
 import { OrdersHead } from './head'
 import { count, homeSays, listDeliveries, nextToOrder, orderName, toFinish, unsentWords } from './orderWords'
+
+const KitchenAsks = lazy(() => import('./kitchenAsk').then(m => ({ default: m.KitchenAsks })))
 
 const useOrders = (venueId, status, enabled) => {
   const api = useApi()
@@ -37,7 +40,7 @@ const NONE = []
 const askedDays = options => [...new Set(Object.values(options || {}).map(o => o?.delivery_date).filter(Boolean))].sort()
 
 /** One thing that waits, or a list: the whole row opens it, and says what a tap does. */
-function OpenRow({ icon: Icon, tone, title, chip, children, action, onOpen, disabled, busy, testid, id }) {
+export function OpenRow({ icon: Icon, tone, title, chip, children, action, onOpen, disabled, busy, testid, id }) {
   return (
     // kit-ok: a whole row that opens an order or a list
     <button type="button" onClick={onOpen} disabled={disabled} data-testid={testid} data-id={id}
@@ -54,7 +57,7 @@ function OpenRow({ icon: Icon, tone, title, chip, children, action, onOpen, disa
   )
 }
 
-const Sub = ({ children, className, ...rest }) => <span className={cn('block text-[13px] text-muted-foreground mt-0.5', className)} {...rest}>{children}</span>
+export const Sub = ({ children, className, ...rest }) => <span className={cn('block text-[13px] text-muted-foreground mt-0.5', className)} {...rest}>{children}</span>
 
 /** A list's suppliers with their next delivery and the time to order by, the first to order from at the top. */
 function NextDeliveries({ list }) {
@@ -146,6 +149,8 @@ export function OrderHome({ venueId, meta, metaError, onOpen, onDeliveries }) {
           </div>
         </Section>
       )}
+      {/* A central kitchen that supplies the venue; nothing here when none does (inventory.central-kitchen). */}
+      <Suspense fallback={null}><KitchenAsks venueId={venueId} /></Suspense>
       {!lists.length ? (
         <EmptyPage icon={ClipboardList} title="No order lists for this venue yet" testid="order-no-lists"
           text={meta.can_setup ? 'An order list is what your team orders from: the items, and the usual amount of each.' : 'Ask a manager to make one. You can still order other items.'}>

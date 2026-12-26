@@ -12,7 +12,7 @@
 // `Badge`, a component, draws a tile's own count (today's bookings) when
 // the Today feed gives it none.
 
-import { ListTodo, LayoutGrid, Receipt, ShoppingCart, Wallet, Users, ShoppingBag, Wheat, Sparkles, BarChart3, Bell, Tablet, CalendarRange, GanttChart, ClipboardList, Boxes, Trash2, Truck } from 'lucide-react'
+import { ListTodo, LayoutGrid, Receipt, ShoppingCart, Wallet, Users, ShoppingBag, Wheat, Sparkles, BarChart3, Bell, Tablet, CalendarRange, GanttChart, ClipboardList, Boxes, Trash2, Truck, ChefHat } from 'lucide-react'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 import { TodayBookingsBadge } from '@/components/bookings/PhoneBadge'
 
@@ -71,6 +71,14 @@ export const MOBILE_MODULES = [
     description: 'Receive stock sent from another venue, in one go or in parts, and see what you sent',
     icon: Truck,
     path: '/mobile/stock-transfers',
+    module: 'stock',
+  },
+  {
+    key: 'stock-kitchen',
+    label: 'Central kitchen',
+    description: 'What the venues asked for: what to make, and send it',
+    icon: ChefHat,
+    path: '/mobile/stock-kitchen',
     module: 'stock',
   },
   {

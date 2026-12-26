@@ -22,14 +22,18 @@ import { Truck, X } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { answersNow, noAnswer } from '@/components/kit/rules'
-import { Btn, Chip, EmptyPage, ErrorNote, Field, IconBtn, Modal, Pick, SaveError, Section, inputCls, useSaveKey } from '@/components/kit'
+import { Btn, Chip, EmptyPage, ErrorNote, Field, IconBtn, Modal, Pick, SaveError, Section, Segmented, inputCls, useSaveKey } from '@/components/kit'
 import { HowItWorks, ItemFinder, QtyUnit, Spinner, StockHead, TransferStatus, lookAgain, pounds, qty, useStockList, useTransfers, when } from '@/components/stock/shared'
 import { count, linesWords, sinceSent, transferStory, transfersSays } from '@/components/stock/stockWords'
 import { keptFor, receiptBody, sinceOpened, sinceWords } from '@/components/stock/transferAgain'
-import { entriesToBase, lostInTransit, toComeEntry } from '@shared/stock.js'
+import { entriesToBase, lostInTransit, toComeEntry, unitChoice } from '@shared/stock.js'
 
-/** Send stock to another venue: the items in their own units. With `editing` (a sent transfer), change it. */
-function SendTransfer({ venueId, editing = null, onDone }) {
+/**
+ * Send stock to another venue: the items in their own units. With `editing` (a sent transfer), change it.
+ * With `ask` (what a venue asked the central kitchen for, Kitchen.jsx), filled in with its `start` lines, to that
+ * venue only; when a line is short, whether the rest comes later is asked.
+ */
+export function SendTransfer({ venueId, editing = null, ask = null, onDone }) {
   const api = useApi()
   const qc = useQueryClient()
   // Every open venue of the group, those someone limited to theirs can't look into too.
@@ -37,8 +41,8 @@ function SendTransfer({ venueId, editing = null, onDone }) {
   const others = moves?.venues || []
   const { data, error } = useStockList(venueId)
   const items = data?.items || []
-  const [to, setTo] = useState(editing?.to_venue_id || '')
-  const [lines, setLines] = useState(() => (editing?.lines || []).map(l => ({ item_id: l.item_id, qty: l.qty, unit: l.unit })))
+  const [to, setTo] = useState(editing?.to_venue_id || ask?.venue_id || '')
+  const [lines, setLines] = useState(() => ask ? ask.start : (editing?.lines || []).map(l => ({ item_id: l.item_id, qty: l.qty, unit: l.unit })))
   const [note, setNote] = useState(editing?.note || '')
   const [touched, setTouched] = useState(false)
   const saveKey = useSaveKey(venueId)
@@ -53,10 +57,17 @@ function SendTransfer({ venueId, editing = null, onDone }) {
   const change = fn => { setTouched(true); fn() }
   const setLine = (n, patch) => change(() => setLines(x => x.map((y, i) => (i === n ? { ...y, ...patch } : y))))
   const toId = to || others[0]?.id || ''
+  const [rest, setRest] = useState('later')
+  // What was asked for and isn't on this transfer, sized by the items' own units as the API sizes them.
+  const missing = (ask?.lines || []).map(l => {
+    const mine = lines.find(x => x.item_id === l.item_id)
+    const base = mine?.qty > 0 ? entriesToBase([{ qty: Number(mine.qty), unit: mine.unit }], l.units, l).qty_base || 0 : 0
+    return { ...l, short: l.to_send_base - base }
+  }).filter(l => l.short > 0.001)
   const send = useMutation({
     mutationFn: () => {
       const body = { to_venue_id: toId, lines: lines.map(l => ({ item_id: l.item_id, qty: Number(l.qty), unit: l.unit })), note: note.trim() || null }
-      return editing ? api.put(`/stock/transfers/${editing.id}`, body) : api.post(`/stock/venues/${venueId}/transfers`, { ...body, save_key: saveKey.now() })
+      return editing ? api.put(`/stock/transfers/${editing.id}`, body) : api.post(`/stock/venues/${venueId}/transfers`, { ...body, ...(ask ? { ask: { id: ask.id, version: ask.version, rest: missing.length ? rest : 'later' } } : {}), save_key: saveKey.now() })
     },
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['stock'] }); onDone() },
     onError: err => lookAgain(qc, err, venueId, 'transfers'),
@@ -65,7 +76,7 @@ function SendTransfer({ venueId, editing = null, onDone }) {
   const toName = others.find(v => v.id === toId)?.name
   const nowhere = !!moves && !others.length
   return (
-    <Modal title={editing ? 'Change ' + editing.label : 'Send stock to another venue'} onClose={onDone} dirty={touched} saving={send.isPending} testid="transfer-send"
+    <Modal title={editing ? 'Change ' + editing.label : ask ? 'Send to ' + ask.to_name : 'Send stock to another venue'} onClose={onDone} dirty={touched} saving={send.isPending} testid="transfer-send"
       footer={nowhere ? <Btn onClick={onDone}>Close</Btn> : <>
         <Btn kind="main" busy={send.isPending} disabled={!ready} onClick={() => send.mutate()} data-testid="transfer-send-save">
           <Truck className="w-4 h-4" />{editing ? 'Save changes' : lines.length ? 'Send ' + count(lines.length, 'item') : 'Send'}
@@ -74,9 +85,10 @@ function SendTransfer({ venueId, editing = null, onDone }) {
       </>}>
       {nowhere ? <p className="text-sm">Your group has one venue, so there is nowhere to send stock.</p> : (
         <>
-          <Field label="Send to">
+          {ask && <p className="text-sm">What they asked for and you haven&apos;t sent, as far as you have it. Change what differs.</p>}
+          {!ask && !editing?.ask_id && <Field label="Send to">
             <Pick value={toId} onChange={v => change(() => setTo(v))} label="Send to" data-testid="transfer-to" className="w-full" options={others.map(v => ({ value: v.id, label: v.name }))} />
-          </Field>
+          </Field>}
           {lines.length > 0 && (
             <div className="rounded-xl border divide-y" data-testid="transfer-lines">
               {lines.map((l, n) => {
@@ -100,6 +112,14 @@ function SendTransfer({ venueId, editing = null, onDone }) {
               more={i => (i.on_hand == null ? 'Not counted here' : qty(i.on_hand, i.base_unit) + ' on hand')}
               onPick={i => change(() => setLines(x => [...x, { item_id: i.item_id, qty: null, unit: i.default_unit }]))} />
           </Field>
+          {missing.length > 0 && (
+            <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 space-y-2" data-testid="transfer-ask-short">
+              <p className="text-sm font-semibold text-amber-900">Short: {missing.map(l => qty(l.short, l.base_unit) + ' of ' + l.name).join(', ')}</p>
+              <Segmented value={rest} onChange={v => change(() => setRest(v))} label="Is the rest coming?" testid="transfer-ask-rest"
+                options={[{ value: 'later', label: 'The rest comes later' }, { value: 'none', label: 'This is all' }]} />
+              <p className="text-[13px] text-amber-900">{rest === 'later' ? 'It stays on your list.' : ask.to_name + ' is told the rest isn\'t coming.'}</p>
+            </div>
+          )}
           <Field label="Note (optional)">
             <input value={note} onChange={e => change(() => setNote(e.target.value))} maxLength={500} className={inputCls} placeholder="e.g. For the weekend" />
           </Field>
