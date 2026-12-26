@@ -748,4 +748,4 @@ next edit). Cost is estimated from each message's tokens at list prices; cached 
 
 | Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Rounds | Notes |
 |---|---|---|---|---|---|---|---|---|
-| The API tests can run on a spare PC in place of GitHub's machines: free ports and folders per job, a setup script, a guide (`docs/CHECKS_PC.md`) | none made before starting | 9 min (11:05 to 11:14) | | | 12 files | claude-opus-5-6 / xhigh | no spec round, no review round | Two jobs run side by side here showed each leaves a database's volume behind, so the tidy-up is hourly and not nightly. No real runner tried yet |
+| The API tests can run on a spare PC in place of GitHub's machines: free ports and folders per job, a setup script, a guide (`docs/CHECKS_PC.md`) | none made before starting | 9 min (11:05 to 11:14) | 24 min (PR #761 opened 11:24:14, merged 11:48:25; the wait for the go-ahead left out) | 33 min | 12 files, +437 | claude-opus-5-6 / xhigh | no spec round, no review round | Two jobs run side by side here showed each leaves a database's volume behind, so the tidy-up is hourly and not nightly. No real runner tried yet |
