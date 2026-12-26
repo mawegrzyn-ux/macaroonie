@@ -220,7 +220,7 @@ export default async function recipeLinkRoutes(app) {
         loadRecipes(tx, req.tenantId), loadLinks(tx, req.tenantId), goodsIndex(tx, req.tenantId), menusFor(tx, req.tenantId, 'live'),
       ])
       // Coverage at the group's own prices: whether each recipe can be costed carries no money (Recipes view).
-      const ctx = await loadCosting(tx, req.tenantId, null, { recipes })
+      const ctx = await loadCosting(tx, req.tenantId, null, { recipes, only: true })
       const onMenus = new Set([...dishMap(menus).keys(), ...dishMap(live).keys()])
       const byDish = new Map()
       for (const l of links) (byDish.get(l.dish_id) || byDish.set(l.dish_id, []).get(l.dish_id)).push(l)

@@ -164,7 +164,7 @@ export async function scenarioView(tx, tenantId, s, { sales = true, scopes = nul
   const dealIds = (menu.sections || []).flatMap(x => (x.items || []).filter(isCombo).map(i => i.id))
   const [[range], [ctx, rates, settings]] = await Promise.all([
     tx`SELECT (current_date - ${s.mix_days}::int)::text AS from, (current_date - 1)::text AS to`,
-    Promise.all([loadDishCosting(tx, tenantId, scope.venue_id, { menus: [], basis }), loadTaxRates(tx, tenantId), loadCostingSettings(tx, tenantId)]),
+    Promise.all([loadDishCosting(tx, tenantId, scope.venue_id, { menus: [], basis, only: true }), loadTaxRates(tx, tenantId), loadCostingSettings(tx, tenantId)]),
   ])
   const [sold, picks] = await Promise.all([
     dishIds.length ? tx`

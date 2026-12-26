@@ -150,7 +150,7 @@ export default async function menuMarginRoutes(app) {
       const menu = resolveItemTypes(loaded)
       const scope = { venue_id: stream?.venue_id || venue?.id || null, revenue_stream_id: stream?.id || null, order_type_id: q.order_type_id || null }
       const basis = q.basis || 'standard'
-      const [ctx, rates] = await Promise.all([loadDishCosting(tx, req.tenantId, scope.venue_id, { menus: [], basis }), loadTaxRates(tx, req.tenantId)])
+      const [ctx, rates] = await Promise.all([loadDishCosting(tx, req.tenantId, scope.venue_id, { menus: [], basis, only: true }), loadTaxRates(tx, req.tenantId)])
       // A meal deal's typical cost (inventory.margins-deal-typical): at the picks guests made most over the
       // last COVERAGE_DAYS days (pickMix()), else each step's first.
       const dealIds = (menu.sections || []).flatMap(s => (s.items || []).filter(i => i.kind === 'combo').map(i => i.id))

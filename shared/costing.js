@@ -222,6 +222,8 @@ export function itemCost(item, venueId, data = {}, basis = 'standard') {
   })
   if (!item) return out(null)
   if (basis === 'last' || basis === 'average') {
+    // Read for the standard price alone (loadCosting()'s `only`): what was paid isn't in it, which must not read as nothing paid.
+    if (data.standard_only) throw new Error('These costs were read for the standard price only: ask loadCosting() for what was paid')
     // inventory.recipe-page-tidy: nothing paid in the item's base unit, but deliveries in an old one (data.old_units).
     const oldUnits = get(data.old_units, item.id) || []
     const none = () => out(null, oldUnits.length ? { problem: 'old_unit', old_units: oldUnits } : {})
@@ -701,6 +703,23 @@ export function scopeText(scope = {}, names = {}) {
   return type ? type + ' at ' + place : place
 }
 
+// A long list of links by dish, made once for a list: a big group asks for every dish at every venue
+// and order type. Made again when the list has grown or shrunk since.
+const BY_DISH = new WeakMap()
+function linksOf(links, dishId) {
+  if (links.length < 50) return links
+  let known = BY_DISH.get(links)
+  if (!known || known.n !== links.length) {
+    known = { n: links.length, of: new Map() }
+    for (const l of links) {
+      const had = known.of.get(l.dish_id)
+      if (had) had.push(l); else known.of.set(l.dish_id, [l])
+    }
+    BY_DISH.set(links, known)
+  }
+  return known.of.get(dishId) || []
+}
+
 /**
  * The recipe a dish uses in a scope: { link, why, score } or null when no
  * link applies. The link matching most closely wins (linkScore()); one link
@@ -708,7 +727,7 @@ export function scopeText(scope = {}, names = {}) {
  */
 export function recipeFor(dishId, scope = {}, links = [], { names = {} } = {}) {
   let best = null
-  for (const l of links || []) {
+  for (const l of linksOf(links || [], dishId)) {
     if (l.dish_id !== dishId || !linkMatches(l, scope)) continue
     const score = linkScore(l)
     if (!best || score > best.score) best = { link: l, score }

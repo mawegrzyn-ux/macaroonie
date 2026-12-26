@@ -113,7 +113,7 @@ export async function loadAllergenCtx(tx, tenantId) {
   const barcodes = [...new Set(draft.flatMap(m => (m.sections || []).flatMap(s => (s.items || []).map(i => i.barcode))).filter(Boolean))]
   const sold = barcodes.length
     ? await tx`SELECT id FROM inv_items WHERE tenant_id = ${tenantId} AND is_active AND barcode = ANY(${barcodes}::text[])` : []
-  const ctx = await loadDishCosting(tx, tenantId, null, { menus: draft, itemIds: sold.map(r => r.id) })
+  const ctx = await loadDishCosting(tx, tenantId, null, { menus: draft, itemIds: sold.map(r => r.id), only: true })
   return { ctx: { ...ctx, substitutes }, draft, live: dishMap(live), tags, venues }
 }
 
