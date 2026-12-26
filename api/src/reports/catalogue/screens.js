@@ -89,7 +89,7 @@ export const subjects = [
     sort: [{ by: 'name', dir: 'asc' }],
     // Its device's key, what the device last reported about itself, and its
     // place on the page.
-    skip: ['secret_hash', 'device_info', 'status', 'sort_order', 'updated_at'],
+    skip: ['practice_venue_id', 'secret_hash', 'device_info', 'status', 'sort_order', 'updated_at'],
   }),
 
   subject({

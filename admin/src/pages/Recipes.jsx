@@ -24,6 +24,9 @@
 // dish's check), each dish's declared allergens against what its recipes
 // suggest (components/recipes/Allergens.jsx, lazy). API: routes/allergenChecks.js.
 //
+// Packs (?tab=packs; &pack= one of ours, &from= one another group shares):
+// recipe packs between groups (components/recipes/Packs.jsx, lazy).
+//
 // inventory.recipe-page-tidy (23 Dec 2026): ?name= opens the recipe of that
 // name (Pepper's links, never an id: rule 19), or the list searched for it
 // when no one recipe has exactly that name (OpenByName).
@@ -61,15 +64,17 @@ import { WhatToFix, useCoverage } from '@/components/recipes/Coverage'
 
 // The reader's review is big and opened now and then: its own chunk (the main bundle's precache limit).
 const RecipeReader = lazy(() => import('@/components/recipes/RecipeReader'))
+const Packs = lazy(() => import('@/components/recipes/Packs'))
 const AllergenChecks = lazy(() => import('@/components/recipes/Allergens'))
 
 const TABS = [
-  { key: 'recipes', label: 'Recipes' }, { key: 'dishes', label: 'Dishes' }, { key: 'options', label: 'Options' }, { key: 'allergens', label: 'Allergens' },
+  { key: 'recipes', label: 'Recipes' }, { key: 'dishes', label: 'Dishes' }, { key: 'options', label: 'Options' }, { key: 'allergens', label: 'Allergens' }, { key: 'packs', label: 'Packs' },
 ]
 // What a tab is for, until it has something to report (usePageHead()).
 const TAB_SAYS = {
   dishes: 'Which recipe each dish on your menus uses.',
   options: 'What each option does to a dish\'s recipe.',
+  packs: 'Recipes you share with other restaurant groups, and those they share with you.',
   allergens: 'What each dish declares, against what its recipes suggest.',
 }
 
@@ -95,7 +100,7 @@ function Recipes() {
     for (const [k, v] of Object.entries(changes)) { if (v) next.set(k, v); else next.delete(k) }
     return next
   // A name in the address is replaced by what it opened: Back would open it again.
-  }, { replace: 'name' in changes || !['recipe', 'dish', 'option', 'fix', 'read'].some(k => k in changes) })
+  }, { replace: 'name' in changes || !['recipe', 'dish', 'option', 'fix', 'read', 'pack', 'from'].some(k => k in changes) })
   // From What to fix, a recipe, a dish or an option comes back to it (fix stays in the address).
   const toRecipe = id => set({ tab: '', dish: '', option: '', read: '', recipe: id })
   const toDish = id => set({ tab: 'dishes', recipe: '', option: '', for_dish: '', dish: id })
@@ -154,9 +159,10 @@ function Recipes() {
   }
 
   const checkId = tab === 'allergens' ? params.get('check') : null
+  const inPack = tab === 'packs' && (params.get('pack') || params.get('from'))
   const tabs = <Tabs value={tab} tabs={TABS} onChange={asked(k => set({ tab: k === 'recipes' ? '' : k }))} label="Recipes" testid="recipes-tabs" />
   return (
-    <PartFrame key="tabs" perm={perm} title="Recipes" says={TAB_SAYS[tab]} tabs={!checkId && tabs} part={checkId || tab} wide={tab !== 'recipes'}>
+    <PartFrame key="tabs" perm={perm} title="Recipes" says={TAB_SAYS[tab]} tabs={!checkId && !inPack && tabs} part={checkId || inPack || tab} wide={tab !== 'recipes'}>
       {['recipes', 'allergens'].includes(tab) && atVenue}
       <Fragment key={tab}>
         {tab === 'recipes' && (
@@ -165,6 +171,12 @@ function Recipes() {
         )}
         {tab === 'dishes' && <DishList onOpen={asked(id => set({ dish: id }))} canManage={canManage} startQ={params.get('q') || ''} onMake={asked(id => set({ tab: '', recipe: 'new', for_dish: id }))} />}
         {tab === 'options' && <OptionList onOpen={asked(id => set({ option: id }))} />}
+        {tab === 'packs' && (
+          <Suspense fallback={<Waiting />}>
+            <Packs packId={params.get('pack')} fromId={params.get('from')} onPack={id => set({ pack: id, from: '' })} onFrom={id => set({ from: id, pack: '' })}
+              onClose={asked(() => set({ pack: '', from: '' }))} onOpenRecipe={asked(id => set({ tab: '', pack: '', from: '', recipe: id }))} />
+          </Suspense>
+        )}
         {tab === 'allergens' && (
           <Suspense fallback={<Waiting />}>
             <AllergenChecks canManage={canManage} openId={checkId} venueId={venueId} onVenue={onVenue} startQ={params.get('q') || ''} startChanged={params.get('changed') === '1'}

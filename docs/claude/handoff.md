@@ -8,13 +8,15 @@ Each section is replaced, not added to; git keeps the earlier ones. Check a clai
 code before acting on it, as with a compacted summary. Names and where things live only, never a
 credential or secret value.
 
-Last written: 26 Dec 2026 at about 11:15Z. Merged since the file before this one, on the owner's word and with every
+Last written: 26 Dec 2026 at about 17:25Z. Merged since the file before this one, on the owner's word and with every
 check green on the merged head:
-- The central kitchen (26 Dec, `docs/INVENTORY.md` 6.5): #759 (migration 420; one venue makes food and supplies the
-  others; nobody is one until it is set up).
-- The live restaurant's crew in a practice group (#758, migration 419), another session's.
+- A practice location in each group, a real venue whose rows nothing else sees (#765, migrations 423 and 424,
+  `docs/PRACTICE_LOCATION.md`). Nobody has one until an owner or admin makes it at the bottom of Venues.
+- Merging two items needs Recipes access too (#766), each supplier's own quick order layout, codes found when mistyped
+  and baskets by product name (#767, migration 425).
+- Petty cash: a period's receipts on one page, the items of each receipt, one receipt viewer (#768, migration 426).
 
-Main's highest migration is 420 (two each of 406, 407, 408, 410 and 414; the runner tracks names).
+Main's highest migration is 426 (two each of 406, 407, 408, 410 and 414; the runner tracks names).
 The next session starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be started
 without them.
 
@@ -165,9 +167,11 @@ Questions put to the owner with no answer yet, and the work that stops until the
 - **The test platform** (`docs/claude/outstanding/testing.md`): the items marked as questions for the
   owner, among them 473 (an October clock-change moment), 474 (a missed Monday mail), 493 (the parked
   till and hub trials) and 494 ("ordering on 8 real devices").
-- **The live restaurant, for the owner to try** (`docs/claude/outstanding/scene.md` item 780): the 3D page on a real
-  tablet and phone (speed, dragging, pinching). Before step 3: whether an existing test venue becomes the practice
-  venue or each group gets one of its own.
+- **The live restaurant and the practice location, for the owner to try** (`docs/claude/outstanding/scene.md` items 780 to
+  783, core 786): the 3D page, the store designer and staff that run by themselves on a real tablet and phone (speed,
+  dragging, pinching), and a practice location made on Venues. Its menus are the group's real ones.
+- **Petty cash receipts, for the owner to try** (`docs/claude/outstanding/cash.md` item 787): a few real receipts read by
+  Pepper, as only a stand-in has read one with items.
 - **Vouchers**: the owner questions in `docs/claude/outstanding/vouchers.md` (item 455, one rule
   for spending vouchers while they are switched off), and the Connect webhook's dispute events to
   switch on at Stripe (until then Today's dispute card shows only vouchers already put on hold for
@@ -199,15 +203,15 @@ Questions put to the owner with no answer yet, and the work that stops until the
     allergens (wave 3b, built and merged in #688), `matrix-own-venues` and `yield-from-pepper-marked`
     with recipes (wave 4, built in #691), `count-undo` with counts (wave 6), `receipt-split` with
     invoices and expenses (wave 9). The owner confirmed on 23 Dec, relayed by the session that
-    started wave 3b: "Keep the ideas, merge #688": the three built stay; leave `speed-at-scale`, `quick-order-layouts` and `basket-more` for later. A small idea
+    started wave 3b: "Keep the ideas, merge #688": the three built stay; `speed-at-scale`, `quick-order-layouts` and `basket-more` were left for later, and asked for on 26 Dec. A small idea
     that would hold its wave up moves to the next wave, said in the pull request;
   - answered on 23 Dec, and again at 13:32Z ("keep the paid-price alerts"): price creep alerts have a
     group setting for the basis they follow (`inventory.alerts-basis-decision`), list prices the
     default, built in wave 5 (#697);
   - answered on 23 Dec: the waves stay one after another (waves 6 to 9 are not run side by side
     yet);
-  - from wave 9 (24 Dec): merging two items edits recipe lines for someone with Items and prices Manage,
-    whatever their Recipes access (item 541): say whether it should need Recipes too. Reading credit notes,
+  - from wave 9 (24 Dec): merging two items needs Recipes Manage too, on the owner's answer of 26 Dec
+    (item 541, done). Reading credit notes,
     split receipts and card statements (items 543 and 544) hasn't been tried on real papers;
   - from wave 10 (25 Dec): the 60 evaluation tasks for stock, orders and costing need a run with the live model
     (item 548), started by the owner;
@@ -222,11 +226,18 @@ Questions put to the owner with no answer yet, and the work that stops until the
   - from the central kitchen (26 Dec, stock item 553): food goes to a venue at what it cost the kitchen. Say if a charge or
     mark-up between venues, or the kitchen's labour, is wanted. To use it: keep the sauces and bases as stock (Stock, Prep),
     set the kitchen up at its venue (Stock, Settings, Central kitchen), and count there once what it supplies;
+  - from recipe packs (26 Dec, recipes item 554): should a franchisor be able to lock a recipe, see who has which version,
+    let a master franchisee pass a pack on, or cover several packs with one code? All no today, and the franchisee is told
+    so before accepting. To use it: Recipes, Packs, New pack, Publish, Make a code; the other group's owner or admin enters it
+    on the same tab. Nobody is sent a message about a new version: tell them;
   - the checks and decisions that are the owner's: `inventory.spec-reader-live-check` and
     `invoice-live-check` (real spec sheets and invoices with the live model),
     `purchasing-device-check` (a real tablet and phone), `calorie-law-confirm` (which labelling
     rules apply) and `purchasing-use-scope` (what Purchasing Use covers; `shared-device-person`
-    waits on it).
+    waits on it);
+  - from the quick orders (26 Dec, purchasing item 556): nothing signs in to a supplier's website. A supplier's own way in
+    (an API, a feed) needs its documentation and an account in the group's name; order emails sent to an address of ours
+    need a mail provider. Say if either is wanted, and for which supplier.
 - **Table bookings, left for the owner** (`docs/claude/outstanding/bookings.md`):
   - the Stripe test-mode run of the deposits (`bookings.deposit-test-mode`): the 10 steps are in
     #675's description; first add `setup_intent.succeeded` to the platform's Connect webhook;
@@ -278,13 +289,25 @@ Branches, worktrees, pull requests and background runs still open when the sessi
   "Whichever u want" of 26 Dec): #754 (merged 07:51Z on 26 Dec as d7e3b9cd) and #756 (merged 08:19Z as d8f6cf48); this session's merges
   were refused at first: the starting session merged the one, the owner allowed the other. Row IF16; outstanding core 552. The central kitchen
   (session_01N2DW33U35qNXtk6TWqs4Gc, on the owner's "Yes" of 26 Dec): #759 (merged 11:11Z as 46ba2b51). Row IF17; outstanding 553.
-  No inventory work is running. Not started, on the owner's word: franchisor recipes. Its numbers: outstanding 554 to 559; a
-  migration takes the next number above main's highest when its branch starts, checked again before pushing.
-- **The live restaurant** (session_01N2DW32JW4uXgWpt7KgMwZf, 25 Dec): done, nothing open. #743 (floor plans saved for
-  a venue, each device linked to its place, migration 412; merged 20:23Z as 705725c1), #746 (drawn in 3D in place of
-  the pixel art, at the owner's wish; merged 21:28Z as 8219e110) and #747 (the Arena floor plan ready to use; merged
-  21:48Z as b98f0786). Outstanding 776, 779 and 780. Next in `docs/RESTAURANT_SCENE.md` section 7 are step 2 (kiosk and
-  till screens, table and online orders) and step 3 (a practice venue, the riskiest), each on the owner's word.
+  Franchisor recipes (session_01N2DW33jayZ7NpP5rk9ia1k, on the owner's "Start franchisor recipes" of 26 Dec): #763 (merged 12:41Z
+  as db7a05c0, by the starting session on the owner's "merge #763 when green"). Row IF18; outstanding recipes 554 and 555.
+  **That was the last large story of the initiative.** The three smaller pieces the owner had left for later were asked for on
+  26 Dec (session_01N2DW2zNVsmcn14t4tYtk7m): `inventory.quick-order-layouts` and `basket-more` are in #767 (merged 15:54Z as
+  e16df49c, row IF19, purchasing 556); `speed-at-scale` is built on `claude/speed-at-scale` (row IF20) and goes next.
+  After it, what is left is `shared-device-person`, which waits on `purchasing-use-scope`, and the owner's own checks
+  (Questions waiting).
+- **The repository goes private, then the API tests move to a PC of the owner's** (26 Dec; `docs/CHECKS_PC.md`,
+  `docs/claude/outstanding/infra.md` items 778 and 784). In this order: the owner sets up billing on GitHub and makes the
+  repository private; the deploy is run again and its log read to the end, to see that the server can still fetch the code;
+  the owner puts Ubuntu 24.04 on the PC, runs `scripts/checks-pc/setup.sh` there and connects it; the repository variable
+  `CHECKS_RUNNER` is set to `checks-pc`; the first check on it is timed. Until `gh api repos/mawegrzyn-ux/macaroonie`
+  answers `"private": true` and a deploy after that has ended well, look before each merge. The PC is never connected while
+  the repository is public.
+- **The live restaurant and the practice location** (session_01N2DW32JW4uXgWpt7KgMwZf): done, nothing open. #743, #746 and
+  #747 on 25 Dec; on 26 Dec #755 (store designer), #758 (staff and customers that run by themselves), #762 (customers at a
+  till a person has) and #765 (the practice location, merged 15:17Z as ec016925). What is left: scene items 776 to 783,
+  core 785 and 786.
+- **Petty cash receipts** (session_01N2DW32qfKdmArsVtX9WrRv): done, #768 merged 17:15Z as 130c7f74.
 - **Table bookings** (session_01N2DW31DF3ULXMWWLv6EoE2): done. All five waves merged on 23 Dec
   (#670, #672 to #675), with their estimate rows complete; its branches and worktrees are removed.
 - Nothing else in flight once this file's pull request is merged; it has no estimate row of its own.

@@ -19,7 +19,7 @@ import { answersNow } from '@/components/kit/rules'
 import { Ask, Btn, Check, ConfirmDelete, EmptyPage, ErrorNote, Field, Note, Section, Segmented, inputCls } from '@/components/kit'
 import { fmtDate } from '@/components/purchasing/shared'
 import { useVenues } from '@/components/staff/shared'
-import { fitQty, fmtNum, packsToPar, orderTotals, convertQty, nowAt, parStock } from '@shared/procurement.js'
+import { fitQty, fmtNum, packsToPar, orderTotals, convertQty, nowAt, parStock, nearCodes } from '@shared/procurement.js'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 import { waitSuggestions, unwaitSuggestion, putBackQuantities } from '@shared/forecast.js'
 import { BasketModal } from '@/components/purchasing/basket'
@@ -412,6 +412,8 @@ export function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, on
   const readAgain = () => { qc.invalidateQueries({ queryKey: ['supply-order', orderId] }) }
   const visible = order.items.filter(it => (!picked || picked.has(it.item_id) || qtyOf(it) > 0) && (!q || matchesSearch(it, q)))
   const groups = groupRows(visible, groupBy, order, quoteOf, now)
+  // A code typed with a slip in it: likely ones among this order's, for the person to pick.
+  const nearHere = q && !groups.length ? nearCodes(q, order.items.flatMap(it => (it.quotes || []).map(x => ({ ...x, item_name: it.name, live: true })))) : []
   const lineCount = bySupplier.reduce((n, g) => n + g.lines.length, 0)
   const waiting = Object.keys(pepper || {})
   const okPepper = it => setQty(it, pepper[it.item_id])
@@ -458,8 +460,8 @@ export function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, on
   // The same before anything else that works on the order as the server has it.
   const once = open => async () => { if (await save.flush()) open(true); else setStopped('review') }
   const codes = bySupplier.map(g => ({
-    key: g.supplier.id, name: g.supplier.name,
-    lines: g.lines.map(l => ({ code: l.q.supplier_code, name: l.q.product_name || l.it.name, qty: l.qty })),
+    key: g.supplier.id, name: g.supplier.name, layout: order.suppliers[g.supplier.id]?.quick_order,
+    lines: g.lines.map(l => ({ code: l.q.supplier_code, name: l.q.product_name || l.it.name, pack: l.q.pack_label, qty: l.qty })),
   }))
   const errors = [withdraw, decline, removeExtra, swapLine, swapBack].map(m => m.error).filter(Boolean)
   // The next item's X comes up under the finger: the second tap of a double tap takes nothing else off.
@@ -559,6 +561,12 @@ export function OrderForm({ orderId, meta, phone, onBack, onPlaced, onOpenPo, on
         )}
         {order.items.length > 0 && !groups.length && (
           <p className="text-sm text-muted-foreground">{q ? 'No item here matches. Add an item finds everything you buy.' : 'Nothing picked yet.'}</p>
+        )}
+        {nearHere.length > 0 && (
+          <Note testid="order-near-codes" className="flex flex-wrap items-center gap-2">
+            <span className="basis-full">Nothing here has the code {search.trim()}. Did you mean:</span>
+            {nearHere.map(x => <Btn key={x.id} onClick={() => setSearch(x.supplier_code)}>{x.supplier_code}, {x.item_name}</Btn>)}
+          </Note>
         )}
         {groups.map(g => (
           <Section key={g.key} title={g.name} hint={g.sub} bodyClass="p-0"

@@ -523,6 +523,17 @@ export function Section() {
         with no prices. Lines whose price has no product code are listed underneath to add by hand: add the
         code to the price on Items and prices and it is there next time.
       </P>
+      <P>
+        <strong>Their website wants it another way?</strong> On <strong>Suppliers</strong>, open the supplier: under{' '}
+        <strong>Codes for quick order</strong> pick <strong>A layout of its own</strong>. Say if you paste it or upload a file, drag the
+        columns into their order (their code, how many packs, the name, the pack), pick what goes between them, and add a first line with
+        headings in their words if they ask for one. An order of theirs shows how it will look as you change it. Save changes, and every
+        order to them comes that way. Every other supplier keeps the usual layout.
+      </P>
+      <P>
+        <strong>A code typed wrong?</strong> When a search finds nothing, codes much like it are offered: a figure missing or two swapped,
+        an O for a 0. Check the code and tap the one you meant. It is never picked for you.
+      </P>
       <H3>11. Tidying the catalogue</H3>
       <P>
         A supplier&apos;s product code names one product, so it can&apos;t be on two of that supplier&apos;s prices in use:
@@ -544,7 +555,7 @@ export function Section() {
         both had a usual amount on one list (the kept item&apos;s stays). What each venue has of the two is added up, and what you
         paid on average with it. Past orders, deliveries, counts, waste and sales stay under the old name, which is switched off
         for good, and nothing about it can be changed. It can&apos;t be undone. A stock count can&apos;t be dated before it: count
-        what is there now.
+        what is there now. As it changes recipes, it needs <strong>Recipes</strong> at Manage as well as Supplier orders setup.
       </P>
       <P>
         It waits when something is in the way, and says what: a stock count not finished, both items on one order not placed yet, a unit
@@ -562,12 +573,12 @@ export function Section() {
       <H3>12. Bringing a supplier's basket into an order</H3>
       <P>
         Picked it on a supplier&apos;s own website or app? <strong>Bring in a supplier&apos;s basket</strong> (on the order,
-        behind More) sets the order to match what is in their basket, by their product codes, so the order here (and the delivery
+        behind More) sets the order to match what is in their basket, by their product codes (or the product&apos;s exact name where there is no code), so the order here (and the delivery
         check, the costs and the history) says what was really ordered. Nothing is sent to the supplier.
       </P>
       <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li>Pick the <strong>supplier</strong> (the only one on the order is picked for you). A supplier with no product codes here can&apos;t be picked.</li>
-        <li><strong>Choose a file</strong> of their basket (CSV, Excel or text), or <strong>paste</strong> it: <em>MEA161:20, POR106:7</em> on one line or one a line (<em>MEA161 20</em>, <em>MEA161 x 20</em> and <em>20 x MEA161</em> work too), or the basket&apos;s rows copied with their headings (a Code and a Qty column). Quantities are their packs.</li>
+        <li>Pick the <strong>supplier</strong> (the only one on the order is picked for you).</li>
+        <li><strong>Choose a file</strong> of their basket (CSV, Excel or text), or their <strong>order email or page saved as a file</strong> (in your email, Download message or Save as gives an .eml file; in the browser, Save page as gives an .html file), or <strong>paste</strong> it: <em>MEA161:20, POR106:7</em> on one line or one a line (<em>MEA161 20</em>, <em>MEA161 x 20</em> and <em>20 x MEA161</em> work too), or the basket&apos;s rows copied with their headings (a Code or a Product column, and Qty). Quantities are their packs.</li>
         <li><strong>Take off their items that aren&apos;t in the basket</strong> is on at first. Off, only what is in the basket changes.</li>
         <li><strong>See what would change</strong> lists it: <strong>Add</strong>, <strong>Change</strong> (from and to, and &quot;was&quot; when the item was on another price) and <strong>Take off</strong>, then what is left out. The button then makes the changes; <strong>Change the basket</strong> goes back.</li>
       </ol>
@@ -577,7 +588,9 @@ export function Section() {
           ['A code of one of their products here', 'The item is set to the basket\'s quantity, on that price (moved from another supplier or pack when it was on one).'],
           ['A code twice', 'The quantities are added up.'],
           ['A quantity below the minimum, or not in its steps', 'It goes up to what can be ordered, and the item says so.'],
-          ['A code not found here', 'Left out. Someone with Manage on Supplier orders setup can tap Add it: pick the item, then give one of the supplier\'s prices for it the code, or make a new price with it. Then it checks again.'],
+          ['No code, or one not found, but exactly the name of one of their products', 'It is filled in and marked By name. Check it before you make the changes.'],
+          ['A name that fits more than one (or one product in two packs), a name or a code that is only close', 'Listed under Not clear which one, with the likely products. Tap the one it is, or Another one to find it. Until you do it is left out, and those products stay on the order as they are.'],
+          ['Any other code not found here', 'Left out. Find it picks one of their products for this time. Someone with Manage on Supplier orders setup can tap Add it, so the code is known next time: pick the item, then give one of the supplier\'s prices for it the code, or make a new price with it. Then it checks again.'],
           ['A code on a price or item that is switched off, or on two products', 'Left out, and listed.'],
           ['Two codes of one item', 'The second is left out: an order has each item once.'],
           ['A line that can\'t be read', 'Left out with its line number. Two numbers either side of an x (12 x 20) could be either way round: write code:quantity.'],

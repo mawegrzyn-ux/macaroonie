@@ -8,7 +8,8 @@
 //   startParts({ read, form })            the parts to begin with: Pepper's, or
 //                                         what was typed and an empty one
 //   <SplitEditor ... />                   each part's words, category, amount and
-//                                         VAT, what is left to share out, one Save
+//                                         VAT and items (a line can go to another
+//                                         part), what is left to share out, one Save
 //
 // Whether it adds up is splitState()'s to say (shared/cashExpenses.js). Each
 // part has an id from the start, so Save after an answer that got lost adds
@@ -16,13 +17,14 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { Plus, X } from 'lucide-react'
-import { splitState } from '@shared/cashExpenses.js'
+import { cleanItems, splitState } from '@shared/cashExpenses.js'
 import { useApi } from '@/lib/api'
 import { Btn, ErrorNote, Field, IconBtn, Note, Pick } from '@/components/kit'
+import { ItemsField } from './ReceiptItems'
 import { AmountInput, TextInput, fmt, parseNum } from './parts'
 
 const pence = n => Math.round(n * 100)
-const part = (o = {}) => ({ id: crypto.randomUUID(), description: '', category_id: null, amount: '', vat_amount: '', ...o })
+const part = (o = {}) => ({ id: crypto.randomUUID(), description: '', category_id: null, amount: '', vat_amount: '', items: [], ...o })
 const text = n => (n == null ? '' : Number(n).toFixed(2))
 
 /** No answer came back, so nobody knows whether it was saved. */
@@ -38,11 +40,20 @@ export function CategoryPick({ value, onChange, categories, label = 'Category', 
   )
 }
 
+/** Pepper's parts, with the lines as the person put them right: each on the part that has it, else the biggest. */
+function asTyped(read, items) {
+  if (JSON.stringify(items) === JSON.stringify(cleanItems(read.items))) return read.parts
+  const biggest = read.parts.reduce((a, b) => (b.amount > a.amount ? b : a))
+  const home = i => read.parts.find(p => p.items?.some(x => x.what === i.what)) ?? read.parts.find(p => p.items?.some(x => x.amount !== null && x.amount === i.amount)) ?? biggest
+  return read.parts.map(p => ({ ...p, items: items.filter(i => home(i) === p) }))
+}
+
 export function startParts({ read, form }) {
   if (read?.parts?.length > 1 && pence(read.amount) === pence(parseNum(form.amount))) {
-    return read.parts.map(p => part({ ...p, amount: text(p.amount), vat_amount: text(p.vat_amount) }))
+    const parts = asTyped(read, cleanItems(form.items))
+    return parts.map(p => part({ ...p, amount: text(p.amount), vat_amount: text(p.vat_amount) }))
   }
-  return [part({ description: form.description || '', category_id: form.category_id ?? null }), part()]
+  return [part({ description: form.description || '', category_id: form.category_id ?? null, items: form.items ?? [] }), part()]
 }
 
 export function SplitOffer({ read, amount, categories, onSplit }) {
@@ -87,6 +98,11 @@ export function SplitEditor({ venueId, date, total, vat, common, file, categorie
   const set = (id, patch) => setParts(list => list.map(p => (p.id === id ? { ...p, ...patch } : p)))
   const figures = parts.map(p => ({ ...p, amount: parseNum(p.amount), vat_amount: parseNum(p.vat_amount) }))
   const at = splitState({ total, vat, parts: figures })
+  // A line that belongs to another part of the receipt.
+  const moveItem = (from, i, to) => setParts(list => {
+    const item = list.find(p => p.id === from).items[i]
+    return list.map(p => (p.id === from ? { ...p, items: p.items.filter((_, n) => n !== i) } : p.id === to ? { ...p, items: [...p.items, item] } : p))
+  })
   const lost = lostAnswer(error) && !saved
   const held = saving || lost || !!saved
 
@@ -96,13 +112,13 @@ export function SplitEditor({ venueId, date, total, vat, common, file, categorie
     try {
       if (!rows) {
         rows = (await api.post(base + '/several', {
-          expenses: figures.map(p => ({ id: p.id, date, description: p.description.trim(), category_id: p.category_id, amount: p.amount, vat_amount: p.vat_amount, ...common })),
+          expenses: figures.map(p => ({ id: p.id, date, description: p.description.trim(), category_id: p.category_id, amount: p.amount, vat_amount: p.vat_amount, items: p.items, ...common })),
         })).expenses
         setSaved(rows); onKept?.(rows)
       }
       if (file) {
-        const { receipt_url } = await api.upload(`${base}/${rows[0].id}/receipt?also=${rows.slice(1).map(r => r.id).join(',')}`, file)
-        rows = rows.map(r => ({ ...r, receipt_url }))
+        const kept = await api.upload(`${base}/${rows[0].id}/receipt?also=${rows.slice(1).map(r => r.id).join(',')}`, file)
+        rows = rows.map(r => ({ ...r, ...kept }))
       }
       onDone(rows)
     } catch (e) {
@@ -130,6 +146,8 @@ export function SplitEditor({ venueId, date, total, vat, common, file, categorie
               <Field label="Of which VAT"><AmountInput value={p.vat_amount} onChange={v => set(p.id, { vat_amount: v })} /></Field>
             </div>
             {at.left > 0 && !figures[i].amount && <Btn className="h-12" onClick={() => set(p.id, { amount: at.left.toFixed(2) })}>Put the {fmt(at.left)} left here</Btn>}
+            <ItemsField items={p.items} amount={p.amount} onChange={items => set(p.id, { items })}
+              parts={parts.map((x, n) => ({ id: x.id, label: 'Part ' + (n + 1), here: x.id === p.id }))} onMove={(n, to) => moveItem(p.id, n, to)} />
           </div>
         ))}
         <Btn className="h-12" onClick={() => setParts(list => [...list, part()])} data-testid="split-add"><Plus className="w-4 h-4" /> Add a part</Btn>

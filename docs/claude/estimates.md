@@ -743,10 +743,43 @@ next edit). Cost is estimated from each message's tokens at list prices; cached 
 | Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Rounds | Notes |
 |---|---|---|---|---|---|---|---|---|
 | In a practice group, customers who order at tills and kiosks and a kitchen that cooks, round whoever switches a device on (`docs/RESTAURANT_SCENE.md` 7, step 4) | before the first line of code: build 45 to 60 min, merge 30 to 50 min, about 20 files | 22 min (09:24 to 09:47) | 24 min (PR #758 opened 09:56:30, CI green 10:20:00, merged 10:20:17) | **46 min** | 26 files, migration 419 | claude-opus-5-6 / not shown by the session | no spec round, no review round | |
-| Customers who line up at a till a person has, say what they want and are told whether they got it (`docs/RESTAURANT_SCENE.md` 6) | before the first line of code: build 35 to 45 min, merge 25 to 35 min, about 18 files | 24 min (11:08 to 11:33) | | | 33 files, migration 421 | claude-opus-5-6 / not shown by the session | no spec round, no review round | The card over the till took too much of its height: moved beside it after the first browser run |
+| Customers who line up at a till a person has, say what they want and are told whether they got it (`docs/RESTAURANT_SCENE.md` 6) | before the first line of code: build 35 to 45 min, merge 25 to 35 min, about 18 files | 24 min (11:08 to 11:33), and 5 min (11:47 to 11:52, with the owner's question on Off) | 30 min (PR #762 opened 11:46:53, CI run again after the added fix, green 12:16, merged 12:17:01) | **about 60 min** | 33 files, migration 421 | claude-opus-5-6 / not shown by the session | no spec round, no review round | The card over the till took too much of its height: moved beside it after the first browser run |
 
 ### The checks on a PC of our own (26 Dec 2026)
 
 | Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Rounds | Notes |
 |---|---|---|---|---|---|---|---|---|
 | The API tests can run on a spare PC in place of GitHub's machines: free ports and folders per job, a setup script, a guide (`docs/CHECKS_PC.md`) | none made before starting | 9 min (11:05 to 11:14) | 24 min (PR #761 opened 11:24:14, merged 11:48:25; the wait for the go-ahead left out) | 33 min | 12 files, +437 | claude-opus-5-6 / xhigh | no spec round, no review round | Two jobs run side by side here showed each leaves a database's volume behind, so the tidy-up is hourly and not nightly. No real runner tried yet |
+
+### The practice location in each group (26 Dec 2026)
+
+| Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Rounds | Notes |
+|---|---|---|---|---|---|---|---|---|
+| Step 1: the database rule, the request's world, the office's list, the sweep (`docs/PRACTICE_LOCATION.md`) | told the owner "several hours, in several steps" for the whole; none for this step | about 60 min (11:54 to 12:50, some of it on #762) | | | 27 files, migration 423 | claude-opus-5-6 / not shown by the session | no spec round, no review round | The first rule took 12 s on a big sum (0.3 after), and the first sweep looked with the rule it tested |
+| Step 2: devices, signed links, ways out, guests and vouchers, numbers counted apart (`docs/PRACTICE_LOCATION.md` 6) | none made before starting | about 20 min (13:25 to 13:45) | | | 33 files, migration 424 | claude-opus-5-6 / not shown by the session | no spec round, no review round | Numbers the group counts up would have clashed with ones hidden at the practice location: step 1 had missed it |
+| Step 3: made from a real venue on the Venues page, up to date, removed; the live restaurant there; Help | none made before starting | about 40 min (13:55 to 14:35) | | | 20 files, no migration | claude-opus-5-6 / not shown by the session | no spec round, no review round | The owner asked for all three steps in one pull request (#765) |
+
+### Inventory: recipe packs between groups (IF18, 26 Dec 2026)
+
+| Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Spec rounds | Notes |
+|---|---|---|---|---|---|---|---|---|
+| IF18. Recipe packs a franchisor passes to its franchisees (inventory.franchisor-recipes; `docs/INVENTORY.md` 5.7): publish a numbered, frozen pack, link two groups by consent, match its items, take recipes, take or leave each change (recipes; core, purchasing and shared files) | wave plan 4 to 6 h; own figure before the first line of code (2026-12-26T11:26Z): 2 to 2 h 45 of agent time in one pull request, waits for other deploys apart. Start 11:22Z | about 33 min (11:22 to 11:55; notes and code read, the design and its attack to 11:30, code to 11:44, the review and its fixes after), then 24 min waiting for #762 to merge and deploy | 21 min (PR #763 opened 12:20:21, CI green first time at 12:41:43, merged 12:41Z by the starting session) | **1 h 20** by the clock (11:22 to the merge) | 34 files, about +2,640 -30 with notes, migration 422 | claude-opus-5-6 / medium | 1 spec round (2 skeptics, 24 findings, the rule changed before any code), 1 review round (3 reviewers, one only at the wall between groups: 32 findings, 31 fixed, one left on item 555), 1 fix round. **Spec revised after build**: a match says which two items it is between, a changed usable part is a change, a variation carries the mark | Lead 108 tool calls, 74 model requests, 164,000 tokens out; 5 agents 117 calls, 76,000 out. `npm ci` fails here (no lockfile): `npm install --no-package-lock`, about 40 s for both |
+
+### Inventory: merging needs Recipes too (26 Dec 2026)
+
+| Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Spec rounds | Notes |
+|---|---|---|---|---|---|---|---|---|
+| Making two items one needs Recipes at Manage as well (item 541, the owner's answer) (purchasing) | none written: a one-route fix after the last wave | about 7 min (13:29Z to 13:36Z: the guard, the two screens, a test, Help, Docs, notes, the browser check) | not recorded: no handoff follows it | | XS: 12 files, no migration | claude-opus-5-6 / xhigh | None | A group with Recipes switched off had to be left out of the rule: there nobody has the level, not even the owner |
+
+### Cash: petty cash receipts (26 Dec 2026)
+
+| Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Spec rounds | Notes |
+|---|---|---|---|---|---|---|---|---|
+| A period's receipts on one page, the items of a receipt, one receipt viewer (cash; purchasing's `receiptReadAi.js`) | none written before the first line of code (the row was added at the end) | 23 min (14:35Z to 14:58Z, checks and the review's fixes included) | 32 min (PR #768 opened 16:44, merged 17:16; the wait for the go-ahead left out) | 55 min | about 50 files, migration 426 | claude-opus-5-6 / low | None: the request was the rule | One reviewer after the build: 8 findings, all fixed in one round |
+
+### Inventory: the three put-off pieces (IF19 and IF20, 26 Dec 2026)
+
+| Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Spec rounds | Notes |
+|---|---|---|---|---|---|---|---|---|
+| IF19. Quick order in each supplier's own layout, codes found when mistyped, baskets matched by product name and read from a saved order email or page (inventory.quick-order-layouts, inventory.basket-more) (purchasing; pepper, shared/procurement.js) | wave plan 2 h 15 to 4 h 15 (S 45 to 75 min, M 90 to 150 min); own figure before the first line of code (2026-12-26T14:18Z): 45 to 70 min of agent time, waits for CI and other deploys apart. Start 14:16Z | | | | | | | |
+| IF20. Faster stock and costing reads for big groups (inventory.speed-at-scale) (stock, recipes, purchasing) | wave plan 90 to 150 min; own figure (the same moment): 60 to 90 min of agent time, the big group's seeding and timing runs in it. Starts when IF19's pull request is open | | | | | | | |

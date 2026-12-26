@@ -156,7 +156,7 @@ export const subjects = [
     list: ['number', 'date', 'venue.name', 'supplier.name', 'status', 'total_value'],
     sort: [{ by: 'date', dir: 'desc' }],
     // sent_details: the phone, slot, account and lines the supplier was sent, for the order's own page.
-    skip: ['is_generated', 'updated_at', 'sent_details'],
+    skip: ['practice_venue_id', 'is_generated', 'updated_at', 'sent_details'],
   }),
 
   subject({
@@ -345,7 +345,7 @@ export const subjects = [
     list: ['number', 'date', 'venue.name', 'supplier.name', 'status', 'expected_value', 'credit_note_number'],
     sort: [{ by: 'date', dir: 'desc' }],
     // Every step with who and when (the fields above hold the latest of each).
-    skip: ['history', 'updated_at', 'invoice_id', 'send_tries', 'send_next_at', 'send_asked_by', 'send_started_at'],
+    skip: ['practice_venue_id', 'history', 'updated_at', 'invoice_id', 'send_tries', 'send_next_at', 'send_asked_by', 'send_started_at'],
   }),
 
   subject({

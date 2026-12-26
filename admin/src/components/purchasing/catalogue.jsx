@@ -21,7 +21,7 @@ import { answersNow } from '@/components/kit/rules'
 import { money, fileToBase64, CodeTag } from '@/components/purchasing/shared'
 import { FilePick, Spinner } from '@/components/purchasing/items/parts'
 import { count as plural, names } from '@/components/purchasing/itemWords'
-import { MergeWindow } from '@/components/purchasing/items/MergeWindow'
+import { MERGE_NEEDS, MergeWindow, useCanMerge } from '@/components/purchasing/items/MergeWindow'
 
 /** An item named in a list, opening it. */
 function ItemButton({ id, children, onOpen }) {
@@ -56,6 +56,7 @@ export function CatalogueCheckModal({ canEdit, onOpenItem, onClose }) {
   const api = useApi()
   const [merging, setMerging] = useState(null)
   const [merged, setMerged] = useState(null)
+  const canMerge = useCanMerge(canEdit)
   // Always what the catalogue holds now: a check from a minute ago, before
   // a code was fixed, would send someone to fix it again.
   const { data, isLoading, error } = useQuery({
@@ -97,7 +98,7 @@ export function CatalogueCheckModal({ canEdit, onOpenItem, onClose }) {
             ))}
           </CheckSection>
           <CheckSection title="Two items with one name" count={data.duplicate_names.length} testid="check-names"
-            hint="Staff can't tell them apart on an order. If they are the same thing, make them one. If not, rename one.">
+            hint={"Staff can't tell them apart on an order. If they are the same thing, make them one. If not, rename one." + (canEdit && !canMerge ? ' ' + MERGE_NEEDS : '')}>
             {data.duplicate_names.map(g => (
               <div key={g.name} className="py-1" data-testid="check-name-group">
                 {g.items.map(i => (
@@ -108,7 +109,7 @@ export function CatalogueCheckModal({ canEdit, onOpenItem, onClose }) {
                     </span>
                   </ItemButton>
                 ))}
-                {canEdit && <div className="px-4 pb-2 pt-1"><Btn onClick={() => setMerging(g.items)} data-testid="check-merge">Make them one</Btn></div>}
+                {canMerge && <div className="px-4 pb-2 pt-1"><Btn onClick={() => setMerging(g.items)} data-testid="check-merge">Make them one</Btn></div>}
               </div>
             ))}
           </CheckSection>

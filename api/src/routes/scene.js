@@ -28,11 +28,11 @@
 //                          screens in frames; it can never bump, whoever asks
 //   POST /venues/:venueId/seat   { place }: a 12-hour link to switch a till, a
 //                          kiosk or a kitchen screen on at its place on the
-//                          saved plan, in a practice group only
+//                          saved plan, at a practice location only
 //                          (services/deviceSeats.js); it is a real device
 //   POST /venues/:venueId/seat/off   { place }: switched off again there
 //   PUT  /venues/:venueId/crew   { running, pace }: staff and customers that run
-//                          by themselves, in a practice group only
+//                          by themselves, at a practice location only
 //   POST /venues/:venueId/crew/beat   their next step, asked for by the page
 //                          every few seconds (services/practiceCrew.js)
 
@@ -278,7 +278,7 @@ export default async function sceneRoutes(app) {
   app.post('/venues/:venueId/seat', { preHandler: canSetup }, async req => {
     const venueId = UUID.parse(req.params.venueId)
     const { place } = z.object({ place: z.string().min(1).max(100) }).parse(req.body)
-    if (!await isPractice(req.tenantId)) throw httpError(422, 'Devices can be switched on here in a practice group only')
+    if (!await isPractice(req.tenantId)) throw httpError(422, 'Devices can be switched on here at a practice location only')
     const [row] = await withTenant(req.tenantId, tx => tx`SELECT plan FROM scene_plans WHERE tenant_id = ${req.tenantId} AND venue_id = ${venueId}`)
     if (!row) throw httpError(422, 'Save a floor plan first')
     const at = placesOf(row.plan).find(p => p.place === place)
@@ -292,7 +292,7 @@ export default async function sceneRoutes(app) {
   app.post('/venues/:venueId/seat/off', { preHandler: canSetup }, async req => {
     const venueId = UUID.parse(req.params.venueId)
     const { place } = z.object({ place: z.string().min(1).max(100) }).parse(req.body)
-    if (!await isPractice(req.tenantId)) throw httpError(422, 'Devices can be switched on here in a practice group only')
+    if (!await isPractice(req.tenantId)) throw httpError(422, 'Devices can be switched on here at a practice location only')
     await seenNow(req.tenantId, venueId, place, false)
     return { ok: true }
   })

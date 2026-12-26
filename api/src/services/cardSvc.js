@@ -172,7 +172,7 @@ export async function startSale(device, { check_id = null, payment_id, amount, t
   const tenantId = device.tenant_id
   const reader = await withTenant(tenantId, async tx => {
     const reader = await deviceReader(tx, device)
-    if (reader.provider !== 'test' && await isPractice(tenantId)) throw httpError(422, 'This is a practice group: only the test card machine takes payments here', { code: 'practice' })
+    if (reader.provider !== 'test' && await isPractice(tenantId)) throw httpError(422, 'This is for practice: only the test card machine takes payments here', { code: 'practice' })
     if (device.kind !== 'kiosk') {
       if (!check_id) throw httpError(422, 'Which check is this for?')
       const [c] = await tx`SELECT status, state FROM pos_checks WHERE id = ${check_id} AND tenant_id = ${tenantId} AND venue_id = ${device.venue_id}`

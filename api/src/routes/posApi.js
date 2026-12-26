@@ -112,6 +112,7 @@ import { cleanTaps, TAPS_KEEP_DAYS } from '../../../shared/pos/tillTaps.js'
 import { kioskConfig, visitConfig, readPreviewToken, previewDevice } from '../services/kioskSvc.js'
 import { saveVisits, MAX_VISITS } from '../services/kioskJourneySvc.js'
 import { kioskReceipt, sendWaitingReceipts } from '../services/receiptSvc.js'
+import { findAnywhere, serveVenue } from '../services/practice.js'
 import { settleChangedChecks } from '../services/loyaltySvc.js'
 import { settleChangedVoucherChecks } from '../services/tillVouchers.js'
 import { hubFor, hubContext, hubSync, hubTime, HUB_DEVICE_KINDS } from '../services/hubFirstSvc.js'
@@ -146,14 +147,15 @@ function sameHash(a, b) {
 async function loadDevice(id) {
   const hit = deviceCache.get(id)
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.device
-  const [d] = await systemSql`
+  const [d] = await findAnywhere('a device by its id', tx => tx`
     SELECT d.id, d.tenant_id, d.venue_id, d.kind, d.name, d.short_code, d.secret_hash, d.revoked_at, d.settings,
            t.is_active AS tenant_active,
-           COALESCE((SELECT m.is_enabled FROM tenant_modules m WHERE m.tenant_id = d.tenant_id AND m.module_key = 'pos_setup'), true) AS pos_enabled
+           COALESCE((SELECT m.is_enabled FROM tenant_modules m WHERE m.tenant_id = d.tenant_id AND m.module_key = 'pos_setup'), true) AS pos_enabled,
+           EXISTS (SELECT 1 FROM practice_venues p WHERE p.venue_id = d.venue_id) AS practice
       FROM pos_devices d
       JOIN tenants t ON t.id = d.tenant_id
      WHERE d.id = ${id}
-     LIMIT 1`
+     LIMIT 1`)
   if (d) deviceCache.set(id, { device: d, at: Date.now() })
   return d || null
 }
@@ -267,6 +269,11 @@ async function requireDevice(req, reply) {
   }
   req.posDevice = d
   req.tenantId = d.tenant_id
+  req.practiceVenue = d.practice ? d.venue_id : null
+  // Members and vouchers are the group's real ones (docs/PRACTICE_LOCATION.md 3).
+  if (d.practice && /^\/pos-api\/(loyalty|vouchers)\//.test(req.routeOptions?.url || '')) {
+    return reply.code(422).send({ error: 'Loyalty and gift vouchers aren\'t used at the practice location', code: 'practice' })
+  }
   const pendingHeader = req.headers['x-pos-pending']
   if (pendingHeader != null) {
     const pending = Math.max(0, Math.min(100000, parseInt(pendingHeader, 10) || 0))
@@ -412,9 +419,9 @@ export default async function posApiRoutes(app) {
     }).parse(req.body)
     const hash = sha256(normaliseCode(body.code))
     const bad = () => httpError(422, 'That code isn\'t right or has run out: move the device again from its old address, or link it with the code it shows')
-    const [found] = await systemSql`
+    const [found] = await findAnywhere('a device by its code', tx => tx`
       SELECT id, kind FROM pos_devices
-       WHERE pairing_code_hash = ${hash} AND pairing_expires_at > now() AND revoked_at IS NULL`
+       WHERE pairing_code_hash = ${hash} AND pairing_expires_at > now() AND revoked_at IS NULL`)
     if (!found) throw bad()
     // Each kind of device has its own address: a code for a kitchen screen
     // typed on the till's address would leave the kitchen screen running
@@ -427,14 +434,15 @@ export default async function posApiRoutes(app) {
       throw err
     }
     const secret = newDeviceSecret()
-    const [d] = await systemSql`
+    const [d] = await findAnywhere('the device that code found', tx => tx`
       UPDATE pos_devices
          SET secret_hash = ${sha256(secret)}, pairing_code_hash = NULL, pairing_expires_at = NULL, paired_at = now(),
              last_seen_at = now(), app_version = ${body.app_version ?? null}, user_agent = ${body.user_agent ?? null}
        WHERE id = ${found.id} AND pairing_code_hash = ${hash} AND pairing_expires_at > now() AND revoked_at IS NULL
-       RETURNING id, tenant_id, venue_id, kind, name, short_code`
+       RETURNING id, tenant_id, venue_id, kind, name, short_code`)
     if (!d) throw bad()
     deviceCache.delete(d.id)
+    await serveVenue(req, d.tenant_id, d.venue_id)
     const [v] = await tenantSql(d.tenant_id)`SELECT name FROM venues WHERE id = ${d.venue_id} AND tenant_id = ${d.tenant_id}`
     return { device_id: d.id, secret, name: d.name, kind: d.kind, short_code: d.short_code, venue_id: d.venue_id, venue_name: v?.name || null }
   })
@@ -474,11 +482,11 @@ export default async function posApiRoutes(app) {
     const [p] = await systemSql`SELECT id, secret_hash, expires_at, device_id FROM pos_pairings WHERE id = ${req.params.id}`
     if (!p || !m || !sameHash(sha256(m[1]), p.secret_hash)) return reply.code(404).send({ error: 'Not found', status: 'expired' })
     if (p.device_id) {
-      const [d] = await systemSql`
+      const [d] = await findAnywhere('the device its code was linked as', tx => tx`
         SELECT d.id, d.venue_id, d.kind, d.name, d.short_code, d.secret_hash, d.revoked_at, v.name AS venue_name, t.name AS tenant_name
           FROM pos_devices d JOIN venues v ON v.id = d.venue_id AND v.tenant_id = d.tenant_id
           JOIN tenants t ON t.id = d.tenant_id
-         WHERE d.id = ${p.device_id}`
+         WHERE d.id = ${p.device_id}`)
       // Linked, and still with this code's secret (not linked again or removed since).
       if (d && !d.revoked_at && sameHash(d.secret_hash, p.secret_hash)) {
         return { status: 'paired', device_id: d.id, name: d.name, kind: d.kind, short_code: d.short_code, venue_id: d.venue_id, venue_name: d.venue_name, tenant_name: d.tenant_name }
@@ -496,6 +504,7 @@ export default async function posApiRoutes(app) {
   app.get('/kiosk-preview', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async req => {
     const p = await readPreviewToken(req.query.token)
     if (!p) throw httpError(401, 'This preview link has run out: open the preview again from Store tech')
+    await serveVenue(req, p.tenantId, p.venueId)
     return withTenant(p.tenantId, async tx => {
       if (p.visitId) {
         // A guest's visit played back as they saw it (Kiosk analytics, migration 401).
@@ -528,6 +537,7 @@ export default async function posApiRoutes(app) {
     if (!d) throw httpError(404, 'This preview link doesn\'t work any more: ask for a new one')
     if (d.share_expires_at && new Date(d.share_expires_at) <= new Date()) throw httpError(410, 'This preview link has run out: ask for a new one')
     if (!d.share_venue_id) throw httpError(404, 'This preview isn\'t set up any more: ask for a new link')
+    await serveVenue(req, d.tenant_id, d.share_venue_id)
     const out = await withTenant(d.tenant_id, async tx => {
       const [v] = await tx`SELECT v.name FROM venues v WHERE v.id = ${d.share_venue_id} AND v.tenant_id = ${d.tenant_id}`
       if (!v) throw httpError(404, 'This preview isn\'t set up any more: ask for a new link')
@@ -547,6 +557,7 @@ export default async function posApiRoutes(app) {
   app.get('/kitchen-test', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async req => {
     const p = await readKitchenTestToken(req.query.token)
     if (!p) throw httpError(401, 'This test link has run out: open the test kitchen again from Store tech, Kitchen screens')
+    await serveVenue(req, p.tenantId, p.venueId)
     const data = await withTenant(p.tenantId, tx => kitchenTestData(tx, p.tenantId, p.venueId))
     return { ...data, expires_at: p.expiresAt }
   })
@@ -559,6 +570,7 @@ export default async function posApiRoutes(app) {
   const liveLink = async req => {
     const p = await readKitchenLiveToken(req.query.token)
     if (!p) throw httpError(401, 'This live view has run out: open it again from Store tech, Kitchen screens', { code: 'link' })
+    await serveVenue(req, p.tenantId, p.venueId)
     return p
   }
   app.get('/kitchen-live', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async req => {

@@ -18,6 +18,7 @@ import { StockBadge, StockControl } from '@/components/purchasing/stock'
 import { PepperMark, FILLED_CLASS } from '@/components/forms/fill'
 import { SuggestMark, SuggestWorking, SUGGEST_CLASS } from '@/components/purchasing/suggest'
 import { suggestionPacks } from '@shared/forecast.js'
+import { NearNote, useNearCodes } from './nearCodes'
 import { packWords } from './deliveryWords'
 import { itemFacts, usualLabel } from './orderWords'
 
@@ -241,7 +242,8 @@ export function AddItemModal({ order, prices, busy, error, onClose, onAdd }) {
     queryKey: ['purchasing-catalog', order.venue_id, debounced],
     queryFn: () => api.get(`/purchasing/venues/${order.venue_id}/catalog?search=${encodeURIComponent(debounced)}`),
   })
-  const all = found.data || []
+  const near = useNearCodes(order.venue_id, null, debounced, found)
+  const all = near.length ? near : found.data || []
   const have = new Set(order.items.map(i => i.item_id))
   const list = all.filter(i => !have.has(i.id))
   const already = debounced ? all.filter(i => have.has(i.id)) : []
@@ -264,11 +266,12 @@ export function AddItemModal({ order, prices, busy, error, onClose, onAdd }) {
       </div>
       <ErrorNote error={error || scanError || found.error} />
       {found.isFetching && !found.data && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" aria-label="Loading" />}
+      {near.length > 0 && <NearNote typed={debounced} />}
       {list.length > 0 && (
         <div className="rounded-xl border divide-y overflow-hidden">
           {list.map(i => {
             // A supplier's code typed in exactly: that supplier's product.
-            const q = (i.matched_quote_id && i.quotes.find(x => x.id === i.matched_quote_id)) || i.quote
+            const q = i.quotes.find(x => x.id === (i.matched_quote_id || i.near_quote_id)) || i.quote
             return (
               // kit-ok: a whole row that adds the item
               <button key={i.id} type="button" onClick={() => onAdd(i, q)} disabled={!!busy} data-testid="add-item-result"

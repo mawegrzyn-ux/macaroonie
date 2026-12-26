@@ -115,7 +115,7 @@ const FIELDS = {
   lines:            z.array(LineBody).max(MAX_LINES),
 }
 export const RecipeSave = z.object(FIELDS).strict()
-const DEFAULTS = {
+export const DEFAULTS = {
   kind: 'dish', category: null, code: null, status: 'draft', yield_qty: null, yield_unit: null, portions: null, loss_pct: 0,
   method: null, photo_url: null, shelf_life_hours: null, variant_of: null, notes: null, is_active: true, lines: [],
 }
@@ -217,7 +217,7 @@ async function ownRecipe(tx, tenantId, id) {
  * says what it is made in, the variation names one of this group's recipes
  * that is no variation itself, and nothing nests into itself or too deep.
  */
-async function checkRecipe(tx, tenantId, id, b, all) {
+export async function checkRecipe(tx, tenantId, id, b, all) {
   const itemIds = [...new Set(b.lines.map(l => l.item_id).filter(Boolean))]
   if (itemIds.length) {
     const found = await tx`SELECT id FROM inv_items WHERE tenant_id = ${tenantId} AND id = ANY(${itemIds}::uuid[])`
@@ -283,7 +283,7 @@ function lineRows(tenantId, recipeId, lines, items) {
   })
 }
 
-async function writeLines(tx, tenantId, recipeId, lines) {
+export async function writeLines(tx, tenantId, recipeId, lines) {
   await tx`DELETE FROM recipe_lines WHERE recipe_id = ${recipeId} AND tenant_id = ${tenantId}`
   if (!lines.length) return
   const items = await loadCostItems(tx, tenantId, [...new Set(lines.map(l => l.item_id).filter(Boolean))])
@@ -291,7 +291,7 @@ async function writeLines(tx, tenantId, recipeId, lines) {
     'tenant_id', 'recipe_id', 'sort_order', 'item_id', 'sub_recipe_id', 'qty', 'unit', 'yield_pct', 'note')}`
 }
 
-const recipeValues = b => ({
+export const recipeValues = b => ({
   name: b.name, kind: b.kind, category: b.category, code: b.code, status: b.status,
   // A dish has portions, a prep its yield and loss: the other's fields are kept empty.
   yield_qty: b.kind === 'prep' ? b.yield_qty : null,
@@ -301,6 +301,11 @@ const recipeValues = b => ({
   method: b.method, photo_url: b.photo_url, shelf_life_hours: b.shelf_life_hours, variant_of: b.variant_of,
   notes: b.notes, is_active: b.is_active,
 })
+
+/** A variation of a recipe taken from another group's pack is that group's too (docs/INVENTORY.md 5.7): it can't go in a pack of one's own. */
+const markVariation = (tx, tenantId, id) => tx`
+  UPDATE recipes r SET pack_from = h.pack_from FROM recipes h
+   WHERE r.id = ${id} AND r.tenant_id = ${tenantId} AND h.id = r.variant_of AND h.tenant_id = r.tenant_id AND h.pack_from IS NOT NULL AND r.pack_from IS NULL`
 
 /** The venue a cost is asked for (one of this group's), or null for the group's own prices. */
 async function venueOf(tx, tenantId, venueId) {
@@ -330,6 +335,11 @@ async function oneView(tx, req, id, { venueId = null, basis = 'standard' } = {},
       view.bases[k] = { per_unit: c.per_unit, coverage: c.coverage }
     }
   }
+  // Taken from another group's pack (docs/INVENTORY.md 5.7): whose, which version, and what the last take wrote over.
+  const [pack] = await tx`
+    SELECT pack_name, from_name, version, taken_at, replaced FROM recipe_pack_taken WHERE tenant_id = ${req.tenantId} AND recipe_id = ${id}`
+  view.pack = pack || null
+  view.pack_from = recipe.pack_from
   view.venue = venue ? { id: venue.id, name: venue.name } : null
   view.can = { manage: a.manage, costs: a.costs, prices: a.prices }
   view.unit_choices = view.lines.map(l => (l.item ? unitChoices(l.item) : recipeUnitChoices(all.get(l.sub_recipe_id))))
@@ -588,6 +598,7 @@ export default async function recipeRoutes(app) {
         INSERT INTO recipes ${tx({ ...recipeValues(b), tenant_id: req.tenantId, created_by: who(req) })}
         RETURNING id`
       await writeLines(tx, req.tenantId, r.id, b.lines)
+      if (b.variant_of) await markVariation(tx, req.tenantId, r.id)
       // A new recipe is linked to nothing yet; nothing to check again.
       return oneView(tx, req, r.id)
     })
@@ -606,6 +617,7 @@ export default async function recipeRoutes(app) {
       const snap = await creepBefore(tx, req.tenantId, { source: 'recipe', recipeIds: [r.id] })
       await tx`UPDATE recipes SET ${tx(recipeValues(b))}, updated_at = now() WHERE id = ${r.id} AND tenant_id = ${req.tenantId}`
       await followRecipe(tx, req.tenantId, r.id)
+      if (b.variant_of) await markVariation(tx, req.tenantId, r.id)
       await writeLines(tx, req.tenantId, r.id, b.lines)
       await priceChanged(tx, req, { before: snap, recipeIds: [r.id], itemIds: b.lines.map(l => l.item_id).filter(Boolean), source: 'recipe' })
       // Its lines (or whether it is a checked draft) changed: the allergen and calorie checks of the dishes using it (phase 8b).
@@ -660,7 +672,7 @@ export default async function recipeRoutes(app) {
       await checkRecipe(tx, req.tenantId, null, body, all)
       // A copy of a draft nobody has checked yet is no more checked than it (phase 3).
       const [r] = await tx`
-        INSERT INTO recipes ${tx({ ...recipeValues(body), source: needsCheck(from) ? from.source : null, tenant_id: req.tenantId, created_by: who(req) })}
+        INSERT INTO recipes ${tx({ ...recipeValues(body), source: needsCheck(from) ? from.source : null, pack_from: from.pack_from, tenant_id: req.tenantId, created_by: who(req) })}
         RETURNING id`
       await writeLines(tx, req.tenantId, r.id, body.lines)
       return oneView(tx, req, r.id)

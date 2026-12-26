@@ -7,10 +7,10 @@ export const pages = [
   {
     path: '/recipes', label: 'Recipes', icon: 'ChefHat', module: 'recipes',
     section: 'Stock', order: 20, catalogOrder: 165,
-    keywords: 'recipes recipe book prep batch sub-recipe ingredients method photo dish cost plate cost food cost costing portion yield gp margin allergen allergens allergen check may contain declared allergens',
+    keywords: 'recipes recipe book prep batch sub-recipe ingredients method photo dish cost plate cost food cost costing portion yield gp margin allergen allergens allergen check may contain declared allergens recipe pack packs franchise franchisor franchisee share recipes',
     description: 'What goes into each dish and each batch you make, how to make it, and what it costs.',
     // fix: What to fix, which the page keeps as ?fix=1.
-    accepts: ['tab'], tabs: ['recipes', 'fix', 'dishes', 'options', 'allergens'],
+    accepts: ['tab'], tabs: ['recipes', 'fix', 'dishes', 'options', 'allergens', 'packs'],
   },
   {
     path: '/menu-margins', label: 'Menu margins', icon: 'BadgePercent', module: 'costing',

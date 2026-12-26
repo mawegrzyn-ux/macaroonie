@@ -12,6 +12,7 @@
 
 import crypto from 'node:crypto'
 import { sql, systemSql } from '../config/db.js'
+import { findAnywhere } from './practice.js'
 
 export const sha256 = s => crypto.createHash('sha256').update(String(s)).digest('hex')
 export const newSecret = () => crypto.randomBytes(32).toString('base64url')
@@ -47,14 +48,15 @@ export function forgetScreen(id) { cache.delete(id) }
 async function loadScreen(id) {
   const hit = cache.get(id)
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.screen
-  const [s] = await systemSql`
+  const [s] = await findAnywhere('a menu screen by its id', tx => tx`
     SELECT s.id, s.tenant_id, s.venue_id, s.name, s.short_code, s.secret_hash,
            t.is_active AS tenant_active,
-           COALESCE((SELECT m.is_enabled FROM tenant_modules m WHERE m.tenant_id = s.tenant_id AND m.module_key = 'screens'), true) AS screens_enabled
+           COALESCE((SELECT m.is_enabled FROM tenant_modules m WHERE m.tenant_id = s.tenant_id AND m.module_key = 'screens'), true) AS screens_enabled,
+           EXISTS (SELECT 1 FROM practice_venues p WHERE p.venue_id = s.venue_id) AS practice
       FROM screens s
       JOIN tenants t ON t.id = s.tenant_id
      WHERE s.id = ${id}
-     LIMIT 1`
+     LIMIT 1`)
   if (s) cache.set(id, { screen: s, at: Date.now() })
   else cache.delete(id)
   return s || null

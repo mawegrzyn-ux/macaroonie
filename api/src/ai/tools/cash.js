@@ -129,6 +129,7 @@ async function recordPlan(ctx, input) {
       sc.push({ source_id: f.id, amount: c.amount, notes: noteOf(report?.sc_entries, 'source_id', f.id) })
     }
   }
+  // Their items aren't sent: an expense saved without them keeps the ones it has.
   const expenses = (report?.expenses || []).map(e => ({
     id: e.id, description: e.description, category: e.category ?? null, category_id: e.category_id ?? null,
     amount: num(e.amount), vat_amount: num(e.vat_amount), paid_by_card: !!e.paid_by_card, notes: e.notes ?? null,
@@ -306,6 +307,7 @@ export const cashTools = [
           what: e.description, ...(e.category ? { category: e.category } : {}),
           amount: money(num(e.amount), cur), ...(num(e.vat_amount) ? { vat: money(num(e.vat_amount), cur) } : {}),
           ...(e.paid_by_card ? { paid_by_card: true } : {}),
+          ...(e.items?.length ? { items: e.items.map(i => ({ what: i.what, ...(i.qty ? { qty: i.qty } : {}), ...(i.amount != null ? { amount: money(i.amount, cur) } : {}) })) } : {}),
         })),
         totals: report ? {
           income: money(summary.total_income, cur),

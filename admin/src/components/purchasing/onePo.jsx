@@ -479,10 +479,10 @@ export function PoDetail({ poId, meta, metaError, phone, onBack, onOpenPo, onVen
       {['quick', 'sent-quick'].includes(win) && (
         <QuickOrderModal onClose={() => setWin(win === 'quick' ? null : 'sent')}
           groups={[{
-            key: po.id, name: po.supplier_name,
-            lines: po.lines.filter(l => !l.added_on_receipt).map(l => ({ code: l.supplier_code, name: l.product_name || l.item_name, qty: l.qty })),
+            key: po.id, name: po.supplier_name, layout: po.quick_order,
+            lines: po.lines.filter(l => !l.added_on_receipt).map(l => ({ code: l.supplier_code, name: l.product_name || l.item_name, pack: l.pack_label, qty: l.qty })),
           }]}
-          onCsv={() => api.download(`/purchasing/pos/${poId}/file?format=csv`, `${poNumberLabel(po.number)}-${po.supplier_name.replace(/[^\w-]+/g, '-')}.csv`)} />
+          onCsv={g => api.download(`/purchasing/pos/${poId}/file?format=csv`, `${poNumberLabel(po.number)}-${po.supplier_name.replace(/[^\w-]+/g, '-')}.${g.file.ext}`)} />
       )}
       {win === 'history' && <PoHistoryModal po={po} onOpenPo={id => { setWin(null); onOpenPo(id) }} onClose={() => setWin(null)} />}
       {meta?.can_setup && win === 'prices' && po.price_list?.length > 0 && <PriceListModal po={po} onClose={() => setWin(null)} onSaved={saved => {

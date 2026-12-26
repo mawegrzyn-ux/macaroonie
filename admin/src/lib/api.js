@@ -42,6 +42,17 @@ export function setSelectedTenant(id) {
 export function getPlatformTenantOverride() { return getSelectedTenant() }
 export function setPlatformTenantOverride(id) { setSelectedTenant(id) }
 
+// The group's practice location, while this tab's office is at it
+// (docs/PRACTICE_LOCATION.md): sent with every request, or it isn't there for
+// any of them. Kept for each group; the page is loaded again on a change, so
+// no figure of the one world stays on screen in the other.
+const practiceKey = () => 'maca_practice:' + (getSelectedTenant() ?? '')
+const readPractice = () => { try { return sessionStorage.getItem(practiceKey()) } catch { return null } }
+export const getPracticeVenue = readPractice
+export function setPracticeVenue(id) {
+  try { if (id) sessionStorage.setItem(practiceKey(), id); else sessionStorage.removeItem(practiceKey()) } catch { /* private mode */ }
+}
+
 class ApiError extends Error {
   constructor(status, body) {
     super(body?.error ?? `HTTP ${status}`)
@@ -55,6 +66,7 @@ function authHeaders(token, extra = {}) {
   return {
     'Authorization': `Bearer ${token}`,
     ...(tenantId ? { 'X-Tenant-Id': tenantId } : {}),
+    ...(readPractice() ? { 'X-Practice-Venue': readPractice() } : {}),
     // A shared device's token and the person switched in (lib/sharedDevice.js).
     ...sharedHeaders(),
     ...extra,

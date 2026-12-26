@@ -109,6 +109,7 @@ export function SpreadsheetView({ venueId, weekStart, onSelectDay, onSelectWages
       const takings = activeChannels.map(c => ({
         channel_id: c.id, amount: getV('takings', c.id), notes: day?.takings.find(r => r.channel_id === c.id)?.notes ?? '',
       }))
+      // Without their items: an expense saved without them keeps the ones it has.
       const expenses = (day?.expenses ?? []).map(e => ({
         id: e.id, description: e.description, category: e.category ?? null,
         category_id: e.category_id ?? null, amount: parseFloat(e.amount ?? 0),

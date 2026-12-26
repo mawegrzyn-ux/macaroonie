@@ -10,14 +10,14 @@ import * as XLSX from 'xlsx'
 import {
   chooseQuote, quotePrice, packLabel, packParts, orderTotals, lineAmounts, fitQty, packBaseQty,
   supplierForVenue, nextDeliveryDate, minutesToCutoff, poNumberLabel, fmtNum, round2, convertQty, slotText,
-  quickOrderCsv, orderDeadline, deadlinePassed,
+  supplierQuickOrder, orderDeadline, deadlinePassed,
 } from '../../../shared/procurement.js'
 import { localParts, zonedToUtc, addDays } from './orderSvc.js'
 import { PdfDoc, A4, fitText, wrapText } from './pdfDoc.js'
 import { sendEmail, emailCredentials } from './emailSvc.js'
 import { env } from '../config/env.js'
 import { withTenant, withSystem } from '../config/db.js'
-import { wholeGroup } from '../config/venueLimit.js'
+import { everyVenue } from '../config/venueLimit.js'
 import { httpError } from '../middleware/error.js'
 import { loadBusinessNames } from './businessNamesSvc.js'
 
@@ -409,7 +409,7 @@ export async function loadSuppliersForVenue(tx, tenantId, venue, supplierIds = n
     })
     out[s.id] = {
       id: s.id, name: s.name, email: s.email, phone: s.phone, website: s.website,
-      send_method: s.send_method, email_attachment: s.email_attachment, ref_required: !!s.ref_required,
+      send_method: s.send_method, email_attachment: s.email_attachment, ref_required: !!s.ref_required, quick_order: s.quick_order ?? null,
       min_order: s.min_order, delivery_charge: s.delivery_charge,
       ...eff,
       next_delivery: nextDeliveryDate(eff, now),
@@ -514,7 +514,7 @@ export async function backfillSentLate(log, { batch = 200 } = {}) {
 export async function nextPoNumber(tx, tenantId) {
   await tx`SELECT pg_advisory_xact_lock(hashtext(${'po-number:' + tenantId}))`
   // The group's highest, whoever's venues it is at (docs/VENUE_ACCESS.md 9.2).
-  const [r] = await wholeGroup(tx, () => tx`SELECT COALESCE(MAX(number), 0) + 1 AS n FROM purchase_orders WHERE tenant_id = ${tenantId}`)
+  const [r] = await everyVenue(tx, () => tx`SELECT COALESCE(MAX(number), 0) + 1 AS n FROM purchase_orders WHERE tenant_id = ${tenantId}`)
   return Number(r.n)
 }
 
@@ -591,7 +591,7 @@ export async function loadPo(tx, tenantId, poId, { asSent = true } = {}) {
            po.subtotal::float8 AS subtotal, po.vat::float8 AS vat, po.delivery_charge::float8 AS delivery_charge,
            po.total::float8 AS total,
            s.name AS supplier_name, s.email AS supplier_email, s.phone AS supplier_phone, s.website AS supplier_website,
-           s.send_method, s.email_attachment, s.cc_emails, s.contact_name AS supplier_contact, s.ref_required,
+           s.send_method, s.email_attachment, s.cc_emails, s.contact_name AS supplier_contact, s.ref_required, s.quick_order,
            COALESCE(sv.account_ref, s.account_ref) AS account_ref,
            -- The venue's delivery details for this supplier (migration 233), as they are now.
            sv.delivery_phone, sv.driver_instructions, sv.slot_from::text AS slot_from, sv.slot_to::text AS slot_to,
@@ -889,9 +889,9 @@ export function poPdf({ po, lines, venue, company }, { prices = true } = {}) {
 export async function poFile(tenantId, poId, format, { prices = true } = {}) {
   const data = await documentData(tenantId, poId)
   if (format === 'csv') {
-    // The supplier's quick order: their codes and quantities (quickOrderCsv()).
-    const csv = quickOrderCsv(data.lines.map(l => ({ code: l.supplier_code, name: productOf(l), qty: l.qty })))
-    return { filename: poFileName(data.po, 'csv'), contentType: 'text/csv; charset=utf-8', content: Buffer.from(csv) }
+    // The supplier's quick order: their codes and quantities, in their own layout when they have one.
+    const { file } = supplierQuickOrder(data.lines.map(l => ({ code: l.supplier_code, name: productOf(l), pack: l.pack_label, qty: l.qty })), data.po.quick_order)
+    return { filename: poFileName(data.po, file.ext), contentType: file.type + '; charset=utf-8', content: Buffer.from(file.content) }
   }
   if (format === 'xlsx') {
     return { filename: poFileName(data.po, 'xlsx'), contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', content: poXlsx(data, { prices }) }

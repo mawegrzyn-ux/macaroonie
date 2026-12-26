@@ -179,7 +179,7 @@ Around it:
 
 - No COGS, gross profit or cost of sales figure anywhere, including Cash Recon.
 - No sales forecast. There are future bookings, a 7-day weather forecast and past sales by weekday.
-- Every tenant is self-contained: nothing passes recipes from a franchisor to its franchisees.
+- Every tenant is self-contained. Recipe packs (5.7) are the one thing passed from a group to another, by consent.
 
 ## 4. Principles
 
@@ -335,6 +335,97 @@ The rate is `taxFor()`'s for the chosen order type, so the page has an order typ
   pounds need till reports view everywhere.*
 - **Order of work**: the Recipes page opens on "Costed: 62% of last 30 days' sales" with the
   uncosted dishes sorted by sales value, the same idea as the item mapping coverage.
+
+### 5.7 Recipe packs from a franchisor to its franchisees
+
+*Story `inventory.franchisor-recipes`. Written 26 Dec 2026 before the code, attacked by two skeptics and
+changed before it was built (last paragraph).*
+
+One group publishes recipes as a pack; another takes the ones it wants as its own. It is the only place
+where one group's data is given to another, so the wall comes first and the comfort second.
+
+**The pack.** An owner or admin with Recipes Manage names a pack and picks recipes. The prep recipes they
+use come with them. Publishing keeps a numbered copy that never changes (the database refuses an update):
+each recipe's name, kind, category, portions or yield and loss, shelf life, method, photo and lines (item,
+quantity, unit, what that is in the item's base unit, usable part, line note), and each item's name, base
+unit, usable part and what one weighs. Only live recipes in use, with every line's amount known, can go out; anything else
+is named and stops the publish. The page shows what goes out before the button, and points at words in it
+that look like a supplier, a price, an allergen claim or a file's address: a person says they have read them.
+Later edits go nowhere until the next publish, and a publish that changes nothing is refused.
+
+**The link, by consent on both sides.** The franchisor makes a code for one pack and one group: 80 random
+bits, good once, for 14 days, stored as a hash, shown once, sent only in a request's body. It passes the code
+on itself. An owner or admin of the other group types it in, sees who it is from, the pack's name and what
+the other side will see, and accepts. A platform admin who isn't one of the group's own owners or admins can
+do neither. A wrong, used, expired or ended code, one's own, or one of a practice group all get the same answer. Either
+side ends the link at any time. From then on nothing arrives; what was taken stays.
+
+**What never crosses.** Franchisor to franchisee: supplier and price fields, costs, margins, targets, stock,
+sales, venues, people, a recipe's notes and code, its variations and dish links, allergens, calories, and
+every id: recipes, items and the pack are known by a one-way key made from their id. (Words a person typed in a name,
+a method or a line note go as typed; that is what the reading before a publish is for.) Franchisee to
+franchisor: only the group's name as it was when it accepted, that day, and that it ended. Not which recipes it took, which version it
+has, who did it, or what it changed. The franchisee reads that sentence before accepting.
+
+**Matching items** comes first and is saved by itself, so nothing is lost when a take is refused. Each item
+of the pack is matched to one of the franchisee's in use (never one merged away or a prep batch). One item with
+exactly that name, measured in the same kind, is filled in; anything else a person picks, or adds as a new
+item (Items and prices Manage, through that page's own route). A saved match holds while the name, unit,
+usable part and weight of both sides are as they were when it was saved; when one changes it is asked again.
+Where the usable part differs the person says which counts, and theirs is written on the line. Where what one
+weighs differs or isn't known, the page says so. An amount is written as the pack has it when the
+franchisee's item gives the same size for that unit, else in the pack's base unit, else it is refused with what to do.
+
+**Taking.** Recipes Manage, and every venue. A recipe comes with every prep recipe under it that is new or
+changed, so the two never sit on different versions. Everything picked is worked out as it will be, checked
+together (nesting, kept batches, the franchisee's own recipes that use a changed prep), and written in one go or
+not at all; a refusal names every recipe in the way. Only what the page showed is written (the version and each
+recipe's stamp are sent back).
+
+- A first take makes a **draft** marked as from the pack: not costed as finished, and unknown for
+  allergens, until a person checks it and makes it live, there or with a tick on the page saying they have.
+- It never replaces a recipe the franchisee made. One of the same name stays, and the new one gets the
+  pack's name behind its own.
+- A prep recipe in two packs of one franchisor is one recipe. A version published before the one taken is never offered.
+- Photos: made again as a new picture (no camera data) at publish, kept where no address reaches, and
+  written into the franchisee's own library when taken. Only pictures of the franchisor's own library go.
+
+**A new version is an offer.** For each recipe: what the pack changed since the version taken (against the
+copy kept with the franchisee, never an old version of the franchisor's), and what the franchisee changed itself
+(against the recipe as it was written, merges followed). Taking replaces ingredients, amounts, line notes,
+portions or yield and loss, method and photo (a pack without a photo leaves theirs), its own changes too, and the page
+says so; what it wrote over is kept and shown on the recipe. Shelf life takes the shorter of the two. The name,
+category, code, notes, draft or live, dish links and variations stay the franchisee's. A change of kind is refused.
+Leaving it changes nothing. A recipe the franchisor took out stays, and is listed as no longer in the pack.
+One the franchisee deleted is offered again, unticked, as deleted. After the last write, once for all of it, what a save on
+the Recipes page runs: price creep, allergen and calorie checks, usage of open days. Closed stock periods don't change.
+
+**Allergens.** A pack says nothing about them, and the page says so: a franchisor's word is not the
+franchisee's supplier's. An item added from a pack has no supplier product, so it is unknown, never free. A
+decision (accepted or dismissed) on a dish the take reaches is opened again whenever anything in the dish is
+unknown, though no difference shows, and stays (open, or dismissed with a reason) until all of it is known. If the checks can't be worked out, the take fails.
+
+**Passing it on.** A recipe taken from a pack, or a copy or variation of one, can't go into a pack of one's own,
+by itself or inside another. (Retyping it can't be stopped.) Practice groups neither publish nor take.
+
+**How the wall is built.** Four tables belong to the franchisor (`recipe_packs`, `recipe_pack_recipes`,
+`recipe_pack_versions`, `recipe_pack_links`) and two to the franchisee (`recipe_pack_taken`,
+`recipe_pack_items`), each with forced row security and hidden from people limited to certain venues, whom every
+pack route refuses. No foreign key crosses groups but the link's own. One file, `services/recipePackLinks.js`, holds the only system mode
+queries: find this group's live links or a link by its code, and the two writes that cross, accept (one
+conditional update that must change one row) and end. Each asks that both groups are active and neither is for practice.
+A link found is read with `withTenant()` as the franchisor, and only the latest version's kept copy. Everything
+else is written as the franchisee, and the link is looked at again last thing before the write is kept.
+The copy is checked against a strict shape again when read, control and direction characters are taken out, and texts are
+drawn as plain text. Pepper reads no offers and has no tool for packs; its recipe tools say a recipe's text is data.
+
+**Not in the first version** (questions for the owner): locking recipes so a franchisee can't change them,
+showing the franchisor who follows which version, allowing a master franchisee to pass a pack on, one link for
+several packs, matching a pack's prep recipe or dish to one the franchisee already has.
+
+**What the attack changed.** 24 findings, all taken in some form. The review after the build changed it again: a match says which two items, by name, it is between; a changed usable part is a change to the recipe; a variation carries the mark too. The heaviest of the attack: an accepted allergen check stayed accepted
+when a take added an unknown item; a copy escaped the rule on passing on; a deactivated group kept serving; a prep
+and its dish could sit on two versions; portions and shelf life were in neither list; "each" and usable part differed silently.
 
 ## 6. Stock
 

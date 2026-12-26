@@ -22,6 +22,8 @@
 // Phase 8b (migrations 317 and 318): the cheddar's energy, the dish's
 // calorie check dismissed, opened again, accepted into the draft and the
 // draft put back, and Today's summary.
+import { ok, sql } from '../app.mjs'
+
 export const order = 85
 // After the till (140): its order type.
 export const lateOrder = 150
@@ -30,7 +32,7 @@ export const lateOrder = 150
 export const kinds = {
   recipeId: ['recipes'], unitId: ['inv_item_units'],
   dishId: ['menu_items'], recipeLinkId: ['recipe_links'], optionRuleId: ['recipe_option_rules'], optionId: ['menu_variant_options'],
-  alertId: ['cost_alerts'],
+  alertId: ['cost_alerts'], packId: ['recipe_packs'], packLinkId: ['recipe_pack_links'],
 }
 
 const blankRule = { option_id: null, dish_id: null, option_label: null, item_id: null, sub_recipe_id: null, swap_item_id: null, qty: null, unit: null, factor: null, recipe_id: null, note: null }
@@ -155,6 +157,32 @@ export async function fill(ctx) {
     }
   }
   await step('allergen checks summary', () => get('/api/allergen-checks/summary?venue_id=' + V))
+  await fillPacks(ctx, item)
+}
+
+/**
+ * Recipe packs (migration 422): one published and offered twice (a code taken back, one waiting), its recipe
+ * deleted after so nothing else counts it; and, as if taken from another group, an item matched and a recipe marked.
+ */
+async function fillPacks(ctx, item) {
+  const { mark, ids, step, post, put, get, c, tenantId } = ctx
+  const soup = await step('pack recipe', () => post('/api/recipes', { name: mark + ' Soup', kind: 'dish', status: 'live', portions: 1, lines: [{ item_id: item.id, qty: 5, unit: 'g' }] }))
+  const pack = soup && await step('recipe pack', () => post('/api/recipe-packs', { name: mark + ' Core', about: null, recipe_ids: [soup.id] }))
+  if (!pack) return
+  ids.recipePack = pack.id
+  await step('recipe pack save', () => put('/api/recipe-packs/' + pack.id, { name: mark + ' Core menu', about: mark + ' every site', recipe_ids: [soup.id] }))
+  const shown = await step('recipe pack read', () => get('/api/recipe-packs/' + pack.id))
+  await step('recipe pack published', () => post(`/api/recipe-packs/${pack.id}/publish`, { stamp: shown?.stamp, read: true }))
+  const back = await step('recipe pack code', () => post(`/api/recipe-packs/${pack.id}/links`, { label: mark + ' Leeds' }))
+  if (back) await step('recipe pack code taken back', () => post(`/api/recipe-packs/links/${back.id}/end`, {}))
+  await step('recipe pack code waiting', () => post(`/api/recipe-packs/${pack.id}/links`, { label: mark + ' York' }))
+  await step('recipe packs list', () => get('/api/recipe-packs'))
+  await step('pack recipe deleted', () => ok(c.delete('/api/recipes/' + soup.id)))
+  await step('a recipe taken', async () => {
+    await sql`INSERT INTO recipe_pack_items (tenant_id, item_key, item_id, seen) VALUES (${tenantId}, ${'0'.repeat(32)}, ${item.id}, ${mark})`
+    await sql`INSERT INTO recipe_pack_taken (tenant_id, recipe_key, recipe_id, pack_key, pack_name, from_name, version, published_at, content, written)
+      VALUES (${tenantId}, ${'0'.repeat(32)}, ${ids.recipe}, ${'1'.repeat(32)}, ${mark + ' pack'}, ${mark + ' brand'}, 1, now(), '{}', '{}')`
+  })
 }
 
 /** Links that need the till's order type and a revenue stream of the venue. */

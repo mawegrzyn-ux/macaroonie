@@ -36,6 +36,7 @@ import { personLimit, hasVenue } from '../middleware/venueLimit.js'
 import { createHash } from 'node:crypto'
 import webpush from 'web-push'
 import { sql, systemSql, withTenant } from '../config/db.js'
+import { isPractice } from './practice.js'
 import { seal, unseal } from './vault.js'
 import { officeOrigin } from './platformHost.js'
 import { makeContext } from '../ai/context.js'
@@ -186,6 +187,7 @@ export const pushSenders = { web: sendWeb, app: sendApp }
 /** Sends one notice to a person's devices; removes devices that are gone. Returns how many it reached. */
 export async function sendToDevices(tenantId, devices, payload) {
   let reached = 0
+  if (await isPractice(tenantId)) return reached
   for (const d of devices) {
     const r = await pushSenders[d.kind](unseal(d.token), payload)
     if (r.ok) {

@@ -440,7 +440,7 @@ function ManualLine({ x, prices, set, onRemove }) {
  * (onPick(item, null)), or a new item with Supplier orders setup. Also used for a
  * basket code not found here (basket.jsx: title, newLabel).
  */
-export function ItemPickModal({ po, canSetup, prices, initialName, onPick, onClose, title = 'Which of your items is it?', newLabel = null }) {
+export function ItemPickModal({ po, canSetup, prices, initialName, onPick, onClose, title = 'Which of your items is it?', newLabel = null, only = false }) {
   const api = useApi()
   const qc = useQueryClient()
   // The invoice's first real word ("Lemons unwaxed 5kg" -> "Lemons"): an item's name is usually shorter.
@@ -449,8 +449,8 @@ export function ItemPickModal({ po, canSetup, prices, initialName, onPick, onClo
   const [making, setMaking] = useState(false)
   useEffect(() => { const t = setTimeout(() => setDebounced(search.trim()), 250); return () => clearTimeout(t) }, [search])
   const { data = [], isFetching, isLoading, error } = useQuery({
-    queryKey: ['purchasing-catalog-all', po.venue_id, debounced],
-    queryFn: () => api.get(`/purchasing/venues/${po.venue_id}/catalog?all=1&search=${encodeURIComponent(debounced)}`),
+    queryKey: ['purchasing-catalog-all', po.venue_id, only ? po.supplier_id : null, debounced],
+    queryFn: () => api.get(`/purchasing/venues/${po.venue_id}/catalog?${only ? 'supplier_id=' + po.supplier_id : 'all=1'}&search=${encodeURIComponent(debounced)}`),
   })
   if (making) {
     return <NewItemModal name={initialName || search} onClose={() => setMaking(false)}
@@ -475,9 +475,9 @@ export function ItemPickModal({ po, canSetup, prices, initialName, onPick, onClo
                       {[q.product_name, packWords(q.pack_label), prices && q.price != null ? money(q.price) : null].filter(Boolean).join(', ')}</span>
                   </Btn>
                 ))}
-                <Btn kind={mine.length ? 'quiet' : 'plain'} onClick={() => onPick(i, null)}>
+                {!only && <Btn kind={mine.length ? 'quiet' : 'plain'} onClick={() => onPick(i, null)}>
                   {(typeof newLabel === 'function' ? newLabel(mine) : newLabel) || (mine.length ? 'Another pack' : 'Packed as on the invoice')}
-                </Btn>
+                </Btn>}
               </div>
             </div>
           )

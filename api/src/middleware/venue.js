@@ -10,10 +10,12 @@
 //   app.addHook('preHandler', requireAuth)
 //   app.addHook('preHandler', requireOwnVenue('venueId'))
 //
-// Routes without that param pass straight through.
+// Routes without that param pass straight through. A venue of the other world
+// (docs/PRACTICE_LOCATION.md) isn't found: the practice location from a real one,
+// a real one from the practice location.
 
-import { systemSql } from '../config/db.js'
-import { asSystem } from '../config/venueLimit.js'
+import { withTenant, withSystem } from '../config/db.js'
+import { asSystem, atPractice, practiceNow } from '../config/venueLimit.js'
 import { httpError } from './error.js'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -23,7 +25,7 @@ export function requireOwnVenue(param = 'venueId') {
     const id = req.params?.[param]
     if (id === undefined) return
     if (!req.tenantId || !UUID_RE.test(String(id))) throw httpError(404, 'Venue not found')
-    const [v] = await systemSql`SELECT 1 FROM venues WHERE id = ${id} AND tenant_id = ${req.tenantId}`
+    const [v] = await withTenant(req.tenantId, tx => tx`SELECT 1 FROM venues WHERE id = ${id} AND tenant_id = ${req.tenantId}`)
     if (!v) throw httpError(404, 'Venue not found')
   }
 }
@@ -62,9 +64,13 @@ export async function refuseOtherTenantsVenues(req) {
   venueIdsIn(req.query, ids, state)
   venueIdsIn(req.body, ids, state)
   if (!ids.size) return
-  // System mode: it has to see other tenants' venues to refuse them.
-  const [other] = await asSystem('only whether an id is another group\'s venue', () => systemSql`
-    SELECT 1 FROM venues WHERE id = ANY(${[...ids]}::uuid[]) AND tenant_id <> ${req.tenantId} LIMIT 1
-  `)
-  if (other) throw httpError(404, 'Venue not found')
+  // System mode, both worlds: it has to see other tenants' venues to refuse them.
+  const here = practiceNow()
+  const why = 'only whether an id is another group\'s venue, or the other world\'s'
+  const venues = await asSystem(why, () => atPractice('both', why, () => withSystem(tx => tx`
+      SELECT v.id, v.tenant_id = ${req.tenantId} AS own, p.venue_id IS NOT NULL AS practice,
+             EXISTS (SELECT 1 FROM practice_venues h WHERE h.tenant_id = ${req.tenantId} AND h.venue_id::text = ${here}) AS at_practice
+        FROM venues v LEFT JOIN practice_venues p ON p.venue_id = v.id WHERE v.id = ANY(${[...ids]}::uuid[])`)))
+  // The one world never names the other's: a real location's row would point at the practice one.
+  if (venues.some(v => !v.own || v.practice !== v.at_practice)) throw httpError(404, 'Venue not found')
 }

@@ -9,10 +9,22 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeftRight } from 'lucide-react'
 import { useApi } from '@/lib/api'
+import { usePermission } from '@/hooks/usePermission'
 import { Ask, Btn, ErrorNote, Modal, Note } from '@/components/kit'
 import { ItemFinder } from '@/components/stock/shared'
 import { Spinner } from '@/components/purchasing/items/parts'
 import { itemMarks, itemSubtitle, mergeSays, nameApart } from '@/components/purchasing/itemWords'
+
+/** Whether they may make two items one: it changes recipes, so Recipes at Manage too, unless the group has Recipes switched off (canChangeRecipes() in routes/inventory.js). */
+export function useCanMerge(canEdit) {
+  const api = useApi()
+  const recipes = usePermission('recipes')
+  const { data: me } = useQuery({ queryKey: ['me'], queryFn: () => api.get('/me'), staleTime: 60_000 })
+  return !!canEdit && !!me && (recipes.canManage || !(me.enabled_modules ?? ['recipes']).includes('recipes'))
+}
+
+/** Said in place of the button to someone who can change items but not recipes. */
+export const MERGE_NEEDS = 'Making two items one changes the recipes that use them, so it needs Recipes at Manage too. Ask an owner or admin.'
 
 /** item: the one the window was opened on; withId: the other one, when it is known already. onMerged(id, said): the item that was kept, and the words that say it worked. */
 export function MergeWindow({ item, withId = null, onMerged, onClose }) {
