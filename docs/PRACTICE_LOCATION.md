@@ -61,7 +61,22 @@ location, no real venue's row is seen or changed.
 - The sweep finds the practice location's rows without the rule it tests. Its first version looked with the rule, and saw
   no leak with the rule taken off three tables.
 
-**Left for steps 2 and 3**, beside section 5:
+**Step 2 built 26 Dec 2026** (migration 424): a till, kiosk, kitchen screen or menu screen linked at the practice
+location works there as anywhere, and only there.
+- A device, a signed link (live kitchen, test kitchen, kiosk preview) and a receipt's page are looked up in both worlds
+  (`findAnywhere()`), then the request is in their venue's world whatever it sends (`serveVenue()`).
+- Guests, members and vouchers aren't seen, made or changed from it (`practice_none`, held by the database): a booking
+  taken there is linked to nobody, and its tills and kiosks have no loyalty or vouchers.
+- Ways out: emails, notices, report posts, live card machines and live Stripe keys, by `isPractice()`, as in a practice
+  group. An email asked for there is worked on there by the queue. A ticket is kept as printed (a trigger), and a venue
+  hub can't be linked. The jobs that go round every venue (prints due, learned prep times, reminders) leave it out.
+- Order, return and transfer numbers and a screen's code are counted apart (`practice_venue_id` stamps, `everyVenue()`):
+  one taken there, which real work can't see, would have refused every real one after it. A promotion's code is still one
+  for the group: a code used there can't be made again at a real location.
+- Not open there yet: switching devices on in the live restaurant and the simulated staff (`isPracticeGroup()`), step 3.
+
+**Left for step 3**, beside section 5:
+- its tills and kiosks don't say Practice themselves: they show the location's name;
 - what the group shares can be changed from it: order lists, purchasing settings, designs, a shared kitchen flow, items
   (`FOR_EVERYONE` in the sweep). On purpose for now, as the menu is;
 - a login limited to certain venues has it only when it is one of theirs, and Logins can't offer it yet;

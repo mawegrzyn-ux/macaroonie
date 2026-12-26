@@ -32,7 +32,7 @@
 
 import { z } from 'zod'
 import { withTenant } from '../config/db.js'
-import { wholeGroup } from '../config/venueLimit.js'
+import { wholeGroup, everyVenue } from '../config/venueLimit.js'
 import { requireAuth, requirePermission } from '../middleware/auth.js'
 import { httpError } from '../middleware/error.js'
 import { requireOwnVenue } from '../middleware/venue.js'
@@ -295,7 +295,7 @@ export default async function stockTransferRoutes(app) {
         if (ask.cancelled_at || ask.closed_at) throw httpError(409, 'This request is ' + (ask.cancelled_at ? 'cancelled' : 'closed') + ' already', { code: 'ask_over' })
       }
       await tx`SELECT pg_advisory_xact_lock(hashtext(${'stock_transfer:' + req.tenantId}))`
-      const [{ next }] = await wholeGroup(tx, () => tx`SELECT COALESCE(max(number), 0)::int + 1 AS next FROM stock_transfers WHERE tenant_id = ${req.tenantId}`)
+      const [{ next }] = await everyVenue(tx, () => tx`SELECT COALESCE(max(number), 0)::int + 1 AS next FROM stock_transfers WHERE tenant_id = ${req.tenantId}`)
       const [t] = await tx`
         INSERT INTO stock_transfers (tenant_id, number, from_venue_id, to_venue_id, status, note, sent_at, sent_by, ask_id, save_key, save_hash)
         VALUES (${req.tenantId}, ${next}, ${from}, ${to.id}, 'sent', ${b.note || null}, ${at}, ${by}, ${b.ask?.id ?? null}, ${mark.save_key}, ${mark.save_hash})

@@ -48,7 +48,7 @@ import { lockPlaces, saveLinks } from '../services/sceneSvc.js'
 import { deviceOrigin } from '../services/platformHost.js'
 import { makeSeat } from '../services/deviceSeats.js'
 import { PACES, beat, crewView, seenNow, setCrew } from '../services/practiceCrew.js'
-import { isPractice } from '../services/practice.js'
+import { isPracticeGroup } from '../services/practice.js'
 import { checkPlan } from '../../../shared/scene/plan.js'
 import { lostPlaces, placesOf } from '../../../shared/scene/places.js'
 import { deviceOnline, seenState, SCREEN_ONLINE_MS } from '../../../shared/techBoard.js'
@@ -118,7 +118,7 @@ export default async function sceneRoutes(app) {
     const venueId = UUID.parse(req.params.venueId)
     const levels = await permissionLevels(req, ['screens'])
     const canScreens = permissionAtLeast(levels.screens, 'view')
-    const practice = await isPractice(req.tenantId)
+    const practice = await isPracticeGroup(req.tenantId)
     return withTenant(req.tenantId, async tx => {
       const devices = await tx`
         SELECT id, kind, name, short_code, secret_hash, last_seen_at FROM pos_devices
@@ -278,7 +278,7 @@ export default async function sceneRoutes(app) {
   app.post('/venues/:venueId/seat', { preHandler: canSetup }, async req => {
     const venueId = UUID.parse(req.params.venueId)
     const { place } = z.object({ place: z.string().min(1).max(100) }).parse(req.body)
-    if (!await isPractice(req.tenantId)) throw httpError(422, 'Devices can be switched on here in a practice group only')
+    if (!await isPracticeGroup(req.tenantId)) throw httpError(422, 'Devices can be switched on here in a practice group only')
     const [row] = await withTenant(req.tenantId, tx => tx`SELECT plan FROM scene_plans WHERE tenant_id = ${req.tenantId} AND venue_id = ${venueId}`)
     if (!row) throw httpError(422, 'Save a floor plan first')
     const at = placesOf(row.plan).find(p => p.place === place)
@@ -292,7 +292,7 @@ export default async function sceneRoutes(app) {
   app.post('/venues/:venueId/seat/off', { preHandler: canSetup }, async req => {
     const venueId = UUID.parse(req.params.venueId)
     const { place } = z.object({ place: z.string().min(1).max(100) }).parse(req.body)
-    if (!await isPractice(req.tenantId)) throw httpError(422, 'Devices can be switched on here in a practice group only')
+    if (!await isPracticeGroup(req.tenantId)) throw httpError(422, 'Devices can be switched on here in a practice group only')
     await seenNow(req.tenantId, venueId, place, false)
     return { ok: true }
   })

@@ -36,6 +36,7 @@
 
 import crypto from 'node:crypto'
 import { withTenant, withSystem, systemSql } from '../config/db.js'
+import { atPracticeLocation } from './practice.js'
 import { env } from '../config/env.js'
 import { httpError } from '../middleware/error.js'
 import {
@@ -1177,6 +1178,7 @@ export async function loyaltyTeaser(tx, tenantId) {
 
 /** The loyalty block in a till's or kiosk's config (null when off for the channel). */
 export async function deviceLoyalty(tx, tenantId, venueId, channel) {
+  if (await atPracticeLocation(tenantId)) return null
   const programme = await ensureProgramme(tx, tenantId)
   if (!programme.enabled) return null
   const earn = channelOn(programme, channel, 'earn', venueId)

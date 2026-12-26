@@ -34,6 +34,7 @@
 
 import crypto from 'node:crypto'
 import { withTenant, systemSql } from '../config/db.js'
+import { findAnywhere, inVenue } from './practice.js'
 import { httpError } from '../middleware/error.js'
 import { billOps } from '../../../shared/pos/printing.js'
 import { isActiveLine } from '../../../shared/pos/pricing.js'
@@ -234,17 +235,17 @@ async function sendWaiting(r, log) {
 /** The receipt page for a token (system mode: the token names its tenant), or null. Counts the view. */
 export async function receiptPage(token) {
   if (!TOKEN.test(String(token || ''))) return null
-  const [r] = await systemSql`
+  const [r] = await findAnywhere('a receipt by its token', tx => tx`
     SELECT id, tenant_id, venue_id, check_id FROM pos_receipts
-     WHERE token = ${token} AND created_at > now() - interval '400 days'`
+     WHERE token = ${token} AND created_at > now() - interval '400 days'`)
   if (!r) return null
-  return withTenant(r.tenant_id, async tx => {
+  return inVenue(r.tenant_id, r.venue_id, () => withTenant(r.tenant_id, async tx => {
     const [c] = await tx`SELECT state FROM pos_checks WHERE tenant_id = ${r.tenant_id} AND venue_id = ${r.venue_id} AND id = ${r.check_id}`
     if (!c) return null
     const { ops, preBill, cfg } = await receiptOps(tx, r.tenant_id, r.venue_id, c.state, token)
     await tx`UPDATE pos_receipts SET views = views + 1, last_viewed_at = now() WHERE id = ${r.id} AND tenant_id = ${r.tenant_id}`
     return pageHtml(cfg.settings?.receipt_name || cfg.venue?.name || 'Receipt', ops, preBill)
-  })
+  }))
 }
 
 function pageHtml(venueName, ops, preBill) {

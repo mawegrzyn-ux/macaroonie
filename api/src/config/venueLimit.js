@@ -23,8 +23,10 @@
 //   atPractice(where, reason, fn)   work at a practice location, or in both
 //                           worlds ('both'), outside a request that says so
 //   wholeGroup(tx, fn)      the rest of a transaction's work on a group-wide
-//                           record (its next number, a check every venue shares):
-//                           never worked out from a limited view
+//                           record (a check every venue shares): never worked
+//                           out from a limited view
+//   everyVenue(tx, fn)      the same for a number the group counts up: the
+//                           practice location counts its own (migration 424)
 
 import { AsyncLocalStorage } from 'node:async_hooks'
 
@@ -76,6 +78,8 @@ export function practiceNow() {
   const s = als.getStore()
   if (!s) return null
   if ('practice' in s) return s.practice
+  // A device or a signed link is where its own venue is, whatever it sends (serveVenue(), services/practice.js).
+  if (s.req?.practiceVenue !== undefined) return s.req.practiceVenue
   // An id that is no practice location of the group counts for nothing in the database (practice_here()).
   const asked = s.req?.headers?.[PRACTICE_HEADER]
   return typeof asked === 'string' && UUID.test(asked) ? asked.toLowerCase() : null
@@ -101,5 +105,14 @@ export async function wholeGroup(tx, fn) {
   // Not put back when fn throws: the transaction is over then.
   const out = await fn(tx)
   await tx`SELECT set_config('app.venue_ids', ${was.venues}, true), set_config('app.practice_venue', ${was.practice}, true)`
+  return out
+}
+
+export async function everyVenue(tx, fn) {
+  const [was] = await tx`SELECT COALESCE(current_setting('app.venue_ids', true), '') AS venues`
+  if (!was.venues) return fn(tx)
+  await tx`SELECT set_config('app.venue_ids', '', true)`
+  const out = await fn(tx)
+  await tx`SELECT set_config('app.venue_ids', ${was.venues}, true)`
   return out
 }

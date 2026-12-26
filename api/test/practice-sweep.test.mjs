@@ -12,6 +12,18 @@ import { fillTenant, KINDS } from './support/fixtures.mjs'
 import { withTenant } from '../src/config/db.js'
 import { atPractice, PRACTICE_HEADER } from '../src/config/venueLimit.js'
 import { allAnswers } from '../src/venueAccess/index.js'
+import { linkDevice, showCode } from './support/devices.mjs'
+import { INTERNAL_CALL_HEADER, INTERNAL_CALL_SECRET } from '../src/middleware/auth.js'
+import { isPractice } from '../src/services/practice.js'
+import { sendEmail } from '../src/services/emailSvc.js'
+import { startSale } from '../src/services/cardSvc.js'
+import { stripeFor } from '../src/services/stripeConnect.js'
+import { sendToDevices, pushSenders } from '../src/services/notices.js'
+import { processNotification } from '../src/jobs/notifications.js'
+import { nextPoNumber } from '../src/services/purchasingSvc.js'
+import { linkCustomer } from '../src/routes/customers.js'
+import { tillOrder, guestKioskOrder } from '../src/services/liveOrders.js'
+import { ulid } from '../../shared/pos/ids.js'
 
 const DATE = /^(date|week|week_start|weekStart|day)$/
 const OTHER = { dow: ['1'], type: ['bounces'], email: ['nobody@zqx.test'], gateway: ['demo'], key: ['x'], token: ['x'], n: ['0'] }
@@ -128,6 +140,132 @@ test('filled as a real location is, from the practice location: no real venue\'s
   assert.deepEqual(changed.filter(x => !FOR_EVERYONE[x]), [], 'a real location\'s rows, or the group\'s, changed')
 })
 
+/** A call a device makes: signed as itself, and nothing about where it is. */
+async function device(d, method, url, body) {
+  const res = await ctx.app.inject({
+    method, url, payload: body === undefined ? undefined : JSON.stringify(body),
+    headers: { authorization: `Device ${d.id}.${d.secret}`, [INTERNAL_CALL_HEADER]: INTERNAL_CALL_SECRET, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+  })
+  let json = null
+  try { json = res.json() } catch { /* a page */ }
+  return { status: res.statusCode, json, body: res.body }
+}
+const there = { get: u => ctx.owner.get(u, undefined, ctx.at), post: (u, b) => ctx.owner.post(u, b, ctx.at) }
+const at = fn => atPractice(ctx.P, 'work at the practice location', fn)
+
+test('a till, a kiosk and a kitchen screen sell and cook there, and only there', async () => {
+  const link = (kind, name) => linkDevice(there, ctx.P, { kind, name })
+  const [till, kiosk, kds] = [await link('terminal', 'Zpractice till'), await link('kiosk', 'Zpractice kiosk'), await link('kds', 'Zpractice pass')]
+  const real = await linkDevice(ctx.owner, ctx.V, { kind: 'terminal', name: 'Zq real till' })
+  assert.equal((await device(till, 'GET', '/pos-api/me')).json.venue_id, ctx.P)
+  assert.equal((await device(real, 'GET', '/pos-api/me')).json.venue_id, ctx.V)
+  // Its kitchen cooks everything at one station: a flow of its own.
+  const setup = await ok(there.get(`/api/pos/venues/${ctx.P}/setup`))
+  const wok = setup.kds_stations.find(x => x.kind === 'prep')
+  const flow = await ok(there.post(`/api/pos/venues/${ctx.P}/kds-flows`, { name: 'Zpractice all' }))
+  await ok(ctx.owner.put(`/api/pos/kds-flows/${flow.id}`, { links: [{ from: null, to: wok.id, targets: [] }], layout: {} }, ctx.at))
+  await ok(ctx.owner.put(`/api/pos/venues/${ctx.P}/kds-flows/active`, { flow_id: flow.id }, ctx.at))
+  const before = await rowsOf('')
+  const put = async (d, make) => {
+    const { json: config } = await device(d, 'GET', '/pos-api/config')
+    assert.equal(config.venue.id, ctx.P)
+    assert.deepEqual([config.loyalty, config.vouchers], [null, null], 'the group has both on')
+    const { events, error } = make(config)
+    assert.equal(error, undefined)
+    const res = await device(d, 'POST', '/pos-api/events', { events })
+    assert.ok(res.json.results?.length && res.json.results.every(r => r.ok), res.body.slice(0, 400))
+    return events[0].check_id
+  }
+  const same = { numbers: { date: '2020-01-01', check: 0, order: null }, date: '2020-01-02', seed: 'zq' }
+  const made = [
+    await put(till, config => tillOrder({ config, device: config.device, staff: config.staff[0], ...same })),
+    await put(kiosk, config => guestKioskOrder({ config, device: config.device, ...same })),
+  ]
+  const { json: kitchen } = await device(kds, 'GET', '/pos-api/kitchen/sync')
+  const { json: screens } = await device(kds, 'GET', '/pos-api/config')
+  assert.ok(kitchen.orders.length >= 1, JSON.stringify(kitchen).slice(0, 300))
+  const ready = kitchen.orders.flatMap(o => Object.values(screens.stations).filter(s => ['prep', 'expo'].includes(s.kind))
+    .filter(s => o.items.some(i => i.route?.[s.id]?.includes('start') && !i.done?.[s.id])).map(s => [o, s]))[0]
+  assert.ok(ready, JSON.stringify([kitchen.orders.map(o => o.items.map(i => [i.name, i.route])), Object.values(screens.stations).map(s => [s.id, s.kind])]).slice(0, 1800))
+  const [order, station] = ready
+  const bump = await device(kds, 'POST', '/pos-api/events', { events: [{ id: ulid(), type: 'kitchen.bumped', client_at: new Date().toISOString(), payload: { station_id: station.id, order_id: order.id } }] })
+  assert.ok(bump.json.results[0].ok, bump.body)
+  const checks = where => atPractice(where, 'its checks', () => withTenant(ctx.t, tx => tx`SELECT id FROM pos_checks WHERE id = ANY(${made})`)).then(r => r.length)
+  assert.deepEqual([await checks(''), await checks(ctx.P)], [0, 2])
+  const now = await rowsOf('')
+  assert.deepEqual(ctx.tables.filter(x => print(before[x]) !== print(now[x])), [], 'a real row changed')
+  // Another venue's till can't be moved over by its header, and the office's own list keeps them apart.
+  const forged = await ctx.app.inject({ url: '/pos-api/config', headers: { authorization: `Device ${real.id}.${real.secret}`, [PRACTICE_HEADER]: ctx.P, [INTERNAL_CALL_HEADER]: INTERNAL_CALL_SECRET } })
+  assert.equal(forged.json().venue.id, ctx.V)
+  // Its live kitchen view opens by its link alone.
+  // A menu screen there.
+  const inside = { [INTERNAL_CALL_HEADER]: INTERNAL_CALL_SECRET }
+  const shown = (await ctx.app.inject({ method: 'POST', url: '/screen-api/pairings', payload: {}, headers: inside })).json()
+  const wall = await ok(there.post('/api/screens/screens/claim', { code: shown.code, name: 'Zpractice wall', venue_id: ctx.P }))
+  const seen = await ctx.app.inject({ url: '/screen-api/config', headers: { ...inside, authorization: `Screen ${wall.id ?? wall.screen.id}.${shown.secret}` } })
+  assert.equal(seen.statusCode, 200, seen.body.slice(0, 300))
+  const { token } = await ok(there.post(`/api/pos/venues/${ctx.P}/kitchen-live`, {}))
+  assert.equal((await ctx.app.inject({ url: '/pos-api/kitchen-live?token=' + encodeURIComponent(token), headers: { [INTERNAL_CALL_HEADER]: INTERNAL_CALL_SECRET } })).statusCode, 200)
+  Object.assign(ctx, { till, kiosk })
+})
+
+test('what the group counts up is counted apart, so neither side stands in the other\'s way', async () => {
+  for (const at of [ctx.at, ctx.at, {}, ctx.at, {}]) {
+    const shown = (await ctx.app.inject({ method: 'POST', url: '/screen-api/pairings', payload: {}, headers: { [INTERNAL_CALL_HEADER]: INTERNAL_CALL_SECRET } })).json()
+    await ok(ctx.owner.post('/api/screens/screens/claim', { code: shown.code, name: 'Zpractice or not', venue_id: at === ctx.at ? ctx.P : ctx.V }, at))
+    const word = at === ctx.at ? ctx.P : ''
+    await atPractice(word, 'a number taken', () => withTenant(ctx.t, async tx => {
+      const n = await nextPoNumber(tx, ctx.t)
+      await tx`INSERT INTO purchase_orders (tenant_id, venue_id, supplier_id, number, delivery_date)
+               SELECT ${ctx.t}, ${word || ctx.V}, id, ${n}, current_date FROM suppliers WHERE tenant_id = ${ctx.t} LIMIT 1`
+    }))
+  }
+  // An index over a whole group on a venue's rows would let a hidden row refuse a real one.
+  const wide = await sql`
+    SELECT i.indexname AS n FROM pg_indexes i JOIN pg_policies p ON p.tablename = i.tablename AND p.policyname = 'practice_limit'
+     WHERE i.indexdef LIKE 'CREATE UNIQUE%(tenant_id%' AND i.indexdef !~ 'venue_id|save_key|gf_order_id|check_id|line_id|external_id|kiosk_sessions'`
+  // A code typed by hand, a slug and a page or pin of a person's or the group's own.
+  assert.deepEqual(wide.map(r => r.n).filter(n => !['promotions_code_uniq', 'venues_tenant_id_slug_key', 'website_pages_system_key_uq', 'home_pins_tenant_id_user_sub_sort_order_key', 'rota_rule_changes_key'].includes(n)), [], 'stamp it with practice_venue_id (migration 424)')
+})
+
+test('nothing leaves it, and no guest, member or voucher is touched', async t => {
+  assert.deepEqual([await isPractice(ctx.t), await at(() => isPractice(ctx.t)), await at(() => isPractice(ctx.b))], [false, true, false])
+  const mail = { tenantId: ctx.t, provider: 'smtp', credentials: {}, from: 'a@zqx.test', to: 'b@zqx.test', subject: 'x', html: 'x' }
+  assert.equal((await at(() => sendEmail(mail))).provider, 'practice')
+  t.mock.method(pushSenders, 'web', async () => assert.fail('a notice went out'))
+  assert.equal(await at(() => sendToDevices(ctx.t, [{ id: ctx.P, kind: 'web', token: 'x' }], {})), 0)
+  t.mock.method(globalThis, 'fetch', async () => assert.fail('something was sent out'))
+  // Payments: the test card machine and test keys only.
+  await atPractice('both', 'a real provider\'s machine there', () => withTenant(ctx.t, async tx => {
+    const [a] = await tx`INSERT INTO pos_card_accounts (tenant_id, provider, name, mode) VALUES (${ctx.t}, 'sumup', 'Zpractice', 'live') RETURNING id`
+    ctx.reader = (await tx`INSERT INTO pos_card_readers (tenant_id, venue_id, account_id, provider, provider_reader_id, name) VALUES (${ctx.t}, ${ctx.P}, ${a.id}, 'sumup', 'zqr1', 'Zpractice real') RETURNING id`)[0].id
+  }))
+  await assert.rejects(at(() => startSale({ id: ctx.till.id, tenant_id: ctx.t, venue_id: ctx.P, kind: 'terminal', name: 'Till', settings: { card_reader: ctx.reader } },
+    { check_id: ulid(), payment_id: ulid(), amount: 500, tip: 0 })), /only the test card machine/)
+  await sql`UPDATE tenants SET stripe_mode = 'own', stripe_own_livemode = true WHERE id = ${ctx.t}`
+  assert.deepEqual([(await stripeFor(ctx.t)).problem, (await at(() => stripeFor(ctx.t))).problem], ['keys', 'practice'])
+  // Tickets are kept as printed; no hub.
+  const jobs = await atPractice('both', 'every ticket', () => withTenant(ctx.t, tx => tx`SELECT DISTINCT status FROM pos_print_jobs WHERE venue_id = ${ctx.P}`))
+  assert.ok(jobs.every(j => !['queued', 'printing'].includes(j.status)), JSON.stringify(jobs))
+  const hub = await showCode('hub')
+  assert.equal((await there.post(`/api/pos/venues/${ctx.P}/link`, { code: hub.code, name: 'Hub' })).status, 422)
+  // The group's guests.
+  const kept = ['customers', 'loyalty_members', 'loyalty_ledger', 'vouchers']
+  const before = await rowsOf('')
+  assert.ok(kept.every(x => before[x].length), 'none to touch')
+  const inside = await rowsOf(ctx.P)
+  assert.deepEqual(kept.map(x => inside[x].length), [0, 0, 0, 0])
+  assert.equal(await at(() => withTenant(ctx.t, tx => linkCustomer(tx, ctx.t, { name: 'New', email: before.customers[0].email, phone: '07700900123' }))), null)
+  assert.equal((await there.post('/api/customers', { name: 'New guest', email: 'new@zqx.test' })).status, 422)
+  assert.equal((await device(ctx.till, 'POST', '/pos-api/loyalty/lookup', { q: 'a' })).json.code, 'practice')
+  assert.equal((await device(ctx.kiosk, 'POST', '/pos-api/vouchers/lookup', { code: 'ABCD' })).json.code, 'practice')
+  const after = await rowsOf('')
+  assert.deepEqual(kept.filter(x => print(before[x]) !== print(after[x])), [])
+  // An email asked for there is worked on there.
+  const b = (await atPractice(ctx.P, 'its bookings', () => withTenant(ctx.t, tx => tx`SELECT id FROM bookings LIMIT 1`)))[0]
+  if (b) await processNotification({ name: 'booking_email', data: { bookingId: b.id, tenantId: ctx.t, venueId: ctx.P, type: 'confirmation', practice: ctx.P } }, { info() {}, warn() {}, error() {} })
+})
+
 test('no answer at a real location holds anything of the practice one', { timeout: 20 * 60_000 }, async t => {
   const only = await itsRows()
   const filled = only.tables
@@ -168,7 +306,7 @@ test('a report counts the sales of the world it is asked in, and what was run st
   // One sale at the real location, three at the practice one, all today.
   await both(async tx => {
     for (const [v, n] of [[ctx.V, 1], [ctx.P, 3]]) {
-      const [d] = await tx`INSERT INTO pos_days (tenant_id, venue_id, business_date, opened_at) VALUES (${ctx.t}, ${v}, current_date, now()) RETURNING id`
+      const [d] = await tx`INSERT INTO pos_days (tenant_id, venue_id, business_date, opened_at, closed_at) VALUES (${ctx.t}, ${v}, current_date, now(), now()) RETURNING id`
       for (let i = 0; i < n; i += 1) {
         await tx`INSERT INTO pos_checks (id, tenant_id, venue_id, day_id, mode, status, state, last_seq, total, opened_at, closed_at)
                  VALUES (${'zq' + v + i}, ${ctx.t}, ${v}, ${d.id}, 'counter', 'closed', '{}', ${900000 + i}, 1000, now(), now())`
@@ -178,9 +316,12 @@ test('a report counts the sales of the world it is asked in, and what was run st
   const spec = { subject: 'till.checks', rows: ['venue.name'], values: [{ measure: 'checks' }], filters: [{ field: 'date', op: 'in_period', value: { relative: 'today' } }] }
   const saved = await ok(ctx.owner.post('/api/reports', { name: 'Zq today', spec }))
   const run = async at => (await ok(ctx.owner.post(`/api/reports/${saved.id ?? saved.report.id}/run`, {}, at))).rows.map(r => r.cells.at(-1)).map(Number)
-  assert.deepEqual(await run({}), [1])
-  assert.deepEqual(await run(ctx.at), [3], 'asked in the same minute: not the kept answer of the other world')
-  assert.deepEqual(await run({}), [1])
+  const inWorld = async where => (await atPractice(where, 'each world\'s checks', () => withTenant(ctx.t, tx => tx`SELECT 1 FROM pos_checks c JOIN pos_days d ON d.id = c.day_id WHERE d.business_date = current_date`))).length
+  const [real, there] = [await inWorld(''), await inWorld(ctx.P)]
+  assert.ok(real >= 1 && there >= 3 && real !== there, real + ' and ' + there)
+  assert.deepEqual(await run({}), [real])
+  assert.deepEqual(await run(ctx.at), [there], 'asked in the same minute: not the kept answer of the other world')
+  assert.deepEqual(await run({}), [real])
   const runs = async where => (await atPractice(where, 'each world\'s runs', () => withTenant(ctx.t, tx => tx`SELECT id FROM report_runs WHERE report_name = 'Zq today'`))).length
   assert.deepEqual([await runs(''), await runs(ctx.P)], [2, 1])
 })

@@ -9,7 +9,7 @@
 // nobody in. The app keeps each place's storage apart (pos/src/lib/seat.js).
 
 import { makeLink, readLink } from './previewLinks.js'
-import { isPractice } from './practice.js'
+import { isPracticeGroup } from './practice.js'
 
 const SEAT_HOURS = 12
 // A place's name can take 100 letters of any alphabet.
@@ -24,6 +24,6 @@ export async function makeSeat({ tenantId, venueId, place, app }) {
 /** { tenantId, venueId, place, app }, or null: run out, not ours, or no longer a practice group. */
 export async function readSeat(token) {
   const s = await readLink('device_seat', token, { max: MAX })
-  if (!s || !await isPractice(s.t)) return null
+  if (!s || !await isPracticeGroup(s.t)) return null
   return { tenantId: s.t, venueId: s.v, place: s.p, app: s.a }
 }

@@ -72,6 +72,7 @@
 import { z } from 'zod'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { withTenant } from '../config/db.js'
+import { atPracticeLocation } from '../services/practice.js'
 import { requireAuth, requirePermission, permissionLevel } from '../middleware/auth.js'
 import { permissionAtLeast } from '../config/modules.js'
 import { httpError } from '../middleware/error.js'
@@ -1313,6 +1314,7 @@ export default async function posSetupRoutes(app) {
       if (p.app && body.kind && body.kind !== p.app) {
         throw httpError(422, `That code is on ${LINK_KIND_NAME[p.app]}: link it as one`)
       }
+      if (kind === 'hub' && await atPracticeLocation(req.tenantId)) throw httpError(422, 'A venue hub prints on real printers, so the practice location has none', { code: 'practice' })
       const info = p.device_info || {}
       let id
       if (body.device_id) {

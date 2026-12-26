@@ -25,7 +25,7 @@ import crypto from 'node:crypto'
 import { systemSql, withTenant } from '../config/db.js'
 import { httpError } from '../middleware/error.js'
 import { announceMenus, contentHash } from './menuReleases.js'
-import { isPractice } from './practice.js'
+import { isPracticeGroup } from './practice.js'
 import { ensureSettings } from './posSvc.js'
 import { hashPin, weakPin } from '../../../shared/pos/pin.js'
 
@@ -182,7 +182,7 @@ async function someoneToSignIn(tx, to, venueId, roleId) {
  * another, real group's: written over a real group this would replace its menus.
  */
 export async function copyToPractice({ to, venueId, by = null, log = null }) {
-  if (!await isPractice(to)) throw httpError(422, 'Only a practice group can be copied into')
+  if (!await isPracticeGroup(to)) throw httpError(422, 'Only a practice group can be copied into')
   const [source] = await systemSql`
     SELECT v.tenant_id, t.is_practice FROM venues v JOIN tenants t ON t.id = v.tenant_id WHERE v.id = ${venueId}`
   if (!source) throw httpError(404, 'Venue not found')

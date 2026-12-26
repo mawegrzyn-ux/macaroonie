@@ -103,6 +103,12 @@ const rows = await sql\`SELECT * FROM venues WHERE id = \${venueId}\``}</Code>
         <Mono>venue_policy()</Mono>; <Mono>api/test/practice-sweep.test.mjs</Mono> fails without it. The design is{' '}
         <Mono>docs/PRACTICE_LOCATION.md</Mono>.
       </P>
+      <P>
+        A device or a signed link is found in both worlds with <Mono>findAnywhere()</Mono>, and <Mono>serveVenue()</Mono> puts the rest of its
+        request in its own venue&apos;s (<Mono>services/practice.js</Mono>). From the practice location guests, members and gift vouchers are
+        neither seen nor written (<Mono>practice_none</Mono>, migration 424), print jobs are kept as printed, and{' '}
+        <Mono>isPractice()</Mono> stops emails, notices, report posts and live card payments.
+      </P>
       <DataTable
         head={['Route', 'Who', 'What']}
         rows={[

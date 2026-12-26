@@ -18,7 +18,7 @@
 
 import { withTenant } from '../config/db.js'
 import { httpError } from '../middleware/error.js'
-import { isPractice } from './practice.js'
+import { isPracticeGroup } from './practice.js'
 import { tillConfig, loadTillStaff } from './posSvc.js'
 import { kioskConfig } from './kioskSvc.js'
 import { kitchenConfigNow } from './kitchenSvc.js'
@@ -121,7 +121,7 @@ export async function crewView(tx, tenantId, venueId) {
 }
 
 export async function setCrew(tenantId, venueId, { running, pace }, by) {
-  if (!await isPractice(tenantId)) throw httpError(422, 'Staff and customers run by themselves in a practice group only')
+  if (!await isPracticeGroup(tenantId)) throw httpError(422, 'Staff and customers run by themselves in a practice group only')
   return withTenant(tenantId, async tx => {
     await tx`
       INSERT INTO scene_crews (venue_id, tenant_id, running, pace, changed_by) VALUES (${venueId}, ${tenantId}, ${running}, ${pace}, ${by})
@@ -160,7 +160,7 @@ export function kitchenTaps(orders, stations, cfg, now, { collects = true } = {}
  * when one is due. Nothing when another beat has just been or is still at it.
  */
 export async function beat(tenantId, venueId, log) {
-  if (!await isPractice(tenantId)) throw httpError(422, 'Staff and customers run by themselves in a practice group only')
+  if (!await isPracticeGroup(tenantId)) throw httpError(422, 'Staff and customers run by themselves in a practice group only')
   const [turn] = await withTenant(tenantId, tx => tx`
     UPDATE scene_crews SET beat_at = now(), busy_until = now() + make_interval(secs => ${HELD_MS / 1000})
      WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND running
