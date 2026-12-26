@@ -1,4 +1,4 @@
--- 424_cash_receipt_items.sql
+-- 426_cash_receipt_items.sql
 --
 -- Petty cash receipts told in full (cash, 26 Dec 2026).
 --

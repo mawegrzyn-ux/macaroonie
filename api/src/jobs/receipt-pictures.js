@@ -18,7 +18,7 @@ export const queue = new Queue(name, { connection, prefix })
 
 // ── Small pictures of petty cash receipts ─────────────────────
 // A receipt gets its small picture as it is attached. This makes the ones
-// from before migration 424, up to 200 a run (services/receiptPictures.js);
+// from before migration 426, up to 200 a run (services/receiptPictures.js);
 // once they are done a run finds nothing.
 
 export function start(log) {

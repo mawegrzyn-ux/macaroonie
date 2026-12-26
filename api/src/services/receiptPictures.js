@@ -9,7 +9,7 @@
 //       couldn't be kept now: the job tries again. Made as a receipt
 //       is attached (routes/cashRecon.js)
 //   sweepReceiptPictures(log, { most })  makes the ones still missing
-//       (receipts from before migration 424): jobs/receipt-pictures.js
+//       (receipts from before migration 426): jobs/receipt-pictures.js
 //   receiptForModel(url)  the stored receipt as Pepper reads it:
 //       { media_type, data }, or null when it can't be had
 

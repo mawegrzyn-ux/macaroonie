@@ -5,4 +5,4 @@
 - **Read the items off the receipt** does it for a receipt saved earlier, when you tap it. Nothing is read by itself.
 - Tapping a receipt opens it over the page: zoom, move, turn, and go to the next one, with the details beside it. Long till receipts open wide enough to read.
 - Lists load a small picture of each receipt instead of the whole photo.
-- Migration 424.
+- Migration 426.

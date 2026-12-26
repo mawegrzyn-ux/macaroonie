@@ -253,7 +253,7 @@ export function Section() {
         form can create the expense on that day (<Mono>onSave(body, photo, date)</Mono>). Nothing is saved
         by reading. The route is in <Mono>routes/receiptRead.js</Mono> (Cash-up use + ai_assistant view).
       </P>
-      <H3>Receipt items, the receipts page and the viewer (migration 424)</H3>
+      <H3>Receipt items, the receipts page and the viewer (migration 426)</H3>
       <P>
         <strong>Items.</strong> <Mono>cash_expenses.items</Mono> (jsonb, default an empty list) holds the lines of a receipt,
         [&#123; what, qty, amount &#125;], under <Mono>description</Mono>, which stays the one-line summary that lists, reports and the

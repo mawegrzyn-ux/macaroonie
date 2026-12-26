@@ -1,4 +1,4 @@
-// Petty cash receipts told in full (migration 424), against a stand-in Claude:
+// Petty cash receipts told in full (migration 426), against a stand-in Claude:
 // the lines under an expense (read, saved, changed, kept by a save that leaves
 // them out), a split receipt's lines on the right part, reading a saved
 // receipt's lines, a period's receipts and totals, the small picture for lists
