@@ -325,9 +325,9 @@ export const MODULES = [
     description: 'Ordering from suppliers, booking deliveries in and sending goods back.',
     // Use (inventory phase 9b, migration 321): start a return to the supplier from a delivery. Since
     // 29 Nov 2026 (the owner's decision) Use also fills in orders and sends them for approval, and takes
-    // back the person's own request; placing stays Order approval, and sending purchase orders,
+    // back the person's own request; since 26 Dec 2026 it marks a supplier price out of stock too. Placing stays Order approval, and sending purchase orders,
     // booking deliveries in and the rest of the purchase-order side stay Manage.
-    use: 'Fill in orders and send them for approval, and return goods from a booked-in delivery. Sending orders to suppliers and booking deliveries in need Manage. Placing an order (Manage may place small ones when Supplier orders settings give an amount), sending a return and recording its credit note need Order approval.',
+    use: 'Fill in orders and send them for approval, say when a supplier is out of a product, and return goods from a booked-in delivery. Sending orders to suppliers and booking deliveries in need Manage. Placing an order (Manage may place small ones when Supplier orders settings give an amount), sending a return and recording its credit note need Order approval.',
     default: { owner: 'manage', admin: 'manage', operator: 'manage', viewer: 'view' },
   },
   {

@@ -221,6 +221,38 @@ test('a supervisor switched in on an approver\'s device sends the order for appr
   await ok(owner.delete(`/api/purchasing/orders/${draft.id}`), 'cleared')
 })
 
+test('what the PIN person marks, books in and corrects is recorded as theirs, not the device account\'s', async () => {
+  const MGR = 'a-sd-manager'
+  const role = await ok(owner.post('/api/access/roles', { key: 'sd_manager', label: 'Shift manager', permissions: { purchasing: 'manage', food_safety: 'view' } }))
+  await sql`INSERT INTO users (tenant_id, email, full_name, role, auth0_user_id, custom_role_id) VALUES (${ids.a}, ${MGR + '@test.local'}, 'Mo Manager', 'viewer', ${MGR}, ${role.id})`
+  await ok(as(MGR, ids.a).put('/api/shared-devices/my-pin', { pin: '6172' }), 'the manager\'s office PIN')
+  const [row] = await sql`SELECT id FROM users WHERE tenant_id = ${ids.a} AND auth0_user_id = ${MGR}`
+  const supplier = await ok(owner.post('/api/suppliers', { name: 'Named Farm', send_method: 'print', lead_days: 1 }))
+  const salt = await ok(owner.post('/api/inventory/items', { name: 'Zqx salt', base_unit: 'g' }))
+  const quote = (await ok(owner.post(`/api/inventory/items/${salt.id}/quotes`, { supplier_id: supplier.id, pack_name: 'Bag', pack_qty: 1, pack_unit: 'kg', price: 2 }))).quotes[0]
+  await ok(owner.put('/api/purchasing/settings', { receive_without_order: 'anyone' }))
+  const sw = await ok(act(owner, 'user:' + row.id, '6172'))
+  const h = on(device.token, sw.token), me = MGR + '@test.local'
+
+  const inDays = n => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10)
+  const marked = await ok(owner.put(`/api/purchasing/quotes/${quote.id}/stock`, { until: inDays(5) }, h), 'marked')
+  assert.equal(marked.out_of_stock_by, me)
+
+  const check = { packaging_ok: true, damage_ok: true, quality_ok: true, accepted: true }
+  const po = await ok(owner.post(`/api/purchasing/venues/${V}/deliveries`, { supplier_id: supplier.id, lines: [{ item_id: salt.id, quote_id: quote.id, received_qty: 2 }], check }, h), 'booked in')
+  assert.equal(po.received_by, me)
+  // The delivery check names the person, as the Food safety page's own checks do on a shared device.
+  const checkOf = async () => (await sql`SELECT recorded_by, notes FROM fs_delivery_checks WHERE purchase_order_id = ${po.id}`)[0]
+  assert.equal((await checkOf()).recorded_by, sw.person.name)
+  const fixed = await ok(owner.post(`/api/purchasing/pos/${po.id}/receive`, { lines: [{ id: po.lines[0].id, received_qty: 1 }], check }, h), 'corrected')
+  assert.equal(fixed.received_by, me)
+  assert.ok((await checkOf()).notes.includes(sw.person.name), 'who corrected it')
+  assert.ok(!(await checkOf()).notes.includes(A.owner), 'not the account')
+  await ok(owner.post('/api/shared-devices/lock', {}, h))
+  // Signed in as yourself, it is you, as before.
+  assert.equal((await ok(owner.put(`/api/purchasing/quotes/${quote.id}/stock`, { until: inDays(6) }))).out_of_stock_by, A.owner + '@test.local')
+})
+
 test('the person who asked can find Take it back on the device after it locked; the PIN decides', async () => {
   // The device's account fills in orders but doesn't approve; two colleagues with the same role.
   const role = await ok(owner.post('/api/access/roles', { key: 'sd_orderer', label: 'Orderer', permissions: { purchasing: 'manage', purchasing_approve: 'none' } }))

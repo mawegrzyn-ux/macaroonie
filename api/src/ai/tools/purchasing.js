@@ -198,10 +198,11 @@ async function requireReturnStart(ctx) {
   }
 }
 
-/** Saying a supplier price is out of stock: Manage on Purchasing, Order approval or Supplier orders setup (not Purchasing Use). */
+const MARK_STOCK = ['purchasing', 'purchasing_approve', 'purchasing_setup']
+/** Saying a supplier price is out of stock: Supplier orders Use or more (the owner's decision, 26 Dec 2026), or Manage on Order approval or Supplier orders setup. */
 async function requireMarkStock(ctx) {
-  const levels = await Promise.all(['purchasing', 'purchasing_approve', 'purchasing_setup'].map(m => staffPermissionLevel(ctx, m)))
-  if (!levels.includes('manage')) {
+  const levels = await Promise.all(MARK_STOCK.map(m => staffPermissionLevel(ctx, m)))
+  if (!levels.some(l => levelAtLeast(l, 'use'))) {
     throw new ToolError('You don\'t have permission to mark supplier prices out of stock. Ask an owner or admin.', 403)
   }
 }
@@ -2285,6 +2286,8 @@ export const purchasingTools = [
     name: 'set_out_of_stock',
     class: 'reversible',
     title: 'Mark a supplier price out of stock',
+    needs: 'use',
+    modules: MARK_STOCK,
     description:
       'Records what a supplier said about one of their prices: out of stock until a date (until: the first day it ' +
       'can be delivered again), or back_in_stock: true. Orders and purchase orders for a day before the date say so ' +

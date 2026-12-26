@@ -40,8 +40,9 @@
 //           suggested_by is the person as the stock documents keep them
 //           (stockPerson(): the PIN person on a shared device).
 //   stock   a supplier price out of stock until a date (PUT
-//           /quotes/:id/stock, migration 234): anyone who orders, approves
-//           or keeps the catalogue may record what the supplier said.
+//           /quotes/:id/stock, migration 234): anyone who orders (Use too,
+//           since 26 Dec 2026), approves or keeps the catalogue may record
+//           what the supplier said.
 //           Orders and purchase orders for a day before it say so; nothing
 //           moves to another price by itself. Whoever orders at a venue with
 //           an order it catches is told (tellOutOfStock()), and a line swaps
@@ -58,7 +59,7 @@ import { basketFromFile } from '../services/basketFile.js'
 import { withTenant } from '../config/db.js'
 import { permissionAtLeast } from '../config/modules.js'
 import { requireAuth, requirePermission, requireAnyPermission, permissionLevel, permissionLevels } from '../middleware/auth.js'
-import { askingDevice, nobodySwitchedIn } from '../middleware/sharedDevice.js'
+import { askingDevice, nobodySwitchedIn, whoDid } from '../middleware/sharedDevice.js'
 import { httpError }  from '../middleware/error.js'
 import { fireRulesLater } from '../ai/ruleRunner.js'
 import {
@@ -106,7 +107,9 @@ const canDraftOrApprove = requireAnyPermission(['purchasing', 'purchasing_approv
 // Sending purchase orders, booking deliveries in and the purchase-order side: Manage.
 const canApprove     = requirePermission('purchasing_approve', 'manage')
 const canOrderOrApprove = requireAnyPermission(['purchasing', 'purchasing_approve'], 'manage')
-const canMarkStock   = requireAnyPermission(['purchasing', 'purchasing_approve', 'purchasing_setup'], 'manage')
+// Recording that a supplier is out: whoever fills in orders too (the owner's decision, 26 Dec 2026).
+// Only Supplier orders has a Use level, so the other two still mean Manage.
+const canMarkStock   = requireAnyPermission(['purchasing', 'purchasing_approve', 'purchasing_setup'], 'use')
 
 const MONEY_FIELDS = ['subtotal', 'vat', 'delivery_charge', 'total']
 
@@ -114,7 +117,8 @@ async function showPrices(req) {
   return seesPurchasingPrices(await permissionLevel(req, PRICES_MODULE))
 }
 
-const by = req => req.user?.email ?? null
+/** Who a change is recorded as: the PIN person on a shared device, else the account. Ask before the transaction (stockPerson() has its own). */
+const by = async req => (await stockPerson(req)).by
 
 /**
  * What the caller may do with orders: fill them in and send them for approval
@@ -1331,7 +1335,7 @@ const SettingsBody = z.object({
  * with 0 comes off, a line is only OK or damaged, the day can move, and the
  * order's totals are what arrived at the invoice's prices where read.
  */
-async function receiveInto(tx, req, po, b, prices) {
+async function receiveInto(tx, req, po, b, prices, me) {
   if (!['to_send', 'sent', 'received'].includes(po.status)) throw httpError(409, 'This order was cancelled, so it can\'t be booked in')
   const noOrder = !!po.no_order
   if (noOrder && [...b.lines, ...(b.add || [])].some(l => l.status && !['ok', 'damaged'].includes(l.status))) {
@@ -1508,7 +1512,7 @@ async function receiveInto(tx, req, po, b, prices) {
   }))) : null
   await tx`
     UPDATE purchase_orders
-       SET status = 'received', received_at = COALESCE(received_at, now()), received_by = ${by(req)},
+       SET status = 'received', received_at = COALESCE(received_at, now()), received_by = ${me},
            receive_notes = ${b.notes ?? null}, send_error = NULL, updated_at = now()
            ${own ? tx`, subtotal = ${own.subtotal}, vat = ${own.vat}, total = ${own.total},
                       delivery_date = ${b.received_date || poDay}` : tx``}
@@ -1516,7 +1520,7 @@ async function receiveInto(tx, req, po, b, prices) {
   `
   if (invoice) {
     await tx`
-      UPDATE purchase_invoices SET applied_at = now(), applied_by = ${by(req)}
+      UPDATE purchase_invoices SET applied_at = now(), applied_by = ${me}
        WHERE id = ${invoice.id} AND tenant_id = ${req.tenantId}
     `
   }
@@ -1554,18 +1558,18 @@ async function receiveInto(tx, req, po, b, prices) {
     // A correction changes the answers. The check stays the one of the day the goods came, by whoever took them in:
     // moved to today, that day would have none. Only a day the caller gives moves it (a delivery without an order).
     // Who changed the answers, and when, goes in its notes, under each other.
-    const fixes = [...String(existing.notes || '').split('\n').filter(x => x.startsWith(FIXED_BY)), `${FIXED_BY}${by(req) || 'someone'} on ${dayText(now.date)} at ${now.time}`]
+    const fixes = [...String(existing.notes || '').split('\n').filter(x => x.startsWith(FIXED_BY)), `${FIXED_BY}${whoDid(req) || 'someone'} on ${dayText(now.date)} at ${now.time}`]
     while (fixes.length > 1 && fixes.join('\n').length > 1000) fixes.shift()
     const tail = '\n' + fixes.join('\n')
     await tx`UPDATE fs_delivery_checks SET ${tx({
       ...answers, notes: answers.notes.slice(0, 2000 - tail.length) + tail, ...(b.received_date ? { delivery_date: b.received_date } : {}),
     })} WHERE id = ${existing.id} AND tenant_id = ${req.tenantId}`
   } else if (existing) {
-    await tx`UPDATE fs_delivery_checks SET ${tx({ ...answers, delivery_date: b.received_date || now.date, recorded_by: by(req) })}, recorded_at = now() WHERE id = ${existing.id} AND tenant_id = ${req.tenantId}`
+    await tx`UPDATE fs_delivery_checks SET ${tx({ ...answers, delivery_date: b.received_date || now.date, recorded_by: whoDid(req) })}, recorded_at = now() WHERE id = ${existing.id} AND tenant_id = ${req.tenantId}`
   } else {
     // Taken off on the Food safety page meanwhile: written again for the day the goods came.
     const day = b.received_date || (noOrder ? poDay : hadCome && po.received_at ? nowAt(venue.timezone, new Date(po.received_at)).date : now.date)
-    await tx`INSERT INTO fs_delivery_checks ${tx({ ...answers, delivery_date: day, recorded_by: by(req), tenant_id: req.tenantId, venue_id: po.venue_id, purchase_order_id: po.id })}`
+    await tx`INSERT INTO fs_delivery_checks ${tx({ ...answers, delivery_date: day, recorded_by: whoDid(req), tenant_id: req.tenantId, venue_id: po.venue_id, purchase_order_id: po.id })}`
   }
   // A product substituted on receiving (or a line no longer marked so, on correcting the delivery): the
   // allergen checks of the dishes using the item (the recipes area's, inventory phase 8b). What came may
@@ -2949,10 +2953,11 @@ export default async function purchasingRoutes(app) {
   app.post('/pos/:id/receive', { preHandler: canOrderOrApprove }, async req => {
     const b = ReceiveBody.parse(req.body)
     const prices = await showPrices(req)
+    const me = await by(req)
     return withTenant(req.tenantId, async tx => {
       const po = await ownPo(tx, req.tenantId, req.params.id, { lock: true })
-      await assertAsOpened(tx, req.tenantId, po, b.stamp, by(req))
-      await receiveInto(tx, req, po, b, prices)
+      await assertAsOpened(tx, req.tenantId, po, b.stamp, me)
+      await receiveInto(tx, req, po, b, prices, me)
       return poDetail(tx, req.tenantId, po.id, prices)
     })
   })
@@ -2966,6 +2971,7 @@ export default async function purchasingRoutes(app) {
     const b = NoOrderBody.parse(req.body)
     const prices = await showPrices(req)
     const lv = await permissionLevels(req, ['purchasing', 'purchasing_approve'])
+    const me = await by(req)
     return withTenant(req.tenantId, async tx => {
       const setting = noOrderWho(await loadPurchasingSettings(tx, req.tenantId), { venueId: req.params.venueId, supplierId: b.supplier_id })
       if (!mayReceiveWithoutOrder(setting, lv)) throw withoutOrderRefusal(setting)
@@ -2987,7 +2993,7 @@ export default async function purchasingRoutes(app) {
       const [po] = await tx`
         INSERT INTO purchase_orders ${tx({
           tenant_id: req.tenantId, number, venue_id: venue.id, supplier_id: supplier.id, status: 'sent', no_order: true,
-          delivery_date: day, created_by: (await stockPerson(req)).by, supplier_ref: b.supplier_ref ?? null,
+          delivery_date: day, created_by: me, supplier_ref: b.supplier_ref ?? null,
         })}
         RETURNING *
       `
@@ -2996,7 +3002,7 @@ export default async function purchasingRoutes(app) {
       }
       await receiveInto(tx, req, po, {
         received_date: day, notes: b.notes, invoice_id: b.invoice_id, lines: [], add: b.lines, check: b.check,
-      }, prices)
+      }, prices, me)
       return poDetail(tx, req.tenantId, po.id, prices)
     })
   })
@@ -3010,11 +3016,11 @@ export default async function purchasingRoutes(app) {
   // Price history records each change as from the invoice.
   app.post('/pos/:id/price-list', { preHandler: canSetup }, async req => {
     const b = PriceListBody.parse(req.body || {})
+    const who = await by(req)
     return withTenant(req.tenantId, async tx => {
       const po = await ownPo(tx, req.tenantId, req.params.id, { lock: true })
       const lines = await loadPoLines(tx, req.tenantId, po.id)
       const lineBy = new Map(lines.map(l => [l.id, l]))
-      const who = by(req)
       // Each change a row of price history with its pack (migration 315), then price creep over them all.
       const history = (quoteId, venueId, price, pack) => tx`
         INSERT INTO inv_price_history (tenant_id, quote_id, venue_id, price, changed_by, source, po_id, pack_base_qty)
@@ -3123,13 +3129,14 @@ export default async function purchasingRoutes(app) {
         throw httpError(422, 'Pick a day within a year. If nobody knows, pick a day to check again', { code: 'stock_until' })
       }
     }
+    const me = await by(req)
     const { q, was, hit } = await withTenant(req.tenantId, async tx => {
       const [old] = await tx`SELECT out_of_stock_until::text AS until FROM inv_quotes WHERE id = ${id} AND tenant_id = ${req.tenantId} FOR UPDATE`
       const [q] = await tx`
         UPDATE inv_quotes SET
           out_of_stock_until = ${until},
           out_of_stock_note  = ${until ? body.note ?? null : null},
-          out_of_stock_by    = ${until ? by(req) : null},
+          out_of_stock_by    = ${until ? me : null},
           out_of_stock_at    = CASE WHEN ${!!until} THEN now() END
          WHERE id = ${id} AND tenant_id = ${req.tenantId}
         RETURNING id, item_id, supplier_id, out_of_stock_until::text AS out_of_stock_until, out_of_stock_note,
@@ -3139,7 +3146,7 @@ export default async function purchasingRoutes(app) {
       return { q, was: old?.until ?? null, hit: until ? await outOfStockHits(tx, req.tenantId, q) : [] }
     })
     // Said once for a day: marking the same day again, or a nearer one, tells nobody a second time.
-    if (until && !(was && was >= until)) for (const h of hit) tellLater(req, { ...outOfStockNotice(h, until), exceptEmail: (await stockPerson(req)).by })
+    if (until && !(was && was >= until)) for (const h of hit) tellLater(req, { ...outOfStockNotice(h, until), exceptEmail: me })
     return q
   })
 
@@ -3152,6 +3159,7 @@ export default async function purchasingRoutes(app) {
   app.put('/settings', { preHandler: canSetup }, async req => {
     const b = SettingsBody.parse(req.body)
     const approve = await permissionLevel(req, 'purchasing_approve')
+    const me = await by(req)
     return withTenant(req.tenantId, async tx => {
       // Setting how much goes without approval is approving: not for someone who would then stop asking.
       if (b.place_up_to !== undefined && approve !== 'manage' && b.place_up_to !== (await loadPurchasingSettings(tx, req.tenantId)).place_up_to) {
@@ -3159,7 +3167,7 @@ export default async function purchasingRoutes(app) {
       }
       await tx`
         INSERT INTO purchasing_settings (tenant_id, receive_without_order, place_up_to, updated_by, updated_at)
-        VALUES (${req.tenantId}, ${b.receive_without_order}, ${b.place_up_to ?? null}, ${by(req)}, now())
+        VALUES (${req.tenantId}, ${b.receive_without_order}, ${b.place_up_to ?? null}, ${me}, now())
         ON CONFLICT (tenant_id) DO UPDATE
           SET receive_without_order = EXCLUDED.receive_without_order, 
               place_up_to = CASE WHEN ${b.place_up_to === undefined} THEN purchasing_settings.place_up_to ELSE EXCLUDED.place_up_to END, updated_by = EXCLUDED.updated_by, updated_at = now()
@@ -3195,7 +3203,7 @@ export default async function purchasingRoutes(app) {
       // The order value someone without approval may place themselves (Purchasing Manage), or null.
       place_up_to: lv.purchasing === 'manage' && lv.purchasing_approve !== 'manage' ? settings.place_up_to : null,
       can_setup: lv.purchasing_setup === 'manage',
-      can_mark_stock: lv.purchasing === 'manage' || lv.purchasing_approve === 'manage' || lv.purchasing_setup === 'manage',
+      can_mark_stock: permissionAtLeast(lv.purchasing, 'use') || lv.purchasing_approve === 'manage' || lv.purchasing_setup === 'manage',
       delivery_temp_max: DELIVERY_TEMP_MAX,
     }
   })

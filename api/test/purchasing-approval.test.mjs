@@ -330,18 +330,22 @@ test('Purchasing Use: a supervisor starts, fills in and sends an order for appro
   ]) assert.equal(res.status, 403, what)
   const poSeen = await ok(supervisor.get(`/api/purchasing/pos/${po.id}`))
   assert.ok(poSeen.lines.every(l => !('price' in l) || l.price == null), 'no prices on the purchase order either')
-  assert.equal((await supervisor.put(`/api/purchasing/quotes/${poSeen.lines[0].quote_id}/stock`, { until: day(5) })).status, 403, 'out of stock is the purchase-order side\'s')
+  // What the supplier said is anyone's to record who fills in orders (the owner's decision, 26 Dec 2026), also on an order they can't change.
+  const marked = await ok(supervisor.put(`/api/purchasing/quotes/${poSeen.lines[0].quote_id}/stock`, { until: day(5) }), 'marked by the supervisor')
+  assert.deepEqual([marked.out_of_stock_until, marked.out_of_stock_by], [day(5), SUPERVISOR + '@test.local'])
+  assert.ok(!('price' in marked), 'no price comes back')
+  await ok(supervisor.put(`/api/purchasing/quotes/${poSeen.lines[0].quote_id}/stock`, { until: null }), 'and back in stock')
   assert.equal((await otherOwner.get(`/api/purchasing/orders/${draft.id}`)).status, 404)
 })
 
-test('the words: the Access page\'s Purchasing Use line, and Use can\'t mark a price out of stock', async () => {
+test('the words: the Access page\'s Purchasing Use line, and Use marks a price out of stock', async () => {
   const purchasing = (await ok(owner.get('/api/access/modules'))).find(m => m.key === 'purchasing')
-  assert.equal(purchasing.use, 'Fill in orders and send them for approval, and return goods from a booked-in delivery. '
+  assert.equal(purchasing.use, 'Fill in orders and send them for approval, say when a supplier is out of a product, and return goods from a booked-in delivery. '
     + 'Sending orders to suppliers and booking deliveries in need Manage. '
     + 'Placing an order (Manage may place small ones when Supplier orders settings give an amount), sending a return and recording its credit note need Order approval.', 'the credit note is recorded, not sent')
-  // Help says marking a price out of stock needs Manage on one of the three modules: not Use.
+  // Help says marking a price out of stock needs Use on Supplier orders, or Manage on one of the other two.
   const meta = await ok(supervisor.get('/api/purchasing/meta'))
-  assert.deepEqual([meta.can_draft, meta.can_mark_stock], [true, false])
+  assert.deepEqual([meta.can_draft, meta.can_order, meta.can_mark_stock], [true, false, true])
   assert.equal((await ok(operator.get('/api/purchasing/meta'))).can_mark_stock, true, 'Purchasing Manage marks it')
 })
 
