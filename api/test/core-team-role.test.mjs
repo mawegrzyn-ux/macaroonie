@@ -138,7 +138,7 @@ test('migration 402: people given a role the group made before lose the old one,
 })
 
 test('an invitation refused says why in an owner\'s words, and whether one can be sent is known before', async () => {
-  const invite = email => owner.post('/api/team/invite', { email, role: 'viewer' })
+  const invite = email => owner.post('/api/team/invite', { email, role: 'viewer', venue_ids: null })
   const JARGON = /tenant|auth0|\borg\b|\buser\b/i
   const [had] = await sql`SELECT auth0_org_id FROM tenants WHERE id = ${ids.a}`
   try {

@@ -192,7 +192,7 @@ and customers (section 7, step 4) then use the same seats.
 
 ## 9. The store designer
 
-**First version built 26 Dec 2026** (migration 416): `/live-restaurant/designer`. The second version and Later below are not (outstanding 781).
+**First version built 26 Dec 2026** (migration 417): `/live-restaurant/designer`. The second version and Later below are not (outstanding 781).
 
 The designer makes and changes a floor plan on the page, for Store tech at Manage. It edits the same plan (section 4) and saves through the
 same route, so everything that reads plans stays as it is.

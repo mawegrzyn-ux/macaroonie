@@ -22,7 +22,7 @@ export function Section() {
         rows={[
           ['scene_plans', 'One floor plan a venue (jsonb, passed by checkPlan()), who saved it and when. version is new at every save, so an open page fetches the plan again. No row: the made-up sample is drawn.'],
           ['scene_links', 'Which device is at a place on the plan: place (the thing\'s id, with :n for one of a row of menu screens) and device_id or screen_id. A device has one place. Goes with its plan, or with a deleted device. A device switched off or at another venue keeps its row, which no route returns until it is back.'],
-          ['scene_plan_versions', 'Migration 416: the last ten plans of a venue that a save or a removal took the place of, with who saved them and when.'],
+          ['scene_plan_versions', 'Migration 417: the last ten plans of a venue that a save or a removal took the place of, with who saved them and when.'],
         ]}
       />
       <P>

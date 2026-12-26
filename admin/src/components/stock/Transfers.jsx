@@ -21,7 +21,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Truck, X } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { useVenues } from '@/components/staff/shared'
 import { answersNow, noAnswer } from '@/components/kit/rules'
 import { Btn, Chip, EmptyPage, ErrorNote, Field, IconBtn, Modal, Pick, SaveError, Section, inputCls, useSaveKey } from '@/components/kit'
 import { HowItWorks, ItemFinder, QtyUnit, Spinner, StockHead, TransferStatus, lookAgain, pounds, qty, useStockList, useTransfers, when } from '@/components/stock/shared'
@@ -33,10 +32,11 @@ import { entriesToBase, lostInTransit, toComeEntry } from '@shared/stock.js'
 function SendTransfer({ venueId, editing = null, onDone }) {
   const api = useApi()
   const qc = useQueryClient()
-  const { data: venues = [] } = useVenues()
+  // Every open venue of the group, those someone limited to theirs can't look into too.
+  const { data: moves } = useTransfers(venueId)
+  const others = moves?.venues || []
   const { data, error } = useStockList(venueId)
   const items = data?.items || []
-  const others = venues.filter(v => v.id !== venueId)
   const [to, setTo] = useState(editing?.to_venue_id || '')
   const [lines, setLines] = useState(() => (editing?.lines || []).map(l => ({ item_id: l.item_id, qty: l.qty, unit: l.unit })))
   const [note, setNote] = useState(editing?.note || '')
@@ -63,7 +63,7 @@ function SendTransfer({ venueId, editing = null, onDone }) {
   })
   const ready = toId && lines.length && lines.every(l => l.qty > 0)
   const toName = others.find(v => v.id === toId)?.name
-  const nowhere = venues.length > 0 && !others.length
+  const nowhere = !!moves && !others.length
   return (
     <Modal title={editing ? 'Change ' + editing.label : 'Send stock to another venue'} onClose={onDone} dirty={touched} saving={send.isPending} testid="transfer-send"
       footer={nowhere ? <Btn onClick={onDone}>Close</Btn> : <>

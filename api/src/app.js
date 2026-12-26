@@ -14,6 +14,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { env }          from './config/env.js'
 import { errorHandler } from './middleware/error.js'
 import { refuseOtherTenantsVenues } from './middleware/venue.js'
+import { enforceVenueLimit } from './middleware/venueLimit.js'
+import { enterRequest, serveRequest } from './config/venueLimit.js'
 import { recordSharedChange } from './middleware/sharedDevice.js'
 import { INTERNAL_CALL_HEADER, INTERNAL_CALL_SECRET } from './middleware/auth.js'
 
@@ -118,8 +120,19 @@ export async function buildApp() {
   app.addHook('onRoute', r => {
     for (const method of [].concat(r.method)) routeList.push({ method, url: r.url })
     const pre = [].concat(r.preHandler || [])
-    if (!pre.includes(refuseOtherTenantsVenues)) r.preHandler = [...pre, refuseOtherTenantsVenues]
+    // Then whether the person has the venue at all, and whether the route is
+    // open to someone limited to certain venues (docs/VENUE_ACCESS.md).
+    if (!pre.includes(refuseOtherTenantsVenues)) r.preHandler = [...pre, refuseOtherTenantsVenues, enforceVenueLimit]
+    // The route's own work runs with the request's limit on every transaction.
+    // Wrapped here, not only entered in onRequest below: reading a body can
+    // lose the async context. (A HEAD route shares its GET's wrapped handler.)
+    if (!r.handler.limited) {
+      const handler = r.handler
+      r.handler = function (req, reply) { return serveRequest(req, () => handler.call(this, req, reply)) }
+      r.handler.limited = true
+    }
   })
+  app.addHook('onRequest', (req, _reply, done) => enterRequest(req, done))
 
   // ── Security ────────────────────────────────────────────
   // Helmet's CSP is incompatible with the inline styles/scripts we emit in SSR

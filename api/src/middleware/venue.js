@@ -13,6 +13,7 @@
 // Routes without that param pass straight through.
 
 import { systemSql } from '../config/db.js'
+import { asSystem } from '../config/venueLimit.js'
 import { httpError } from './error.js'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -62,8 +63,8 @@ export async function refuseOtherTenantsVenues(req) {
   venueIdsIn(req.body, ids, state)
   if (!ids.size) return
   // System mode: it has to see other tenants' venues to refuse them.
-  const [other] = await systemSql`
+  const [other] = await asSystem('only whether an id is another group\'s venue', () => systemSql`
     SELECT 1 FROM venues WHERE id = ANY(${[...ids]}::uuid[]) AND tenant_id <> ${req.tenantId} LIMIT 1
-  `
+  `)
   if (other) throw httpError(404, 'Venue not found')
 }

@@ -16,3 +16,4 @@ ALTER TABLE scene_plan_versions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE scene_plan_versions FORCE ROW LEVEL SECURITY;
 CREATE POLICY scene_plan_versions_tenant ON scene_plan_versions
   USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid OR current_setting('app.bypass_rls', true) = 'on');
+SELECT venue_policy('scene_plan_versions', 'venue');

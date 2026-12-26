@@ -33,6 +33,7 @@
 // supplier's price, so they also need purchasing prices, seesPurchasingPrices()
 // on Supplier orders setup, as on the purchasing pages and in recipes' explanation).
 
+import { VENUE_WORDS } from '../config/venueLimit.js'
 import { z } from 'zod'
 import { withTenant } from '../config/db.js'
 import { requireAuth, requirePermission, permissionLevels } from '../middleware/auth.js'
@@ -57,15 +58,18 @@ export { stockPerson, who }
 /**
  * Whether the person may act at a venue (inventory phase 4b: a transfer is
  * sent at one venue and received at another). The app holds people to
- * venues in two ways: a venue must be the group's (requireOwnVenue() on a
- * URL, refuseOtherTenantsVenues on a body: no group's person reaches another
- * group's venue), and a shared device belongs to one venue
- * (shared_devices.venue_id), so whoever is switched in on it acts there and
- * nowhere else. There is no list of venues per person: within the group,
- * module levels apply at every venue (docs/claude/outstanding/stock.md).
+ * venues in three ways: a venue must be the group's (requireOwnVenue() on a
+ * URL, refuseOtherTenantsVenues on a body), it must be one of the person's
+ * when their login is limited to certain venues (docs/VENUE_ACCESS.md: the
+ * database keeps every other row from them, but a transfer is seen from
+ * either end, so which end they act at is asked here), and a shared device
+ * belongs to one venue (shared_devices.venue_id), so whoever is switched in
+ * on it acts there and nowhere else.
  * -> null, or why not.
  */
 export function venueProblem(req, venueId) {
+  const limit = req.venueLimit ?? null
+  if (limit !== null && !limit.includes(venueId)) return VENUE_WORDS
   const device = req.sharedDevice
   if (device?.venue_id && device.venue_id !== venueId) {
     return 'This shared device is ' + (device.venue_name || 'another venue') + '\'s: do this on a device at the venue, or signed in as yourself'

@@ -6,4 +6,4 @@
 - It says what is in the way, and when nobody can stand at a till or a kiosk.
 - The last ten floor plans are kept, to go back to.
 
-Migration 416 (`scene_plan_versions`).
+Migration 417 (`scene_plan_versions`).

@@ -36,6 +36,8 @@
 // imported by a tool file.
 
 import { withTenant } from '../config/db.js'
+import { runAs } from '../config/venueLimit.js'
+import { personLimit } from '../middleware/venueLimit.js'
 import { INTERNAL_AS_PREFIX } from '../middleware/auth.js'
 import { makeContext } from './context.js'
 import { matches, fillInput, usesMoney, RULE_ACTIONS, TRIGGERS } from '../../../shared/rules.js'
@@ -47,7 +49,16 @@ export function fireRulesLater(app, tenantId, event, log = quiet) {
   fireRules(app, tenantId, event, log).catch(err => log.warn?.({ tenantId, err: err?.message }, 'Rules failed'))
 }
 
+/**
+ * Each rule runs as its maker, with the maker's venues (docs/VENUE_ACCESS.md),
+ * never those of whoever set it off: a rule for a venue they no longer have
+ * does nothing.
+ */
 export async function fireRules(app, tenantId, event, log = quiet) {
+  return runAs(null, () => fireEach(app, tenantId, event, log))
+}
+
+async function fireEach(app, tenantId, event, log) {
   if (!tenantId || !event?.trigger || !event.key) return []
   const rules = await withTenant(tenantId, tx => tx`
     SELECT r.id, r.name, r.trigger, r.conditions, r.venue_id, r.action_tool, r.action_input, r.per_day,
@@ -58,7 +69,12 @@ export async function fireRules(app, tenantId, event, log = quiet) {
   const out = []
   for (const rule of rules.filter(r => matches(r, event))) {
     try {
-      out.push({ rule: rule.id, status: await fireOne(app, tenantId, rule, event, log) })
+      const limit = rule.user_id ? await personLimit(tenantId, { userId: rule.user_id }) : null
+      if (limit !== null && (!event.venue_id || !limit.includes(event.venue_id))) {
+        out.push({ rule: rule.id, status: 'not_theirs' })
+        continue
+      }
+      out.push({ rule: rule.id, status: await runAs(limit, () => fireOne(app, tenantId, rule, event, log)) })
     } catch (err) {
       log.warn?.({ tenantId, rule: rule.id, err: err?.message }, 'A rule failed')
       out.push({ rule: rule.id, status: 'failed' })

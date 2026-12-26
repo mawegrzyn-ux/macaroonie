@@ -774,7 +774,7 @@ test('the For CTOs page: the owner\'s five steps, every part, links to real page
   assert.ok(SYSTEMS.simphony && ![...walk('api/src/services/'), ...walk('api/src/routes/')].some(f => /simphony/i.test(f)), 'Simphony is listed but has no importer or route: still planned (s4-21)')
   assert.match(read('.github/workflows/deploy.yml'), /paths-ignore: \['android-app\/\*\*', 'office-app\/\*\*'\]/, 'a merge deploys unless only the phone apps changed (s3-3)')
   assert.match(read('migrations/176_forced_rls.sql'), /FORCE ROW LEVEL SECURITY/, 'RLS is forced (s4-2, s4-15)')
-  assert.match(read('api/src/config/db.js'), /export const systemSql = postgres\(env\.DATABASE_URL, \{\s+max:\s+5,/, 'the system pool has 5 connections (s4-16)')
+  assert.match(read('api/src/config/db.js'), /const systemPool = postgres\(env\.DATABASE_URL, \{\s+max:\s+5,/, 'the system pool has 5 connections (s4-16)')
   assert.match(read('api/src/app.js'), /register\(rateLimit, \{\s+max:\s+200,\s+timeWindow: '1 minute'/, '200 requests a minute per address (s4-27)')
   assert.match(read('migrations/218_hub_first.sql'), /hub_first boolean NOT NULL DEFAULT true/, 'hub first is on by default (s2-20)')
   assert.ok(ls('migrations/').filter(f => f.endsWith('.sql')).length > 350, 'over 350 migrations (s3-22, s4-7)')

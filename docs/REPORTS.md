@@ -571,7 +571,7 @@ Built in phase 2 (13 Nov 2026): `find_fields`, `explain_figure`, `list_reports`,
 - A subject is offered only to someone with View on the module that owns it. Sales lines need Till reports; pay needs Rota pay.
 - A field can need more: supplier prices need Purchasing setup (the rule the purchasing screens follow), pay and tips their own modules, guest contact details Customers, loyalty members' details Loyalty members.
 - A shared report runs as the person opening it. Columns they may not see are left out with a note ("2 columns left out: pay"). If a filter depends on one, the report is refused, since the result would give the hidden value away.
-- Access is per group today, not per venue. If per-venue access is added later, the engine's venue filter is the place to enforce it.
+- Someone limited to certain venues (`docs/VENUE_ACCESS.md`, 26 Dec 2026) gets only those venues' rows, totals and files: the database enforces it in the run's own transaction (`withReport()`), whatever the report says. Runs and files made with more venues than theirs stay closed to them.
 
 **Personal data**
 

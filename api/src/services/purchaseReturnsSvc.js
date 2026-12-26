@@ -14,6 +14,7 @@
 // carries it (it is the document the supplier gets, as a purchase order is).
 
 import { withTenant, withSystem } from '../config/db.js'
+import { wholeGroup } from '../config/venueLimit.js'
 import { httpError } from '../middleware/error.js'
 import { env } from '../config/env.js'
 import { loadVenue, loadPoLines, productOf, supplierDocumentName } from './purchasingSvc.js'
@@ -183,7 +184,7 @@ export async function returnViews(tx, tenantId, rows, opts) {
 /** The group's next return number, under its lock (the transaction's). */
 export async function nextReturnNumber(tx, tenantId) {
   await tx`SELECT pg_advisory_xact_lock(hashtext(${'purchase_return:' + tenantId}))`
-  const [{ next }] = await tx`SELECT COALESCE(max(number), 0)::int + 1 AS next FROM purchase_returns WHERE tenant_id = ${tenantId}`
+  const [{ next }] = await wholeGroup(tx, () => tx`SELECT COALESCE(max(number), 0)::int + 1 AS next FROM purchase_returns WHERE tenant_id = ${tenantId}`)
   return next
 }
 

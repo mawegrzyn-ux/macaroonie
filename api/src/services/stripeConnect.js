@@ -49,12 +49,17 @@
 // and the account.updated webhook; stripe_own_* for own mode (migration 332).
 
 import { createHmac, createHash, timingSafeEqual, randomUUID, randomBytes } from 'node:crypto'
-import { sql, systemSql, withSystem } from '../config/db.js'
+import { sql, systemSql as systemPool, withSystem } from '../config/db.js'
+import { asSystem } from '../config/venueLimit.js'
 import { env } from '../config/env.js'
 import { seal, unseal } from './vault.js'
 import { formEncode, providerMessage } from './cardMachines/http.js'
 import { httpError } from '../middleware/error.js'
 import { officeOrigin } from './platformHost.js'
+
+// The group's own Stripe account (tenants, platform_secrets, tenant_site): nothing here is a
+// venue's, so someone limited to certain venues may set it off by a refund or a deposit.
+const systemSql = Object.assign((...q) => asSystem('the group\'s Stripe account', () => systemPool(...q)), { json: v => systemPool.json(v) })
 
 const VERSION     = '2024-06-20'
 const TIMEOUT_MS  = 20_000
