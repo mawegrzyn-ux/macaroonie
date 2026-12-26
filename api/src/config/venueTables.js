@@ -29,7 +29,7 @@ const list = (cls, names) => names.trim().split(/\s+/).map(n => [n, cls])
 
 export const VENUE_TABLES = Object.fromEntries([
   ...list('venue', `
-    ai_captures booking_holds booking_rules bookings cash_daily_reports cash_expense_categories cash_income_sources
+    ai_captures central_kitchen_venues booking_holds booking_rules bookings cash_daily_reports cash_expense_categories cash_income_sources
     cash_payment_channels cash_sc_sources cash_staff cash_venue_settings cash_wage_defaults cash_wage_reports
     checklist_instances checklist_templates cost_alerts cost_target_states deliveroo_item_links deliveroo_settings
     deposit_requests deposit_rules disallowed_table_pairs dish_cost_days exception_day_templates
@@ -57,7 +57,7 @@ export const VENUE_TABLES = Object.fromEntries([
   ...list('unknown', `
     ai_actions loyalty_ledger loyalty_redemptions purchase_invoices review_scrape_jobs reviews voucher_history
     voucher_holds voucher_issues voucher_sales`),
-  ...list('ends', 'stock_transfers'),
+  ...list('ends', 'kitchen_asks stock_transfers'),
   ...list('parent', `
     ai_attachments ai_booking_codes ai_booking_grants ai_decks ai_messages ai_pending_actions
     cash_expenses cash_fill_values cash_income_entries cash_sc_entries cash_takings_entries cash_wage_entries
@@ -68,7 +68,7 @@ export const VENUE_TABLES = Object.fromEntries([
     order_payments order_promotions payments pepper_rule_firings purchase_order_emails purchase_order_lines
     purchase_return_lines report_files rota_rule_changes rota_tip_move_lines shared_device_changes shared_device_people
     shared_device_pin_tries staff_rota_off staff_shift_rates stock_area_items stock_count_lines stock_key_list_items
-    stock_production_items stock_transfer_lines stock_transfer_receipt_lines stock_transfer_receipts
+    kitchen_ask_lines stock_production_items stock_transfer_lines stock_transfer_receipt_lines stock_transfer_receipts
     stock_usage_late_items stock_variance_reviews stock_void_waste_items stock_waste_items supply_order_lines
     supply_order_suggestions website_allergen_info website_gallery_images website_menu_documents website_opening_hours`),
   ...list('scope', 'ai_conversations report_print_links report_runs'),
@@ -76,7 +76,7 @@ export const VENUE_TABLES = Object.fromEntries([
   ...list('hidden', 'allergen_checks calorie_checks ext_documents report_data_links store_openings'),
   // Set up once for every venue: read by all, changed only with every venue.
   ...list('shared', `
-    ai_image_keys ai_settings brand_fonts costing_settings custom_fields dashboard_tiles email_look ext_catalog
+    ai_image_keys ai_settings brand_fonts central_kitchen_items central_kitchens costing_settings custom_fields dashboard_tiles email_look ext_catalog
     hs_action_categories inv_categories inv_item_units inv_items inv_quotes inv_substitutes kds_designs
     kiosk_design_versions kiosk_designs loyalty_programmes loyalty_rewards loyalty_stamp_cards loyalty_wallet_devices
     loyalty_wallet_settings media_categories media_items menu_allergen_notice menu_dietary_tags menu_translations
@@ -123,6 +123,7 @@ export const VENUE_PARENTS = Object.fromEntries([
   ...P('stock_counts', '?', 'stock_count_lines'),
   ...P('stock_key_lists', '?', 'stock_key_list_items'),
   ...P('stock_production', '?', 'stock_production_items'),
+  ...P('kitchen_asks', 'ask_id', 'kitchen_ask_lines'),
   ...P('stock_transfers', '?', 'stock_transfer_lines stock_transfer_receipts'),
   ...P('stock_transfer_receipts', '?', 'stock_transfer_receipt_lines'),
   ...P('stock_usage_late', '?', 'stock_usage_late_items'),

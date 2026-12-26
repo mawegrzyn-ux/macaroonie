@@ -10,6 +10,7 @@ import supplierRoutes from '../routes/suppliers.js'
 import purchasingRoutes from '../routes/purchasing.js'
 import purchaseReturnRoutes from '../routes/purchaseReturns.js'
 import purchaseInvoiceRoutes from '../routes/purchaseInvoices.js'
+import purchasingKitchenRoutes from '../routes/purchasingKitchen.js'
 
 export const routes = [
   [inventoryRoutes, { prefix: '/api/inventory' }],
@@ -19,5 +20,7 @@ export const routes = [
   [purchaseReturnRoutes, { prefix: '/api/purchasing' }],
   // Suppliers' invoices: their files, the credits they owe, prices added later (inventory wave 9, migration 411)
   [purchaseInvoiceRoutes, { prefix: '/api/purchasing' }],
+  // Asking the central kitchen that supplies a venue (inventory.central-kitchen, migration 420)
+  [purchasingKitchenRoutes, { prefix: '/api/purchasing' }],
   // Stock on hand and counts are the stock area's since inventory phase 4a (src/areas/stock.js).
 ]

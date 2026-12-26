@@ -47,6 +47,7 @@ import { resolveQuotes } from './purchasingSvc.js'
 import { itemMerges, withMerged, nowItem } from './itemMerges.js'
 import { salesOutlookFor } from './salesForecastSvc.js'
 import { openDatesOrNull } from './openDays.js'
+import { askedFor, isCentralKitchen, suppliedTo } from './stockKitchenSvc.js'
 import {
   historyDays, windowDays, bookedCovers, coversFactor, forecastUsage, suggestedOrder, deliveryAfter, bufferPct, FORECAST_WEEKS,
   salesOutlook, otherUse, arrivingBefore, OTHER_USE_KINDS,
@@ -157,9 +158,9 @@ export async function loadCovers(tx, tenantId, venueId, days, { timezone, day_st
  * suggested order and the order form's up to par both read this.
  * -> Map item -> [{ day, qty, from: 'order' | 'transfer' }]
  */
-export async function loadIncoming(tx, tenantId, venueId, itemIds, { exceptOrderId = null } = {}) {
+export async function loadIncoming(tx, tenantId, venueId, itemIds, { exceptOrderId = null, exceptAskId = null } = {}) {
   if (!itemIds.length) return new Map()
-  const [orders, transfers] = await Promise.all([
+  const [orders, transfers, asked] = await Promise.all([
     tx`
     SELECT pl.item_id, po.delivery_date::text AS day, sum(pl.qty * pl.pack_base_qty)::float8 AS qty
       FROM purchase_order_lines pl
@@ -176,11 +177,14 @@ export async function loadIncoming(tx, tenantId, venueId, itemIds, { exceptOrder
       JOIN stock_transfers t ON t.id = l.transfer_id AND t.tenant_id = l.tenant_id
      WHERE l.tenant_id = ${tenantId} AND t.to_venue_id = ${venueId} AND t.status = 'sent' AND l.item_id = ANY(${itemIds}::uuid[])
      GROUP BY l.item_id`,
+    // Asked for from a central kitchen and not sent yet, on its day (migration 420); once sent it is the transfer's.
+    venueToday(tx, tenantId, venueId).then(({ today }) => askedFor(tx, tenantId, venueId, itemIds, { today, exceptAskId })),
   ])
   const out = new Map()
   const add = (id, x) => { if (x.qty > 0) out.set(id, [...(out.get(id) || []), x]) }
   for (const r of orders) add(r.item_id, { day: r.day, qty: round4(r.qty), from: 'order' })
   for (const r of transfers) add(r.item_id, { day: null, qty: round4(r.qty), from: 'transfer' })
+  for (const [id, list] of asked) for (const a of list) add(id, { day: a.day, qty: a.qty, from: 'kitchen' })
   return out
 }
 
@@ -201,6 +205,20 @@ export async function loadOtherMoves(tx, tenantId, venueId, itemIds, days, { tim
     if (wanted.has(day)) out.set(m.item_id, [...(out.get(m.item_id) || []), { day, kind: m.kind, qty_base: m.kind === 'transfer_out' ? m.qty_base + (cameBack.get(backOf(m)) || 0) : m.qty_base }])
   }
   return out
+}
+
+/** Transfers out counted as use, day by day, and taken out of the other moves so they count once. */
+function sentAsUse(history, others, today) {
+  for (const [id, moves] of others) {
+    for (const m of moves) {
+      if (m.kind !== 'transfer_out' || !(m.qty_base < 0)) continue
+      if (m.day === today) { history.usedToday.set(id, round4((history.usedToday.get(id) || 0) - m.qty_base)); continue }
+      if (!history.usage.has(id)) history.usage.set(id, {})
+      const u = history.usage.get(id)
+      u[m.day] = round4((u[m.day] || 0) - m.qty_base)
+    }
+    others.set(id, moves.filter(m => m.kind !== 'transfer_out'))
+  }
 }
 
 /** Those of some days that a dated closure or a day's own opening times say about (not the weekly schedule). -> Set of days */
@@ -238,27 +256,31 @@ export async function venuePars(tx, tenantId, venueId, itemIds) {
  *      buffer_pct, covers: [{ day, pct, words }] (booked against the usual, on days worked from covers),
  *      outlook: [{ day, pct, words, closed }] (the sales forecast against the usual: shares, no pounds), lines: [...] }
  */
-export async function suggestFor(tx, tenantId, { venue, supplier, items, deliveryDate = null, orderId = null, now = new Date() }) {
+export async function suggestFor(tx, tenantId, { venue, supplier, items, deliveryDate = null, orderId = null, exceptAskId = null, now = new Date() }) {
   const { today, timezone, day_starts_at } = await venueToday(tx, tenantId, venue.id, now)
   const next = deliveryDate || supplier.next_delivery
   const after = deliveryAfter(supplier, next)
   const days = windowDays(today, after)
   const ids = items.map(i => i.item_id)
   const back = historyDays(today)
-  const [history, sales, open, hand, incoming, buffer, others] = await Promise.all([
+  const [history, sales, open, hand, incoming, buffer, others, kitchen] = await Promise.all([
     loadHistory(tx, tenantId, venue.id, ids, today),
     salesOutlookFor(tx, tenantId, { venueId: venue.id, days, from: back[0], to: back[back.length - 1], now }),
     openDatesOrNull(tx, tenantId, venue.id, days),
     ids.length ? loadStockOnHand(tx, tenantId, { venueIds: [venue.id], itemIds: ids }) : [],
-    loadIncoming(tx, tenantId, venue.id, ids, { exceptOrderId: orderId }),
+    loadIncoming(tx, tenantId, venue.id, ids, { exceptOrderId: orderId, exceptAskId }),
     loadBuffer(tx, tenantId),
-    loadOtherMoves(tx, tenantId, venue.id, ids, back, { timezone, day_starts_at }),
+    loadOtherMoves(tx, tenantId, venue.id, ids, [...back, today], { timezone, day_starts_at }),
+    isCentralKitchen(tx, tenantId, venue.id),
   ])
+  // A central kitchen uses what it sends: a thing only passed on would read as never used.
+  if (kitchen) sentAsUse(history, others, today)
   // A past day that sold nothing on any channel was closed (the sales forecast's rule), once the venue
   // has sold anything in those weeks: it is no history. Closed ahead is what the opening times say now.
   const real = new Set(sales.traded)
   const traded = d => real.has(d)
-  const closed = new Set(back.some(traded) ? back.filter(d => !traded(d)) : [])
+  // Not at a central kitchen: it may sell nothing, and it cooks on days it is closed. Each weekday's own usual stands there.
+  const closed = new Set(!kitchen && back.some(traded) ? back.filter(d => !traded(d)) : [])
   const marked = history.marked.filter(d => !closed.has(d))
   const openSet = open ? new Set(open) : null
   // The opening times are the booking schedule's: a weekday switched off there that sold in those weeks
@@ -268,15 +290,17 @@ export async function suggestFor(tx, tenantId, { venue, supplier, items, deliver
   const onPurpose = await datedClosures(tx, tenantId, venue.id, doubtful)
   for (const d of doubtful) if (!onPurpose.has(d)) openSet.add(d)
   const outlook = new Map(days.map(d => {
+    if (kitchen) return [d, null]
     const isClosed = openSet ? !openSet.has(d) : !!sales.ahead[d]?.closed
     // A run kept before the opening times changed had the day closed: covers stand for it.
     return [d, isClosed ? { closed: true } : sales.ahead[d]?.closed ? null : sales.ahead[d]]
   }))
-  const covers = await loadCovers(tx, tenantId, venue.id, days, { timezone, day_starts_at, now, closed })
+  const covers = kitchen ? new Map() : await loadCovers(tx, tenantId, venue.id, days, { timezone, day_starts_at, now, closed })
   const whole = { marked, sales: sales.sold, today }
   const handOf = new Map(hand.map(h => [h.item_id, h.on_hand]))
   const lines = items.map(it => {
-    const own = { ...whole, usage: history.usage.get(it.item_id) || {}, channels: history.channels.get(it.item_id) || {} }
+    // since: a batch has history of its own from when it was kept; before that its ingredients were used.
+    const own = { ...whole, ...(it.since ? { marked: marked.filter(d => d >= it.since) } : {}), usage: history.usage.get(it.item_id) || {}, channels: history.channels.get(it.item_id) || {} }
     const forecast = forecastUsage({
       history: own,
       other: otherUse(others.get(it.item_id), own),
@@ -315,7 +339,7 @@ export async function suggestFor(tx, tenantId, { venue, supplier, items, deliver
  */
 export async function supplierItems(tx, tenantId, venue, supplierId, { today }) {
   const from = historyDays(today)[0]
-  const rows = await tx`
+  const all = await tx`
     SELECT DISTINCT i.id AS item_id, i.name, i.base_unit
       FROM inv_items i
       JOIN inv_quotes q ON q.item_id = i.id AND q.tenant_id = i.tenant_id AND q.supplier_id = ${supplierId} AND q.is_active
@@ -327,7 +351,13 @@ export async function supplierItems(tx, tenantId, venue, supplierId, { today }) 
             OR EXISTS (SELECT 1 FROM stock_usage_days u
                         WHERE u.tenant_id = i.tenant_id AND u.venue_id = ${venue.id} AND u.item_id = i.id AND u.day >= ${from}::date)
             OR EXISTS (SELECT 1 FROM stock_production_items x JOIN stock_production p ON p.id = x.production_id AND p.tenant_id = x.tenant_id
-                        WHERE x.tenant_id = i.tenant_id AND x.item_id = i.id AND p.venue_id = ${venue.id} AND p.undone_at IS NULL AND p.day >= ${from}::date))`
+                        WHERE x.tenant_id = i.tenant_id AND x.item_id = i.id AND p.venue_id = ${venue.id} AND p.undone_at IS NULL AND p.day >= ${from}::date)
+            -- What a central kitchen supplies it uses by sending it.
+            OR EXISTS (SELECT 1 FROM central_kitchen_items ck JOIN central_kitchens k ON k.id = ck.kitchen_id AND k.tenant_id = ck.tenant_id
+                        WHERE ck.tenant_id = i.tenant_id AND ck.item_id = i.id AND k.venue_id = ${venue.id} AND k.is_active))`
+  // What a central kitchen supplies here is asked for from it, never ordered as well.
+  const supplied = await suppliedTo(tx, tenantId, venue.id, all.map(r => r.item_id))
+  const rows = all.filter(r => !supplied.has(r.item_id))
   if (!rows.length) return []
   const ids = rows.map(r => r.item_id)
   const [{ picks }, pars] = await Promise.all([resolveQuotes(tx, tenantId, venue.id, ids), venuePars(tx, tenantId, venue.id, ids)])

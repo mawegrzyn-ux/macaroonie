@@ -564,6 +564,33 @@ export function Section() {
         <Mono>api/test/stock-variance.test.mjs</Mono>; fixtures (late) close, review and reopen a period, and write a
         late sale (<Mono>stock_usage_late</Mono> and its items) for the tenant sweep.
       </P>
+      <H3>The central kitchen (migration 420)</H3>
+      <P>
+        Design: <Mono>docs/INVENTORY.md</Mono> 6.5. Rules: <Mono>shared/centralKitchen.js</Mono> (<Mono>askLines()</Mono>,{' '}
+        <Mono>askState()</Mono>, <Mono>changeProblem()</Mono>, <Mono>kitchenNeeds()</Mono>, <Mono>supplyProblem()</Mono>). Service:{' '}
+        <Mono>services/stockKitchenSvc.js</Mono>. Tables: <Mono>central_kitchens</Mono>, <Mono>central_kitchen_items</Mono>{' '}
+        (<Mono>keep_base</Mono>), <Mono>central_kitchen_venues</Mono>, <Mono>kitchen_asks</Mono> (from the kitchen, to who asked;{' '}
+        <Mono>version</Mono>, <Mono>settled_at</Mono>, <Mono>closed_at</Mono>, <Mono>closed_with</Mono>), <Mono>kitchen_ask_lines</Mono>,{' '}
+        <Mono>stock_transfers.ask_id</Mono>. What was sent and arrived is never stored: it is the transfers&apos;.
+      </P>
+      <DataTable
+        head={['Route', 'Needs', 'What']}
+        rows={[
+          ['GET /api/stock/venues/:venueId/kitchen?day=', 'stock view', 'The kitchen\'s list up to a day: to_make, to_get_in, asks'],
+          ['POST /api/stock/venues/:venueId/kitchen/asks/:askId/close', 'stock use at the kitchen', '{ version, note }: nothing more is coming'],
+          ['GET, PUT /api/stock/venues/:venueId/kitchen/setup', 'stock view, manage; every venue', 'The set-up, whole. 422 supply: two kitchens for an item at a venue, or round in a circle'],
+          ['POST /api/stock/venues/:venueId/transfers', 'stock use at the kitchen', 'ask: { id, version, rest: later | none }. 409 changed_meanwhile, ask_over'],
+          ['GET /api/purchasing/venues/:venueId/kitchens', 'a purchasing view', 'The kitchens that supply it and what was asked for'],
+          ['GET /api/purchasing/venues/:venueId/kitchens/:kitchenId and /suggest', 'view; use and stock view', 'The form; amounts from suggestFor()'],
+          ['POST .../asks, PUT /api/purchasing/kitchen-asks/:askId, POST .../cancel', 'purchasing use at the venue', '409 already_asked (ask_id), changed_meanwhile, too_late'],
+        ]}
+      />
+      <P>
+        <Mono>settleAsk()</Mono> runs after every send, change and cancel of a transfer with an <Mono>ask_id</Mono>, the request
+        locked before the transfer. <Mono>loadIncoming()</Mono> counts what is asked for and not sent until its day is over.{' '}
+        <Mono>suggestFor()</Mono> at a kitchen takes transfers out as use and each weekday&apos;s own usual; an item&apos;s{' '}
+        <Mono>since</Mono> leaves out the days before a batch was kept.
+      </P>
       <H3>Food cost beyond the period (phase 6b, migration 313)</H3>
       <P>
         The rule is <Mono>shared/foodCost.js</Mono> (public): <Mono>daysFoodCost(rows)</Mono> (theoretical food cost of

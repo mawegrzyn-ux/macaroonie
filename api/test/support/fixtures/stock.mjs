@@ -41,6 +41,8 @@ export const kinds = {
   wasteId: ['stock_waste'],
   transferId: ['stock_transfers'],
   productionId: ['stock_production'],
+  kitchenId: ['central_kitchens'],
+  askId: ['kitchen_asks'],
 }
 
 export async function fill(ctx) {
@@ -180,6 +182,36 @@ export async function fillLate(ctx) {
   await fillFoodCost(ctx)
   await fillForecast(ctx)
   await fillLabels(ctx)
+  await fillKitchen(ctx)
+}
+
+// A central kitchen (inventory.central-kitchen, migration 420), late: the second venue supplies the first with an
+// item of its own, so nothing another test orders or counts changes. Asked, changed, part sent, closed; one left
+// waiting; one cancelled.
+async function fillKitchen(ctx) {
+  const { V, mark, ids, step, get, post, put } = ctx
+  const item = await step('kitchen item', () => post('/api/inventory/items', { name: mark + ' Roast base', base_unit: 'g', storage: 'chilled' }))
+  if (!item) return
+  await step('kitchen set-up', () => put(`/api/stock/venues/${ids.venue2}/kitchen/setup`, { is_active: true, delivery_days: [], lead_days: 1, cutoff_time: null, items: [{ item_id: item.id, keep_base: 500 }], venue_ids: [V] }))
+  const seen = await step('kitchens', () => get(`/api/purchasing/venues/${V}/kitchens`))
+  const kitchen = seen?.kitchens[0]
+  if (!kitchen) return
+  const url = `/api/purchasing/venues/${V}/kitchens/${kitchen.id}`
+  const form = await step('kitchen form', () => get(url))
+  const days = (form?.days || []).map(d => d.day)
+  const ask = (n, qty) => step('kitchen ask ' + n, () => post(url + '/asks', { day: days[n], lines: [{ item_id: item.id, qty, unit: 'kg' }], note: mark + ' ask ' + n }))
+  const a = await ask(1, 5)
+  const b = a && await step('kitchen ask change', () => put('/api/purchasing/kitchen-asks/' + a.id, { day: days[1], lines: [{ item_id: item.id, qty: 4, unit: 'kg' }], note: mark + ' four now', version: a.version }))
+  if (b) await step('kitchen send', () => post(`/api/stock/venues/${ids.venue2}/transfers`, { to_venue_id: V, lines: [{ item_id: item.id, qty: 3, unit: 'kg' }], note: mark + ' from the kitchen', ask: { id: b.id, version: b.version, rest: 'none' } }))
+  await ask(2, 2)
+  const c = await ask(3, 1)
+  if (c) await step('kitchen ask cancel', () => post(`/api/purchasing/kitchen-asks/${c.id}/cancel`, { version: c.version }))
+  const list = await step('kitchen list', () => get(`/api/stock/venues/${ids.venue2}/kitchen`))
+  const open = list?.asks.find(x => x.state === 'asked')
+  if (open) await step('kitchen close', () => post(`/api/stock/venues/${ids.venue2}/kitchen/asks/${open.id}/close`, { version: open.version, note: mark + ' none left' }))
+  await ask(2, 2)
+  await step('kitchen suggest', () => get(url + '/suggest'))
+  await step('kitchen set-up read', () => get(`/api/stock/venues/${ids.venue2}/kitchen/setup`))
 }
 
 // Food labels (inventory.labels, migration 415), late: after the hub's printer is there. The kitchen label of
