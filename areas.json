@@ -619,6 +619,7 @@
     "api/test/system-paths.test.mjs",
     "api/test/tenant-sweep.test.mjs",
     "scripts/changelog.mjs",
+    "scripts/checks-pc/**",
     "scripts/custom-domains-sync.sh",
     "scripts/ensure-nginx-ai-timeout.sh",
     "scripts/ensure-nginx-http2.sh",
