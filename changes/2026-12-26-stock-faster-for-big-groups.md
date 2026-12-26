@@ -5,4 +5,4 @@
 - The same for a login limited to certain venues.
 - Closing a period, and an import that changes a supplier's prices, take less time.
 - No figure changed.
-- Migration 426 (how 11 stock and delivery tables look up which venues a person may see).
+- Migration 427 (how 11 stock and delivery tables look up which venues a person may see).

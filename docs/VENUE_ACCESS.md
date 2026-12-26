@@ -40,7 +40,7 @@ Every tenant table has one class, written in the migration and in `api/src/confi
 |---|---|
 | venue | rows whose venue is theirs. A row with no venue: seen where that means "for every venue" (a menu), hidden where it means "not known" (an invoice nobody has placed) |
 | ends | a stock transfer when either end is theirs |
-| parent | rows whose parent row they can see (an order's lines, a count's lines). Eleven stock and delivery tables look the parent up in the policy itself (migration 426), for speed; the rest call `venue_sees()` |
+| parent | rows whose parent row they can see (an order's lines, a count's lines). Eleven stock and delivery tables look the parent up in the policy itself (migration 427), for speed; the rest call `venue_sees()` |
 | scope | something made from data and kept (a report run and its file, a chat, a deck): only when it was made under a limit no wider than theirs now. The row stamps the limit it was made under by itself |
 | shared | everything, read-only: the group's set-up. A change is an error, whatever the route |
 | group | everything, written too: what a day's work makes (a guest, a loyalty visit), and a person's own things |

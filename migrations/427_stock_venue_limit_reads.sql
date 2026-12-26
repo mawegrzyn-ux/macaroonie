@@ -1,4 +1,4 @@
--- 426_stock_venue_limit_reads.sql
+-- 427_stock_venue_limit_reads.sql
 --
 -- inventory.speed-at-scale: what someone limited to certain venues sees of the
 -- rows the stock ledger reads by their parent (a delivery's lines, a count's

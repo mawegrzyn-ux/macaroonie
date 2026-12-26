@@ -184,7 +184,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - **Reports** have no subject for requests: what was sent and arrived is on Stock transfers.
 - **A practice group copied from a real one** has no central kitchen.
 
-**557. Stock and costing on a big group: what the faster reads left for later** *(inventory.speed-at-scale, 26 Dec 2026, migration 426)*
+**557. Stock and costing on a big group: what the faster reads left for later** *(inventory.speed-at-scale, 26 Dec 2026, migration 427)*
 - **Still no stored level.** Every figure is worked out from the whole ledger on each read. At a venue with 1,500 items and two years of sales a page takes a tenth of a second to 5 seconds on the build machine (a count's review and the food cost week the slowest); a level kept at each closed period would make that independent of the history. It would have to be thrown away when anything in the past changes (a delivery corrected, a late sale, a merge, a count undone) and checked against the ledger, so it waits until a real group is slow.
 - **A stock report over every venue of a big group takes about a minute** (it reads a venue at a time, 1.5 to 2 seconds each). Before, it ran out of memory or time. nginx gives a page's request 60 seconds, so on screen such a report may still be cut off: filter it to a few venues, or send it on a schedule, which has no page waiting.
 - **A price list that changes every price of a supplier** takes about seven seconds in that group: the cost alerts and the allergen checks work every dish out at every venue and order type inside the save, so that they are never behind.

@@ -107,7 +107,7 @@ test('a ledger already read gives the costs a read of its own does', () => withT
   assert.ok(own(venue, items[0], null).per_base > 0)
 }))
 
-// Migration 426: the rows a table knows the venue of by its parent, seen through the parent's own rule.
+// Migration 427: the rows a table knows the venue of by its parent, seen through the parent's own rule.
 test('someone limited to the venue reads the same ledger, someone limited to another reads none of it', async () => {
   const read = limit => runAs(limit, () => withTenant(T, tx => loadStockMoves(tx, T, { venueIds: [venue], costs: true, fold: at(30, 0) })))
   const all = await read(null)
