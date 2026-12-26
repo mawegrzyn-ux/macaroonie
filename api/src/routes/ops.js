@@ -32,6 +32,7 @@
 //                          level that runs the sites, as the report subjects
 //                          on the task record ask). By site, never by person.
 
+import { personLimit, hasVenue } from '../middleware/venueLimit.js'
 import { z } from 'zod'
 import { requireAuth, requirePermission, permissionLevels } from '../middleware/auth.js'
 import { httpError } from '../middleware/error.js'
@@ -132,7 +133,7 @@ export default async function opsRoutes(app) {
     if (!parsed.success) throw httpError(422, parsed.error.issues[0].message)
     const b = parsed.data
     const { venue, feed, task, levels } = await findTask(req, b.venue_id, b.key, b.date)
-    if (!canChange(levels, moduleOf(task), taskLevel(task))) throw httpError(403, 'Your role can\'t change this task.')
+    if (!canChange(levels, moduleOf(task), taskLevel(task), venue.id)) throw httpError(403, 'Your role can\'t change this task.')
     let owner = null
     if (b.action === 'assign' && b.owner_id) owner = await assignable(req, b.owner_id, moduleOf(task), taskLevel(task))
     if (b.action === 'snooze' && !b.minutes && !b.until) throw httpError(422, 'Say how long to snooze it for.')
@@ -159,7 +160,7 @@ export default async function opsRoutes(app) {
   })
 
   /** A team member a task of `module` can be given to: active, signed in once, able to do it. */
-  async function assignable(req, userId, module, level = null) {
+  async function assignable(req, userId, module, level, venueId) {
     const [u] = await withTenant(req.tenantId, tx => tx`
       SELECT id, full_name, email, auth0_user_id FROM users
        WHERE id = ${userId} AND tenant_id = ${req.tenantId} AND is_active = true`)
@@ -167,6 +168,7 @@ export default async function opsRoutes(app) {
     if (!u.auth0_user_id) throw httpError(422, personName(u) + ' hasn\'t signed in yet, so can\'t be given tasks.')
     const lv = await permissionLevels({ tenantId: req.tenantId, user: { sub: u.auth0_user_id }, isPlatformAdmin: false }, [module])
     if (!permissionAtLeast(lv[module], level || workLevel(module))) throw httpError(422, personName(u) + '\'s role can\'t do this task.')
+    if (!hasVenue(await personLimit(req.tenantId, { userId: u.id }), venueId)) throw httpError(422, personName(u) + '\'s login doesn\'t have this venue.')
     return u
   }
 
@@ -184,7 +186,7 @@ export default async function opsRoutes(app) {
     const people = []
     for (const u of users) {
       const lv = await permissionLevels({ tenantId: req.tenantId, user: { sub: u.auth0_user_id }, isPlatformAdmin: false }, [module])
-      if (permissionAtLeast(lv[module], level || workLevel(module))) people.push({ id: u.id, name: personName(u), me: u.auth0_user_id === req.user.sub })
+      if (permissionAtLeast(lv[module], level || workLevel(module)) && hasVenue(await personLimit(req.tenantId, { userId: u.id }), q.data.venue_id)) people.push({ id: u.id, name: personName(u), me: u.auth0_user_id === req.user.sub })
     }
     return { key: task.key, owner: task.owner ?? null, people }
   })

@@ -32,12 +32,17 @@
 //     later still sends the days the run was due for.
 
 import { systemSql } from '../config/db.js'
+import { runAs, asSystem } from '../config/venueLimit.js'
+import { personLimit } from '../middleware/venueLimit.js'
 import { ReportError } from './compile.js'
 import { STARTER_PREFIX } from './starters/index.js'
 import { loadTarget } from './target.js'
 import { reportZone } from './run.js'
 import { ownerPerson, prepareSend, deliver, tellPaused, pushOf } from './send.js'
 import { nextRunAt, isLate, LATE_HOURS } from '../../../shared/reports/schedule.js'
+
+// A schedule's own row, found by the sweep, while the run itself has its owner's venues.
+const schedulesSql = (...q) => asSystem('the schedule\'s own row, by its id', () => systemSql(...q))
 
 export const RETRY_MINUTES = [5, 20, 50, 110, 230, 350]
 export const MAX_FAILURES = 5
@@ -55,7 +60,7 @@ const timeText = (d, tz) => {
 
 // The schedules due now, each held for LEASE_MINUTES.
 async function claimDue() {
-  return systemSql`
+  return schedulesSql`
     UPDATE report_schedules s
        SET running_until = now() + make_interval(mins => ${LEASE_MINUTES})
      WHERE s.id IN (
@@ -70,7 +75,7 @@ async function claimDue() {
 
 // A schedule's change after a run, whatever happened. Lets the lease go.
 async function finish(row, set) {
-  await systemSql`
+  await schedulesSql`
     UPDATE report_schedules
        SET last_status = ${set.status}, last_error = ${set.error ? String(set.error).slice(0, 500) : null},
            last_run_at = now(),
@@ -81,7 +86,7 @@ async function finish(row, set) {
 
 // Stop a schedule until someone resumes it, and say so.
 async function pause(row, reason, { title = null, log = null } = {}) {
-  await systemSql`
+  await schedulesSql`
     UPDATE report_schedules
        SET enabled = false, paused_reason = ${String(reason).slice(0, 500)}, last_status = 'paused',
            last_error = ${String(reason).slice(0, 500)}, last_run_at = now(),
@@ -91,8 +96,15 @@ async function pause(row, reason, { title = null, log = null } = {}) {
   await tellPaused(row, reason, { title, log })
 }
 
-/** Send one claimed schedule. Never throws: the outcome's word. */
+/**
+ * Send one claimed schedule, as the person who set it up with the venues they
+ * have now (docs/VENUE_ACCESS.md 6). Never throws: the outcome's word.
+ */
 async function runOne(row, log) {
+  return runAs(await personLimit(row.tenant_id, { sub: row.owner_sub }), () => sendOne(row, log))
+}
+
+async function sendOne(row, log) {
   const now = new Date()
   const owner = await ownerPerson(row.tenant_id, row.owner_sub)
   if (!owner) {
@@ -117,7 +129,7 @@ async function runOne(row, log) {
   }
   const due = row.retry_of || row.next_run_at
   // Moved on first: a crash from here on never sends this run twice.
-  await systemSql`
+  await schedulesSql`
     UPDATE report_schedules SET next_run_at = ${regular}, retry_of = NULL
      WHERE tenant_id = ${row.tenant_id} AND id = ${row.id}`
 
@@ -163,7 +175,7 @@ async function runOne(row, log) {
     const dueMs = new Date(due).getTime()
     const at = RETRY_MINUTES.map(m => new Date(dueMs + m * 60000)).find(d => d.getTime() > now.getTime() + 30000)
     if (at && at.getTime() < regular.getTime() && at.getTime() - dueMs < LATE_HOURS * 3600000) {
-      await systemSql`
+      await schedulesSql`
         UPDATE report_schedules SET next_run_at = ${at}, retry_of = ${due}
          WHERE tenant_id = ${row.tenant_id} AND id = ${row.id} AND next_run_at = ${regular}`
       await finish(row, { status: 'failed', error: (r.error || 'It failed') + '. Trying again at ' + timeText(at, tz), failures: row.failures })
@@ -207,7 +219,7 @@ export async function sweepSchedules(log) {
           continue
         }
         // Broken before it moved on: tried again in five minutes, not every minute.
-        await systemSql`
+        await schedulesSql`
           UPDATE report_schedules SET next_run_at = now() + make_interval(mins => 5)
            WHERE tenant_id = ${row.tenant_id} AND id = ${row.id} AND next_run_at <= now()`
         await finish(row, { status: 'failed', error: 'It broke on the server', failures })

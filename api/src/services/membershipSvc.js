@@ -5,9 +5,10 @@
 // Auth0 org can still resolve "which restaurants does this person belong to".
 
 import { systemSql } from '../config/db.js'
+import { asSystem } from '../config/venueLimit.js'
 
 function memberships(sub, email) {
-  return systemSql`
+  return asSystem('the groups this person is in, found by their own sign-in', () => systemSql`
     SELECT t.id, t.name, t.slug, t.plan, t.auth0_org_id, t.is_active, u.role
       FROM users u
       JOIN tenants t ON t.id = u.tenant_id
@@ -18,7 +19,7 @@ function memberships(sub, email) {
          OR (${email ?? null}::text IS NOT NULL AND ${email ?? ''} <> '' AND lower(u.email) = lower(${email ?? null}))
        )
      ORDER BY t.name
-  `
+  `)
 }
 
 export async function listMemberships(sub, email) {

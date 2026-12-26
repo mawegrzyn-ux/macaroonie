@@ -1,0 +1,60 @@
+// src/venueAccess/rota.js: what the area's routes do for someone limited to certain
+// venues (index.js says what each answer means).
+
+import { open, group, later } from './answers.js'
+
+export const answers = {
+  // The database gives a limited person only their venues.
+  ...open(
+    'GET /api/rota/sc-sources',
+    'GET /api/rota/setup',
+    'GET /api/rota/venues/:venueId/staff',
+    'POST /api/rota/venues/:venueId/staff',
+    'DELETE /api/rota/venues/:venueId/staff/:id',
+    'PATCH /api/rota/venues/:venueId/staff/:id',
+    'PUT /api/rota/venues/:venueId/staff/:id/leaving',
+    'POST /api/rota/venues/:venueId/staff/:id/off-periods',
+    'DELETE /api/rota/venues/:venueId/staff/:id/off-periods/:periodId',
+    'PUT /api/rota/venues/:venueId/staff/reorder',
+    'GET /api/rota/venues/:venueId/weeks/:week',
+    'POST /api/rota/venues/:venueId/weeks/:week/copy',
+    'PUT /api/rota/venues/:venueId/weeks/:week/entries',
+    'POST /api/rota/venues/:venueId/weeks/:week/fill-wages',
+    'GET /api/rota/venues/:venueId/weeks/:week/pay',
+    'POST /api/rota/venues/:venueId/weeks/:week/pay-adjustments',
+    'DELETE /api/rota/venues/:venueId/weeks/:week/pay-adjustments/:id',
+    'PATCH /api/rota/venues/:venueId/weeks/:week/pay-adjustments/:id',
+    'POST /api/rota/venues/:venueId/weeks/:week/points-nudge',
+    'PUT /api/rota/venues/:venueId/weeks/:week/pot-lines',
+    'PUT /api/rota/venues/:venueId/weeks/:week/pots/:potId/manual',
+    'PUT /api/rota/venues/:venueId/weeks/:week/pots/:potId/payees',
+    'POST /api/rota/venues/:venueId/weeks/:week/reset-moves',
+    'POST /api/rota/venues/:venueId/weeks/:week/reset-points-nudges',
+    'POST /api/rota/venues/:venueId/weeks/:week/reset-unallocated',
+    'PATCH /api/rota/venues/:venueId/weeks/:week/staff/:staffId',
+    'POST /api/rota/venues/:venueId/weeks/:week/tip-moves',
+    'DELETE /api/rota/venues/:venueId/weeks/:week/tip-moves/:id',
+    'POST /api/rota/venues/:venueId/weeks/:week/tip-nudge',
+  ),
+  // Changes something every venue shares.
+  ...group(
+    'DELETE /api/rota/pot-lines/:id',
+    'PATCH /api/rota/pot-lines/:id',
+    'POST /api/rota/pots',
+    'DELETE /api/rota/pots/:id',
+    'PATCH /api/rota/pots/:id',
+    'POST /api/rota/pots/:id/lines',
+    'PUT /api/rota/pots/:id/lines/reorder',
+    'PUT /api/rota/pots/reorder',
+    'POST /api/rota/roles',
+    'DELETE /api/rota/roles/:id',
+    'PATCH /api/rota/roles/:id',
+    'PUT /api/rota/roles/reorder',
+    'DELETE /api/rota/rule-changes/:changeId',
+    'PATCH /api/rota/settings',
+    'POST /api/rota/shifts',
+    'DELETE /api/rota/shifts/:id',
+    'PATCH /api/rota/shifts/:id',
+    'PUT /api/rota/shifts/reorder',
+  ),
+}

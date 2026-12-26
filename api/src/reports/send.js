@@ -46,6 +46,8 @@
 // still be kept).
 
 import { withTenant } from '../config/db.js'
+import { currentLimit } from '../config/venueLimit.js'
+import { personLimit, within } from '../middleware/venueLimit.js'
 import { env } from '../config/env.js'
 import { httpError } from '../middleware/error.js'
 import { reportPerson, runsFor, refuseOtherVenues, insertRun } from './access.js'
@@ -122,6 +124,8 @@ async function member(tenantId, sub) {
   return row || null
 }
 
+const NARROWER = 'Whoever you picked has fewer venues than this report covers. They can open it themselves and see their own.'
+
 /** The person asking, as a report sender: reportPerson() and isOwnerOrAdmin. */
 export async function requestPerson(req) {
   const p = await reportPerson(req)
@@ -145,6 +149,9 @@ export async function ownerPerson(tenantId, sub) {
 // Who a list of recipients is now: team members by their user id or their
 // address (each address once), and addresses outside the team. People no
 // longer on the team are counted, never sent to.
+//
+// A report is what the sender may see. Someone on the team limited to fewer
+// venues than that isn't sent it (`narrower`; docs/VENUE_ACCESS.md 9.5).
 async function resolveRecipients(tenantId, list) {
   const recips = normaliseRecipients(list)
   const ids = recips.filter(r => r.user_id).map(r => r.user_id)
@@ -158,16 +165,18 @@ async function resolveRecipients(tenantId, list) {
   const byEmail = new Map(team.map(u => [u.email, u]))
   const to = []
   const seen = new Set()
-  let skipped = 0
+  let skipped = 0, narrower = 0
+  const made = currentLimit()
   for (const r of recips) {
     const u = r.user_id ? byId.get(r.user_id) : byEmail.get(r.email)
     if (r.user_id && !u) { skipped++; continue }
     const item = u ? { email: u.email, outside: false, user_id: u.id, sub: u.sub } : { email: r.email, outside: true }
     if (seen.has(item.email)) continue
     seen.add(item.email)
+    if (u && !within(made, await personLimit(tenantId, { userId: u.id }))) { narrower++; continue }
     to.push(item)
   }
-  return { to, skipped }
+  return { to, skipped, narrower }
 }
 
 const isSelf = (p, r) => (!!r.sub && r.sub === p.sub) || (!!p.email && r.email === String(p.email).trim().toLowerCase())
@@ -219,7 +228,8 @@ export async function prepareSend(p, target, opts = {}) {
   if (delivery.attach === 'pdf' && !pdfAvailable()) {
     throw httpError(422, 'This server can\'t make PDFs yet. Attach a CSV or Excel file instead')
   }
-  const { to, skipped } = pushOnly ? { to: [], skipped: 0 } : await resolveRecipients(p.tenantId, opts.recipients)
+  const { to, skipped, narrower } = pushOnly ? { to: [], skipped: 0, narrower: 0 } : await resolveRecipients(p.tenantId, opts.recipients)
+  if (!to.length && narrower) throw httpError(422, NARROWER)
   if (!to.length && !pushOnly) throw httpError(422, 'None of the people picked are on the team any more')
   if (to.some(r => !isSelf(p, r)) && !p.canManage) {
     throw httpError(403, 'Sending a report to other people needs Manage on Reports. You can send it to yourself')
@@ -244,7 +254,7 @@ export async function prepareSend(p, target, opts = {}) {
     if (why) throw httpError(422, why)
   }
   return {
-    kind, to, skipped, delivery, condition, params, personalOutside,
+    kind, to, skipped, narrower, delivery, condition, params, personalOutside,
     push: pushUrl ? { url: pushUrl, secret: opts.push.secret || null } : null,
     name: typeof opts.name === 'string' ? opts.name.trim().slice(0, 120) || null : null,
     message: typeof opts.message === 'string' ? opts.message.trim().slice(0, 1000) || null : null,
@@ -564,6 +574,7 @@ export async function deliver(p, target, plan, { schedule = null, due = null, lo
     : null
   const held = counts.outside && !outCopy ? plan.to.filter(r => r.outside) : []
   if (held.length) sendNotes.push(plural(held.length, 'address', 'addresses') + ' outside the team got nothing: ' + PII_HELD.charAt(0).toLowerCase() + PII_HELD.slice(1))
+  if (plan.narrower) sendNotes.push(plural(plan.narrower, 'person has', 'people have') + ' fewer venues than this report covers, so they weren\'t sent it')
   if (counts.skipped) sendNotes.push(plural(counts.skipped, 'person is', 'people are') + ' no longer on the team, so they weren\'t sent it')
 
   const link = REF_RE.test(String(target.ref || '')) ? officeOrigin() + '/reports/' + target.ref : null

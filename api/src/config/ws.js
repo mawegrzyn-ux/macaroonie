@@ -23,6 +23,7 @@ import { sql, systemSql, withTenant } from './db.js'
 import { env } from './env.js'
 import { permissionAtLeast } from './modules.js'
 import { verifyAccessToken, levelsForUser } from '../middleware/auth.js'
+import { personLimit, hasVenue } from '../middleware/venueLimit.js'
 import { verifyDevice } from '../routes/posApi.js'
 import { verifyScreen } from '../services/screenAuth.js'
 import { readLink } from '../services/previewLinks.js'
@@ -35,6 +36,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 // the room's module, stops hearing it within the hour, though Auth0's access
 // tokens last a day by default (fix round, 13 Dec 2026).
 const MAX_SOCKET_MS = 60 * 60 * 1000
+const RECHECK_MS = Number(process.env.NODE_ENV === 'test' && process.env.WS_RECHECK_MS) || 60 * 1000
 
 // The staff socket's topics (?topic=, bookings when none is given): the
 // module whose View it needs and the room it joins. The bookings room carries
@@ -240,7 +242,14 @@ export function attachWss(httpServer) {
 
     joinRoom(ws, topic.room(venueId))
     const expiry = setTimeout(() => ws.close(4001, life.reason), life.ms)
-    ws.on('close', () => clearTimeout(expiry))
+    // Checked again each minute: a venue or a module taken away ends it then,
+    // not at the hour (docs/VENUE_ACCESS.md 7). A database that didn't answer
+    // changes nothing until the next look.
+    const recheck = setInterval(async () => {
+      const still = await staffMayListen(payload.sub, venueId, topic.module).catch(() => true)
+      if (!still) ws.close(4003, 'Forbidden')
+    }, RECHECK_MS)
+    ws.on('close', () => { clearTimeout(expiry); clearInterval(recheck) })
     ws.send(JSON.stringify({ type: 'connected', venueId }))
   })
 
@@ -296,7 +305,7 @@ async function staffMayListen(sub, venueId, moduleKey) {
      WHERE tenant_id = ${venue.tenant_id} AND auth0_user_id = ${sub} AND is_active = true
      LIMIT 1
   `)
-  if (!user) return false
+  if (!user || !hasVenue(await personLimit(venue.tenant_id, { userId: user.id }), venueId)) return false
   const levels = await levelsForUser(venue.tenant_id, user.id, [moduleKey])
   return permissionAtLeast(levels[moduleKey], 'view')
 }
