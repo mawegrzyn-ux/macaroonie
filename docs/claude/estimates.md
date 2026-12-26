@@ -719,3 +719,9 @@ next edit). Cost is estimated from each message's tokens at list prices; cached 
 | Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Rounds | Notes |
 |---|---|---|---|---|---|---|---|---|
 | A venue's menus, devices, kitchen and floor plan copied into a practice group, and again to bring it up to date (`docs/RESTAURANT_SCENE.md` 8, the rest of a) | none made before starting | 16 min (00:21 to 00:37) | | | 20 files, no migration | claude-opus-5-6 / not shown by the session | no spec round, no review round | The browser run found a refusal the API test had missed |
+
+### Inventory wave 12, venues per person (IF16, 26 Dec 2026)
+
+| Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Spec rounds | Notes |
+|---|---|---|---|---|---|---|---|---|
+| IF16. Which venues each person can see and work on, with stock levels per venue (`docs/VENUE_ACCESS.md`): enforced by the database on every transaction, a route list that refuses by default, a sweep over every route | wave plan 4 to 6 h; own figure before the first line of code (06:15Z): 3 to 4 h of agent time in two pull requests, waits for CI apart | | | | | | | |
