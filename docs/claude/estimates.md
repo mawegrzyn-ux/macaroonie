@@ -771,6 +771,12 @@ next edit). Cost is estimated from each message's tokens at list prices; cached 
 |---|---|---|---|---|---|---|---|---|
 | Making two items one needs Recipes at Manage as well (item 541, the owner's answer) (purchasing) | none written: a one-route fix after the last wave | about 7 min (13:29Z to 13:36Z: the guard, the two screens, a test, Help, Docs, notes, the browser check) | not recorded: no handoff follows it | | XS: 12 files, no migration | claude-opus-5-6 / xhigh | None | A group with Recipes switched off had to be left out of the rule: there nobody has the level, not even the owner |
 
+### Cash: petty cash receipts (26 Dec 2026)
+
+| Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Spec rounds | Notes |
+|---|---|---|---|---|---|---|---|---|
+| A period's receipts on one page, the items of a receipt, one receipt viewer (cash; purchasing's `receiptReadAi.js`) | none written before the first line of code (the row was added at the end) | 14:35Z to 14:58Z, checks and the review's fixes included | not merged yet | | about 50 files, migration 426 | claude-opus-5-6 / low | None: the request was the rule | One reviewer after the build: 8 findings, all fixed in one round |
+
 ### Inventory: the three put-off pieces (IF19 and IF20, 26 Dec 2026)
 
 | Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Spec rounds | Notes |

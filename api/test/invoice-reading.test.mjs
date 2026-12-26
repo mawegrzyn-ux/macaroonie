@@ -271,7 +271,7 @@ test('a receipt for petty cash: the expense form\'s fields, the venue\'s categor
   const res = await ok(operator.post('/api/ai/receipts/read', { venue_id: V, file: { name: 'r.jpg', data: PNG } }))
   assert.deepEqual(res, {
     merchant: 'Tesco Express', description: 'Tesco Express: Bin bags and bleach', date: '2026-10-19',
-    amount: 14.3, vat_amount: 2.38, paid_by_card: true, category_id: cat.id, notes: null, parts: [],
+    amount: 14.3, vat_amount: 2.38, paid_by_card: true, category_id: cat.id, notes: null, items: [], parts: [],
   })
   const sent = JSON.parse(lastBody().messages[0].content[1].text.slice(lastBody().messages[0].content[1].text.indexOf('{')))
   assert.deepEqual(sent.categories, ['Cleaning', 'Food'])

@@ -253,6 +253,40 @@ export function Section() {
         form can create the expense on that day (<Mono>onSave(body, photo, date)</Mono>). Nothing is saved
         by reading. The route is in <Mono>routes/receiptRead.js</Mono> (Cash-up use + ai_assistant view).
       </P>
+      <H3>Receipt items, the receipts page and the viewer (migration 426)</H3>
+      <P>
+        <strong>Items.</strong> <Mono>cash_expenses.items</Mono> (jsonb, default an empty list) holds the lines of a receipt,
+        [&#123; what, qty, amount &#125;], under <Mono>description</Mono>, which stays the one-line summary that lists, reports and the
+        statement match read. <Mono>cleanItems()</Mono> (<Mono>shared/cashExpenses.js</Mono>) is the shape every save goes through;
+        qty and amount are null when not printed or not read. <Mono>itemsState()</Mono> compares them with the amount: it is
+        only ever said, no total is made from them. A save without <Mono>items</Mono> (the whole-day PUT, an expense&apos;s PUT)
+        keeps the ones there; [] clears them.
+      </P>
+      <P>
+        <strong>Reading.</strong> <Mono>POST /api/ai/receipts/read</Mono> also gives <Mono>items</Mono>, and each of its parts its
+        own (<Mono>itemsToParts()</Mono>, by category). <Mono>POST /api/ai/receipts/items</Mono> &#123; venue_id, expense_id &#125; reads
+        the lines off a stored receipt for every expense that shares it, and saves nothing;{' '}
+        <Mono>PUT /:venueId/cash-recon/expenses/items</Mono> &#123; expenses: [&#123; id, items &#125;] &#125; saves them, all or none, on a day
+        that is sent in too.
+      </P>
+      <P>
+        <strong>The page.</strong> <Mono>GET /:venueId/cash-recon/receipts?from=&amp;to=</Mono> (Cash-up view, 366 days at most)
+        answers &#123; expenses, totals &#125;; <Mono>expenseTotals()</Mono> keeps cash and card apart. Office{' '}
+        <Mono>/cash-recon/receipts</Mono> (<Mono>pages/CashReceipts.jsx</Mono>), phone <Mono>/mobile/expenses/receipts</Mono>{' '}
+        (<Mono>MobileReceipts.jsx</Mono>), both over <Mono>components/cashRecon/PeriodReceipts.jsx</Mono>.{' '}
+        <Mono>byReceipt()</Mono> joins the parts of a split receipt.
+      </P>
+      <P>
+        <strong>The viewer.</strong> <Mono>components/cashRecon/ReceiptViewer.jsx</Mono> (<Mono>useReceiptViewer()</Mono>,{' '}
+        <Mono>ReceiptThumb</Mono>) is the one way a receipt is shown; its zoom sums are <Mono>receiptView.js</Mono>. Uploads can be
+        JPEG, PNG, WebP or PDF. A PDF uses the browser&apos;s own reader on a computer, else a link.
+      </P>
+      <P>
+        <strong>Small pictures.</strong> <Mono>receipt_small_url</Mono> is a WebP 360 px wide and at most 480 high (the top of a
+        long one), made as a receipt is attached (<Mono>services/receiptPictures.js</Mono>). NULL means not made yet, an empty text that there is
+        none to make (a PDF). The job <Mono>receipt-pictures</Mono> makes the missing ones, 200 every 10 minutes. The file itself is
+        kept as it was sent. Tests: <Mono>api/test/cash-receipts.test.mjs</Mono>.
+      </P>
       <H3>One receipt as several expenses, and card statements</H3>
       <P>
         <strong>Parts.</strong> The receipt&apos;s answer also has <Mono>parts</Mono>, [&#123; description, amount,
