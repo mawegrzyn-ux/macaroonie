@@ -20,6 +20,7 @@
 //   GET    /api/status/light          — { state: up | degraded | down, checked_at }: the one
 //                                       light on a venue's Tech board (anyone signed in)
 
+import { mostFor } from '../venueAccess/modules.js'
 import { z } from 'zod'
 import { groupWordFor } from '../services/menuReleases.js'
 import { renameMenusLinks } from '../../../shared/catalogue.js'
@@ -168,7 +169,7 @@ export default async function platformRoutes(app) {
         permissions[k] = 'manage'
         continue
       }
-      permissions[k] = resolvePermission(k, effectiveRole?.permissions, effectiveRole?.key)
+      permissions[k] = mostFor(req.venueLimit ?? null, k, resolvePermission(k, effectiveRole?.permissions, effectiveRole?.key))
     }
 
     // Available tenants — for platform admins, all active tenants; for

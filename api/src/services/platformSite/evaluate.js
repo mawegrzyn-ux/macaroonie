@@ -196,7 +196,7 @@ export const EVALUATE = {
         id: 'step-2-not-yet',
         items: [
           { id: 's2-33', text: 'No reference site to shadow. The demos and screenshots use invented data.' },
-          { id: 's2-34', text: 'A person\'s role covers every venue in the group. There is no per-venue access for area managers.' },
+          { id: 's2-34', text: 'A person\'s role covers every venue in the group, or only the venues an owner ticks for them on Logins. The database holds that limit on every query. What every venue shares (menus, suppliers, recipes) they can look at but not change.' },
           { id: 's2-35', text: 'GBP only (tickets print the pound sign), with VAT-inclusive UK tax only. No tax-exclusive pricing and no rate change set for a future date.' },
           { id: 's2-31', text: 'The office, till and kitchen apps are in English only. The kiosk has 9 languages, and a website has one per site, chosen from 11.' },
           { id: 's2-37', text: 'Online ordering is for collection only. Delivery and table QR ordering have not been started.' },
@@ -456,7 +456,7 @@ export const EVALUATE = {
           { id: 's5-41', text: 'No dependency or vulnerability scanning in CI.' },
           { id: 's5-42', text: 'Gaps in erasure: an anonymised guest\'s email address stays in the email and notification logs. Export and deletion of a whole group are done by hand.' },
           { id: 's5-43', text: 'The Terms and Privacy policy are published but have not yet had a solicitor\'s review, which is planned before the first customer. No ICO registration number or DPO is named.' },
-          { id: 's5-46', text: 'The legal pages still promise more than the code in four places: HTTPS on every address (Terms schedule 6.1(a), Privacy section 10), though a group\'s own domain is on HTTP until its certificate is issued; every change Pepper offers waiting for a person (Terms 9.2, Privacy section 11), though a few do not; venues given to each user (Terms 5.1(b)), though a role covers every venue; and a record of Pepper\'s actions (schedule 6.1(c)), though a record that fails to save is dropped.' },
+          { id: 's5-46', text: 'The legal pages still promise more than the code in three places: HTTPS on every address (Terms schedule 6.1(a), Privacy section 10), though a group\'s own domain is on HTTP until its certificate is issued; every change Pepper offers waiting for a person (Terms 9.2, Privacy section 11), though a few do not; and a record of Pepper\'s actions (schedule 6.1(c)), though a record that fails to save is dropped.' },
           { id: 's5-44', text: 'The legal pages do not yet name the image services a group can connect on its own key (OpenAI, Google Gemini, xAI) or say how long Anthropic keeps API data. Whether Anthropic or such a service may keep or train on prompts and pictures depends on that provider\'s terms, and is not stated yet.' },
         ],
       },

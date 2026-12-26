@@ -62,6 +62,30 @@ export function Section() {
         <strong>Owner</strong> or <strong>Admin</strong> again.
       </P>
 
+      <H3>Which venues someone has</H3>
+      <P>
+        Everyone starts with every venue. To change that, tap the person, pick <strong>Only some</strong> under{' '}
+        <strong>Venues</strong>, tick theirs and tap <strong>Save venues</strong>. Inviting someone asks the same question.
+        It holds from the next thing they do, on every device, in Pepper and in reports.
+      </P>
+      <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li><strong>At their venues</strong> they do what their role allows. Every other venue is gone from their lists,
+          totals, reports, notices and Pepper&apos;s answers.</li>
+        <li><strong>What every venue shares</strong> (menus, items and suppliers, recipes, promotions, the website, settings)
+          they can look at but not change, whatever their role says.</li>
+        <li><strong>Guests belong to the whole group</strong>: someone who can open Customers still sees every guest&apos;s name
+          and contact details, with only their own venues&apos; bookings.</li>
+        <li><strong>Not open to them yet</strong>: gift vouchers, loyalty, allergen checks, the links to other tills and
+          delivery apps, email monitoring and Pepper&apos;s rules. The page says so.</li>
+        <li><strong>Moving stock</strong>: they can send to any venue, and book in only what comes to theirs.</li>
+        <li><strong>A new venue</strong> isn&apos;t theirs until you tick it.</li>
+        <li><strong>Owners and admins</strong> always have every venue.</li>
+        <li><strong>Shared devices</strong>: once anyone is limited, a shared device with nobody switched in shows its own venue only.</li>
+        <li><strong>Reports by email</strong>: a report covering more venues than someone has isn&apos;t sent to them, and the
+          page says so. Old report files and chats made with more venues no longer open for them. A live kitchen view they
+          already have open can run for up to 12 hours.</li>
+      </ul>
+
       <H3>Resetting a password</H3>
       <P>
         Tap the person, then <strong>Email them a new password link</strong>. The link works once, and you never see the

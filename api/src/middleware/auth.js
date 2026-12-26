@@ -25,6 +25,8 @@ import { createVerifier } from 'fast-jwt'
 import { env, authHost } from '../config/env.js'
 import { sql, systemSql, withTenant } from '../config/db.js'
 import { resolvePermission, MODULES, PERMISSION_RANK } from '../config/modules.js'
+import { currentLimit } from '../config/venueLimit.js'
+import { mostNow, mostOfAll } from '../venueAccess/modules.js'
 import { isMember } from '../services/membershipSvc.js'
 import { sharedDeviceGuard } from './sharedDevice.js'
 
@@ -537,7 +539,8 @@ function permissionMessage(moduleKey, actual, required) {
  * the account's level and the person's own.
  */
 export async function permissionLevel(req, moduleKey) {
-  const own = await accountLevel(req, moduleKey)
+  // Someone limited to certain venues has no more than View on what is the group's.
+  const own = mostNow(moduleKey, await accountLevel(req, moduleKey))
   // An office PIN person on a shared device (middleware/sharedDevice.js):
   // never more than their own role, nor more than the signed-in account.
   if (req.acting?.kind === 'office' && req.tenantId) {
@@ -618,7 +621,7 @@ async function accountLevel(req, moduleKey) {
  * uses it to list only the tools a person can use.
  */
 export async function permissionLevels(req, moduleKeys) {
-  const own = await accountLevels(req, moduleKeys)
+  const own = mostOfAll(currentLimit(), await accountLevels(req, moduleKeys))
   if (req.acting?.kind === 'office' && req.tenantId) {
     const theirs = await levelsForUser(req.tenantId, req.acting.userId, moduleKeys)
     return Object.fromEntries(Object.entries(own).map(([k, v]) => [k, lowerLevel(v, theirs[k])]))

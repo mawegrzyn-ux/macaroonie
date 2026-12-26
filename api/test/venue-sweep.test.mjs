@@ -26,7 +26,7 @@ import { MODULES, levelsOf } from '../src/config/modules.js'
 const SIGNED_IN = [/^\/api\//, /^\/mcp\/staff\//]
 const PUBLIC = [
   /^\/api\/site\//, /^\/api\/menus\/public\//, /^\/api\/menus\/:id\/print$/, /^\/api\/reports\/print\//,
-  /^\/api\/report-data\//, /^\/api\/health$/, /^\/api\/platform-interest$/, /^\/api\/square\/oauth\/callback$/, /^\/api\/status\/light$/,
+  /^\/api\/report-data\//, /^\/api\/health$/, /^\/api\/platform-interest$/, /^\/api\/square\/oauth\/callback$/,
 ]
 // Tables every venue shares that a day's work at one venue may change, with why.
 const SHARED_CHANGES = {

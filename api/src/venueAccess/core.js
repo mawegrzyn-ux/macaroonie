@@ -25,6 +25,7 @@ export const answers = {
     'GET /api/shared-devices/people',
     'POST /api/shared-devices/still-here',
     'GET /api/shared-devices/this',
+    'GET /api/status/light',
     'GET /api/team',
     'GET /api/team/auth0-status',
     'GET /api/team/roles',

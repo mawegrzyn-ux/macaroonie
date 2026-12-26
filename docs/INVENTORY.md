@@ -804,7 +804,7 @@ is in `docs/claude/outstanding/` (recipes 69 to 71 and 78 to 81, stock 72 to 82,
   is stock's; phase 5's usage calls it); logged waste keeps the items it was broken into then, and a till void keeps
   its items the first time it is read or swept (`stock_void_waste`, migration 310, review fixes), broken in again only
   while its till day is open (D9); "venues per person" is the group's venues and, on a shared device,
-  the device's venue: the app has no list of venues per person (`docs/claude/outstanding/stock.md` item 73); a
+  the device's venue: the app had no list of venues per person until 26 Dec 2026 (`docs/VENUE_ACCESS.md`; `docs/claude/outstanding/stock.md` item 73); a
   cancelled transfer comes back when it is cancelled, not as if never sent; the receiver's average paid doesn't take
   in what arrived by transfer (deliveries only).
 

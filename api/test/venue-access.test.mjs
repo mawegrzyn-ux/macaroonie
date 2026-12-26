@@ -130,6 +130,27 @@ test('a shared device shows its own venue with nobody switched in, once anyone i
 
 const LIST = { v: 1, subject: 'staff.people', kind: 'list', rows: ['name'] }
 
+test('a transfer: sent to a venue they can\'t look into, and only their own end is theirs to act at', async () => {
+  const item = await ok(owner.post('/api/inventory/items', { name: 'Rice', base_unit: 'g', storage: 'ambient' }), 'item')
+  const list = await ok(sam.get(`/api/stock/venues/${North}/transfers`))
+  assert.deepEqual(names(list.venues), ['East', 'South'], 'where it may go, by name')
+  assert.deepEqual(Object.keys(list.venues[0]).sort(), ['id', 'name'])
+  const line = { item_id: item.id, qty: 5, unit: 'kg' }
+  // One between two venues that aren't theirs takes the first number.
+  const theirs = await ok(owner.post(`/api/stock/venues/${South}/transfers`, { to_venue_id: East, lines: [line] }), 'theirs')
+  const out = await ok(sam.post(`/api/stock/venues/${North}/transfers`, { to_venue_id: South, lines: [line] }), 'send')
+  assert.equal(out.to_name, 'South')
+  assert.equal(out.number, theirs.number + 1, 'numbered after the ones they can\'t see')
+  assert.equal((await sam.get('/api/stock/transfers/' + theirs.id)).status, 404)
+  const lines = [{ line_id: out.lines[0].id, item_id: item.id, qty: 5, unit: 'kg' }]
+  const r = await sam.post(`/api/stock/transfers/${out.id}/receive`, { lines })
+  assert.equal(r.status, 403, 'it arrives at South: ' + r.body)
+  const back = await ok(owner.post(`/api/stock/venues/${South}/transfers`, { to_venue_id: North, lines: [line] }), 'in')
+  assert.equal((await sam.post(`/api/stock/transfers/${back.id}/cancel`, {})).status, 403, 'South sent it')
+  assert.equal((await sam.post(`/api/stock/transfers/${out.id}/cancel`, {})).status, 200)
+  assert.equal((await ok(sam.get(`/api/stock/venues/${North}/today`))).incoming?.[0]?.from_name ?? 'South', 'South')
+})
+
 test('a report counts their venues, and a kept result never crosses a changed list', async () => {
   const ctx = { tenantId: t, userKey: SAM, levels: Object.fromEntries(MODULES.map(m => [m.key, 'manage'])) }
   const spec = LIST
