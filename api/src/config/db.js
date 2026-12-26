@@ -7,7 +7,7 @@
 
 import postgres from 'postgres'
 import { env } from './env.js'
-import { currentLimit, limitTransaction, guardSystemMode } from './venueLimit.js'
+import { currentLimit, limitTransaction, guardSystemMode, practiceNow } from './venueLimit.js'
 
 export const sql = postgres(env.DATABASE_URL, {
   max:         20,
@@ -32,9 +32,10 @@ export async function withTenant(tenantId, fn) {
   }
   // Someone limited to certain venues: their rows only (docs/VENUE_ACCESS.md).
   const limit = currentLimit()
+  const practice = practiceNow()
   return sql.begin(async tx => {
     await tx`SELECT set_config('app.tenant_id', ${tenantId}, true)`
-    await limitTransaction(tx, limit)
+    await limitTransaction(tx, limit, practice)
     return fn(tx)
   })
 }
@@ -97,10 +98,11 @@ export async function withReport(tenantId, { timeoutMs = 20000, before = null } 
     throw err
   }
   const limit = currentLimit()
+  const practice = practiceNow()
   const mode = before ? 'isolation level repeatable read' : 'isolation level repeatable read read only'
   return reportSql.begin(mode, async tx => {
     await tx`SELECT set_config('app.tenant_id', ${tenantId}, true)`
-    await limitTransaction(tx, limit)
+    await limitTransaction(tx, limit, practice)
     await tx`SELECT set_config('statement_timeout', ${String(Math.max(1000, Math.round(timeoutMs)))}, true)`
     if (!before) return fn(tx)
     const ready = await before(tx)

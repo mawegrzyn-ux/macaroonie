@@ -6,6 +6,7 @@
 // depend on their order, so the files need none.
 
 import platformRoutes from '../routes/platform.js'
+import practiceLocationRoutes from '../routes/practiceLocation.js'
 import teamRoutes from '../routes/team.js'
 import accessRoutes from '../routes/access.js'
 import backlogRoutes from '../routes/backlog.js'
@@ -16,6 +17,7 @@ import sharedDeviceRoutes from '../routes/sharedDevices.js'
 
 export const routes = [
   [platformRoutes, { prefix: '/api' }],
+  [practiceLocationRoutes, { prefix: '/api/practice-location' }],
   [teamRoutes, { prefix: '/api/team' }],
   [accessRoutes, { prefix: '/api/access' }],
   [backlogRoutes, { prefix: '/api/backlog' }],
