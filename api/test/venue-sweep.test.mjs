@@ -208,7 +208,7 @@ test('the owner\'s writes sent again by a limited person reach neither another v
   const answers = allAnswers()
   const shared = async () => {
     const now = await hiddenFrom([ctx.V2])
-    return { known: now, hidden: flat(now.hidden), group: flat(Object.fromEntries(ctx.tables.filter(x => (VENUE_TABLES[x] === 'group' && !RECORDS.has(x)) || VENUE_TABLES[x] === 'every').map(x => [x, x in now.seen && VENUE_TABLES[x] === 'every' ? now.seen[x].filter(r => r.venue_id === null) : now.seen[x]]))) }
+    return { known: now, hidden: flat(now.hidden), group: flat(Object.fromEntries(ctx.tables.filter(x => (['group', 'shared'].includes(VENUE_TABLES[x]) && !RECORDS.has(x)) || VENUE_TABLES[x] === 'every').map(x => [x, x in now.seen && VENUE_TABLES[x] === 'every' ? now.seen[x].filter(r => r.venue_id === null) : now.seen[x]]))) }
   }
   const sends = []
   for (const w of ctx.filled.writes) {
@@ -249,6 +249,18 @@ test('the owner\'s writes sent again by a limited person reach neither another v
   assert.deepEqual(sharedChanges, [], 'rows every venue shares changed')
   assert.deepEqual(leaks, [], 'another venue\'s data in an answer')
   assert.deepEqual(crashes, [], 'writes that crashed')
+})
+
+test('what every venue shares can\'t be written by someone limited, whatever the route', async () => {
+  const quiet = []
+  for (const t of ctx.tables.filter(x => VENUE_TABLES[x] === 'shared')) {
+    const col = (await sql`SELECT column_name AS c FROM information_schema.columns WHERE table_schema = 'public' AND table_name = ${t} AND column_name <> 'tenant_id' AND is_generated = 'NEVER' LIMIT 1`)[0].c
+    const n = await runAs([ctx.V1], () => withTenant(ctx.t, async tx => (await tx.unsafe(`UPDATE "${t}" SET "${col}" = "${col}" WHERE tenant_id = '${ctx.t}'`)).count)).catch(e => (e.code === '42501' ? 'refused' : e.message))
+    if (n !== 'refused' && n !== 0) quiet.push(t + ' ' + n)
+    const gone = await runAs([ctx.V1], () => withTenant(ctx.t, async tx => (await tx.unsafe(`DELETE FROM "${t}" WHERE tenant_id = '${ctx.t}'`)).count))
+    if (gone) quiet.push(t + ' deleted ' + gone)
+  }
+  assert.deepEqual(quiet, [])
 })
 
 test('no row a limited person made points at another venue\'s', async () => {
@@ -292,6 +304,26 @@ test('at their own venue a limited person is answered as someone with every venu
     if (a.status !== b.status) differ.push(key + ' ' + a.status + ' not ' + b.status + ' ' + (a.json?.error || ''))
   }))
   assert.deepEqual([...new Set(differ)], [])
+  // A task at their venue can be given to them (and not one at another).
+  const [first] = await sql`SELECT id FROM users WHERE auth0_user_id = 'a-first'`
+  const owner = as(A.owner, ctx.t)
+  const { tasks } = await ok(owner.get('/api/ops/today?venue_id=' + ctx.V1))
+  assert.ok(tasks.length, 'the fixtures leave tasks on Home')
+  const given = await owner.post('/api/ops/tasks', { venue_id: ctx.V1, key: tasks[0].key, action: 'assign', owner_id: first.id })
+  assert.equal(given.status, 200, given.body)
+  // And the day's work itself: an open route never refuses them at their own venue,
+  // but for what changes the group's (OWN_REFUSED).
+  const refused = new Set()
+  for (const w of ctx.filled.writes) {
+    if (JSON.stringify([w.url, w.body ?? null]).includes(ctx.V2)) continue
+    const res = await people.first.request(w.method, w.url, w.body)
+    if (res.status === 500) refused.add('500 ' + w.method + ' ' + w.url + ' ' + res.body.slice(0, 100))
+    if (res.status !== 403 || res.json?.code !== 'venue_limit') continue
+    const route = [...allAnswers()].find(([k, a]) => a.is === 'open' && k.startsWith(w.method + ' ')
+      && new RegExp('^' + k.split(' ')[1].replace(/:[A-Za-z_]+/g, '[^/]+') + '$').test(w.url.split('?')[0]))
+    if (route) refused.add(route[0] + ': ' + res.json.error)
+  }
+  assert.deepEqual([...refused], [])
 })
 
 after(closeApp)

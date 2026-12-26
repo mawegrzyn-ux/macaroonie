@@ -66,7 +66,8 @@ function Team() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['team'] }),
   })
 
-  const { data: venues = [] } = useQuery({ queryKey: ['venues'], queryFn: () => api.get('/venues'), enabled: isOwner })
+  const venueList = useQuery({ queryKey: ['venues'], queryFn: () => api.get('/venues'), enabled: isOwner })
+  const venues = venueList.data ?? []
 
   const mailed = mail?.invitations_ready !== false, noSignIn = mail?.group_ready === false
   const members = team.data ?? []
@@ -78,11 +79,11 @@ function Team() {
     <div className="h-full flex flex-col overflow-hidden">
       <PageHeader title="Logins" says={team.data ? loginsSentence(members, mailed) : ' '}>
         {me && <ViewOnly perm={{ loaded: true, canView: true, canManage: isOwner }} />}
-        {isOwner && <Btn kind="main" disabled={noSignIn} onClick={() => setInviting(true)} data-testid="team-invite"><UserPlus className="w-4 h-4" /> Invite someone</Btn>}
+        {isOwner && <Btn kind="main" disabled={noSignIn || !venueList.data} onClick={() => setInviting(true)} data-testid="team-invite"><UserPlus className="w-4 h-4" /> Invite someone</Btn>}
       </PageHeader>
       <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10">
         <div className="max-w-4xl space-y-6">
-          <ErrorNote error={team.error || back.error} />
+          <ErrorNote error={team.error || back.error || venueList.error} />
           {me && !canSee && <Note tone="info" testid="team-not-yours">Only owners and admins can see the logins.</Note>}
           {isOwner && noSignIn && (
             <Note testid="team-no-sign-in">Nobody can be added yet: your group&apos;s sign-in isn&apos;t set up. Ask Macaroonie support.</Note>

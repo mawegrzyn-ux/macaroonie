@@ -196,7 +196,7 @@ export const EVALUATE = {
         id: 'step-2-not-yet',
         items: [
           { id: 's2-33', text: 'No reference site to shadow. The demos and screenshots use invented data.' },
-          { id: 's2-34', text: 'A person\'s role covers every venue in the group, or only the venues an owner ticks for them on Logins. The database holds that limit on every query. What every venue shares (menus, suppliers, recipes) they can look at but not change.' },
+          { id: 's2-34', text: 'A person\'s role covers every venue in the group, or only the venues an owner ticks for them on Logins. The database holds that limit on each venue\'s records. What every venue shares (menus, suppliers, recipes) they can look at but not change.' },
           { id: 's2-35', text: 'GBP only (tickets print the pound sign), with VAT-inclusive UK tax only. No tax-exclusive pricing and no rate change set for a future date.' },
           { id: 's2-31', text: 'The office, till and kitchen apps are in English only. The kiosk has 9 languages, and a website has one per site, chosen from 11.' },
           { id: 's2-37', text: 'Online ordering is for collection only. Delivery and table QR ordering have not been started.' },

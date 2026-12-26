@@ -36,7 +36,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 // the room's module, stops hearing it within the hour, though Auth0's access
 // tokens last a day by default (fix round, 13 Dec 2026).
 const MAX_SOCKET_MS = 60 * 60 * 1000
-const RECHECK_MS = Number(process.env.NODE_ENV === 'test' && process.env.WS_RECHECK_MS) || 60 * 1000
+const recheckMs = () => Number(env.NODE_ENV === 'test' && process.env.WS_RECHECK_MS) || 60 * 1000
 
 // The staff socket's topics (?topic=, bookings when none is given): the
 // module whose View it needs and the room it joins. The bookings room carries
@@ -248,7 +248,7 @@ export function attachWss(httpServer) {
     const recheck = setInterval(async () => {
       const still = await staffMayListen(payload.sub, venueId, topic.module).catch(() => true)
       if (!still) ws.close(4003, 'Forbidden')
-    }, RECHECK_MS)
+    }, recheckMs())
     ws.on('close', () => { clearTimeout(expiry); clearInterval(recheck) })
     ws.send(JSON.stringify({ type: 'connected', venueId }))
   })

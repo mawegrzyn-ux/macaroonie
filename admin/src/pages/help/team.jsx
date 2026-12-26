@@ -71,12 +71,13 @@ export function Section() {
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
         <li><strong>At their venues</strong> they do what their role allows. Every other venue is gone from their lists,
           totals, reports, notices and Pepper&apos;s answers.</li>
-        <li><strong>What every venue shares</strong> (menus, items and suppliers, recipes, promotions, the website, settings)
+        <li><strong>What every venue shares</strong> (menus and their times, items and suppliers, recipes, promotions, the website, settings)
           they can look at but not change, whatever their role says.</li>
         <li><strong>Guests belong to the whole group</strong>: someone who can open Customers still sees every guest&apos;s name
-          and contact details, with only their own venues&apos; bookings.</li>
-        <li><strong>Not open to them yet</strong>: gift vouchers, loyalty, allergen checks, the links to other tills and
-          delivery apps, email monitoring and Pepper&apos;s rules. The page says so.</li>
+          and contact details, with only their own venues&apos; bookings, and can put them right if their role lets them.</li>
+        <li><strong>Not open to them yet</strong>: gift vouchers, loyalty, allergen checks, setting up the links to other
+          tills and delivery apps, card machine accounts, order flows, remote access, email settings and monitoring,
+          Pepper&apos;s rules, exporting or erasing a guest, and Report a problem. It is missing from their menu, or the page says so.</li>
         <li><strong>Moving stock</strong>: they can send to any venue, and book in only what comes to theirs.</li>
         <li><strong>A new venue</strong> isn&apos;t theirs until you tick it.</li>
         <li><strong>Owners and admins</strong> always have every venue.</li>

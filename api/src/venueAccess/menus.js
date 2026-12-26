@@ -8,7 +8,6 @@ export const answers = {
   ...open(
     'GET /api/menu-times/menus/:menuId',
     'GET /api/menu-times/venues/:venueId',
-    'PUT /api/menu-times/venues/:venueId',
     'GET /api/menus',
     'GET /api/menus/:id',
     'GET /api/menus/:id/allergens',
@@ -25,6 +24,7 @@ export const answers = {
   // Changes something every venue shares.
   ...group(
     'POST /api/ai/menu-designs/:menuId/words',
+    'PUT /api/menu-times/venues/:venueId',
     'POST /api/menus',
     'DELETE /api/menus/:id',
     'PATCH /api/menus/:id',

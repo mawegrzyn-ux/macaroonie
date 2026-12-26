@@ -1,7 +1,8 @@
 // src/middleware/error.js
 
 import { ZodError } from 'zod'
-import { currentLimit, VENUE_WORDS } from '../config/venueLimit.js'
+import { currentLimit, VENUE_WORDS, GROUP_WORDS } from '../config/venueLimit.js'
+import { VENUE_TABLES } from '../config/venueTables.js'
 
 const limited = () => { try { return currentLimit() !== null } catch { return false } }
 
@@ -43,7 +44,9 @@ export function errorResponse(err) {
   // venues: the save would have reached another venue (docs/VENUE_ACCESS.md).
   // For anyone else it is a fault of ours, and stays a 500.
   if (err.code === '42501' && /row-level security/.test(err.message || '') && limited()) {
-    return { status: 403, body: { error: VENUE_WORDS, code: 'venue_limit' } }
+    const table = /for table "(\w+)"/.exec(err.message)?.[1]
+    const everyones = ['shared', 'every'].includes(VENUE_TABLES[table])
+    return { status: 403, body: { error: everyones ? GROUP_WORDS : VENUE_WORDS, code: 'venue_limit' } }
   }
 
   // PostgreSQL foreign key violation

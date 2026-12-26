@@ -42,7 +42,8 @@ Every tenant table has one class, written in the migration and in `api/src/confi
 | ends | a stock transfer when either end is theirs |
 | parent | rows whose parent row they can see (an order's lines, a count's lines) |
 | scope | something made from data and kept (a report run and its file, a chat, a deck): only when it was made under a limit no wider than theirs now. The row stamps the limit it was made under by itself |
-| group | everything: it belongs to the whole group |
+| shared | everything, read-only: the group's set-up. A change is an error, whatever the route |
+| group | everything, written too: what a day's work makes (a guest, a loyalty visit), and a person's own things |
 | hidden | nothing |
 
 **System mode** skips tenant row security on purpose. While a limited person's request is served,
@@ -63,12 +64,14 @@ settings, roles and staff logins. The plainest safe answer:
   count only the person's venues.
 - **Not changed**: it would change another venue. Refused with "This is shared by every venue, so
   it needs a login that has every venue."
-- **The exceptions** are what a day's work at a venue makes: a guest's record when a booking is
-  taken or put right, and a person's own things (pins, notices, chats, their own reports).
+- **The exceptions** are what a day's work at a venue makes: a guest's record (made,
+  put right or unsubscribed from Customers, whichever venue they went to: a guest is everyone's), and a person's own things (pins, notices, chats, their own reports).
 
 Staff on the rota and in Cash-up belong to a venue, so only the person's venues' staff show.
 
 ## 5. Stock levels per venue
+
+*The levels are the second part, not built yet (outstanding 552). The transfer rules below hold now.*
 
 `user_venues.stock_level`: empty (as the role), `view`, `use` or `manage`. The role stays the
 ceiling, so the level at a venue is the lower of the two, on a shared device too. It is judged at
@@ -106,7 +109,7 @@ venues stop opening.
 - open routes change no group-wide table that isn't named as an exception;
 - no row they can see points at a hidden one.
 
-## 9. What attacking the rule changed (26 Dec 2026, before the build)
+## 9. What attacking the rule changed (26 Dec 2026)
 
 Two reviewers, 24 confirmed findings. What each made part of the rule:
 
@@ -132,7 +135,10 @@ Two reviewers, 24 confirmed findings. What each made part of the rule:
 12. `NULLIF(..., '')` everywhere: Postgres leaves an ended setting as an empty text, not unset. The
     policies compare a word first (`venue_scope_word() <> 'some'`), which the planner takes as nearly
     always true: people with every venue keep today's query plans (measured).
-13. **Signed links already opened** (the live kitchen view and previews, 8 to 12 hours) run to their
+13. **What every venue shares is read-only in the database too** (after the build, review round 1): an
+    open route could still set the group's supplier price from a delivery. A write to a `shared` table
+    is now an error, whatever the route says.
+14. **Signed links already opened** (the live kitchen view and previews, 8 to 12 hours) run to their
     end after a list changes. The page they were opened from does not.
 
 A limited person can still see every guest's name and contact details, as customers belong to the

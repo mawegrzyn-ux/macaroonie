@@ -46,7 +46,7 @@ const InviteBody = z.object({
   email:     z.string().email(),
   full_name: z.string().min(1).max(200).optional(),
   role:      z.string().default('operator'), // built-in enum value OR custom role UUID
-  venue_ids: z.array(z.string().uuid()).min(1, 'Tick at least one venue').max(500).nullable().optional(), // null or left out: every venue
+  venue_ids: z.array(z.string().uuid()).min(1, 'Tick at least one venue').max(500).nullable().optional(), // null: every venue. Asked of anyone who can be limited
 })
 
 const UpdateBody = z.object({
@@ -204,6 +204,7 @@ export default async function teamRoutes(app) {
     // Insert local row first so a unique-conflict surfaces before we
     // hit Auth0. If Auth0 fails we DELETE this row before returning.
     // Custom roles: store 'operator' as the base enum + set custom_role_id.
+    if (body.venue_ids === undefined && !['owner', 'admin'].includes(body.role)) throw httpError(422, 'Say which venues they have: every venue, or the ones you tick')
     const limited = !!body.venue_ids && !['owner', 'admin'].includes(body.role)
     const user = await withTenant(req.tenantId, async tx => {
       const [u] = await tx`

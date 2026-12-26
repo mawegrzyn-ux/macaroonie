@@ -10,6 +10,7 @@
 //   SELECT venue_policy('my_table', 'venue');              -- venue_id is always set
 //   SELECT venue_policy('my_table', 'every');              -- no venue = every venue: seen, read-only
 //   SELECT venue_policy('my_table', 'unknown');            -- no venue = not known: hidden
+//   SELECT venue_policy('my_settings', 'shared');          -- the whole group's set-up: seen, read-only
 //   SELECT venue_policy('my_lines', 'parent', 'my_table_id', 'my_table');
 //
 //   venue     rows of their venues
@@ -20,7 +21,8 @@
 //   parent    rows whose parent they can see
 //   scope     kept from data: only when made with no more venues than theirs now
 //   special   a policy of its own (416)
-//   group     the whole group's: all of it
+//   shared    the whole group's set-up: read, and any change is an error
+//   group     the whole group's: all of it, written too
 //   hidden    nothing
 
 const list = (cls, names) => names.trim().split(/\s+/).map(n => [n, cls])
@@ -72,21 +74,25 @@ export const VENUE_TABLES = Object.fromEntries([
   ...list('scope', 'ai_conversations report_print_links report_runs'),
   ...list('special', 'email_log promotions'),
   ...list('hidden', 'allergen_checks calorie_checks ext_documents report_data_links store_openings'),
-  ...list('group', `
-    ai_access_tokens ai_image_keys ai_images ai_oauth_grants ai_requests ai_settings ai_usage ai_usage_people brand_fonts
-    costing_settings custom_fields customers dashboard_tiles email_look ext_catalog feature_request_upvotes
-    feature_requests home_suggestion_hides hs_action_categories inv_categories inv_item_units inv_items inv_quotes
-    inv_substitutes issue_log kds_designs kiosk_design_versions kiosk_designs loyalty_codes loyalty_member_rewards
-    loyalty_members loyalty_programmes loyalty_rewards loyalty_sessions loyalty_stamp_cards loyalty_wallet_devices
+  // Set up once for every venue: read by all, changed only with every venue.
+  ...list('shared', `
+    ai_image_keys ai_settings brand_fonts costing_settings custom_fields dashboard_tiles email_look ext_catalog
+    hs_action_categories inv_categories inv_item_units inv_items inv_quotes inv_substitutes kds_designs
+    kiosk_design_versions kiosk_designs loyalty_programmes loyalty_rewards loyalty_stamp_cards loyalty_wallet_devices
     loyalty_wallet_settings media_categories media_items menu_allergen_notice menu_dietary_tags menu_translations
     menu_variant_groups menu_variant_options nav_items order_list_items order_lists order_types pos_card_accounts
-    pos_charges pos_connections pos_courses pos_discounts pos_order_flows pos_pairings pos_roles 
-    pos_till_layouts print_designs purchasing_settings push_devices recipe_lines recipe_option_rules recipe_versions
-    recipes remote_pairings report_layouts report_schedules report_stars reports rota_settings rota_shifts screen_designs
-    screen_pairings screen_playlist_items screen_playlists staff_roles staging_access stock_batches stock_settings
-    supplier_closures suppliers tax_rates tenant_business_details tenant_modules tenant_roles tenant_site tip_pot_lines
-    tip_pots usage_events user_notify user_office_pins user_venues users voucher_batches voucher_designs voucher_emails
-    voucher_settings voucher_tries vouchers waste_reasons website_preview_links website_publishes`),
+    pos_charges pos_connections pos_courses pos_discounts pos_order_flows pos_roles pos_till_layouts print_designs
+    purchasing_settings recipe_lines recipe_option_rules recipe_versions recipes report_layouts rota_settings
+    rota_shifts screen_designs screen_playlist_items screen_playlists staff_roles staging_access stock_settings
+    supplier_closures suppliers tax_rates tenant_business_details tenant_modules tenant_roles tenant_site
+    tip_pot_lines tip_pots user_venues voucher_batches voucher_designs voucher_settings waste_reasons
+    website_preview_links website_publishes`),
+  // Made or changed by a day's work (a guest, a loyalty visit, a voucher spent) or a person's own.
+  ...list('group', `
+    ai_access_tokens ai_images ai_oauth_grants ai_requests ai_usage ai_usage_people customers feature_request_upvotes
+    feature_requests home_suggestion_hides issue_log loyalty_codes loyalty_member_rewards loyalty_members
+    loyalty_sessions pos_pairings push_devices remote_pairings report_schedules report_stars reports screen_pairings
+    stock_batches usage_events user_notify user_office_pins users voucher_emails voucher_tries vouchers`),
 ])
 
 // The parent of each 'parent' table: [the column, the table]. The first that is set decides.

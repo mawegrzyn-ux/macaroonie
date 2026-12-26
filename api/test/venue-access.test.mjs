@@ -5,7 +5,7 @@
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { as, ok, sql, getApp, closeApp } from './support/app.mjs'
-import { resetAndSeed, A, PLATFORM } from './support/seed.mjs'
+import { resetAndSeed, A, B, PLATFORM } from './support/seed.mjs'
 import { withTenant, systemSql, tenantSql } from '../src/config/db.js'
 import { runAs, asSystem, wholeGroup, serveRequest } from '../src/config/venueLimit.js'
 import { personLimit } from '../src/middleware/venueLimit.js'
@@ -17,13 +17,14 @@ import { sweepSchedules } from '../src/reports/schedules.js'
 import { wants } from '../src/services/notices.js'
 
 const SAM = 'a-sam'
-let t, owner, sam, samId, North, South, East, role
+let t, tb, owner, sam, samId, North, South, East, role
 const names = rows => rows.map(r => r.name).sort()
 const setVenues = (ids, who = samId) => owner.put(`/api/team/${who}/venues`, { venue_ids: ids })
 
 before(async () => {
   const ids = await resetAndSeed()
   t = ids.a
+  tb = ids.b
   owner = as(A.owner, t)
   sam = as(SAM, t)
   for (const [name, slug] of [['North', 'n'], ['South', 's'], ['East', 'e']]) {
@@ -48,6 +49,13 @@ test('nobody is limited to begin with, and only an owner sets a list, never thei
   assert.equal((await setVenues([North], admin.id)).status, 422, 'an admin has every venue')
   assert.equal((await setVenues([])).status, 400, 'none ticked')
   assert.equal((await setVenues(['00000000-0000-4000-8000-000000000000'])).status, 404)
+})
+
+test('another group\'s owner can\'t set it, nor tick another group\'s venue', async () => {
+  assert.equal((await as(B.owner, tb).put(`/api/team/${samId}/venues`, { venue_ids: null })).status, 404)
+  const [other] = await sql`INSERT INTO users (tenant_id, email, role) VALUES (${tb}, 'o@test.local', 'operator') RETURNING id`
+  assert.equal((await as(B.owner, tb).put(`/api/team/${other.id}/venues`, { venue_ids: [North] })).status, 404)
+  assert.equal((await sql`SELECT count(*)::int AS n FROM user_venues`)[0].n, 0)
 })
 
 test('from the next request on they have only their venues', async () => {
@@ -142,13 +150,50 @@ test('a transfer: sent to a venue they can\'t look into, and only their own end 
   assert.equal(out.to_name, 'South')
   assert.equal(out.number, theirs.number + 1, 'numbered after the ones they can\'t see')
   assert.equal((await sam.get('/api/stock/transfers/' + theirs.id)).status, 404)
-  const lines = [{ line_id: out.lines[0].id, item_id: item.id, qty: 5, unit: 'kg' }]
+  const lines = [{ line_id: out.lines[0].id, qty: 5, unit: 'kg' }]
   const r = await sam.post(`/api/stock/transfers/${out.id}/receive`, { lines })
   assert.equal(r.status, 403, 'it arrives at South: ' + r.body)
   const back = await ok(owner.post(`/api/stock/venues/${South}/transfers`, { to_venue_id: North, lines: [line] }), 'in')
   assert.equal((await sam.post(`/api/stock/transfers/${back.id}/cancel`, {})).status, 403, 'South sent it')
   assert.equal((await sam.post(`/api/stock/transfers/${out.id}/cancel`, {})).status, 200)
-  assert.equal((await ok(sam.get(`/api/stock/venues/${North}/today`))).incoming?.[0]?.from_name ?? 'South', 'South')
+  const today = await ok(sam.get(`/api/stock/venues/${North}/today?date=${new Date().toISOString().slice(0, 10)}`))
+  assert.deepEqual(today.incoming.map(x => x.from_name), ['South'], JSON.stringify(Object.keys(today)))
+})
+
+test('a delivery\'s price can become their venue\'s, never every venue\'s', async () => {
+  const item = await ok(owner.post('/api/inventory/items', { name: 'Oil', base_unit: 'ml', storage: 'ambient' }), 'item')
+  const supplier = await ok(owner.post('/api/suppliers', { name: 'Fresh Co' }), 'supplier')
+  const q = (await ok(owner.post(`/api/inventory/items/${item.id}/quotes`, { supplier_id: supplier.id, pack_name: 'Tin', pack_qty: 5, pack_unit: 'l', price: 12 }), 'quote')).quotes[0]
+  await assert.rejects(runAs([North], () => tenantSql(t)`UPDATE inv_quotes SET price = 99 WHERE id = ${q.id}`), { code: '42501' })
+  await assert.rejects(runAs([North], () => tenantSql(t)`INSERT INTO suppliers (tenant_id, name) VALUES (${t}, 'x')`), { code: '42501' })
+  const [now] = await sql`SELECT price::float8 AS price FROM inv_quotes WHERE id = ${q.id}`
+  assert.equal(now.price, 12)
+})
+
+test('a live socket opens at their venue only, and ends once the venue is taken away', async () => {
+  const { createServer } = await import('node:http')
+  const { attachWss, closeWss } = await import('../src/config/ws.js')
+  process.env.WS_RECHECK_MS = '100'
+  const server = createServer()
+  await new Promise(r => server.listen(0, '127.0.0.1', r))
+  attachWss(server)
+  const listen = venue => new Promise(resolve => {
+    const ws = new WebSocket(`ws://127.0.0.1:${server.address().port}/ws?token=test:${SAM}&venue=${venue}`)
+    const closed = new Promise(done => { ws.onclose = e => { done(e.code); resolve({ open: false, code: e.code }) } })
+    ws.onmessage = () => resolve({ open: true, closed })
+  })
+  try {
+    assert.deepEqual(await listen(South), { open: false, code: 4003 })
+    const s = await listen(North)
+    assert.equal(s.open, true)
+    await ok(setVenues([South]))
+    assert.equal(await s.closed, 4003)
+  } finally {
+    delete process.env.WS_RECHECK_MS
+    await ok(setVenues([North]))
+    await closeWss()
+    await new Promise(r => server.close(r))
+  }
 })
 
 test('a report counts their venues, and a kept result never crosses a changed list', async () => {

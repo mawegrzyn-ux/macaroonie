@@ -7,6 +7,10 @@
 -- everything through, and keeps today's query plans: the first comparison is
 -- one the planner takes as nearly always true.
 
+-- Every table is locked for a moment. Behind a long read, wait 4 seconds at most
+-- and let go of all of them: the runner tries again (api/scripts/migrate.js).
+SET LOCAL lock_timeout = '4s';
+
 ALTER TABLE users ADD COLUMN venues_limited boolean NOT NULL DEFAULT false;
 COMMENT ON COLUMN users.venues_limited IS 'true: only the venues in user_venues (none listed = no venue). Not used for an owner or admin.';
 
@@ -56,6 +60,7 @@ BEGIN
   ELSIF class = 'open' THEN seen := none || ' OR ' || mine; written := seen;
   ELSIF class = 'unknown' THEN seen := mine; written := none || ' OR ' || mine;
   ELSIF class = 'hidden' THEN seen := 'false'; written := 'false';
+  ELSIF class = 'shared' THEN seen := 'true'; written := 'false';
   ELSIF class = 'ends' THEN
     seen := 'from_venue_id = ANY ((SELECT venue_limit())::uuid[]) OR to_venue_id = ANY ((SELECT venue_limit())::uuid[])';
     written := seen;
@@ -71,10 +76,10 @@ BEGIN
   END IF;
   EXECUTE format('CREATE POLICY venue_limit ON %I AS RESTRICTIVE USING (%s OR %s) WITH CHECK (%s OR %s)',
                  tbl, every_venue, seen, every_venue, written);
-  IF class = 'every' THEN
-    -- A row for every venue is seen, never changed or deleted.
-    EXECUTE format('CREATE POLICY venue_limit_update ON %I AS RESTRICTIVE FOR UPDATE USING (%s OR %s)', tbl, every_venue, mine);
-    EXECUTE format('CREATE POLICY venue_limit_delete ON %I AS RESTRICTIVE FOR DELETE USING (%s OR %s)', tbl, every_venue, mine);
+  -- What every venue shares is never deleted; changing it fails the check above, out loud.
+  IF class IN ('every', 'shared') THEN
+    EXECUTE format('CREATE POLICY venue_limit_delete ON %I AS RESTRICTIVE FOR DELETE USING (%s OR %s)', tbl, every_venue,
+                   CASE WHEN class = 'every' THEN mine ELSE 'false' END);
   END IF;
 END $$;
 
@@ -118,6 +123,22 @@ BEGIN
     'kds_flows', 'local_info_items', 'menus', 'no_order_rules', 'pepper_rules', 'print_design_uses',
     'recipe_links', 'stock_key_lists', 'team_suggestions', 'website_pages'
   ] LOOP PERFORM venue_policy(t, 'every'); END LOOP;
+  FOREACH t IN ARRAY ARRAY[
+    'ai_image_keys', 'ai_settings', 'brand_fonts', 'costing_settings', 'custom_fields', 'dashboard_tiles',
+    'email_look', 'ext_catalog', 'hs_action_categories', 'inv_categories', 'inv_item_units', 'inv_items',
+    'inv_quotes', 'inv_substitutes', 'kds_designs', 'kiosk_design_versions', 'kiosk_designs',
+    'loyalty_programmes', 'loyalty_rewards', 'loyalty_stamp_cards', 'loyalty_wallet_devices',
+    'loyalty_wallet_settings', 'media_categories', 'media_items', 'menu_allergen_notice',
+    'menu_dietary_tags', 'menu_translations', 'menu_variant_groups', 'menu_variant_options', 'nav_items',
+    'order_list_items', 'order_lists', 'order_types', 'pos_card_accounts', 'pos_charges', 'pos_connections',
+    'pos_courses', 'pos_discounts', 'pos_order_flows', 'pos_roles', 'pos_till_layouts', 'print_designs',
+    'purchasing_settings', 'recipe_lines', 'recipe_option_rules', 'recipe_versions', 'recipes',
+    'report_layouts', 'rota_settings', 'rota_shifts', 'screen_designs', 'screen_playlist_items',
+    'screen_playlists', 'staff_roles', 'staging_access', 'stock_settings', 'supplier_closures', 'suppliers',
+    'tax_rates', 'tenant_business_details', 'tenant_modules', 'tenant_roles', 'tenant_site', 'tip_pot_lines',
+    'tip_pots', 'user_venues', 'voucher_batches', 'voucher_designs', 'voucher_settings', 'waste_reasons',
+    'website_preview_links', 'website_publishes'
+  ] LOOP PERFORM venue_policy(t, 'shared'); END LOOP;
   FOREACH t IN ARRAY ARRAY[
     'home_pins', 'inv_price_history'
   ] LOOP PERFORM venue_policy(t, 'open'); END LOOP;
@@ -217,8 +238,6 @@ CREATE POLICY venue_limit ON email_log AS RESTRICTIVE
 CREATE POLICY venue_limit ON promotions AS RESTRICTIVE
   USING ((SELECT venue_limit_word()) <> 'some' OR venue_ids = '{}' OR venue_ids && (SELECT venue_limit()))
   WITH CHECK ((SELECT venue_limit_word()) <> 'some' OR (venue_ids <> '{}' AND venue_ids <@ (SELECT venue_limit())));
-CREATE POLICY venue_limit_update ON promotions AS RESTRICTIVE FOR UPDATE
-  USING ((SELECT venue_limit_word()) <> 'some' OR (venue_ids <> '{}' AND venue_ids <@ (SELECT venue_limit())));
 CREATE POLICY venue_limit_delete ON promotions AS RESTRICTIVE FOR DELETE
   USING ((SELECT venue_limit_word()) <> 'some' OR (venue_ids <> '{}' AND venue_ids <@ (SELECT venue_limit())));
 

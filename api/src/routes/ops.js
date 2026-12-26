@@ -133,9 +133,9 @@ export default async function opsRoutes(app) {
     if (!parsed.success) throw httpError(422, parsed.error.issues[0].message)
     const b = parsed.data
     const { venue, feed, task, levels } = await findTask(req, b.venue_id, b.key, b.date)
-    if (!canChange(levels, moduleOf(task), taskLevel(task), venue.id)) throw httpError(403, 'Your role can\'t change this task.')
+    if (!canChange(levels, moduleOf(task), taskLevel(task))) throw httpError(403, 'Your role can\'t change this task.')
     let owner = null
-    if (b.action === 'assign' && b.owner_id) owner = await assignable(req, b.owner_id, moduleOf(task), taskLevel(task))
+    if (b.action === 'assign' && b.owner_id) owner = await assignable(req, b.owner_id, moduleOf(task), taskLevel(task), venue.id)
     if (b.action === 'snooze' && !b.minutes && !b.until) throw httpError(422, 'Say how long to snooze it for.')
     const [me] = await withTenant(req.tenantId, tx => tx`
       SELECT full_name, email FROM users WHERE tenant_id = ${req.tenantId} AND auth0_user_id = ${req.user.sub} LIMIT 1`)
