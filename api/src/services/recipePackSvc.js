@@ -1,6 +1,6 @@
 // src/services/recipePackSvc.js
 //
-// Recipe packs (inventory.franchisor-recipes, migration 421; docs/INVENTORY.md
+// Recipe packs (inventory.franchisor-recipes, migration 422; docs/INVENTORY.md
 // 5.7). The franchisor's half makes and publishes a pack; the franchisee's
 // half shows an offer and takes from it. The rules are shared/recipePacks.js,
 // the wall between the two groups services/recipePackLinks.js: this file is

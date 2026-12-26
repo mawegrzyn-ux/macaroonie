@@ -6,5 +6,5 @@
 - A new version is an offer: what changed, and what they changed themselves, before they take or leave each recipe.
 - Supplier lists, prices, costs, stock, sales, venues, people, notes and allergens never cross. Allergens come from the franchisee's own products, and an accepted check opens again when a new version brings something unknown.
 - The franchisor sees the group's name and the day it accepted and whether the link ended, nothing else.
-- Migration 421.
+- Migration 422.
 - Fixed: the in-app Docs page didn't open since the central kitchen (its Stock section used a table it hadn't been given).

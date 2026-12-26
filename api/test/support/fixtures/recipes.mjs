@@ -161,7 +161,7 @@ export async function fill(ctx) {
 }
 
 /**
- * Recipe packs (migration 421): one published and offered twice (a code taken back, one waiting), its recipe
+ * Recipe packs (migration 422): one published and offered twice (a code taken back, one waiting), its recipe
  * deleted after so nothing else counts it; and, as if taken from another group, an item matched and a recipe marked.
  */
 async function fillPacks(ctx, item) {

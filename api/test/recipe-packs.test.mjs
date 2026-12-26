@@ -1,4 +1,4 @@
-// Recipe packs between groups (inventory.franchisor-recipes, migration 421;
+// Recipe packs between groups (inventory.franchisor-recipes, migration 422;
 // docs/INVENTORY.md 5.7). F publishes, A takes, C is nobody to either.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'

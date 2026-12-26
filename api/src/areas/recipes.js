@@ -19,7 +19,7 @@ import allergenCheckRoutes from '../routes/allergenChecks.js'
 export const routes = [
   // Recipes and prep recipes, costed by shared/costing.js (inventory phase 1, migration 300)
   [recipeRoutes, { prefix: '/api/recipes' }],
-  // Recipe packs passed from one group to another, by consent (docs/INVENTORY.md 5.7, migration 421)
+  // Recipe packs passed from one group to another, by consent (docs/INVENTORY.md 5.7, migration 422)
   [recipePackRoutes, { prefix: '/api/recipe-packs' }],
   // Menu dishes linked to recipes: the variation matrix (inventory phase 2, migration 302)
   [recipeLinkRoutes, { prefix: '/api/recipe-links' }],

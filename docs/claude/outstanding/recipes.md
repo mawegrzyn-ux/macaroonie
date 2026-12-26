@@ -152,7 +152,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - **A card with more than 40 prices or alerts** lists 40 and says how many more; the stamp covers them all.
 - **The staff connector lists `push_scenario_prices` with Costing manage alone** (`toolAllowed()` takes any one module); it refuses without Menus manage.
 
-**554. Recipe packs: questions for the owner** *(26 Dec 2026, inventory.franchisor-recipes, migration 421, `docs/INVENTORY.md` 5.7)*
+**554. Recipe packs: questions for the owner** *(26 Dec 2026, inventory.franchisor-recipes, migration 422, `docs/INVENTORY.md` 5.7)*
 - **Locking**: should a franchisor be able to stop a franchisee changing a recipe it took? Left out: a taken recipe is the franchisee's.
 - **Who follows**: should the franchisor see which version each franchisee has? Left out: it sees a name and a day, and the franchisee is told so before accepting. Changing it means asking every franchisee again.
 - **Passing on**: a master franchisee can't put a franchisor's recipes in a pack of its own for the groups under it. Say if it should be able to, and whether the franchisor must agree.

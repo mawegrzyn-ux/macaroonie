@@ -339,7 +339,7 @@ export const SOURCES = { reader: 'Read in by Pepper', pepper: 'Made by Pepper', 
  * ('pepper'), still a draft. Costed, with the gap "not checked yet", so it
  * and every dish linked to it show as partly costed until a person checks
  * it. A draft a person made (a variation, a copy) is costed as it is. One
- * taken from another group's recipe pack ('pack', migration 421) waits for
+ * taken from another group's recipe pack ('pack', migration 422) waits for
  * the same check.
  */
 export const needsCheck = r => !!r && r.status === 'draft' && !!r.source

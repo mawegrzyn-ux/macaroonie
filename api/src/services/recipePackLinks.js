@@ -1,7 +1,7 @@
 // src/services/recipePackLinks.js
 //
 // The wall between two groups for recipe packs (inventory.franchisor-recipes,
-// migration 421; docs/INVENTORY.md 5.7). Every query here that crosses it runs
+// migration 422; docs/INVENTORY.md 5.7). Every query here that crosses it runs
 // in system mode and is held to a link the taking group accepted, between two
 // groups that are both active and neither for practice. Nothing else in the
 // feature uses system mode: keep it so.

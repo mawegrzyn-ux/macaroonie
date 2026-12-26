@@ -759,7 +759,7 @@ export function dismissalHolds(was, now) {
  * differences are the same and no new substitute came (dismissalHolds(),
  * else it opens again); an accepted one with something to look at again
  * (the draft was put back, something changed, a substitute came) opens again.
- * One asked again (ask_again, migration 421) stays as it is while anything in the dish is unknown.
+ * One asked again (ask_again, migration 422) stays as it is while anything in the dish is unknown.
  */
 export function nextCheck(stored, check) {
   if (!hasReview(check)) {

@@ -1,4 +1,4 @@
--- 421_recipes_packs.sql
+-- 422_recipes_packs.sql
 --
 -- Recipe packs a franchisor passes to its franchisees (inventory.franchisor-recipes;
 -- docs/INVENTORY.md 5.7: the rule, and what never crosses). The first tables one group

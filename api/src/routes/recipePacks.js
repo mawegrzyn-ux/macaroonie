@@ -1,7 +1,7 @@
 // src/routes/recipePacks.js
 //
 // Recipe packs from a franchisor to its franchisees (inventory.franchisor-recipes,
-// migration 421; docs/INVENTORY.md 5.7 is the rule), mounted at /api/recipe-packs.
+// migration 422; docs/INVENTORY.md 5.7 is the rule), mounted at /api/recipe-packs.
 //
 //   GET    /                      this group's packs, and the packs it gets from others
 //   POST   /                      { name, about, recipe_ids } a pack (owner or admin)

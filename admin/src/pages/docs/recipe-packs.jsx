@@ -1,5 +1,5 @@
 // src/pages/docs/recipe-packs.jsx
-// The Docs page's "Recipe packs" section (inventory.franchisor-recipes, migration 421).
+// The Docs page's "Recipe packs" section (inventory.franchisor-recipes, migration 422).
 import { H2, H3, P, Mono, InfoBox } from './parts.jsx'
 
 export const id = 'recipe-packs'
@@ -14,7 +14,7 @@ export function Section() {
         A franchisor passes recipes to its franchisees, each a tenant of its own. The rule, and what never crosses, is{' '}
         <Mono>docs/INVENTORY.md</Mono> 5.7. It is the only feature that gives one group&apos;s data to another.
       </P>
-      <H3>Tables (migration 421)</H3>
+      <H3>Tables (migration 422)</H3>
       <P>
         The franchisor&apos;s: <Mono>recipe_packs</Mono>, <Mono>recipe_pack_recipes</Mono> (what is picked now),{' '}
         <Mono>recipe_pack_versions</Mono> (<Mono>content</Mono>, frozen: a trigger refuses an update; <Mono>photos</Mono>: a picture&apos;s hash to its
