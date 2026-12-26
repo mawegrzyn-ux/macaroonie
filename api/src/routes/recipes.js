@@ -302,6 +302,11 @@ export const recipeValues = b => ({
   notes: b.notes, is_active: b.is_active,
 })
 
+/** A variation of a recipe taken from another group's pack is that group's too (docs/INVENTORY.md 5.7): it can't go in a pack of one's own. */
+const markVariation = (tx, tenantId, id) => tx`
+  UPDATE recipes r SET pack_from = h.pack_from FROM recipes h
+   WHERE r.id = ${id} AND r.tenant_id = ${tenantId} AND h.id = r.variant_of AND h.tenant_id = r.tenant_id AND h.pack_from IS NOT NULL AND r.pack_from IS NULL`
+
 /** The venue a cost is asked for (one of this group's), or null for the group's own prices. */
 async function venueOf(tx, tenantId, venueId) {
   return venueId ? loadVenue(tx, tenantId, venueId) : null
@@ -593,6 +598,7 @@ export default async function recipeRoutes(app) {
         INSERT INTO recipes ${tx({ ...recipeValues(b), tenant_id: req.tenantId, created_by: who(req) })}
         RETURNING id`
       await writeLines(tx, req.tenantId, r.id, b.lines)
+      if (b.variant_of) await markVariation(tx, req.tenantId, r.id)
       // A new recipe is linked to nothing yet; nothing to check again.
       return oneView(tx, req, r.id)
     })
@@ -611,6 +617,7 @@ export default async function recipeRoutes(app) {
       const snap = await creepBefore(tx, req.tenantId, { source: 'recipe', recipeIds: [r.id] })
       await tx`UPDATE recipes SET ${tx(recipeValues(b))}, updated_at = now() WHERE id = ${r.id} AND tenant_id = ${req.tenantId}`
       await followRecipe(tx, req.tenantId, r.id)
+      if (b.variant_of) await markVariation(tx, req.tenantId, r.id)
       await writeLines(tx, req.tenantId, r.id, b.lines)
       await priceChanged(tx, req, { before: snap, recipeIds: [r.id], itemIds: b.lines.map(l => l.item_id).filter(Boolean), source: 'recipe' })
       // Its lines (or whether it is a checked draft) changed: the allergen and calorie checks of the dishes using it (phase 8b).

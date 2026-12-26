@@ -15,6 +15,12 @@ test('text from another group loses what cannot be seen', () => {
   assert.equal(cleanText(' \u2066 '), null)
 })
 
+test('a long method is read through at once', () => {
+  const t = Date.now()
+  for (const s of ['a-', 'no ', '1,1', 'milk ', 'suitable ']) textFlags(content([recipe('x', [line('f', 1, 'g', 1)], { method: s.repeat(20000 / s.length) })]), { suppliers: ['a-a'] })
+  assert.ok(Date.now() - t < 400, 'took ' + (Date.now() - t) + ' ms')
+})
+
 test('prep recipes under a recipe, deepest first, and no loop hangs', () => {
   const prep = (key, ...subs) => recipe(key, [line('f', 1, 'g', 1), ...subs.map(s => ({ prep: s, qty: 1, unit: 'g', base_qty: null, yield_pct: null, note: null }))], { kind: 'prep' })
   assert.deepEqual(prepsUnder(content([prep('a', 'b'), prep('b', 'c'), prep('c')]), 'a'), ['c', 'b'])
@@ -39,6 +45,9 @@ test('own changes are against what was written, and a merge is nobody\'s edit', 
   const now = { ...mine, lines: [{ ...mine.lines[0], item_id: 'new' }] }
   const names = { items: { new: 'Flour', old: 'Flour' }, recipes: {} }
   assert.deepEqual(ownChanges(written, now, names, id => (id === 'old' ? 'new' : id)), [])
+  const pinned = { ...mine, lines: [{ ...mine.lines[0], item_id: 'new', yield_pct: 100 }] }
+  assert.deepEqual(ownChanges(written, pinned, names, id => (id === 'old' ? 'new' : id), () => 100), [])
+  assert.equal(ownChanges(written, { ...pinned, lines: [{ ...pinned.lines[0], yield_pct: 50 }] }, names, id => (id === 'old' ? 'new' : id), () => 100).length, 1)
   assert.deepEqual(ownChanges(written, { ...now, method: 'Whisk' }, names, () => 'new'), ['The method changed'])
 })
 

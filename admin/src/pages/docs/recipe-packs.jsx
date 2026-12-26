@@ -4,7 +4,7 @@ import { H2, H3, P, Mono, InfoBox } from './parts.jsx'
 
 export const id = 'recipe-packs'
 export const label = 'Recipe packs between groups'
-export const order = 256
+export const order = 255.5
 
 export function Section() {
   return (

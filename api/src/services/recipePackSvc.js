@@ -22,7 +22,7 @@ import { creepBefore, priceChanged } from './priceCreepSvc.js'
 import { followRecipe } from './stockBatchSvc.js'
 import { mediaBytes } from './printDesignSvc.js'
 import { getStorage } from './storageSvc.js'
-import { newKey, putBuffer, readStream } from './privateStore.js'
+import { newKey, putBuffer, readStream, remove } from './privateStore.js'
 import { packKey, liveLink, PackContent } from './recipePackLinks.js'
 import { DEFAULTS, checkRecipe, lockRecipes, recipeValues, writeLines } from '../routes/recipes.js'
 import { toBase, inRecipeUnit, needsCheck } from '../../../shared/costing.js'
@@ -119,6 +119,14 @@ export function draftChanges(before, content) {
     if (text.length) out.push({ name: r.name, text })
   }
   for (const r of before.recipes) if (!content.recipes.some(x => x.key === r.key)) out.push({ name: r.name, text: ['No longer in the pack'] })
+  for (const i of content.items) {
+    const was = before.items.find(x => x.key === i.key)
+    if (was && stable(was) !== stable(i)) out.push({ name: i.name, text: ['The item\'s name, unit, usable part or weight changed'] })
+  }
+  for (const r of content.recipes) {
+    const was = before.recipes.find(x => x.key === r.key)
+    if (was && was.category !== r.category) out.push({ name: r.name, text: ['Its category changed (they keep their own)'] })
+  }
   if (before.name !== content.name || before.about !== content.about) out.push({ name: 'The pack', text: ['Its name or what it says about itself changed'] })
   return out
 }
@@ -151,12 +159,19 @@ export async function publishPack(req, packId, { stamp, read }) {
   if (samePack(first.before?.content, first.content)) throw httpError(409, 'Nothing has changed since version ' + first.before.number, { code: 'nothing' })
   // The files outside any transaction: each photo once, those of the version before as they are.
   const photos = {}
+  const made = []
+  const undo = err => Promise.allSettled(made.map(k => remove(k))).then(() => { throw err })
+  return publishWith(req, packId, stamp, first, photos, made).catch(undo)
+}
+
+async function publishWith(req, packId, stamp, first, photos, files) {
   for (const [hash, m] of first.photos) {
     if (first.before?.photos?.[hash]) { photos[hash] = first.before.photos[hash]; continue }
     const bytes = await mediaBytes(m).catch(() => null)
     const made = bytes && await picture(bytes).catch(() => null)
     if (!made) throw httpError(422, 'A photo couldn\'t be read: ' + first.content.recipes.find(r => r.photo === hash).name + '. Pick it again on the recipe, or take it off', { code: 'photo' })
     photos[hash] = newKey('recipe-packs', 'webp')
+    files.push(photos[hash])
     await putBuffer(photos[hash], made)
   }
   return withTenant(req.tenantId, async tx => {
@@ -244,9 +259,9 @@ export async function offerView(tx, tenantId, offer) {
       key: r.key, name: r.name, kind: r.kind, category: r.category, state: x.state,
       makes: r.kind === 'prep' ? { qty: r.yield_qty, unit: r.yield_unit, loss_pct: r.loss_pct } : { qty: r.portions, unit: 'portion', loss_pct: 0 },
       shelf_life_hours: r.shelf_life_hours, method: r.method, has_photo: !!r.photo,
-      lines: x.now.lines.map(l => ({ name: l.name, amount: amount(l), note: l.note, prep: !!l.prep, item: l.item || null })),
+      lines: x.now.lines.map(l => ({ name: l.name, amount: amount(l), note: l.note, yield_pct: l.yield_pct, prep: !!l.prep, item: l.item || null })),
       changes: x.state === 'changed' ? x.changes : [],
-      yours: x.own ? ownChanges(x.t.written, x.own, names, id => nowItem(c.merges, id)) : [],
+      yours: x.own ? ownChanges(x.t.written, x.own, names, id => nowItem(c.merges, id), id => c.items.get(id)?.yield_pct) : [],
       own: x.own ? { id: x.own.id, name: x.own.name, live: x.own.status === 'live' && x.own.is_active, version: x.t.version, pack: x.t.pack_name } : null,
       comes_as: named && named !== r.name ? named : null,
       used_by: x.own && x.state === 'changed' ? [...(used.get(x.own.id) || [])].sort() : [],
@@ -260,7 +275,7 @@ export async function offerView(tx, tenantId, offer) {
     items: c.content.items.map(p => {
       const i = c.itemState.get(p.key)
       return {
-        key: p.key, name: p.name, base_unit: p.base_unit, yield_pct: p.yield_pct, each_weight_g: p.each_weight_g, state: i.state, yield_from: i.yield_from,
+        key: p.key, stamp: stampOf(p), name: p.name, base_unit: p.base_unit, yield_pct: p.yield_pct, each_weight_g: p.each_weight_g, state: i.state, yield_from: i.yield_from,
         own: i.own ? { id: i.own.id, name: i.own.name } : null,
         used_in: c.content.recipes.filter(r => r.lines.some(l => l.item === p.key)).map(r => r.key),
       }
@@ -279,6 +294,8 @@ export async function saveMatches(tx, tenantId, offer, matches) {
     seenKeys.add(m.key)
     const own = c.byId.get(m.item_id)
     if (!own) throw httpError(404, 'Item not found')
+    // Both sides as the person saw them: a match says these two are the same.
+    if (m.stamp !== stampOf(p) || m.own_name !== own.name) throw httpError(409, (m.stamp !== stampOf(p) ? p.name + ' in the pack' : own.name) + ' has changed since you looked: check it again', { code: 'changed' })
     const { yields } = itemNotes(p, own)
     if (yields && !m.yield_from) throw httpError(422, own.name + ': say which usable part counts, yours (' + yields.mine + '%) or the pack\'s (' + yields.pack + '%)', { code: 'yield' })
     await tx`
@@ -416,7 +433,7 @@ export async function takeRecipes(req, link, offer, b) {
         await priceChanged(tx, req, { before: snap, recipeIds: ids, itemIds: [...new Set(writes.flatMap(w => w.body.lines.map(l => l.item_id).filter(Boolean)))], source: 'recipe' })
         const checks = await allergensChanged(tx, req, { kind: 'recipe', recipeIds: ids })
         if (checks.failed) throw httpError(503, 'The allergen checks couldn\'t be worked out, so nothing was taken. Try again', { code: 'allergens' })
-        reopened = await askAgain(tx, T, checks.worked, 'Recipes taken from ' + c.content.name + ', version ' + offer.number)
+        reopened = await askAgain(tx, req, checks.worked, 'Recipes taken from ' + c.content.name + ', version ' + offer.number)
       }
       // Last thing before it is kept: is the link still there?
       if (!await liveLink(T, link.link_id)) throw httpError(404, 'This pack isn\'t shared with you any more', { code: 'ended' })

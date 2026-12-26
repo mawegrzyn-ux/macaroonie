@@ -60,6 +60,8 @@ CREATE TABLE recipe_pack_links (
   code_hash        text        NOT NULL UNIQUE,
   code_expires_at  timestamptz NOT NULL,
   taker_tenant_id  uuid        REFERENCES tenants(id) ON DELETE CASCADE,
+  -- Its name as it was when it accepted: what it was told would be seen, and no later one.
+  taker_name       text,
   accepted_at      timestamptz,
   ended_at         timestamptz,
   ended_by         text        CHECK (ended_by IN ('us', 'them')),
@@ -126,3 +128,8 @@ END $$;
 ALTER TABLE recipes DROP CONSTRAINT IF EXISTS recipes_source_check;
 ALTER TABLE recipes ADD CONSTRAINT recipes_source_check CHECK (source IS NULL OR source IN ('reader', 'pepper', 'pack'));
 ALTER TABLE recipes ADD COLUMN pack_from text CHECK (pack_from IS NULL OR length(pack_from) <= 400);
+
+-- A take of a pack opened a decided allergen check because something in the dish is unknown now, though
+-- nothing differs (askAgain() in services/allergenCheckSvc.js): the check stays, open or dismissed with a
+-- reason, until everything in the dish is known (nextCheck() in shared/allergenCheck.js).
+ALTER TABLE allergen_checks ADD COLUMN ask_again boolean NOT NULL DEFAULT false;

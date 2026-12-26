@@ -192,7 +192,7 @@ export async function storeChecks(tx, tenantId, rows, { cause = null } = {}) {
   if (!rows.length) return []
   await tx`SELECT pg_advisory_xact_lock(hashtext(${'allergen_checks:' + tenantId}))`
   const stored = await tx`
-    SELECT id, dish_id, status, fingerprint, differences, decided_by, decided_at, note, history, changed_at, change, left_unticked
+    SELECT id, dish_id, status, fingerprint, differences, decided_by, decided_at, note, history, changed_at, change, left_unticked, ask_again
       FROM allergen_checks WHERE tenant_id = ${tenantId} AND dish_id = ANY(${rows.map(r => r.dish_id)}::uuid[])`
   const byDish = new Map(stored.map(s => [s.dish_id, s]))
   const mark = cause ? { change: String(cause).slice(0, 500), changed_at: new Date() } : null
@@ -241,7 +241,7 @@ export async function storeChecks(tx, tenantId, rows, { cause = null } = {}) {
              ${marked ? tx`, changed_at = now(), change = ${mark.change}` : tx``}
        WHERE id = ${s.id} AND tenant_id = ${tenantId}`
     out.push({
-      ...r, id: s.id, status: n.status, ...keep, history, reopened: n.reopened, left_unticked: s.left_unticked || [], accepted: n.status === 'accepted' ? s.differences || [] : null,
+      ...r, id: s.id, status: n.status, ...keep, history, reopened: n.reopened, ask_again: s.ask_again, left_unticked: s.left_unticked || [], accepted: n.status === 'accepted' ? s.differences || [] : null,
       change: marked ? mark.change : s.change ?? null, changed_at: marked ? mark.changed_at : s.changed_at ?? null, marked,
     })
   }
@@ -479,17 +479,25 @@ async function recheck(tx, tenantId, change) {
  * asked again whenever anything in the dish is unknown, though no difference shows (nextCheck() alone
  * keeps an accepted check accepted then). -> the names of the dishes opened again.
  */
-export async function askAgain(tx, tenantId, dishIds, why) {
+export async function askAgain(tx, req, dishIds, why) {
+  const tenantId = req.tenantId
   if (!dishIds.length) return []
   const rows = await tx`
-    SELECT id, dish, status, decided_by, decided_at, note, differences, history FROM allergen_checks
+    SELECT id, dish_id, dish, menu, venue_ids, status, decided_by, decided_at, note, differences, history FROM allergen_checks
      WHERE tenant_id = ${tenantId} AND dish_id = ANY(${dishIds}::uuid[]) AND status <> 'open' AND NOT complete ORDER BY dish, id`
   for (const r of rows) {
     await tx`
-      UPDATE allergen_checks SET status = 'open', decided_by = NULL, decided_at = NULL, note = NULL,
+      UPDATE allergen_checks SET status = 'open', ask_again = true, decided_by = NULL, decided_at = NULL, note = NULL,
              history = ${tx.json([...(r.history || []), decision(r)])}, changed_at = now(), change = ${why}, updated_at = now()
        WHERE id = ${r.id} AND tenant_id = ${tenantId}`
   }
+  // Told to the group's rules as any check opened again is (recheck()).
+  const venues = rows.length ? await tx`SELECT id, name FROM venues WHERE tenant_id = ${tenantId}` : []
+  const now = new Date().toISOString()
+  ;(req.ruleEvents ||= []).push(...rows.flatMap(r => (r.venue_ids?.length ? r.venue_ids : [null]).map(v => ({
+    trigger: 'allergen_check_opened', key: [r.dish_id, v || 'all', now].join(':'), day: now.slice(0, 10),
+    venue_id: v, venue: venues.find(x => x.id === v)?.name ?? null, dish: r.dish, menu: r.menu, change: why, differences: 'Not all known',
+  }))))
   return rows.map(r => r.dish)
 }
 

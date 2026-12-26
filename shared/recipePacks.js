@@ -34,7 +34,7 @@ export const CODE_DAYS = 14
 export const SEEN_BY_THEM = 'They see your group\'s name, the day you accepted, and if the link ends. Not which recipes you take, what you change, or anything else of yours.'
 
 // Control characters, zero-width and direction marks, soft hyphens and the byte order mark.
-const HIDDEN = new RegExp('[\\u0000-\\u0008\\u000b-\\u001f\\u007f-\\u009f\\u00ad\\u061c\\u115f\\u1160\\u180e\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\u3164\\ufe00-\\ufe0f\\ufeff\\uffa0\\ufff9-\\ufffb]|[\\u{e0000}-\\u{e0fff}]', 'gu')
+const HIDDEN = new RegExp('[\\u0000-\\u0008\\u000b-\\u001f\\u007f-\\u009f\\u00ad\\u034f\\u061c\\u115f\\u1160\\u17b4\\u17b5\\u180e\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\u2800\\u3164\\ufe00-\\ufe0f\\ufeff\\uffa0\\ufff9-\\ufffb]|[\\u{e0000}-\\u{e0fff}]', 'gu')
 
 export function cleanText(s, { lines = false } = {}) {
   if (s == null) return null
@@ -52,7 +52,7 @@ export function recipeOf(content, key) {
   if (!r) return null
   const items = new Map(content.items.map(i => [i.key, i]))
   const recipes = new Map(content.recipes.map(x => [x.key, x.name]))
-  return { ...r, lines: r.lines.map(l => (l.item ? { ...l, name: items.get(l.item).name, base_unit: items.get(l.item).base_unit } : { ...l, name: recipes.get(l.prep) })) }
+  return { ...r, lines: r.lines.map(l => (l.item ? { ...l, name: items.get(l.item).name, base_unit: items.get(l.item).base_unit, item_yield: items.get(l.item).yield_pct } : { ...l, name: recipes.get(l.prep) })) }
 }
 
 export function prepsUnder(content, key) {
@@ -60,7 +60,7 @@ export function prepsUnder(content, key) {
   const out = new Set()
   const walk = (k, path) => {
     for (const l of by.get(k)?.lines || []) {
-      if (!l.prep || path.includes(l.prep)) continue
+      if (!l.prep || out.has(l.prep) || path.includes(l.prep)) continue
       walk(l.prep, [...path, l.prep])
       out.add(l.prep)
     }
@@ -101,11 +101,23 @@ function resized(was, now) {
   })
 }
 
+/** How much of an item is usable, changed on the item: no line says so, and what it costs and takes off stock moves. */
+function usable(was, now) {
+  const before = new Map(was.lines.filter(l => l.item && l.yield_pct == null).map(l => [l.item, l]))
+  const seen = new Set()
+  return now.lines.flatMap(l => {
+    const b = l.item && l.yield_pct == null && !seen.has(l.item) ? before.get(l.item) : null
+    if (!b || near(num(b.item_yield), num(l.item_yield))) return []
+    seen.add(l.item)
+    return [`${l.name}: ${b.item_yield}% of it is usable before, ${l.item_yield}% now`]
+  })
+}
+
 /** was, now: recipeOf() results. Nothing said: it is the same recipe. */
 export function packChanges(was, now) {
   const out = []
   if (was.name !== now.name) out.push('Called ' + was.name + ' before')
-  out.push(...versionChanges(comparable(was), comparable(now), namesIn(was, now)).map(c => c.text), ...resized(was, now), ...moreChanges(was, now))
+  out.push(...versionChanges(comparable(was), comparable(now), namesIn(was, now)).map(c => c.text), ...resized(was, now), ...usable(was, now), ...moreChanges(was, now))
   if ((was.photo || null) !== (now.photo || null)) out.push(!was.photo ? 'A photo was added' : !now.photo ? 'The photo was taken out' : 'The photo changed')
   return out
 }
@@ -118,9 +130,17 @@ export const writtenOf = r => ({
   })),
 })
 
-export function ownChanges(written, recipe, names, itemNow = id => id) {
-  // An item merged into another since is the other: nobody edited the recipe.
-  const was = { ...written, lines: written.lines.map(l => ({ ...l, item_id: l.item_id ? itemNow(l.item_id) : null })) }
+export function ownChanges(written, recipe, names, itemNow = id => id, yieldNow = () => null) {
+  // An item merged into another since is the other, and the merge writes the merged item's usable part on
+  // the line where the two differ: nobody edited the recipe. yieldNow(id): that item's usable part.
+  const was = {
+    ...written,
+    lines: written.lines.map(l => {
+      const to = l.item_id ? itemNow(l.item_id) : null
+      const pinned = to !== l.item_id && l.yield_pct == null && recipe.lines.some(x => x.item_id === to && near(num(x.yield_pct), num(yieldNow(l.item_id)) ?? 100))
+      return { ...l, item_id: to, yield_pct: pinned ? num(yieldNow(l.item_id)) ?? 100 : l.yield_pct }
+    }),
+  }
   const now = writtenOf(recipe)
   const out = [...versionChanges(was, now, names).map(c => c.text), ...moreChanges(was, now)]
   if ((was.photo_url || null) !== (now.photo_url || null)) out.push('The photo changed')
@@ -164,7 +184,7 @@ export function lineOnItem(line, packItem, own) {
   }
 }
 
-const CLAIMS = /\b(free[ -]from|[\w-]+[ -]free|allergen|allergy|allergic|vegan|vegetarian|halal|kosher|may contain|suitable for|gf|df)\b/i
+const CLAIMS = /\b(free[ -]from|\w{1,30}[ -]free|allergen|allergy|allergic|vegan|vegetarian|halal|kosher|may contain|suitable for|gf|df)\b/i
 const PRICE = /(£|€|\$)\s?\d|\b\d+([.,]\d+)?\s?(gbp|eur|usd|pence)\b/i
 const FILE = /\/uploads\/|https?:\/\//i
 const escape = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')

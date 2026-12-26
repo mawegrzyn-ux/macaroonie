@@ -68,7 +68,8 @@ export async function offerByCode(takerId, code) {
 export async function acceptCode(takerId, code) {
   try {
     const [l] = await systemSql`
-      UPDATE recipe_pack_links l SET taker_tenant_id = ${takerId}, accepted_at = now()
+      UPDATE recipe_pack_links l SET taker_tenant_id = ${takerId}, accepted_at = now(),
+             taker_name = (SELECT name FROM tenants WHERE id = ${takerId})
         FROM tenants them WHERE them.id = l.tenant_id AND ${usable(takerId, code)}
       RETURNING l.id`
     return l?.id ?? null

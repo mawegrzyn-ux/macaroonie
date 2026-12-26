@@ -29,7 +29,7 @@ const offer = async () => ok(T.get(`${API}/from/${S.link}`), 'offer')
 const by = (o, name) => o.recipes.find(r => r.name === name)
 async function matchAll(o) {
   const own = Object.fromEntries((await ok(T.get('/api/inventory/items'))).map(i => [i.name.toLowerCase(), i]))
-  const matches = o.items.filter(i => i.state !== 'ready').map(i => ({ key: i.key, item_id: (i.own || own[i.name.toLowerCase()] || M.salt).id, yield_from: 'mine' }))
+  const matches = o.items.filter(i => i.state !== 'ready').map(i => { const o = i.own || own[i.name.toLowerCase()] || M.salt; return { key: i.key, stamp: i.stamp, item_id: o.id, own_name: o.name, yield_from: 'mine' } })
   return matches.length ? ok(T.put(`${API}/from/${S.link}/items`, { matches }), 'match') : o
 }
 const takeBody = (o, names, live = false) => ({ version: o.pack.version, live, recipes: names.map(n => ({ key: by(o, n).key, stamp: by(o, n).stamp })) })
@@ -58,6 +58,7 @@ before(async () => {
   })
   S.pack = await ok(F.post(API, { name: 'Core menu', about: 'What every site cooks', recipe_ids: [S.fish.id] }))
 
+  await ok(T.post('/api/venues', { name: 'Leeds', slug: 'leeds-rp', timezone: 'Europe/London', currency: 'GBP' }))
   M.flour = await item(T, 'Flour', 'g')
   M.salmon = await item(T, 'salmon', 'g')
   M.salt = await item(T, 'Salt', 'g')
@@ -136,7 +137,7 @@ test('no link, a code not accepted, a wrong, old, used or own code: nothing, and
 async function closed(who, why) {
   const some = { key: '0'.repeat(32), stamp: '0'.repeat(32) }
   const calls = [
-    who.get(`${API}/from/${S.link}`), who.put(`${API}/from/${S.link}/items`, { matches: [{ key: some.key, item_id: M.salt.id, yield_from: null }] }),
+    who.get(`${API}/from/${S.link}`), who.put(`${API}/from/${S.link}/items`, { matches: [{ ...some, item_id: M.salt.id, own_name: 'Salt', yield_from: null }] }),
     who.post(`${API}/from/${S.link}/take`, { version: 1, live: false, recipes: [some] }), who.post(`${API}/from/${S.link}/end`, {}),
     who.get(`${API}/${S.pack.id}`), who.put(`${API}/${S.pack.id}`, { name: 'x', about: null, recipe_ids: [] }), who.delete(`${API}/${S.pack.id}`),
     who.post(`${API}/${S.pack.id}/publish`, { stamp: some.stamp, read: true }), who.post(`${API}/${S.pack.id}/links`, { label: 'x' }),
@@ -166,7 +167,7 @@ test('items: one of the same name is suggested, what differs must be answered', 
   const o = M.first
   const at = n => o.items.find(i => i.name === n)
   assert.deepEqual(['Egg', 'Flour', 'Salmon'].map(n => at(n).state), ['none', 'sure', 'sure'])
-  const put = m => T.put(`${API}/from/${S.link}/items`, { matches: [m] })
+  const put = m => T.put(`${API}/from/${S.link}/items`, { matches: [{ stamp: o.items.find(i => i.key === m.key).stamp, own_name: { [M.salmon.id]: 'salmon', [M.flour.id]: 'Flour' }[m.item_id] || 'Egg', ...m }] })
   assert.equal((await put({ key: at('Salmon').key, item_id: M.salmon.id, yield_from: null })).json.code, 'yield')
   assert.equal((await put({ key: at('Egg').key, item_id: S.egg.id, yield_from: null })).status, 404, 'the franchisor\'s own item')
   assert.equal((await take(o, ['Batter', 'Fish supper'])).json.code, 'blocked', 'nothing is taken unmatched')
@@ -247,6 +248,13 @@ test('a version that comes between the look and the tap is never taken unseen; a
   assert.equal((await take(o, ['Fish supper'])).json.code, 'changed')
   const n = await offer()
   assert.equal(n.items.find(i => i.name === 'Rye flour').state, 'again')
+  // A match made on the page as it was before: it named flour, not rye.
+  const old = o.items.find(i => i.name === 'Flour')
+  assert.equal((await T.put(`${API}/from/${S.link}/items`, { matches: [{ key: old.key, stamp: old.stamp, item_id: M.flour.id, own_name: 'Flour', yield_from: null }] })).json.code, 'changed')
+  // How much of the salmon is usable is the item's, and still a change to the recipe.
+  await ok(F.patch('/api/inventory/items/' + S.salmon.id, { yield_pct: 40 }))
+  await publish(F, S.pack.id)
+  assert.match(by(await offer(), 'Fish supper').changes.join(), /Salmon: 55% of it is usable before, 40% now/)
   assert.equal(by(n, 'Batter').state, 'changed')
   assert.match(by(n, 'Batter').changes.join(), /Rye flour/)
 })
@@ -267,6 +275,13 @@ test('an accepted allergen check is asked again when a take brings something unk
   assert.deepEqual(got.reopened, ['Fish'])
   const [c] = await sql`SELECT * FROM allergen_checks WHERE dish_id = ${dish.id}`
   assert.equal(c.status, 'open'); assert.equal(c.history.at(-1).by, 'someone'); assert.match(c.change, /Core menu/)
+  // Opening the tab works it out again: still asked, with who had accepted it, until all is known.
+  const tab = await ok(T.get('/api/allergen-checks'))
+  const row = tab.rows.find(r => r.dish_id === dish.id)
+  assert.equal(row.state, 'open'); assert.equal(row.history.at(-1).by, 'someone')
+  const off = await ok(T.post(`/api/allergen-checks/dishes/${dish.id}/dismiss`, { fingerprint: row.fingerprint, note: 'Label read' }))
+  assert.equal(off.state, 'dismissed')
+  assert.equal((await ok(T.get('/api/allergen-checks/dishes/' + dish.id))).state, 'dismissed')
 })
 
 test('deleted, taken out and passed on', async () => {
@@ -279,6 +294,10 @@ test('deleted, taken out and passed on', async () => {
   const outer = await recipe(T, { name: 'Our fish', kind: 'dish', portions: 1, lines: [{ sub_recipe_id: copy.id, qty: 10, unit: 'ml' }] })
   const mine = await ok(T.post(API, { name: 'Mine', about: null, recipe_ids: [outer.id] }))
   assert.match((await ok(T.get(`${API}/${mine.id}`))).problems.map(p => p.text).join(), /came from Core menu, from Other Co/)
+  const vary = await recipe(T, { name: 'Varied', kind: 'prep', yield_qty: 1, yield_unit: 'l', variant_of: M.batter, lines: [{ item_id: M.salt.id, qty: 1, unit: 'g' }] })
+  await save(T, vary.id, { variant_of: null })
+  await ok(T.put(`${API}/${mine.id}`, { name: 'Mine', about: null, recipe_ids: [vary.id] }))
+  assert.match((await ok(T.get(`${API}/${mine.id}`))).problems[0].text, /came from Core menu/)
   assert.equal((await T.put(`${API}/${mine.id}`, { name: 'Mine', about: null, recipe_ids: [S.fish.id] })).status, 404)
   // The franchisor's next version has another dish: theirs stays, said to be no longer in the pack.
   const soup = await recipe(F, { name: 'Soup', kind: 'dish', portions: 1, lines: [{ item_id: S.salmon.id, qty: 5, unit: 'g' }] })
@@ -327,6 +346,8 @@ test('ended from either side: nothing arrives, what was taken stays', async () =
   assert.equal((await ok(T.get('/api/recipes/' + M.batter))).name, 'Batter')
   const p = await ok(F.get(`${API}/${S.pack.id}`))
   assert.equal(p.links.find(l => l.id === S.link).ended_by, 'us')
+  await sql`UPDATE tenants SET name = 'Renamed since' WHERE id = ${ids.a}`
+  assert.ok(!(await F.get(`${API}/${S.pack.id}`)).body.includes('Renamed since'))
   await ok(F.delete(`${API}/${S.pack.id}`))
   assert.equal((await sql`SELECT count(*)::int AS n FROM recipe_pack_taken WHERE tenant_id = ${ids.a}`)[0].n > 0, true)
 })

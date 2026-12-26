@@ -166,4 +166,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - New recipes are made live with one tick for all of them in a take, not one by one.
 - What a take wrote over is kept once: the next take of the recipe replaces it.
 - An ordinary recipe save that adds an unknown item to a dish with an accepted allergen check leaves it accepted (as before this step); only a take opens it.
+- Renaming an item's own unit rewrites the recipes that use it, and a taken one then shows it as the franchisee's own change.
+- A recipe that uses the same prep recipe a great many times, nested, is slow to cost, for whoever takes it too (the cost engine, as before).
+- Taken from a pack, then its variation link taken off: it keeps the mark. Retyped: nothing can tell.
 - An own unit in a recipe (a cup) comes as the base unit when the franchisee's item doesn't know it: the pack doesn't add units to its items.

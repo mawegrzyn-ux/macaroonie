@@ -159,7 +159,7 @@ function OneRecipe({ id, venueId, basis, onVenue, onBasis, onOpen, onClose, onOp
       <ErrorNote error={error} />
       {waitsForCheck(server) && (
         <Note testid="recipe-needs-check">
-          {SOURCES[server.source]}. Check each ingredient, the method and what it makes{server.source === 'pack' ? ' (its allergens are unknown until your own products are)' : ' against the recipe card'}, then set it to Live under What it makes and save.
+          {SOURCES[server.source]}. Check each ingredient, the method and what it makes{server.source === 'pack' ? '' : ' against the recipe card'}, then set it to Live under What it makes and save.{server.source === 'pack' && ' The pack says nothing about allergens: they come from your own suppliers\' products.'}
           Until then it, and every dish linked to it, shows as partly costed.
         </Note>
       )}
@@ -206,6 +206,7 @@ function FromPack({ pack }) {
       {was && (
         <div className="space-y-2 text-sm" data-testid="recipe-pack-before">
           <p className="font-semibold">What yours said before</p>
+          <p>{[was.kind === 'prep' ? 'Made ' + madeText(was.yield_qty, was.yield_unit) : 'Made ' + madeText(was.portions || 1, 'portion'), was.loss_pct ? 'lost ' + was.loss_pct + '% in cooking' : null, was.shelf_life_hours ? 'kept for ' + was.shelf_life_hours + ' hours' : null].filter(Boolean).join(', ')}.</p>
           <ul className="list-disc pl-5">{was.lines.map((l, i) => <li key={i} className="break-words">{l}</li>)}</ul>
           {was.method && <p className="whitespace-pre-wrap break-words">{was.method}</p>}
         </div>

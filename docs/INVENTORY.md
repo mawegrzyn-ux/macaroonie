@@ -364,7 +364,7 @@ side ends the link at any time. From then on nothing arrives; what was taken sta
 sales, venues, people, a recipe's notes and code, its variations and dish links, allergens, calories, and
 every id: recipes, items and the pack are known by a one-way key made from their id. (Words a person typed in a name,
 a method or a line note go as typed; that is what the reading before a publish is for.) Franchisee to
-franchisor: only the group's name, the day it accepted and that it ended. Not which recipes it took, which version it
+franchisor: only the group's name as it was when it accepted, that day, and that it ended. Not which recipes it took, which version it
 has, who did it, or what it changed. The franchisee reads that sentence before accepting.
 
 **Matching items** comes first and is saved by itself, so nothing is lost when a take is refused. Each item
@@ -403,7 +403,7 @@ the Recipes page runs: price creep, allergen and calorie checks, usage of open d
 **Allergens.** A pack says nothing about them, and the page says so: a franchisor's word is not the
 franchisee's supplier's. An item added from a pack has no supplier product, so it is unknown, never free. A
 decision (accepted or dismissed) on a dish the take reaches is opened again whenever anything in the dish is
-unknown, though no difference shows. If the checks can't be worked out, the take fails.
+unknown, though no difference shows, and stays (open, or dismissed with a reason) until all of it is known. If the checks can't be worked out, the take fails.
 
 **Passing it on.** A recipe taken from a pack, or a copy or variation of one, can't go into a pack of one's own,
 by itself or inside another. (Retyping it can't be stopped.) Practice groups neither publish nor take.
@@ -423,7 +423,7 @@ drawn as plain text. Pepper reads no offers and has no tool for packs; its recip
 showing the franchisor who follows which version, allowing a master franchisee to pass a pack on, one link for
 several packs, matching a pack's prep recipe or dish to one the franchisee already has.
 
-**What the attack changed.** 24 findings, all taken in some form. The heaviest: an accepted allergen check stayed accepted
+**What the attack changed.** 24 findings, all taken in some form. The review after the build changed it again: a match says which two items, by name, it is between; a changed usable part is a change to the recipe; a variation carries the mark too. The heaviest of the attack: an accepted allergen check stayed accepted
 when a take added an unknown item; a copy escaped the rule on passing on; a deactivated group kept serving; a prep
 and its dish could sit on two versions; portions and shelf life were in neither list; "each" and usable part differed silently.
 

@@ -6,11 +6,11 @@
 // What another group wrote is drawn as plain text, never as links or markup.
 // API: routes/recipePacks.js.
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, ChevronRight, Copy, KeyRound, Plus, X } from 'lucide-react'
 import { useApi } from '@/lib/api'
-import { Ask, Btn, Check, Chip, ErrorNote, Field, IconBtn, Modal, Note, SaveRow, Section, Segmented, inputCls } from '@/components/kit'
+import { Ask, Btn, Check, Chip, ErrorNote, errorText, Field, IconBtn, Modal, Note, SaveRow, Section, Segmented, inputCls } from '@/components/kit'
 import { cn } from '@/lib/utils'
 import { SEEN_BY_THEM, itemNotes } from '@shared/recipePacks.js'
 import { Fold, SearchPick, Waiting, rowCls, usePageHead, usePickers } from './shared'
@@ -72,7 +72,7 @@ function PackList({ onPack, onFrom }) {
         ) : <p className="text-sm text-muted-foreground">{can.share ? 'Nobody shares a pack with you. When someone does, they give you a code to enter here.' : 'Nobody shares a pack with you. An owner or admin enters the code they give you.'}</p>}
         {data.past.length > 0 && <p className="text-sm text-muted-foreground" data-testid="packs-past">No longer shared with you: {list(data.past.map(p => p.name + ' from ' + p.from + ' (' + many(p.recipes, 'recipe') + ' still yours)'))}.</p>}
       </Section>
-      <Section title="Your packs" hint="Your recipes for groups you choose, such as your franchisees. They never see your suppliers, prices, sales or notes." testid="packs-mine"
+      <Section title="Your packs" hint="Your recipes for groups you choose, such as your franchisees. Your supplier list, prices, sales and recipe notes are never sent." testid="packs-mine"
         actions={can.share && !can.practice && <Btn onClick={() => onPack('new')} data-testid="pack-new"><Plus className="w-4 h-4" /> New pack</Btn>}>
         {data.packs.length > 0 ? (
           <ul className="rounded-xl border divide-y overflow-hidden">
@@ -133,29 +133,34 @@ function OneOffer({ id, onClose, onOpenRecipe }) {
   const api = useApi()
   const qc = useQueryClient()
   const { data: o, error, isLoading } = useQuery({ queryKey: ['recipe-pack-from', id], queryFn: () => api.get('/recipe-packs/from/' + id) })
-  const { data: all } = usePacks()
+  const { data: all, error: noAnswer } = usePacks()
   const can = all?.can || {}
   const [done, setDone] = useState(null)
+  const [moved, setMoved] = useState(null)
   const [ending, setEnding] = useState(false)
   const end = useMutation({ mutationFn: () => api.post('/recipe-packs/from/' + id + '/end', {}), onSuccess: () => { qc.invalidateQueries({ queryKey: ['recipe-packs'] }); onClose() } })
   usePageHead({ title: o ? o.pack.name : 'Recipe pack', says: o ? 'From ' + o.pack.from + '. Version ' + o.pack.version + ', ' + day(o.pack.published_at) + '.' : null })
   if (isLoading) return <Waiting />
   if (!o) return <><Back onClose={onClose} /><ErrorNote error={error} /></>
   const waiting = o.items.filter(i => i.state !== 'ready')
+  // Something moved while they looked: the page is read again, and says why.
+  const onMoved = e => { setMoved(e); setDone(null); qc.invalidateQueries({ queryKey: ['recipe-pack-from', id] }) }
   const took = r => {
     setDone(r)
+    setMoved(null)
     for (const k of ['recipe-pack-from', 'recipe-packs', 'recipes', 'recipe', 'recipe-pickers']) qc.invalidateQueries({ queryKey: [k] })
   }
   return (
     <div className="space-y-4" data-testid="pack-offer">
       <Back onClose={onClose} />
-      <ErrorNote error={error} />
+      <ErrorNote error={error || noAnswer} />
       {o.pack.about && <p className="text-sm whitespace-pre-wrap break-words">{o.pack.about}</p>}
+      <Moved error={moved} />
       {done && <Done r={done} onOpenRecipe={onOpenRecipe} />}
       <Note testid="pack-allergens">{NO_ALLERGENS}</Note>
-      <Matches key={'m' + o.pack.version} offer={o} waiting={waiting} canManage={!!can.take} canAdd={!!can.add_items}
+      <Matches key={'m' + o.pack.version} offer={o} waiting={waiting} canManage={!!can.take} canAdd={!!can.add_items} onMoved={onMoved}
         onSaved={r => { qc.setQueryData(['recipe-pack-from', id], r); qc.invalidateQueries({ queryKey: ['recipe-packs'] }) }} />
-      <Take key={'t' + o.pack.version} offer={o} canManage={!!can.take} onTaken={took} onOpenRecipe={onOpenRecipe} />
+      <Take key={'t' + o.pack.version} offer={o} canManage={!!can.take} onTaken={took} onMoved={onMoved} onOpenRecipe={onOpenRecipe} />
       {o.gone.length > 0 && (
         <Section title="No longer in the pack" hint={o.pack.from + ' took these out. Yours stay as they are.'} testid="pack-gone">
           <div className="flex flex-wrap gap-2">{o.gone.map(r => <Btn key={r.id} onClick={() => onOpenRecipe(r.id)}>{r.name}</Btn>)}</div>
@@ -172,23 +177,35 @@ function OneOffer({ id, onClose, onOpenRecipe }) {
   )
 }
 
+/** Why nothing was saved, over the page as it is now (brought up to date behind it). */
+function Moved({ error }) {
+  const box = useRef(null)
+  useEffect(() => { if (error) box.current?.scrollIntoView({ block: 'center' }) }, [error])
+  return error && <div ref={box}><Note tone="late" testid="pack-moved">{errorText(error)}. This is how it is now.</Note></div>
+}
+
 function Done({ r, onOpenRecipe }) {
   const drafts = r.taken.filter(t => t.draft)
+  const box = useRef(null)
+  // The button was at the foot of a long page.
+  useEffect(() => { box.current?.scrollIntoView({ block: 'center' }); box.current?.focus({ preventScroll: true }) }, [r])
   return (
+    <div ref={box} tabIndex={-1} role="status" className="outline-none scroll-my-4">
     <Note tone="done" testid="pack-done" className="space-y-2">
       <p className="font-semibold">{many(r.taken.length, 'recipe')} taken.{drafts.length > 0 && ' ' + (drafts.length === 1 ? 'One is' : drafts.length + ' are') + ' a draft to check: open it, then set it to Live.'}</p>
       {r.reopened.length > 0 && <p>Check the allergens again: {list(r.reopened)}. Something in {r.reopened.length === 1 ? 'it' : 'them'} is unknown now (Allergens tab).</p>}
       {r.no_photo.length > 0 && <p>The photo couldn&apos;t be copied for {list(r.no_photo)}.</p>}
-      <div className="flex flex-wrap gap-2">{r.taken.slice(0, 12).map(t => <Btn key={t.id} onClick={() => onOpenRecipe(t.id)}>{t.name}</Btn>)}</div>
+      <div className="flex flex-wrap gap-2">{r.taken.map(t => <Btn key={t.id} onClick={() => onOpenRecipe(t.id)}>{t.name}</Btn>)}</div>
     </Note>
+    </div>
   )
 }
 
 /** Step 1: which of their items each of the pack's is. Saved by itself, so a refused take loses none of it. */
-function Matches({ offer, waiting, canManage, canAdd, onSaved }) {
+function Matches({ offer, waiting, canManage, canAdd, onSaved, onMoved }) {
   const api = useApi()
   const qc = useQueryClient()
-  const { data: pickers } = usePickers()
+  const { data: pickers, error: noItems } = usePickers()
   const items = useMemo(() => (pickers?.items || []).filter(i => i.is_active !== false), [pickers])
   const byId = useMemo(() => new Map(items.map(i => [i.id, i])), [items])
   const [open, setOpen] = useState(false)
@@ -199,10 +216,10 @@ function Matches({ offer, waiting, canManage, canAdd, onSaved }) {
   const ready = i => {
     const m = at(i)
     const own = byId.get(m.item_id)
-    return own && (!itemNotes(i, own).yields || m.yield_from) ? { key: i.key, item_id: own.id, yield_from: itemNotes(i, own).yields ? m.yield_from : null } : null
+    return own && (!itemNotes(i, own).yields || m.yield_from) ? { key: i.key, stamp: i.stamp, item_id: own.id, own_name: own.name, yield_from: itemNotes(i, own).yields ? m.yield_from : null } : null
   }
   const matches = offer.items.filter(i => i.state !== 'ready' || mine[i.key]).map(ready).filter(Boolean)
-  const save = useMutation({ mutationFn: () => api.put('/recipe-packs/from/' + offerId(offer) + '/items', { matches }), onSuccess: r => { setMine({}); onSaved(r) } })
+  const save = useMutation({ mutationFn: () => api.put('/recipe-packs/from/' + offerId(offer) + '/items', { matches }), onSuccess: r => { setMine({}); onSaved(r) }, onError: e => { if (e.status === 409) { qc.invalidateQueries({ queryKey: ['recipe-pickers'] }); onMoved(e) } } })
   const missing = waiting.filter(i => !at(i).item_id)
   const [adding, setAdding] = useState(null)
   // Each through the Items and prices page's own route, one after another: what was added stays if one fails.
@@ -225,6 +242,8 @@ function Matches({ offer, waiting, canManage, canAdd, onSaved }) {
   // One the page can add under a name they have would be a second item of that name.
   const addable = i => !items.some(x => x.name.trim().toLowerCase() === i.name.trim().toLowerCase())
   const toAdd = missing.filter(addable)
+  // Until their items are here, each would read as one they don't have.
+  if (!pickers) return <Section title="1. Match the ingredients" testid="pack-items">{noItems ? <ErrorNote error={noItems} /> : <Waiting />}</Section>
   return (
     <Section title="1. Match the ingredients" testid="pack-items"
       hint={waiting.length ? many(waiting.length, 'item') + ' of ' + offer.items.length + ' still to match with one of yours. Check each one: a name can be the same and the product not.' : 'Every item in the pack is matched with one of yours.'}
@@ -237,12 +256,15 @@ function Matches({ offer, waiting, canManage, canAdd, onSaved }) {
         <ul className="divide-y">
           {shown.map(i => (
             <Match key={i.key} i={i} value={at(i)} own={byId.get(at(i).item_id)} items={items} edit={canManage && !save.isPending && !add.isPending} touched={!!mine[i.key]}
-              onChange={v => set(i.key, v)} onAdd={canAdd && addable(i) ? () => add.mutate([i]) : null} />
+              onChange={v => set(i.key, v)} onAdd={canAdd && addable(i) ? () => add.mutate([i]) : null} named={!addable(i)} />
           ))}
         </ul>
       )}
       {canManage && (matches.length > 0 || Object.keys(mine).length > 0) && (
-        <SaveRow dirty={Object.keys(mine).length > 0} mutation={save} disabled={!matches.length || add.isPending} onSave={() => save.mutate()} label={'Save ' + many(matches.length, 'match', 'matches')} testid="pack-items-save" />
+        Object.keys(mine).length > 0
+          ? <SaveRow dirty mutation={save} disabled={!matches.length || add.isPending} onSave={() => save.mutate()} label={'Save ' + many(matches.length, 'match', 'matches')} testid="pack-items-save" />
+          // Only what the page filled in: nothing of the person's is lost by leaving, so it asks nothing.
+          : <div className="space-y-2" data-testid="pack-items-save"><ErrorNote error={save.error} /><Btn kind="main" busy={save.isPending} onClick={() => save.mutate()}>{matches.length === 1 ? 'It is right: save it' : 'These ' + matches.length + ' are right: save them'}</Btn></div>
       )}
       {canManage && waiting.length > 0 && <p className="text-sm text-muted-foreground">You can save some now and the rest later. Items you add have no supplier or price yet: add those on Items and prices.</p>}
     </Section>
@@ -250,7 +272,7 @@ function Matches({ offer, waiting, canManage, canAdd, onSaved }) {
 }
 const offerId = o => o.link_id
 
-function Match({ i, value, own, items, edit, touched, onChange, onAdd }) {
+function Match({ i, value, own, items, edit, touched, onChange, onAdd, named }) {
   const notes = own && itemNotes(i, own)
   const says = i.state === 'ready' && !touched ? ['done', 'Matched'] : i.state === 'again' && !touched ? ['due', 'Changed since you matched it'] : own ? ['info', touched ? 'Not saved yet' : 'Same name: check it'] : ['due', 'Not matched']
   return (
@@ -264,6 +286,7 @@ function Match({ i, value, own, items, edit, touched, onChange, onAdd }) {
         <SearchPick testid="pack-item-pick" options={items.map(x => ({ id: x.id, name: x.name, hint: measured(x.base_unit) }))} value={value.item_id} disabled={!edit}
           placeholder={'Your item for ' + i.name} onChange={id => onChange({ item_id: id, yield_from: null })} />
         {!own && edit && onAdd && <Btn onClick={onAdd} data-testid="pack-item-add"><Plus className="w-4 h-4" /> Add it to your items</Btn>}
+        {!own && edit && named && <p className="text-sm">You have an item of this name, measured another way or more than once: pick the right one, or add another on Items and prices.</p>}
         {notes?.yields && (
           <Field label="How much of it is usable?" hint="Used for what these recipes cost and take off stock." group>
             <Segmented value={value.yield_from || ''} onChange={v => onChange({ item_id: value.item_id, yield_from: v })} disabled={!edit} label={'Usable part of ' + i.name} testid="pack-item-yield"
@@ -280,19 +303,20 @@ function Match({ i, value, own, items, edit, touched, onChange, onAdd }) {
 }
 
 /** Step 2: the recipes, each with what it holds and, for a new version, what changed on both sides. */
-function Take({ offer, canManage, onTaken, onOpenRecipe }) {
+function Take({ offer, canManage, onTaken, onMoved, onOpenRecipe }) {
   const api = useApi()
   const [picked, setPicked] = useState(new Set())
   const [live, setLive] = useState(false)
   const [asking, setAsking] = useState(false)
+  const [q, setQ] = useState('')
   const byKey = new Map(offer.recipes.map(r => [r.key, r]))
   // What was ticked and can't be taken any more (taken meanwhile) goes.
   useEffect(() => { setPicked(p => new Set([...p].filter(k => byKey.has(k) && canTake(byKey.get(k))))) }, [offer]) // eslint-disable-line react-hooks/exhaustive-deps
-  const flip = r => setPicked(p => {
+  const flip = r => { setLive(false); setPicked(p => {
     const n = new Set(p)
     if (n.has(r.key)) { n.delete(r.key); for (const x of offer.recipes) if (x.needs.includes(r.key)) n.delete(x.key) } else { n.add(r.key); r.needs.forEach(k => n.add(k)) }
     return n
-  })
+  }) }
   const chosen = offer.recipes.filter(r => picked.has(r.key))
   const stuck = r => [...new Set([...r.waiting, ...r.needs.flatMap(k => byKey.get(k).waiting)])]
   const blocked = r => r.problems.length > 0 || r.needs.some(k => byKey.get(k).problems.length > 0) || stuck(r).length > 0
@@ -303,21 +327,27 @@ function Take({ offer, canManage, onTaken, onOpenRecipe }) {
   const take = useMutation({
     mutationFn: () => api.post('/recipe-packs/from/' + offerId(offer) + '/take', { version: offer.pack.version, live, recipes: chosen.map(r => ({ key: r.key, stamp: r.stamp })) }),
     onSuccess: r => { setPicked(new Set()); setLive(false); onTaken(r) },
+    onError: e => { if (e.status === 409) onMoved(e) },
     onSettled: () => setAsking(false),
   })
   const go = () => (loses.length ? setAsking(true) : take.mutate())
   const order = { changed: 0, new: 1, deleted: 2, older: 3, same: 4 }
-  const rows = [...offer.recipes].sort((a, b) => order[a.state] - order[b.state] || a.name.localeCompare(b.name))
+  const sorted = [...offer.recipes].sort((a, b) => order[a.state] - order[b.state] || a.name.localeCompare(b.name))
+  const open = sorted.filter(canTake)
+  const words = q.trim().toLowerCase()
+  const groups = [['open', open.filter(r => !words || r.name.toLowerCase().includes(words))], ['have', sorted.filter(r => !canTake(r))]]
   return (
     <Section title="2. Take the recipes you want" testid="pack-recipes" hint="They become your own. Prep recipes a dish needs come with it."
-      actions={canManage && fresh.length > 1 && <Btn onClick={() => setPicked(new Set(fresh.flatMap(r => [r.key, ...r.needs])))} data-testid="pack-pick-all">Tick all {fresh.length}</Btn>}>
-      <ul className="rounded-xl border divide-y overflow-hidden">
+      actions={canManage && fresh.length > 1 && <Btn onClick={() => { setLive(false); setPicked(new Set(fresh.flatMap(r => [r.key, ...r.needs]))) }} data-testid="pack-pick-all">Tick all {fresh.length}</Btn>}>
+      {open.length > 8 && <input className={inputCls} value={q} onChange={e => setQ(e.target.value)} placeholder="Search these recipes" aria-label="Search these recipes" data-testid="pack-search" />}
+      {!open.length && <p className="text-sm">You have everything in this version.</p>}
+      {groups.map(([id, rows]) => rows.length > 0 && <Shown key={id} id={id} n={rows.length}><ul className="rounded-xl border divide-y overflow-hidden bg-background">
         {rows.map(r => (
           <li key={r.key} className="px-4 py-2 space-y-2" data-testid="pack-recipe" data-name={r.name} data-state={r.state}>
             <div className="flex items-start gap-3">
               {canManage && canTake(r)
-                ? <Check className="flex-1 min-w-0" checked={picked.has(r.key)} onChange={() => flip(r)} disabled={blocked(r) || take.isPending} label={r.name} hint={rowSays(r, byKey)} testid="pack-tick" />
-                : <div className="flex-1 min-w-0 py-2 text-sm"><p className="font-medium break-words">{r.name}</p><p className="text-xs text-muted-foreground">{rowSays(r, byKey)}</p></div>}
+                ? <Check className="flex-1 min-w-0" checked={picked.has(r.key)} onChange={() => flip(r)} disabled={(blocked(r) && !picked.has(r.key)) || take.isPending} label={r.name} hint={rowSays(r, byKey, offer.pack.name)} testid="pack-tick" />
+                : <div className="flex-1 min-w-0 py-2 text-sm"><p className="font-medium break-words">{r.name}</p><p className="text-xs text-muted-foreground">{rowSays(r, byKey, offer.pack.name)}</p></div>}
               <div className="py-2 shrink-0"><Chip tone={STATES[r.state][0]}>{STATES[r.state][1]}</Chip></div>
             </div>
             {canTake(r) && stuck(r).length > 0 && <p className="text-sm text-amber-800">Match {list(stuck(r).slice(0, 4).map(k => offer.items.find(i => i.key === k).name))}{stuck(r).length > 4 ? ' and ' + (stuck(r).length - 4) + ' more' : ''} first.</p>}
@@ -333,24 +363,29 @@ function Take({ offer, canManage, onTaken, onOpenRecipe }) {
             </Fold>
           </li>
         ))}
-      </ul>
-      {canManage && (
+      </ul></Shown>)}
+      {canManage && open.length > 0 && (
         <div className="space-y-3">
           {newOnes.length > 0 && <Check checked={live} onChange={setLive} label="I have checked the new ones: make them live now" hint="Otherwise they come as drafts, and count as not checked until you set each one to Live." testid="pack-live" />}
           <ErrorNote error={take.error} />
           {asking ? (
-            <Ask title={'Replace what you changed in ' + list(loses.map(r => r.own.name)) + '?'} text="The pack's ingredients, amounts, method and photo take the place of yours. What yours said before is kept on the recipe, to look at." yes="Yes, take them"
+            <Ask title={'Replace what you changed in ' + list(loses.map(r => r.own.name)) + '?'} text={'The pack\'s ingredients, amounts, portions or batch size and method' + (loses.some(r => r.has_photo) ? ', and its photo,' : '') + ' take the place of yours. What the words and amounts were before is kept on the recipe, to look at.'} yes="Yes, take them"
               onYes={() => take.mutate()} onNo={() => setAsking(false)} busy={take.isPending} testid="pack-take-ask" />
-          ) : <Btn kind="main" busy={take.isPending} disabled={!chosen.length} onClick={go} data-testid="pack-take">{chosen.length ? 'Take ' + many(chosen.length, 'recipe') : 'Take recipes'}</Btn>}
+          ) : <Btn kind={offer.items.some(i => i.state !== 'ready') ? 'next' : 'main'} busy={take.isPending} disabled={!chosen.length} onClick={go} data-testid="pack-take">{chosen.length ? 'Take ' + many(chosen.length, 'recipe') : 'Take recipes'}</Btn>}
         </div>
       )}
     </Section>
   )
 }
 
-function rowSays(r, byKey) {
+/** What there is to take stands open; what they have already is folded, so the button stays near. */
+function Shown({ id, n, children }) {
+  return id === 'open' ? children : <Fold id="pack-have" title={'You have ' + many(n, 'recipe') + ' as in this version'} says="Nothing to do" className="border bg-background" testid="pack-have">{children}</Fold>
+}
+
+function rowSays(r, byKey, pack) {
   const bits = [r.kind === 'prep' ? 'Prep recipe, makes ' + amountWords(r.makes.qty, r.makes.unit) : 'Dish, ' + amountWords(r.makes.qty || 1, 'portion')]
-  if (r.own) bits.push('yours is from version ' + r.own.version + (r.own.name !== r.name ? ' and called ' + r.own.name : ''))
+  if (r.own) bits.push('yours is from version ' + r.own.version + (r.own.pack !== pack ? ' of ' + r.own.pack : '') + (r.own.name !== r.name ? ' and called ' + r.own.name : ''))
   if (r.comes_as) bits.push('you have a recipe of this name, so it comes as ' + r.comes_as)
   if (canTake(r) && r.needs.length) bits.push('comes with ' + list(r.needs.map(k => byKey.get(k).name)))
   return bits.join('; ')
@@ -369,7 +404,8 @@ function Changes({ title, lines, warn, testid }) {
 function Contents({ r }) {
   return (
     <div className="space-y-3 text-sm" data-testid="pack-contents">
-      <ul className="space-y-1">{r.lines.map((l, i) => <li key={i} className="break-words"><span className="font-medium tabular-nums">{l.amount}</span> {l.name}{l.prep ? ' (prep recipe)' : ''}{l.note ? <span className="text-muted-foreground">, {l.note}</span> : null}</li>)}</ul>
+      <p>{[r.kind === 'prep' ? 'Prep recipe, makes ' + amountWords(r.makes.qty, r.makes.unit) : 'Dish, ' + amountWords(r.makes.qty || 1, 'portion'), r.category ? 'category ' + r.category : null].filter(Boolean).join(', ')}.</p>
+      <ul className="space-y-1">{r.lines.map((l, i) => <li key={i} className="break-words"><span className="font-medium tabular-nums">{l.amount}</span> {l.name}{l.prep ? ' (prep recipe)' : ''}{l.yield_pct ? ', ' + l.yield_pct + '% usable' : ''}{l.note ? <span className="text-muted-foreground">, {l.note}</span> : null}</li>)}</ul>
       <p className="text-muted-foreground">{[r.makes.loss_pct ? 'Loses ' + r.makes.loss_pct + '% in cooking' : null, r.shelf_life_hours ? 'keeps for ' + many(r.shelf_life_hours, 'hour') : null, r.has_photo ? 'has a photo' : 'no photo'].filter(Boolean).join(', ')}.</p>
       {r.method && <p className="whitespace-pre-wrap break-words">{r.method}</p>}
     </div>
@@ -382,11 +418,12 @@ function OnePack({ id, onMade, onClose }) {
   const api = useApi()
   const qc = useQueryClient()
   const { data: p, error } = useQuery({ queryKey: ['recipe-pack', id], queryFn: () => api.get('/recipe-packs/' + id), enabled: !!id })
-  const { data: all } = usePacks()
+  const { data: all, error: noAnswer } = usePacks()
   const edit = !!all?.can.share && !all.can.practice
   const { data: recipes } = useQuery({ queryKey: ['recipes', '', 'standard', 'on'], queryFn: () => api.get('/recipes?active=on') })
   const stored = useMemo(() => (p ? { name: p.name, about: p.about || '', ids: p.recipe_ids } : { name: '', about: '', ids: [] }), [p])
   const [form, setForm] = useState(stored)
+  const [moved, setMoved] = useState(null)
   // What is saved, once it is another: a code made or a publish reads the pack again and leaves the form alone.
   const savedAs = JSON.stringify(stored)
   useEffect(() => { setForm(JSON.parse(savedAs)) }, [savedAs])
@@ -403,6 +440,8 @@ function OnePack({ id, onMade, onClose }) {
   return (
     <div className="space-y-4" data-testid="pack-page">
       <Back onClose={onClose} />
+      <ErrorNote error={error || noAnswer} />
+      {all && !edit && <p className="text-sm">{all.can.practice ? 'A practice group doesn\'t share packs.' : 'An owner or admin changes this.'}</p>}
       <Section title="What is in it" testid="pack-form">
         <Field label="Name" hint="The other group sees it."><input className={inputCls} value={form.name} maxLength={100} disabled={!edit} onChange={e => setForm({ ...form, name: e.target.value })} data-testid="pack-name" /></Field>
         <Field label="About it" hint="Optional. The other group sees it."><textarea rows={3} className={cn(inputCls, 'h-auto py-2')} value={form.about} maxLength={1000} disabled={!edit} onChange={e => setForm({ ...form, about: e.target.value })} /></Field>
@@ -425,28 +464,29 @@ function OnePack({ id, onMade, onClose }) {
         </Field>
         {edit && <SaveRow dirty={!same} mutation={save} disabled={!form.name.trim()} onSave={() => save.mutate()} label={id ? 'Save' : 'Make the pack'} testid="pack-save" />}
       </Section>
-      {p && <Publish key={p.stamp} p={p} edit={edit} dirty={!same} onDone={again} />}
+      <Moved error={moved} />
+      {p && <Publish key={p.stamp} p={p} edit={edit} dirty={!same} onDone={again} onMoved={setMoved} />}
       {p && edit && <WhoGets p={p} onDone={again} />}
       {p && edit && <DeletePack p={p} onGone={() => { qc.invalidateQueries({ queryKey: ['recipe-packs'] }); onClose() }} />}
     </div>
   )
 }
 
-function Publish({ p, edit, dirty, onDone }) {
+function Publish({ p, edit, dirty, onDone, onMoved }) {
   const api = useApi()
   const [read, setRead] = useState(false)
-  const publish = useMutation({ mutationFn: () => api.post('/recipe-packs/' + p.id + '/publish', { stamp: p.stamp, read }), onSuccess: onDone })
+  const publish = useMutation({ mutationFn: () => api.post('/recipe-packs/' + p.id + '/publish', { stamp: p.stamp, read }), onSuccess: () => { onMoved(null); onDone() }, onError: e => { if (e.status === 409) { onMoved(e); onDone() } } })
   const next = (p.versions[0]?.number || 0) + 1
   return (
-    <Section title={p.changed ? 'Publish version ' + next : 'Published'} testid="pack-publish" hint="A version is a copy. Later changes to your recipes stay with you until you publish again.">
+    <Section title={p.changed ? 'Publish version ' + next : 'Published'} testid="pack-publish" hint="A version is a copy. Later changes to your recipes stay with you until you publish again. Nobody is sent a message: tell your franchisees to look at their Packs tab.">
       {p.problems.length > 0 && (
         <Note testid="pack-problems"><p className="font-semibold">Put these right before it can go out</p><ul className="list-disc pl-5">{p.problems.map((x, i) => <li key={i}>{x.recipe ? x.recipe + ' ' : ''}{x.text}.</li>)}</ul></Note>
       )}
       {p.versions.length > 0 && p.changes.length > 0 && <Changes title={'Changed since version ' + p.versions[0].number} lines={p.changes.map(c => c.name + ': ' + c.text.join('; '))} testid="pack-draft-changes" />}
       {p.goes && (
-        <Fold id="pack-goes" className="border bg-background" title="Exactly what goes out" says={many(p.goes.recipes.length, 'recipe') + ' and ' + many(p.goes.items.length, 'item') + '. No suppliers, prices, allergens, sales, venues or notes about the recipe.'} testid="pack-goes">
+        <Fold id="pack-goes" className="border bg-background" title="Exactly what goes out" says={many(p.goes.recipes.length, 'recipe') + ' and ' + many(p.goes.items.length, 'item') + '. Words you typed in names, methods and notes beside ingredients go as they are. Your supplier list, prices, allergens, sales, venues and recipe notes don\'t.'} testid="pack-goes">
           {p.goes.recipes.map((r, i) => <div key={i} className="rounded-lg border bg-background p-3 space-y-2"><p className="text-sm font-semibold">{r.name}</p><Contents r={r} /></div>)}
-          <p className="text-sm">Items, with what each is measured in and how much of it is usable: {p.goes.items.map(i => i.name + ' (' + unitLabel(i.base_unit) + (i.yield_pct < 100 ? ', ' + i.yield_pct + '%' : '') + ')').join(', ')}.</p>
+          <p className="text-sm">Items, with what each is measured in, how much of it is usable and what one weighs, where you say: {p.goes.items.map(i => i.name + ' (' + unitLabel(i.base_unit) + (i.yield_pct < 100 ? ', ' + i.yield_pct + '% usable' : '') + (i.each_weight_g ? ', ' + i.each_weight_g + ' g each' : '') + ')').join(', ')}.</p>
         </Fold>
       )}
       {p.changed && p.flags.length > 0 && !p.problems.length && (

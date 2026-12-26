@@ -16,7 +16,7 @@
 //   POST   /code                  { code } who it is from, before accepting
 //   POST   /accept                { code }
 //   GET    /from/:packLinkId      the latest version against this group's recipes and items
-//   PUT    /from/:packLinkId/items { matches: [{ key, item_id, yield_from }] }
+//   PUT    /from/:packLinkId/items { matches: [{ key, stamp, item_id, own_name, yield_from }] }
 //   POST   /from/:packLinkId/take { version, live, recipes: [{ key, stamp }] }
 //   POST   /from/:packLinkId/end  the franchisee's end of it
 //
@@ -47,7 +47,7 @@ const PublishBody = z.object({ stamp: Key, read: z.boolean() }).strict()
 const LinkBody = z.object({ label: z.string().trim().min(1).max(100) }).strict()
 const CodeBody = z.object({ code: z.string().trim().min(1).max(60) }).strict()
 const MatchBody = z.object({
-  matches: z.array(z.object({ key: Key, item_id: uuid, yield_from: z.enum(['pack', 'mine']).nullable() }).strict()).min(1).max(5000),
+  matches: z.array(z.object({ key: Key, stamp: Key, item_id: uuid, own_name: z.string().max(200), yield_from: z.enum(['pack', 'mine']).nullable() }).strict()).min(1).max(5000),
 }).strict()
 const TakeBody = z.object({
   version: z.number().int().positive(), live: z.boolean(),
@@ -148,10 +148,10 @@ export default async function recipePackRoutes(app) {
       const versions = await tx`
         SELECT number, published_at, jsonb_array_length(content->'recipes') AS recipes FROM recipe_pack_versions
          WHERE tenant_id = ${req.tenantId} AND pack_id = ${p.id} ORDER BY number DESC LIMIT 50`
-      // tenants has no row security: only the name of a group that accepted, as it was told it would be.
+      // The name a group had when it accepted, never one it takes later.
       const links = share ? await tx`
-        SELECT l.id, l.label, l.code_expires_at, l.accepted_at, l.ended_at, l.ended_by, t.name AS "group"
-          FROM recipe_pack_links l LEFT JOIN tenants t ON t.id = l.taker_tenant_id
+        SELECT l.id, l.label, l.code_expires_at, l.accepted_at, l.ended_at, l.ended_by, l.taker_name AS "group"
+          FROM recipe_pack_links l
          WHERE l.tenant_id = ${req.tenantId} AND l.pack_id = ${p.id} ORDER BY l.created_at, l.id` : []
       return {
         id: p.id, name: p.name, about: p.about, recipe_ids: d.picked, recipes: d.recipes, problems: d.problems, flags: d.flags, stamp: d.stamp,
@@ -160,7 +160,7 @@ export default async function recipePackRoutes(app) {
           recipes: d.content.recipes.map(r => ({
             name: r.name, kind: r.kind, category: r.category, method: r.method, has_photo: !!r.photo, shelf_life_hours: r.shelf_life_hours,
             makes: r.kind === 'prep' ? { qty: r.yield_qty, unit: r.yield_unit, loss_pct: r.loss_pct } : { qty: r.portions, unit: 'portion', loss_pct: 0 },
-            lines: r.lines.map(l => ({ amount: l.qty + ' ' + l.unit, name: (l.item ? d.content.items : d.content.recipes).find(x => x.key === (l.item || l.prep)).name, note: l.note, prep: !!l.prep })),
+            lines: r.lines.map(l => ({ amount: l.qty + ' ' + l.unit, name: (l.item ? d.content.items : d.content.recipes).find(x => x.key === (l.item || l.prep)).name, note: l.note, yield_pct: l.yield_pct, prep: !!l.prep })),
           })),
         },
         changes: draftChanges(last?.content, d.content), changed: !samePack(last?.content, d.content), versions, links,

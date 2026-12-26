@@ -5,7 +5,7 @@ import { H2, H3, P, InfoBox, DataTable } from './parts.jsx'
 
 export const id = 'recipe-packs'
 export const label = 'Recipe packs'
-export const order = 376
+export const order = 375.5
 
 export function Section() {
   return (
@@ -25,7 +25,7 @@ export function Section() {
       </P>
       <P>
         Each publish is a numbered version, a copy that never changes. What you change later stays with you until you publish
-        again. A recipe you took from someone else&apos;s pack, or a copy of one, can&apos;t go into yours.
+        again. Nobody is sent a message about a new version: tell your franchisees to look at their Packs tab. A recipe you took from someone else&apos;s pack, or a copy of one, can&apos;t go into yours.
       </P>
       <H3>Giving a pack to a franchisee</H3>
       <P>
@@ -58,7 +58,7 @@ export function Section() {
       <DataTable
         head={['', 'Sees', 'Never sees']}
         rows={[
-          ['The franchisee', 'The recipes, methods, photos and item names in the latest version', 'Suppliers, prices, costs, margins, stock, sales, venues, people, recipe notes, codes and allergens'],
+          ['The franchisee', 'The recipes, methods, photos and item names in the latest version', 'Your supplier list, prices, costs, margins, stock, sales, venues, people, recipe notes, codes and allergens. (Words you typed in a name, a method or a note beside an ingredient go as they are.)'],
           ['The franchisor', 'The franchisee group\'s name, the day it accepted, and if the link ended', 'Which recipes it took, what it changed, or anything else'],
         ]}
       />
