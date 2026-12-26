@@ -475,6 +475,25 @@ async function recheck(tx, tenantId, change) {
 }
 
 /**
+ * Recipes taken from another group's pack (docs/INVENTORY.md 5.7): a decision on a dish they reach is
+ * asked again whenever anything in the dish is unknown, though no difference shows (nextCheck() alone
+ * keeps an accepted check accepted then). -> the names of the dishes opened again.
+ */
+export async function askAgain(tx, tenantId, dishIds, why) {
+  if (!dishIds.length) return []
+  const rows = await tx`
+    SELECT id, dish, status, decided_by, decided_at, note, differences, history FROM allergen_checks
+     WHERE tenant_id = ${tenantId} AND dish_id = ANY(${dishIds}::uuid[]) AND status <> 'open' AND NOT complete ORDER BY dish, id`
+  for (const r of rows) {
+    await tx`
+      UPDATE allergen_checks SET status = 'open', decided_by = NULL, decided_at = NULL, note = NULL,
+             history = ${tx.json([...(r.history || []), decision(r)])}, changed_at = now(), change = ${why}, updated_at = now()
+       WHERE id = ${r.id} AND tenant_id = ${tenantId}`
+  }
+  return rows.map(r => r.dish)
+}
+
+/**
  * A venue added (inventory.allergen-hooks-more): the dishes of the menus sold there (the group's
  * menus for every venue and the venue's own) have their checks worked out again with it as one of
  * their scopes, so a venue whose supplier products differ opens them, in the venue's transaction.

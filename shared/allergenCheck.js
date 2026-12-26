@@ -166,7 +166,7 @@ export function dishScopes(dish, ctx, venueIds = [], { dishIds = null } = {}) {
 
 // ── The walk ──────────────────────────────────────────────────
 
-const DRAFT_TEXT = r => r.name + ' is a draft ' + (r.source === 'reader' ? 'read in by ' : 'made by ') + ASSISTANT_NAME + ', not checked yet: lines that weren\'t matched are in its notes, so it may be missing ingredients'
+const DRAFT_TEXT = r => (r.source === 'pack' ? r.name + ' is a draft taken from a recipe pack, not checked yet' : r.name + ' is a draft ' + (r.source === 'reader' ? 'read in by ' : 'made by ') + ASSISTANT_NAME + ', not checked yet: lines that weren\'t matched are in its notes, so it may be missing ingredients')
 
 /**
  * Every item a dish can hold at a scope, on usageOf()'s own walk: its recipe

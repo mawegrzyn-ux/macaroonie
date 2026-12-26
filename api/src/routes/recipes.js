@@ -115,7 +115,7 @@ const FIELDS = {
   lines:            z.array(LineBody).max(MAX_LINES),
 }
 export const RecipeSave = z.object(FIELDS).strict()
-const DEFAULTS = {
+export const DEFAULTS = {
   kind: 'dish', category: null, code: null, status: 'draft', yield_qty: null, yield_unit: null, portions: null, loss_pct: 0,
   method: null, photo_url: null, shelf_life_hours: null, variant_of: null, notes: null, is_active: true, lines: [],
 }
@@ -217,7 +217,7 @@ async function ownRecipe(tx, tenantId, id) {
  * says what it is made in, the variation names one of this group's recipes
  * that is no variation itself, and nothing nests into itself or too deep.
  */
-async function checkRecipe(tx, tenantId, id, b, all) {
+export async function checkRecipe(tx, tenantId, id, b, all) {
   const itemIds = [...new Set(b.lines.map(l => l.item_id).filter(Boolean))]
   if (itemIds.length) {
     const found = await tx`SELECT id FROM inv_items WHERE tenant_id = ${tenantId} AND id = ANY(${itemIds}::uuid[])`
@@ -283,7 +283,7 @@ function lineRows(tenantId, recipeId, lines, items) {
   })
 }
 
-async function writeLines(tx, tenantId, recipeId, lines) {
+export async function writeLines(tx, tenantId, recipeId, lines) {
   await tx`DELETE FROM recipe_lines WHERE recipe_id = ${recipeId} AND tenant_id = ${tenantId}`
   if (!lines.length) return
   const items = await loadCostItems(tx, tenantId, [...new Set(lines.map(l => l.item_id).filter(Boolean))])
@@ -291,7 +291,7 @@ async function writeLines(tx, tenantId, recipeId, lines) {
     'tenant_id', 'recipe_id', 'sort_order', 'item_id', 'sub_recipe_id', 'qty', 'unit', 'yield_pct', 'note')}`
 }
 
-const recipeValues = b => ({
+export const recipeValues = b => ({
   name: b.name, kind: b.kind, category: b.category, code: b.code, status: b.status,
   // A dish has portions, a prep its yield and loss: the other's fields are kept empty.
   yield_qty: b.kind === 'prep' ? b.yield_qty : null,
@@ -330,6 +330,11 @@ async function oneView(tx, req, id, { venueId = null, basis = 'standard' } = {},
       view.bases[k] = { per_unit: c.per_unit, coverage: c.coverage }
     }
   }
+  // Taken from another group's pack (docs/INVENTORY.md 5.7): whose, which version, and what the last take wrote over.
+  const [pack] = await tx`
+    SELECT pack_name, from_name, version, taken_at, replaced FROM recipe_pack_taken WHERE tenant_id = ${req.tenantId} AND recipe_id = ${id}`
+  view.pack = pack || null
+  view.pack_from = recipe.pack_from
   view.venue = venue ? { id: venue.id, name: venue.name } : null
   view.can = { manage: a.manage, costs: a.costs, prices: a.prices }
   view.unit_choices = view.lines.map(l => (l.item ? unitChoices(l.item) : recipeUnitChoices(all.get(l.sub_recipe_id))))
@@ -660,7 +665,7 @@ export default async function recipeRoutes(app) {
       await checkRecipe(tx, req.tenantId, null, body, all)
       // A copy of a draft nobody has checked yet is no more checked than it (phase 3).
       const [r] = await tx`
-        INSERT INTO recipes ${tx({ ...recipeValues(body), source: needsCheck(from) ? from.source : null, tenant_id: req.tenantId, created_by: who(req) })}
+        INSERT INTO recipes ${tx({ ...recipeValues(body), source: needsCheck(from) ? from.source : null, pack_from: from.pack_from, tenant_id: req.tenantId, created_by: who(req) })}
         RETURNING id`
       await writeLines(tx, req.tenantId, r.id, body.lines)
       return oneView(tx, req, r.id)
