@@ -22,6 +22,7 @@ import { usePosVenue } from '@/components/pos/shared'
 import { usePermission } from '@/hooks/usePermission'
 import Stage from '@/components/scene/Stage'
 import { LinkCode, SwitchOff, SwitchOn, useSeats } from '@/components/scene/Seat'
+import { Crew } from '@/components/scene/Crew'
 import { DraftPlan, FloorPlan, PlaceLinks } from '@/components/scene/Setup'
 import { Board, KITCHEN_SIZE, KitchenScreen, useBoardNow } from '@/components/scene/live'
 import { SAMPLE_PLAN } from '@shared/scene/plans/sample.js'
@@ -181,6 +182,14 @@ function Restaurant({ venueId, venue }) {
   const onKey = Object.entries(at).filter(([, d]) => !shows(d) && d.online).map(([place]) => place).sort().join('|')
   const on = useMemo(() => new Set(onKey.split('|')), [onKey])
 
+  // The tills in use here, whose staff step aside, and where each order was made.
+  const takenKey = places.filter(p => p.takes === 'terminal' && seats.urls[p.place]).map(p => p.place).join('|')
+  const takenTills = useMemo(() => (takenKey ? takenKey.split('|') : []), [takenKey])
+  const orders = useMemo(() => {
+    const placeOf = Object.fromEntries(Object.entries(at).map(([place, d]) => [d.id, place]))
+    return live?.orders.map(o => ({ ...o, place: placeOf[o.device_id] || null }))
+  }, [live?.orders, at])
+
   function look(next) { setDraft(next); setPicked(null); setNear('all'); top.current?.scrollTo({ top: 0 }) }
 
   const cooking = (live?.orders || []).filter(o => o.status === 'active').length
@@ -198,9 +207,10 @@ function Restaurant({ venueId, venue }) {
         <ErrorNote error={error || planError || seats.error} />
         {draft && <DraftPlan venueId={venueId} venue={venue} draft={draft} live={live} onDone={() => look(null)} />}
         <div className="relative min-h-[440px]">
-          {plan && <Stage plan={plan} orders={live?.orders} shown={shown} on={on} kitchenLink={kitchen?.url} look={looks.find(l => l.name === near) || null} using={using} onPick={setPicked} />}
+          {plan && <Stage plan={plan} orders={orders} taken={takenTills} shown={shown} on={on} kitchenLink={kitchen?.url} look={looks.find(l => l.name === near) || null} using={using} onPick={setPicked} />}
           {picked && plan && <Opened venueId={venueId} canSwitch={canSwitch} seats={seats} onTall={setTaken} linked={linked} picked={picked} at={at} shown={shown} plan={plan} live={live} kitchenLink={kitchen?.url} onClose={() => setPicked(null)} />}
         </div>
+        {live?.crew && <Crew venueId={venueId} crew={live.crew} can={perm.canManage} onStart={() => top.current?.scrollTo({ top: 0 })} />}
         {canSwitch && (
           <Section title="Devices you can switch on" hint="This is a practice group. Tap a till, a kiosk or a kitchen screen, here or in the picture, to switch it on and use it. It is a real device: what it sells counts in this group." testid="scene-switch">
             <div className="flex flex-wrap gap-2">

@@ -45,7 +45,7 @@ export const VENUE_TABLES = Object.fromEntries([
     pos_receipts pos_revenue_streams pos_settings pos_till_taps pos_venue_state print_design_variations purchase_orders
     purchase_returns remote_agents remote_sessions rota_entries rota_pay_adjustments rota_tip_moves rota_week_pot_lines
     rota_week_pot_manual rota_week_pot_payees rota_week_staff sales_forecast_notes sales_forecast_proposals
-    sales_forecast_saves sales_forecasts scene_links scene_plan_versions scene_plans schedule_date_overrides schedule_exceptions screen_walls
+    sales_forecast_saves sales_forecasts scene_crews scene_links scene_plan_versions scene_plans schedule_date_overrides schedule_exceptions screen_walls
     screens shared_devices sitting_slot_caps stock_adjustments stock_areas stock_count_rota stock_counts stock_periods
     stock_production stock_usage_days stock_usage_late stock_usage_marks stock_usage_venues stock_venue_settings
     stock_void_waste stock_waste supplier_venues supply_orders table_combinations table_occupancy tables task_notices

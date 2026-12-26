@@ -40,3 +40,12 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - The link to a device lasts 12 hours. One left on longer goes on working, but shows nothing if its page loads again: switch it off and on.
 - A practice group's emails say they were sent (provider `practice` in the email log). Its report schedules, tasks and platform figures run as any group's (`sim.md` 223).
 - Up to a whole floor of apps can run at once in one browser; how many a tablet takes was not measured.
+
+**783. What staff and customers that run by themselves left** *(26 Dec 2026)*
+- A till someone has on gets no customers but those a kiosk sends to pay: a guest who walks up and says what they want would give that person someone to serve (design section 6).
+- Counter orders only: no tables, bookings, online orders or drivers, and nobody voids, refunds, complains, gives up waiting or closes the day.
+- Cooks take 20 to 45 seconds at a prep station and 5 to 10 at the pass, whatever the dish; the design wants the dish's own prep time, at a chosen speed. The simulator's plan (`sim/lib/plan.mjs`) isn't used.
+- They run only while a page with Manage on Store tech is open and in front, and stop after 12 hours with none.
+- A kiosk's card payment is the hand-entered kind, as in test till sales: no card machine is asked.
+- A till or kiosk that kept an older order number in this browser goes on from its own, so an order number the crew used that day can come again; check numbers never do.
+- Which figure at a kitchen station stands for which job is still nobody in particular.

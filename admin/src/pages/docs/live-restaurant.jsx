@@ -22,6 +22,7 @@ export function Section() {
         rows={[
           ['scene_plans', 'One floor plan a venue (jsonb, passed by checkPlan()), who saved it and when. version is new at every save, so an open page fetches the plan again. No row: the made-up sample is drawn.'],
           ['scene_links', 'Which device is at a place on the plan: place (the thing\'s id, with :n for one of a row of menu screens) and device_id or screen_id. A device has one place. Goes with its plan, or with a deleted device. A device switched off or at another venue keeps its row, which no route returns until it is back.'],
+          ['scene_crews', 'Migration 419: whether staff and customers run by themselves at a venue, how busy it is, when the next customer comes and whose beat it is (busy_until).'],
           ['scene_plan_versions', 'Migration 417: the last ten plans of a venue that a save or a removal took the place of, with who saved them and when.'],
         ]}
       />
@@ -43,6 +44,8 @@ export function Section() {
           ['PUT /api/scene/venues/:venueId/links', 'pos_setup manage', '{ links: [{ place, device_id | screen_id | null }] }. Only the places named change. Each device must be this venue\'s and of the kind the place takes. Menu screens\' places need Screens view.'],
           ['GET /api/scene/venues/:venueId/screens/:id', 'screens view', 'What that menu screen shows (screenConfig(), as the screen itself is told), with the order numbers when a board needs them.'],
           ['POST /api/scene/venues/:venueId/kitchen-link', 'pos_setup view', 'A 12-hour link to the kitchen\'s live view that can never bump, with watch=1.'],
+          ['PUT /api/scene/venues/:venueId/crew', 'pos_setup manage, a practice group', '{ running, pace: quiet, steady or busy }: staff and customers that run by themselves. Answers what the venue read has under crew: { running, pace, tills, kiosks, stations, yours, why }.'],
+          ['POST /api/scene/venues/:venueId/crew/beat', 'pos_setup manage, a practice group', 'Their next step: { did }, the events made. The page asks every 3 seconds while they run.'],
           ['POST /api/scene/venues/:venueId/seat', 'pos_setup manage, a practice group', '{ place }: a 12-hour link that opens a till, kiosk or kitchen screen at that place on the saved plan. 422 in any other group.'],
         ]}
       />
@@ -72,6 +75,13 @@ export function Section() {
         its code. <Mono>pos_pairings.seat_venue_id</Mono> and <Mono>seat_place</Mono> hold where the code belongs: it links at that venue
         only, and the device takes its place (<Mono>standAt()</Mono>, <Mono>services/sceneSvc.js</Mono>). The token signs nobody in, and the
         group&apos;s mark is read again each time it is used.
+      </P>
+      <H3>Staff and customers that run by themselves</H3>
+      <P>
+        <Mono>services/practiceCrew.js</Mono>, in a practice group only. A beat does the kitchen&apos;s next taps (<Mono>kitchenTaps()</Mono>), takes
+        the money for one kiosk order left to a till, and brings a customer when one is due (<Mono>services/liveOrders.js</Mono>, with the dishes picked
+        as for test till sales). All of it goes through <Mono>takeEvents()</Mono> and the venue&apos;s sequencer, as from a device. A device seen
+        lately (<Mono>deviceOnline()</Mono>) is a person&apos;s, and so are the stations its kitchen screen shows: the crew leaves them alone.
       </P>
       <H3>Framing</H3>
       <P>
