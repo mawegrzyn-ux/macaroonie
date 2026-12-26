@@ -55,7 +55,7 @@ function LaidBoard({ data, ...at }) {
 
 const middle = s => s.o.map((v, i) => v + (s.u[i] + s.v[i]) / 2)
 
-export default function Stage({ plan, orders, shown, on, kitchenLink, look, using, onPick }) {
+export default function Stage({ plan, orders, taken, shown, on, kitchenLink, look, using, onPick }) {
   const host = useRef(null)
   const glass = useRef(null)
   const tags = useRef(null)
@@ -82,6 +82,7 @@ export default function Stage({ plan, orders, shown, on, kitchenLink, look, usin
 
   const cast = useMemo(() => makeCast(plan, makeWalk(plan), { accent: plan.accent }), [plan])
   useEffect(() => { if (orders) { cast.orders(orders); wake.current() } }, [cast, orders])
+  useEffect(() => { cast.taken(taken); wake.current() }, [cast, taken])
 
   // The room, and the loop that draws it while something in it moves.
   useEffect(() => {

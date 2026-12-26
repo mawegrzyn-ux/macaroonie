@@ -1779,6 +1779,8 @@
     "api/src/routes/scene.js",
     "api/src/services/sceneSvc.js",
     "api/test/scene.test.mjs",
+    "api/src/services/practiceCrew.js",
+    "api/test/scene-crew.test.mjs",
     "admin/src/components/scene/**",
     "admin/src/pages/LiveRestaurant.jsx",
     "admin/src/pages/StoreDesigner.jsx",
@@ -1916,6 +1918,7 @@
   },
   "till": {
    "paths": [
+    "api/src/services/liveOrders.js",
     "api/src/services/deviceSeats.js",
     "api/test/till-device-seats.test.mjs",
     "pos/src/lib/seat.js",
@@ -2141,6 +2144,8 @@
     "api/test/till-setup-pages.test.mjs"
    ],
    "public": [
+    "api/src/routes/posApi.js",
+    "api/src/services/liveOrders.js",
     "api/src/services/deviceSeats.js",
     "pos/src/lib/seat.js",
     "admin/src/components/pos/shared.jsx",

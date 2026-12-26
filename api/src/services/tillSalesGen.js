@@ -26,7 +26,7 @@
 import { ulid } from '../../../shared/pos/ids.js'
 import { applyEvent } from '../../../shared/pos/checks.js'
 import { priceItem, posTax, checkTotals, isActiveLine, lineGross, spread, groupChoice } from '../../../shared/pos/pricing.js'
-import { configItem, dealItem, checkOffers } from '../../../shared/pos/offers.js'
+import { configItem, comboCtx, dealItem, checkOffers } from '../../../shared/pos/offers.js'
 import { chargesWhere } from '../../../shared/pos/charges.js'
 import { discountList, fitsScope } from '../../../shared/pos/discounts.js'
 import { has, normalisePermissions, PERMISSION_KEYS, MANAGER_ACTIONS } from '../../../shared/pos/permissions.js'
@@ -56,8 +56,8 @@ export function seededRandom(seed) {
   }
 }
 
-const pick = (list, rng) => list[Math.floor(rng() * list.length)]
-const between = (lo, hi, rng) => lo + Math.floor(rng() * (hi - lo + 1))
+export const pick = (list, rng) => list[Math.floor(rng() * list.length)]
+export const between = (lo, hi, rng) => lo + Math.floor(rng() * (hi - lo + 1))
 function weighted(list, rng, w = x => x.weight) {
   let total = 0
   for (const x of list) total += w(x)
@@ -133,9 +133,9 @@ const clockMins = hhmm => { const [h, m] = String(hhmm || '00:00').split(':').ma
 
 // ── The venue's set-up, as the till reads it ───────────────────
 
-const streamOf = (config, id) => (config.revenue_streams || []).find(r => r.id === id) || null
+export const streamOf = (config, id) => (config.revenue_streams || []).find(r => r.id === id) || null
 
-function streamTypes(config, streamId) {
+export function streamTypes(config, streamId) {
   const stream = streamOf(config, streamId)
   const active = (config.order_types || []).filter(t => t.is_active !== false)
   if (!stream) return active.map(type => ({ type, ask_name: 'off', ask_tent: 'off' }))
@@ -162,7 +162,7 @@ const DESSERT = /\b(desserts?|sweets?|puddings?|cakes?|ice ?creams?)\b/i
 const SIDE = /\b(starters?|sides?|small plates?|snacks?|nibbles|appeti[sz]ers?|extras?|dips?|sauces?|soups?)\b/i
 const sectionKind = title => (DRINK.test(title || '') ? 'drink' : DESSERT.test(title || '') ? 'dessert' : SIDE.test(title || '') ? 'side' : 'main')
 
-const FIRST_NAMES = ['Sam', 'Alex', 'Jo', 'Chris', 'Priya', 'Tom', 'Aisha', 'Ben', 'Chloe', 'Dan', 'Ella', 'Finn', 'Grace', 'Hassan',
+export const FIRST_NAMES = ['Sam', 'Alex', 'Jo', 'Chris', 'Priya', 'Tom', 'Aisha', 'Ben', 'Chloe', 'Dan', 'Ella', 'Finn', 'Grace', 'Hassan',
   'Isla', 'Jack', 'Kate', 'Leo', 'Maya', 'Nina', 'Omar', 'Poppy', 'Raj', 'Sophie', 'Theo', 'Uma', 'Will', 'Zara', 'Mia', 'Noah']
 const VOID_REASONS = ['Guest changed their mind', 'Wrong item rung in', 'Kitchen error', 'Took too long', 'Not as described']
 const COMP_REASONS = ['Wrong order', 'Long wait', 'Birthday', 'Complaint']
@@ -273,6 +273,99 @@ class Refused extends Error {
   constructor(type, r) { super(type + ': ' + r.error); this.code = r.code }
 }
 
+// ── What a venue sells, picked at random ───────────────────────
+
+/**
+ * Dishes picked at random from a till's or a kiosk's config, by how popular
+ * each is, never one that is sold out or can't be priced:
+ *   poolsAt(streamId, at)  the dishes on sale then { main, side, dessert, drink }: [{ id, weight }]
+ *   pickFrom(pool)         { id, selection } a dish and its choices, or null
+ *   lineFrom(pool, check, { qty, seat, courses, at })  one as a check line, or null
+ */
+export function dishPicker(config, rng) {
+  const tz = config.venue?.timezone || 'Europe/London'
+  // Prices and choices once for every dish.
+  const ctx = comboCtx(config)
+  const items = ctx.itemsById
+
+  // A dish with random picks priced at least once in a few tries: a dish the
+  // till couldn't sell (a required question with no answers) stays off the pools.
+  const sellable = new Map()
+  function canSell(id) {
+    if (!sellable.has(id)) {
+      const it = configItem(config, id)
+      let ok = false
+      for (let i = 0; it && !ok && i < 8; i++) ok = priceItem(it, selectionFor(it), ctx).ok
+      sellable.set(id, ok)
+    }
+    return sellable.get(id)
+  }
+  const selectionFor = it => (isCombo(it) ? comboSelection(config, ctx, it, rng) : { choices: randomPicks(it.pos_choices, config.groups || {}, rng) })
+
+  // Dishes on sale: the stream's menus that are on at the time, by kind of section.
+  const poolCache = new Map()
+  function poolsAt(streamId, at) {
+    const stream = streamOf(config, streamId)
+    const all = config.menus || []
+    const ids = stream?.menu_ids || []
+    const own = ids.length ? all.filter(m => ids.includes(m.id)) : all
+    const menus = own.length ? own : all
+    const on = menusOnNow(menus, venueNow(tz, new Date(at)))
+    const list = on.length ? menus.filter(m => on.includes(m.id)) : menus
+    const key = list.map(m => m.id).join(',')
+    if (poolCache.has(key)) return poolCache.get(key)
+    const pools = { main: [], side: [], dessert: [], drink: [] }
+    const seen = new Set()
+    for (const m of list) for (const s of m.sections || []) {
+      const kind = sectionKind(s.title)
+      for (const id of s.item_ids || []) {
+        if (!items[id] || ctx.soldOut(id) || seen.has(kind + id) || !canSell(id)) continue
+        seen.add(kind + id)
+        pools[kind].push({ id, weight: popularity(id) })
+      }
+    }
+    // Every kind of thing falls back to the rest of the menu.
+    const food = [...pools.main, ...pools.side]
+    if (!pools.main.length) pools.main = food.length ? food : [...pools.dessert, ...pools.drink]
+    poolCache.set(key, pools)
+    return pools
+  }
+
+  // A dish as a check line, priced with random choices; null when it can't be.
+  function dishLine(id, check, { qty = 1, seat = null, courses = true, at }) {
+    const it = configItem(config, id)
+    if (!it) return null
+    for (let tries = 0; tries < 4; tries++) {
+      const priced = priceItem(it, selectionFor(it), ctx)
+      if (!priced.ok) continue
+      const tax = posTax(it, check, config)
+      return {
+        id: ulid(at), item_id: it.id, section_id: it.section_id || null, name: it.name, kitchen_name: it.kitchen_name || null,
+        qty, unit_price: priced.unit_price, modifiers: priced.modifiers, combo: priced.combo,
+        seat, course_id: courses ? it.course_id || null : null, note: null, allergies: [],
+        vat_rate: tax.vat_rate, tax_rate_id: tax.tax_rate_id, revenue_stream_id: check.revenue_stream_id,
+      }
+    }
+    return null
+  }
+  function lineFrom(pool, check, opts) {
+    for (let tries = 0; tries < 6 && pool.length; tries++) {
+      const line = dishLine(weighted(pool, rng).id, check, opts)
+      if (line) return line
+    }
+    return null
+  }
+  function pickFrom(pool) {
+    for (let tries = 0; tries < 6 && pool.length; tries++) {
+      const it = configItem(config, weighted(pool, rng).id)
+      const selection = it && selectionFor(it)
+      if (selection && priceItem(it, selection, ctx).ok) return { id: it.id, selection }
+    }
+    return null
+  }
+  return { poolsAt, pickFrom, lineFrom }
+}
+
 // ── A day ──────────────────────────────────────────────────────
 
 /**
@@ -300,11 +393,6 @@ export function generateDay({ config: given, date, dayId, staff, count, seed = '
   const dayEnd = zonedMs(nextDate(date), startMins, tz) - 60_000
   // Whole milliseconds (a ULID's time is a whole number), inside the trading day.
   const clamp = ms => Math.max(dayStart, Math.min(dayEnd, Math.floor(ms)))
-
-  // Prices and choices once for every dish; nothing sold out on a past day.
-  const items = config.items || {}
-  for (const id of Object.keys(items)) configItem(config, id)
-  const ctx = { itemsById: items, groupsById: config.groups || {}, sectionItems: config.section_items || {}, soldOut: null }
 
   const real = Object.fromEntries((staff || []).map(s => [s.id, s]))
   const managers = (staff || []).filter(s => has(s, 'manager'))
@@ -342,73 +430,7 @@ export function generateDay({ config: given, date, dayId, staff, count, seed = '
   const discounts = discountList(settings)
   const nonAutoPromos = (config.promotions || []).filter(p => p.apply_mode && p.apply_mode !== 'auto')
 
-  // A dish with random picks priced at least once in a few tries: a dish the
-  // till couldn't sell (a required question with no answers) stays off the pools.
-  const sellable = new Map()
-  function canSell(id) {
-    if (!sellable.has(id)) {
-      const it = configItem(config, id)
-      let ok = false
-      for (let i = 0; it && !ok && i < 8; i++) ok = priceItem(it, selectionFor(it), ctx).ok
-      sellable.set(id, ok)
-    }
-    return sellable.get(id)
-  }
-  const selectionFor = it => (isCombo(it) ? comboSelection(config, ctx, it, rng) : { choices: randomPicks(it.pos_choices, config.groups || {}, rng) })
-
-  // Dishes on sale: the stream's menus that are on at the time, by kind of section.
-  const poolCache = new Map()
-  function poolsAt(streamId, at) {
-    const stream = streamOf(config, streamId)
-    const all = config.menus || []
-    const ids = stream?.menu_ids || []
-    const own = ids.length ? all.filter(m => ids.includes(m.id)) : all
-    const menus = own.length ? own : all
-    const on = menusOnNow(menus, venueNow(tz, new Date(at)))
-    const list = on.length ? menus.filter(m => on.includes(m.id)) : menus
-    const key = list.map(m => m.id).join(',')
-    if (poolCache.has(key)) return poolCache.get(key)
-    const pools = { main: [], side: [], dessert: [], drink: [] }
-    const seen = new Set()
-    for (const m of list) for (const s of m.sections || []) {
-      const kind = sectionKind(s.title)
-      for (const id of s.item_ids || []) {
-        if (!items[id] || seen.has(kind + id) || !canSell(id)) continue
-        seen.add(kind + id)
-        pools[kind].push({ id, weight: popularity(id) })
-      }
-    }
-    // Every kind of thing falls back to the rest of the menu.
-    const food = [...pools.main, ...pools.side]
-    if (!pools.main.length) pools.main = food.length ? food : [...pools.dessert, ...pools.drink]
-    poolCache.set(key, pools)
-    return pools
-  }
-
-  // A dish as a check line, priced with random choices; null when it can't be.
-  function dishLine(id, check, { qty = 1, seat = null, courses = true, at }) {
-    const it = configItem(config, id)
-    if (!it) return null
-    for (let tries = 0; tries < 4; tries++) {
-      const priced = priceItem(it, selectionFor(it), ctx)
-      if (!priced.ok) continue
-      const tax = posTax(it, check, config)
-      return {
-        id: ulid(at), item_id: it.id, section_id: it.section_id || null, name: it.name, kitchen_name: it.kitchen_name || null,
-        qty, unit_price: priced.unit_price, modifiers: priced.modifiers, combo: priced.combo,
-        seat, course_id: courses ? it.course_id || null : null, note: null, allergies: [],
-        vat_rate: tax.vat_rate, tax_rate_id: tax.tax_rate_id, revenue_stream_id: check.revenue_stream_id,
-      }
-    }
-    return null
-  }
-  function lineFrom(pool, check, opts) {
-    for (let tries = 0; tries < 6 && pool.length; tries++) {
-      const line = dishLine(weighted(pool, rng).id, check, opts)
-      if (line) return line
-    }
-    return null
-  }
+  const { poolsAt, lineFrom } = dishPicker(config, rng)
 
   // When each order starts: by the day's shape, in time order.
   const bandWeight = b => (b[1] - b[0]) * b[2]

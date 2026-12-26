@@ -1162,7 +1162,7 @@ function validTime(v) {
  * sequencer decides it. After the batch: the venue's
  * devices are told, kitchen and loyalty follow-ups run.
  */
-async function takeEvents(req, from, items, { hubId = null, kiosks = null } = {}) {
+export async function takeEvents(req, from, items, { hubId = null, kiosks = null } = {}) {
   const seqr = sequencer(from.tenant_id, from.venue_id, { deviceId: from.id, hubId })
   const results = []
   const byDevice = new Map()

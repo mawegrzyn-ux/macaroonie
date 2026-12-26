@@ -724,7 +724,7 @@ next edit). Cost is estimated from each message's tokens at list prices; cached 
 
 | Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Rounds | Notes |
 |---|---|---|---|---|---|---|---|---|
-| A floor plan drawn and changed on the page: the plan from above, the 3D room beside it, a list of things, what is in the way, the last ten plans (`docs/RESTAURANT_SCENE.md` 9) | none made before starting | 22 min (02:13 to 02:35) | | | 25 files, migration 417 | claude-opus-5-6 / not shown by the session | no spec round, no review round | New things first landed on each other: found in the first browser run |
+| A floor plan drawn and changed on the page: the plan from above, the 3D room beside it, a list of things, what is in the way, the last ten plans (`docs/RESTAURANT_SCENE.md` 9) | none made before starting | 22 min (02:13 to 02:35) | 51 min (PR #755 opened 07:38:38, waited for #754 and took it in, CI green 08:29:49, merged 08:30:07) | **73 min** | 25 files, migration 417 | claude-opus-5-6 / not shown by the session | no spec round, no review round | New things first landed on each other: found in the first browser run |
 
 ### Inventory wave 12, venues per person (IF16, 26 Dec 2026)
 
@@ -737,3 +737,9 @@ next edit). Cost is estimated from each message's tokens at list prices; cached 
 | Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Spec rounds | Notes |
 |---|---|---|---|---|---|---|---|---|
 | IF17. A central kitchen that supplies the venues (inventory.central-kitchen; `docs/INVENTORY.md` 6.5): set-up, a venue asks on Supplier orders, the kitchen's list of what to make and send, transfers filled from it (stock, purchasing; shell and pepper files) | wave plan 4 to 6 h; own figure before the first line of code (2026-12-26T10:12Z): 1 h 45 to 2 h 30 of agent time in one pull request, waits for other deploys apart. Start 10:05Z | | | | | claude-opus-5-6 / | | |
+
+### Staff and customers that run by themselves (26 Dec 2026)
+
+| Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Rounds | Notes |
+|---|---|---|---|---|---|---|---|---|
+| In a practice group, customers who order at tills and kiosks and a kitchen that cooks, round whoever switches a device on (`docs/RESTAURANT_SCENE.md` 7, step 4) | before the first line of code: build 45 to 60 min, merge 30 to 50 min, about 20 files | 22 min (09:24 to 09:47) | | | 26 files, migration 419 | claude-opus-5-6 / not shown by the session | no spec round, no review round | |
