@@ -44,7 +44,7 @@ export function Section() {
           ['PUT /api/scene/venues/:venueId/links', 'pos_setup manage', '{ links: [{ place, device_id | screen_id | null }] }. Only the places named change. Each device must be this venue\'s and of the kind the place takes. Menu screens\' places need Screens view.'],
           ['GET /api/scene/venues/:venueId/screens/:id', 'screens view', 'What that menu screen shows (screenConfig(), as the screen itself is told), with the order numbers when a board needs them.'],
           ['POST /api/scene/venues/:venueId/kitchen-link', 'pos_setup view', 'A 12-hour link to the kitchen\'s live view that can never bump, with watch=1.'],
-          ['PUT /api/scene/venues/:venueId/crew', 'pos_setup manage, a practice group', '{ running, pace: quiet, steady or busy }: staff and customers that run by themselves. Answers what the venue read has under crew: { running, pace, tills, kiosks, stations, yours, why }.'],
+          ['PUT /api/scene/venues/:venueId/crew', 'pos_setup manage, a practice group', '{ running, pace: quiet, steady or busy }: staff and customers that run by themselves. Answers what the venue read has under crew: { running, pace, tills, kiosks, stations, yours, asking, why }.'],
           ['POST /api/scene/venues/:venueId/crew/beat', 'pos_setup manage, a practice group', 'Their next step: { did }, the events made. The page asks every 3 seconds while they run.'],
           ['POST /api/scene/venues/:venueId/seat', 'pos_setup manage, a practice group', '{ place }: a 12-hour link that opens a till, kiosk or kitchen screen at that place on the saved plan. 422 in any other group.'],
         ]}
@@ -82,6 +82,9 @@ export function Section() {
         the money for one kiosk order left to a till, and brings a customer when one is due (<Mono>services/liveOrders.js</Mono>, with the dishes picked
         as for test till sales). All of it goes through <Mono>takeEvents()</Mono> and the venue&apos;s sequencer, as from a device. A device seen
         lately (<Mono>deviceOnline()</Mono>) is a person&apos;s, and so are the stations its kitchen screen shows: the crew leaves them alone.
+        Customers do come to a till a person has: they are in <Mono>scene_crews.asking</Mono> (migration 420) with what they want
+        (<Mono>customerWish()</Mono>), and <Mono>shared/scene/asking.js</Mono> gives each order sent there since, in the order the server had
+        them, to the first in line, and says what is missing or wasn&apos;t asked for.
       </P>
       <H3>Framing</H3>
       <P>

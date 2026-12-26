@@ -8,8 +8,9 @@
 // screens and the group's reports are one thing.
 //
 //   - Only in a practice group (services/practice.js): asked at every beat.
-//   - A device that is on is its person's: customers go to the tills and
-//     kiosks that are off, and the stations a kitchen screen shows are left
+//   - A device that is on is its person's. Customers walk up to a till someone
+//     has and say what they want: the next order put through there is theirs
+//     (shared/scene/asking.js). Nobody goes to a kiosk that is on, and the stations a kitchen screen shows are left
 //     to whoever has it on. Switched off, it is theirs again within a minute
 //     or two (shared/techBoard.js deviceOnline()).
 //   - A beat is one small step, asked for by the page every few seconds. With
@@ -21,12 +22,13 @@ import { isPractice } from './practice.js'
 import { tillConfig, loadTillStaff } from './posSvc.js'
 import { kioskConfig } from './kioskSvc.js'
 import { kitchenConfigNow } from './kitchenSvc.js'
-import { tillOrder, guestKioskOrder, takePaymentEvents } from './liveOrders.js'
+import { tillOrder, customerWish, guestKioskOrder, takePaymentEvents } from './liveOrders.js'
 import { takeEvents } from '../routes/posApi.js'
 import { businessDate } from '../../../shared/pos/reports.js'
 import { cleanOrderRange, defaultOrderRange } from '../../../shared/pos/numbers.js'
 import { stationTickets, flowTimes, isBumpKind, isOrderLevel } from '../../../shared/pos/kitchen.js'
 import { deviceOnline } from '../../../shared/techBoard.js'
+import { served } from '../../../shared/scene/asking.js'
 import { ulid } from '../../../shared/pos/ids.js'
 
 /** Seconds between customers, about. */
@@ -36,8 +38,12 @@ const HELD_MS = 60_000         // a beat that never ended is given up after this
 const LEFT_HOURS = 12          // nobody looked for this long: stopped
 const FULL = 12                // orders waiting: nobody else comes in until some are done
 const KIOSK_SHARE = 0.5
+const KIOSK_SHARE_MINE = 0.25  // while a person is at a till: they get the most
 const AT_COUNTER = 0.25        // kiosk guests who pay at the till
 const WALK_MS = 15_000         // from the kiosk to the till
+const LINE = 3                 // customers waiting at one person's till
+const PATIENCE_MS = 4 * 60_000 // then they leave
+const TOLD_MS = 30_000         // how long it says whether an order was right
 const COLLECT_MS = 12_000      // called, and gone with it
 
 const hash = s => { let h = 2166136261; for (const c of String(s)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0 }
@@ -68,13 +74,30 @@ export async function crewRoles(tx, tenantId, venueId) {
     kiosks: free.filter(d => d.kind === 'kiosk'),
     free: stations.filter(s => !theirs.has(s.id)),
     person: mine,
+    // The tills a person has that serve a counter.
+    served: mine.filter(d => d.kind === 'terminal' && (d.settings?.mode === 'counter' || !devices.some(x => x.kind === 'terminal' && x.settings?.mode === 'counter'))),
   }
 }
 
-/** What the page is told: { running, pace, tills, kiosks, stations, yours, why }. why: the reason nobody comes or nothing is cooked, or null. */
+/** The customers at people's tills as they are now: who has been served since, and who has had enough of waiting. */
+async function guestsNow(tx, tenantId, venueId, asking, roles) {
+  if (!asking.length) return []
+  const checks = await tx`
+    SELECT c.state, e.put_at FROM pos_checks c
+      JOIN (SELECT check_id, max(created_at) AS put_at FROM pos_events
+             WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND type = 'lines.sent' AND created_at >= ${asking.map(g => g.came_at).sort()[0]}
+             GROUP BY check_id) e ON e.check_id = c.id
+     WHERE c.tenant_id = ${tenantId} AND c.venue_id = ${venueId}`
+  const at = Date.now()
+  return served(asking, checks.map(c => ({ ...c.state, put_at: c.put_at }))).filter(g => (g.served
+    ? at - new Date(g.told_at || at) < TOLD_MS
+    : at - new Date(g.came_at) < PATIENCE_MS && roles.served.some(d => d.id === g.device_id)))
+}
+
+/** What the page is told: { running, pace, tills, kiosks, stations, yours, asking, why }. asking: the customers at people's tills. why: the reason nobody comes or nothing is cooked, or null. */
 export async function crewView(tx, tenantId, venueId) {
   const [row] = await tx`
-    SELECT running AND beat_at > now() - make_interval(hours => ${LEFT_HOURS}) AS running, pace FROM scene_crews
+    SELECT running AND beat_at > now() - make_interval(hours => ${LEFT_HOURS}) AS running, pace, asking FROM scene_crews
      WHERE tenant_id = ${tenantId} AND venue_id = ${venueId}`
   const r = await crewRoles(tx, tenantId, venueId)
   const sells = r.devices.some(d => d.kind !== 'kds')
@@ -82,6 +105,7 @@ export async function crewView(tx, tenantId, venueId) {
   return {
     running: !!row?.running, pace: row?.pace || 'steady',
     tills: names(r.tills), kiosks: names(r.kiosks), stations: names(r.free), yours: names(r.person),
+    asking: row?.running ? (await guestsNow(tx, tenantId, venueId, row.asking, r)).map(({ lines, ...g }) => ({ ...g, lines: lines.map(({ key: _, ...l }) => l) })) : [],
     why: !sells ? 'no_devices' : !r.staff.length && !r.devices.some(d => d.kind === 'kiosk') ? 'no_staff' : !r.stations.length ? 'no_kitchen' : null,
   }
 }
@@ -92,6 +116,7 @@ export async function setCrew(tenantId, venueId, { running, pace }, by) {
     await tx`
       INSERT INTO scene_crews (venue_id, tenant_id, running, pace, changed_by) VALUES (${venueId}, ${tenantId}, ${running}, ${pace}, ${by})
       ON CONFLICT (venue_id) DO UPDATE SET running = EXCLUDED.running, pace = EXCLUDED.pace, changed_by = EXCLUDED.changed_by, updated_at = now(),
+        asking = CASE WHEN EXCLUDED.running THEN scene_crews.asking ELSE '[]' END,
         beat_at = now() - interval '1 minute', next_guest_at = now()
        WHERE scene_crews.tenant_id = ${tenantId}`
     return crewView(tx, tenantId, venueId)
@@ -131,9 +156,9 @@ export async function beat(tenantId, venueId, log) {
      WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND running
        AND beat_at < now() - make_interval(secs => ${GAP_MS / 1000}) AND beat_at > now() - make_interval(hours => ${LEFT_HOURS})
        AND (busy_until IS NULL OR busy_until < now())
-    RETURNING pace, next_guest_at <= now() AS due`)
+    RETURNING pace, asking, next_guest_at <= now() AS due`)
   if (!turn) return { did: 0 }
-  let [did, next] = [0, null]
+  let [did, next, asking] = [0, null, turn.asking]
   const send = async (device, events) => {
     const from = { id: device.id, kind: device.kind, name: device.name, tenant_id: tenantId, venue_id: venueId, actor: 'Practice staff' }
     const { results } = await takeEvents({ log }, from, events.map(raw => ({ raw, device: from })))
@@ -143,7 +168,7 @@ export async function beat(tenantId, venueId, log) {
   }
   try {
     const now = new Date()
-    const { roles, orders, unpaid, state } = await withTenant(tenantId, async tx => {
+    const { roles, orders, unpaid, state, guests } = await withTenant(tenantId, async tx => {
       const roles = await crewRoles(tx, tenantId, venueId)
       const orders = await tx`
         SELECT state FROM kds_orders WHERE tenant_id = ${tenantId} AND venue_id = ${venueId}
@@ -159,8 +184,9 @@ export async function beat(tenantId, venueId, log) {
           LEFT JOIN pos_settings p ON p.venue_id = v.id AND p.tenant_id = v.tenant_id
           LEFT JOIN pos_days d ON d.venue_id = v.id AND d.tenant_id = v.tenant_id AND d.closed_at IS NULL
          WHERE v.id = ${venueId} AND v.tenant_id = ${tenantId} LIMIT 1`
-      return { roles, orders: Object.fromEntries(orders.map(o => [o.state.id, o.state])), unpaid: unpaid[0]?.state || null, state }
+      return { roles, orders: Object.fromEntries(orders.map(o => [o.state.id, o.state])), unpaid: unpaid[0]?.state || null, state, guests: await guestsNow(tx, tenantId, venueId, turn.asking, roles) }
     })
+    asking = guests.map(g => (g.served && !g.told_at ? { ...g, told_at: now.toISOString() } : g))
     const passes = roles.stations.filter(isOrderLevel)
     const taps = kitchenTaps(orders, roles.free, roles.kitchen, now, { collects: passes.every(s => roles.free.some(f => f.id === s.id)) })
     if (taps.length) await send({ id: 'crew', kind: 'kds', name: 'Practice staff' }, taps)
@@ -171,8 +197,10 @@ export async function beat(tenantId, venueId, log) {
     if (turn.due) {
       next = PACES[turn.pace] * (0.6 + Math.random() * 0.8)
       const waiting = Object.values(orders).filter(o => o.status === 'active').length
-      const atKiosk = roles.kiosks.length > 0 && (!roles.tills.length || Math.random() < KIOSK_SHARE)
-      const list = atKiosk ? roles.kiosks : roles.tills
+      const room = roles.served.filter(d => asking.filter(g => !g.served && g.device_id === d.id).length < LINE)
+      const tills = [...roles.tills, ...room]
+      const atKiosk = roles.kiosks.length > 0 && (!tills.length || Math.random() < (room.length ? KIOSK_SHARE_MINE : KIOSK_SHARE))
+      const list = atKiosk ? roles.kiosks : room.length && Math.random() < 0.6 ? room : tills
       const device = list[Math.floor(Math.random() * list.length)]
       if (device && waiting < FULL) {
         const selling = roles.devices.filter(d => d.kind !== 'kds')
@@ -184,14 +212,16 @@ export async function beat(tenantId, venueId, log) {
         const config = await withTenant(tenantId, tx => (atKiosk ? kioskConfig(tx, tenantId, venueId, device) : tillConfig(tx, tenantId, venueId)))
         // Paying at the till: only while someone is at one, a person or the crew.
         const till = roles.tills.length || roles.person.some(d => d.kind === 'terminal')
-        const order = atKiosk ? guestKioskOrder({ ...given, config, atCounter: !!till && Math.random() < AT_COUNTER }) : tillOrder({ ...given, config, staff: someone })
-        if (order.events) await send(device, order.events)
+        const mine = room.includes(device)
+        const order = mine ? customerWish({ ...given, config }) : atKiosk ? guestKioskOrder({ ...given, config, atCounter: !!till && Math.random() < AT_COUNTER }) : tillOrder({ ...given, config, staff: someone })
+        if (mine && order.lines) asking = [...asking, { id: ulid(), device_id: device.id, came_at: new Date().toISOString(), ...order }]
+        else if (order.events) await send(device, order.events)
         else log.warn({ venueId, error: order.error }, 'practice crew: a customer left without ordering')
       }
     }
   } finally {
     await withTenant(tenantId, tx => tx`
-      UPDATE scene_crews SET busy_until = NULL, next_guest_at = CASE WHEN ${next}::float8 IS NULL THEN next_guest_at ELSE now() + make_interval(secs => ${next ?? 0}) END
+      UPDATE scene_crews SET busy_until = NULL, asking = ${tx.json(asking)}, next_guest_at = CASE WHEN ${next}::float8 IS NULL THEN next_guest_at ELSE now() + make_interval(secs => ${next ?? 0}) END
        WHERE tenant_id = ${tenantId} AND venue_id = ${venueId}`)
   }
   return { did }

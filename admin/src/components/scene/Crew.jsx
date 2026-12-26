@@ -53,7 +53,7 @@ export function Crew({ venueId, crew, can, onStart }) {
         {crew.why && <Note tone="info">{WHY[crew.why]}</Note>}
         <p className="text-sm text-muted-foreground">
           {EVERY[crew.pace]} {alone.length > 0 && <>By themselves: {listed(alone)}. </>}
-          {crew.yours.length > 0 ? <>Yours, as they are switched on: {listed(crew.yours)}.</> : 'Switch a device on to take its place.'}
+          {crew.yours.length > 0 ? <>Yours, as they are switched on: {listed(crew.yours)}. Customers come to your till too: open it to see what they want.</> : 'Switch a device on to take its place.'}
         </p>
         <ErrorNote error={set.error || (runs ? error : null)} />
       </div>

@@ -101,7 +101,8 @@ export function Section() {
         <li><strong>Take someone&apos;s place</strong>: switch a till, a kiosk or a kitchen screen on, and that job is yours. The rest go on by themselves. The page says which are yours.</li>
         <li><strong>Give it back</strong>: switch it off, and within a minute or two it runs by itself again.</li>
         <li><strong>On a kiosk</strong>, order as a customer would. Choose to pay at the counter, and the till takes the money.</li>
-        <li><strong>On a till</strong>, kiosk customers who pay at the counter wait for you. No other customers come to a till that is yours: put orders through yourself.</li>
+        <li><strong>On a till</strong>, customers line up for you, three at most. The card by the till says what the first one wants and how they pay. Put it through: the next order you send or take money for is theirs. The card then says whether it was right. Kiosk customers who pay at the counter are on the till too.</li>
+        <li>A customer nobody serves leaves after about four minutes. In the picture, tap one who <strong>wants to order</strong> to see what they want.</li>
         <li>They stop when nobody has this page open, and go on when you come back the same day.</li>
       </ul>
       <P>Their orders are real orders in the practice group: they are in its reports and on its kitchen screens, and nowhere else.</P>
