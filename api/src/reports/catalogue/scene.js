@@ -8,7 +8,7 @@ export const order = 155
 
 /** This area's tables that no subject reads, and why (decisions.js gathers them). */
 export const decisions = {
-  out: { 'Layouts and designs with nothing to count': ['scene_plans', 'scene_links', 'scene_plan_versions'] },
+  out: { 'Layouts and designs with nothing to count': ['scene_plans', 'scene_links', 'scene_plan_versions', 'scene_crews'] },
 }
 
 export const subjects = []

@@ -30,6 +30,10 @@
 //                          kiosk or a kitchen screen on at its place on the
 //                          saved plan, in a practice group only
 //                          (services/deviceSeats.js); it is a real device
+//   PUT  /venues/:venueId/crew   { running, pace }: staff and customers that run
+//                          by themselves, in a practice group only
+//   POST /venues/:venueId/crew/beat   their next step, asked for by the page
+//                          every few seconds (services/practiceCrew.js)
 
 import { z } from 'zod'
 import { withTenant } from '../config/db.js'
@@ -42,6 +46,7 @@ import { screenConfig } from '../services/screenSvc.js'
 import { lockPlaces, saveLinks } from '../services/sceneSvc.js'
 import { deviceOrigin } from '../services/platformHost.js'
 import { makeSeat } from '../services/deviceSeats.js'
+import { PACES, beat, crewView, setCrew } from '../services/practiceCrew.js'
 import { isPractice } from '../services/practice.js'
 import { checkPlan } from '../../../shared/scene/plan.js'
 import { lostPlaces, placesOf } from '../../../shared/scene/places.js'
@@ -91,12 +96,14 @@ const pieces = items => (items || []).filter(i => !i.voided_at)
 /** Every station the dish goes through has finished it. */
 const made = i => Object.keys(i.route || {}).length > 0 && Object.keys(i.route).every(st => i.done?.[st])
 
-export function sceneOrder(o) {
+export function sceneOrder(o, deviceId = null) {
   const items = pieces(o.items)
   return {
     id: o.id, number: o.number || '', counter: !!o.counter, table: o.table || null, type: o.type_name || null,
     status: o.status, created_at: o.created_at, ready_at: o.ready_at || null,
     dishes: items.length, made: items.filter(made).length,
+    // The till or kiosk it was ordered at: its guest stands there.
+    device_id: deviceId,
   }
 }
 
@@ -122,7 +129,8 @@ export default async function sceneRoutes(app) {
          WHERE tenant_id = ${req.tenantId} AND venue_id = ${venueId}
          ORDER BY sort_order, created_at` : []
       const orders = await tx`
-        SELECT state FROM kds_orders
+        SELECT state, (SELECT c.state->>'opened_device_id' FROM pos_checks c WHERE c.id = kds_orders.check_id AND c.tenant_id = kds_orders.tenant_id) AS device_id
+          FROM kds_orders
          WHERE tenant_id = ${req.tenantId} AND venue_id = ${venueId}
            AND ((status = 'active' AND updated_at > now() - interval '12 hours')
                 OR (status IN ('ready', 'collected', 'cancelled') AND updated_at > now() - make_interval(mins => ${DONE_MINS})))
@@ -134,9 +142,10 @@ export default async function sceneRoutes(app) {
         links: links.filter(l => canScreens || !l.screen_id),
         can_screens: canScreens,
         practice,
+        crew: practice ? await crewView(tx, req.tenantId, venueId) : null,
         devices: devices.map(d => ({ id: d.id, kind: d.kind, name: d.name, short_code: d.short_code, online: deviceOnline(d) })),
         screens: screens.map(s => ({ id: s.id, name: s.name, short_code: s.short_code, online: seenState(s.last_seen_at, SCREEN_ONLINE_MS) === 'online' })),
-        orders: orders.map(r => sceneOrder(r.state)),
+        orders: orders.map(r => sceneOrder(r.state, r.device_id)),
         server_time: new Date().toISOString(),
       }
     })
@@ -256,6 +265,14 @@ export default async function sceneRoutes(app) {
     const { expiresAt } = await readKitchenLiveToken(token)
     return { url: deviceOrigin('kds') + '/?kitchen_live=' + encodeURIComponent(token) + '&watch=1', expires_at: expiresAt }
   })
+
+  // Staff and customers that run by themselves (services/practiceCrew.js): started and stopped, and one step at a time.
+  app.put('/venues/:venueId/crew', { preHandler: canSetup }, async req => {
+    const venueId = UUID.parse(req.params.venueId)
+    const body = z.object({ running: z.boolean(), pace: z.enum(Object.keys(PACES)) }).parse(req.body)
+    return setCrew(req.tenantId, venueId, body, by(req))
+  })
+  app.post('/venues/:venueId/crew/beat', { preHandler: canSetup }, async req => beat(req.tenantId, UUID.parse(req.params.venueId), req.log))
 
   app.post('/venues/:venueId/seat', { preHandler: canSetup }, async req => {
     const venueId = UUID.parse(req.params.venueId)

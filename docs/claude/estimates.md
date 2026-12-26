@@ -724,10 +724,16 @@ next edit). Cost is estimated from each message's tokens at list prices; cached 
 
 | Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Rounds | Notes |
 |---|---|---|---|---|---|---|---|---|
-| A floor plan drawn and changed on the page: the plan from above, the 3D room beside it, a list of things, what is in the way, the last ten plans (`docs/RESTAURANT_SCENE.md` 9) | none made before starting | 22 min (02:13 to 02:35) | | | 25 files, migration 417 | claude-opus-5-6 / not shown by the session | no spec round, no review round | New things first landed on each other: found in the first browser run |
+| A floor plan drawn and changed on the page: the plan from above, the 3D room beside it, a list of things, what is in the way, the last ten plans (`docs/RESTAURANT_SCENE.md` 9) | none made before starting | 22 min (02:13 to 02:35) | 51 min (PR #755 opened 07:38:38, waited for #754 and took it in, CI green 08:29:49, merged 08:30:07) | **73 min** | 25 files, migration 417 | claude-opus-5-6 / not shown by the session | no spec round, no review round | New things first landed on each other: found in the first browser run |
 
 ### Inventory wave 12, venues per person (IF16, 26 Dec 2026)
 
 | Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Spec rounds | Notes |
 |---|---|---|---|---|---|---|---|---|
 | IF16. Which venues each person can see and work on, with stock levels per venue (`docs/VENUE_ACCESS.md`): enforced by the database on every transaction, a route list that refuses by default, a sweep over every route | wave plan 4 to 6 h; own figure before the first line of code (06:15Z): 3 to 4 h of agent time in two pull requests, waits for CI apart | first part 1 h 20 (06:11 to 07:31), second 7 min (07:31 to 07:38, while the first's CI ran) | first part 21 min (PR #754 opened 07:31:01, CI green 07:50:44, merged 07:51:44 by the starting session, this one's merge being refused); second 24 min (PR #756 opened 07:55:10, CI green by 08:18:01, merged 08:19:09) | **2 h 8** by the clock (06:11 to 08:19) | first part 91 files, +3,550, migration 416; second 30 files, +232, migration 418 | claude-opus-5-6 / not shown by the session | 1 spec round (2 skeptics, 24 confirmed), 1 review round (2 reviewers, 10 confirmed), 1 fix round; the second part 1 review round (4 found, 4 fixed). **Spec revised after build**: what every venue shares is read-only in the database too, not only by the route list | The database doing the filtering made it an L and not an XL: 700 routes opened with almost no route code. The two most useful tools were cheap: a sweep that takes its secrets from the hidden rows themselves, and building the fixtures with every write tried first as the limited person |
+
+### Staff and customers that run by themselves (26 Dec 2026)
+
+| Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Rounds | Notes |
+|---|---|---|---|---|---|---|---|---|
+| In a practice group, customers who order at tills and kiosks and a kitchen that cooks, round whoever switches a device on (`docs/RESTAURANT_SCENE.md` 7, step 4) | before the first line of code: build 45 to 60 min, merge 30 to 50 min, about 20 files | 22 min (09:24 to 09:47) | | | 26 files, migration 419 | claude-opus-5-6 / not shown by the session | no spec round, no review round | |

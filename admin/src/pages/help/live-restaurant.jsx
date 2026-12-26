@@ -92,6 +92,20 @@ export function Section() {
         An older tablet may show a simpler picture, with softer shadows or none. If a browser can&apos;t draw 3D at all, the
         page says so, and the list of screens below still works.
       </P>
+      <H3>Staff and customers that run by themselves</H3>
+      <P>
+        In a practice group, under the picture, tap <strong>Start them</strong>. Customers come in, order at a till or a kiosk and pay. Staff take
+        the orders, cook them and hand them over. Choose <strong>Quiet</strong>, <strong>Steady</strong> or <strong>Busy</strong> for how often a customer comes.
+      </P>
+      <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li><strong>Take someone&apos;s place</strong>: switch a till, a kiosk or a kitchen screen on, and that job is yours. The rest go on by themselves. The page says which are yours.</li>
+        <li><strong>Give it back</strong>: switch it off, and within a minute or two it runs by itself again.</li>
+        <li><strong>On a kiosk</strong>, order as a customer would. Choose to pay at the counter, and the till takes the money.</li>
+        <li><strong>On a till</strong>, kiosk customers who pay at the counter wait for you. No other customers come to a till that is yours: put orders through yourself.</li>
+        <li>They stop when nobody has this page open, and go on when you come back the same day.</li>
+      </ul>
+      <P>Their orders are real orders in the practice group: they are in its reports and on its kitchen screens, and nowhere else.</P>
+
       <InfoBox type="info">Outside a practice group nothing at your venue changes from this page, and taps on a kitchen screen here do nothing.</InfoBox>
     </section>
   )
