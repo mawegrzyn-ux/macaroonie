@@ -405,7 +405,8 @@ three kinds: spoilage, preparation, plate.
 
 ### 6.5 The central kitchen
 
-*Story `inventory.central-kitchen`. Written 26 Dec 2026 before the code; what attacking it changed is at the end.*
+*Story `inventory.central-kitchen`. Written 26 Dec 2026 before the code and built the same day (migration 420); what attacking it
+changed is at the end.*
 
 One venue makes food and supplies the others. Everything that moves stock exists: a batch is made with
 `stock_production`, food travels as a `stock_transfers` transfer. What is missing is the asking. So this adds the
