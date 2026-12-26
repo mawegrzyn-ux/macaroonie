@@ -19,7 +19,7 @@ import { wants } from '../src/services/notices.js'
 const SAM = 'a-sam'
 let t, tb, owner, sam, samId, North, South, East, role
 const names = rows => rows.map(r => r.name).sort()
-const setVenues = (ids, who = samId) => owner.put(`/api/team/${who}/venues`, { venue_ids: ids })
+const setVenues = (ids, who = samId) => owner.put(`/api/team/${who}/venues`, { venue_ids: ids, stock: {} })
 
 before(async () => {
   const ids = await resetAndSeed()
@@ -42,7 +42,7 @@ test('nobody is limited to begin with, and only an owner sets a list, never thei
   assert.deepEqual(names((await sam.get('/api/venues')).json), ['East', 'North', 'South'])
   assert.equal((await sam.get('/api/me')).json.venues_limited, false)
   assert.equal((await sam.put(`/api/team/${samId}/venues`, { venue_ids: null })).status, 403, 'not an owner')
-  assert.equal((await as(A.admin, t).put(`/api/team/${samId}/venues`, { venue_ids: [North] })).status, 403)
+  assert.equal((await as(A.admin, t).put(`/api/team/${samId}/venues`, { venue_ids: [North], stock: {} })).status, 403)
   const team = (await owner.get('/api/team')).json
   const me = team.find(m => m.auth0_user_id === A.owner), admin = team.find(m => m.auth0_user_id === A.admin)
   assert.equal((await setVenues([North], me.id)).status, 422)
@@ -54,7 +54,7 @@ test('nobody is limited to begin with, and only an owner sets a list, never thei
 test('another group\'s owner can\'t set it, nor tick another group\'s venue', async () => {
   assert.equal((await as(B.owner, tb).put(`/api/team/${samId}/venues`, { venue_ids: null })).status, 404)
   const [other] = await sql`INSERT INTO users (tenant_id, email, role) VALUES (${tb}, 'o@test.local', 'operator') RETURNING id`
-  assert.equal((await as(B.owner, tb).put(`/api/team/${other.id}/venues`, { venue_ids: [North] })).status, 404)
+  assert.equal((await as(B.owner, tb).put(`/api/team/${other.id}/venues`, { venue_ids: [North], stock: {} })).status, 404)
   assert.equal((await sql`SELECT count(*)::int AS n FROM user_venues`)[0].n, 0)
 })
 
@@ -168,6 +168,52 @@ test('a delivery\'s price can become their venue\'s, never every venue\'s', asyn
   await assert.rejects(runAs([North], () => tenantSql(t)`INSERT INTO suppliers (tenant_id, name) VALUES (${t}, 'x')`), { code: '42501' })
   const [now] = await sql`SELECT price::float8 AS price FROM inv_quotes WHERE id = ${q.id}`
   assert.equal(now.price, 12)
+})
+
+test('Stock at each venue is the lower of the role and the venue\'s own level, judged at the record\'s venue', async () => {
+  const levels = stock => ok(owner.put(`/api/team/${samId}/venues`, { venue_ids: [North, South], stock }))
+  await levels({ [North]: 'manage', [South]: 'use' })
+  assert.deepEqual((await sam.get('/api/me')).json.stock_at, { [North]: 'manage', [South]: 'use' })
+  assert.deepEqual((await owner.get('/api/team')).json.find(m => m.id === samId).stock, { [North]: 'manage', [South]: 'use' })
+  const area = v => sam.post(`/api/stock/venues/${v}/areas`, { name: 'Shelf' })
+  assert.equal((await area(North)).status, 201)
+  const no = await area(South)
+  assert.deepEqual([no.status, no.json.code], [403, 'stock_level'], no.body)
+  // By the record's own id: an area made at South by the owner.
+  const theirs = await ok(owner.post(`/api/stock/venues/${South}/areas`, { name: 'Fridge' }))
+  assert.equal((await sam.patch('/api/stock/areas/' + theirs.id, { name: 'x' })).json.code, 'stock_level')
+  assert.equal((await sam.patch('/api/stock/areas/' + theirs.id + '?venue_id=' + North, { name: 'x' })).json.code, 'stock_level', 'a venue in the address isn\'t the record\'s')
+  assert.equal((await area(South.toUpperCase())).json.code, 'stock_level', 'an id in capitals is the same venue')
+  assert.equal((await sam.get('/api/stock/meta?venue_id=' + South.toUpperCase())).json.can_manage, false)
+  assert.equal((await owner.put(`/api/team/${samId}/venues`, { venue_ids: [North, South] })).status, 400, 'levels left out are not wiped')
+  assert.equal((await sam.post('/api/stock/key-lists', { name: 'South list', venue_id: South, item_ids: [] })).status, 403)
+  // What the page is told.
+  assert.equal((await sam.get('/api/stock/meta?venue_id=' + South)).json.can_manage, false)
+  assert.equal((await sam.get('/api/stock/meta?venue_id=' + North)).json.can_manage, true)
+  // Use is enough to send; looking only isn't.
+  const [item] = (await ok(owner.get('/api/inventory/items'))).items ?? await ok(owner.get('/api/inventory/items'))
+  const send = v => sam.post(`/api/stock/venues/${v}/transfers`, { to_venue_id: East, lines: [{ item_id: item.id, qty: 1, unit: item.base_unit }] })
+  const out = await send(South)
+  assert.equal(out.status, 201, out.body)
+  await levels({ [South]: 'view' })
+  assert.equal((await send(South)).json.code, 'stock_level')
+  assert.equal((await sam.post(`/api/stock/transfers/${out.json.id}/cancel`, {})).status, 403, 'by the transfer\'s own id')
+  assert.equal((await sam.get('/api/stock/venues/' + South)).status, 200, 'still seen')
+  assert.equal((await area(North)).status !== 403, true, 'no level: the role')
+  // Never more than the role: a viewer with Manage at a venue still only looks.
+  const [v] = await sql`SELECT id FROM users WHERE auth0_user_id = ${A.viewer} AND tenant_id = ${t}`
+  await ok(owner.put(`/api/team/${v.id}/venues`, { venue_ids: [North], stock: { [North]: 'manage' } }))
+  assert.equal((await as(A.viewer, t).post(`/api/stock/venues/${North}/areas`, { name: 'No' })).status, 403)
+  await ok(owner.put(`/api/team/${v.id}/venues`, { venue_ids: null }))
+  await ok(setVenues([North]))
+})
+
+test('every stock route that changes a record says which venue it is at', async () => {
+  const { allAnswers } = await import('../src/venueAccess/index.js')
+  const kinds = ['counts', 'areas', 'adjustments', 'periods', 'production', 'waste', 'key-lists', 'transfers']
+  const unknown = [...allAnswers()].filter(([k, a]) => a.is === 'open' && !k.startsWith('GET ') && k.includes(' /api/stock/') && !k.includes(':venueId'))
+    .map(([k]) => k.split('/')).filter(p => p[4]?.startsWith(':') && !kinds.includes(p[3])).map(p => p.join('/'))
+  assert.deepEqual(unknown, [], 'add its table to RECORDS in src/middleware/stockLevel.js')
 })
 
 test('a live socket opens at their venue only, and ends once the venue is taken away', async () => {

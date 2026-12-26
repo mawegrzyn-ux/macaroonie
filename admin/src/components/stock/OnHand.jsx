@@ -67,7 +67,7 @@ const FILTERS = { zero: i => i.on_hand < 0, low: i => i.low, never: i => i.on_ha
 
 export default function OnHand({ venueId, openItem, onOpenItem, onGo }) {
   const { data, isLoading, error } = useStockList(venueId)
-  const { data: meta, error: noMeta } = useStockMeta()
+  const { data: meta, error: noMeta } = useStockMeta(venueId)
   const { data: counts, error: noCounts } = useCounts(venueId)
   const { data: transfers, error: noTransfers } = useTransfers(venueId)
   const [search, setSearch] = useState('')

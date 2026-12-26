@@ -26,18 +26,30 @@ const nameOf = m => m.full_name || m.email
 const canLimit = role => role !== 'owner' && role !== 'admin'
 const sameList = (a, b) => a === b || (!!a && !!b && a.length === b.length && a.every(id => b.includes(id)))
 
-/** Which venues: every one (null), or the ones ticked. */
-function VenuesPick({ venues, value, onChange }) {
+const STOCK_LEVELS = [
+  { value: '', label: 'Stock: as their role' }, { value: 'view', label: 'Stock: look only' },
+  { value: 'use', label: 'Stock: count and log' }, { value: 'manage', label: 'Stock: everything' },
+]
+const sameStock = (a, b, ids) => (ids || []).every(id => (a[id] || '') === (b[id] || ''))
+
+/** Which venues: every one (null), or the ones ticked, each with the most they have on Stock there (when `stock` is given). */
+function VenuesPick({ venues, value, onChange, stock, onStock }) {
   return (
     <div data-testid="team-venues">
       <Segmented value={value === null ? 'every' : value === undefined ? '' : 'some'} label="Which venues"
         onChange={v => onChange(v === 'every' ? null : value || [])}
         options={[{ value: 'every', label: 'Every venue', testid: 'team-venues-every' }, { value: 'some', label: 'Only some', testid: 'team-venues-some' }]} />
       {Array.isArray(value) && (
-        <div className="mt-2">
+        <div className="mt-2 space-y-1.5">
           {venues.map(v => (
-            <Check key={v.id} label={v.name} checked={value.includes(v.id)} testid="team-venue"
-              onChange={on => onChange(on ? [...value, v.id] : value.filter(id => id !== v.id))} />
+            <div key={v.id} className="flex flex-wrap items-center gap-x-3">
+              <Check className="flex-1 basis-40" label={v.name} checked={value.includes(v.id)} testid="team-venue"
+                onChange={on => onChange(on ? [...value, v.id] : value.filter(id => id !== v.id))} />
+              {stock && value.includes(v.id) && (
+                <Pick value={stock[v.id] || ''} label={'Stock at ' + v.name} data-testid="team-venue-stock" options={STOCK_LEVELS}
+                  onChange={level => onStock({ ...stock, [v.id]: level || null })} />
+              )}
+            </div>
           ))}
         </div>
       )}
@@ -171,13 +183,14 @@ function PersonWindow({ member: m, venues, roles, modules, groupName, canMail, o
   // Their venues, saved on their own: null for every venue.
   const kept = m.venues_limited ? m.venue_ids : null
   const [list, setList] = useState(kept)
+  const [stock, setStock] = useState(m.stock || {})
   const saveVenues = useMutation({
-    mutationFn: venue_ids => api.put(`/team/${m.id}/venues`, { venue_ids }),
+    mutationFn: venue_ids => api.put(`/team/${m.id}/venues`, { venue_ids, stock: venue_ids ? Object.fromEntries(venue_ids.map(id => [id, stock[id] || null])) : {} }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['team'] }),
   })
   // Compared with what was saved last, so it reads as saved before the list is read again.
   const base = saveVenues.isSuccess ? saveVenues.data.venues_limited ? saveVenues.data.venue_ids : null : kept
-  const listChanged = !sameList(list, base)
+  const listChanged = !sameList(list, base) || !sameStock(stock, saveVenues.isSuccess ? saveVenues.data.stock : m.stock || {}, list)
   // Given to mutate(): only while this window is still open, never the next person's.
   const closes = { onSuccess: () => onClose() }
   const done = act.isSuccess && !asking ? act.variables.done : null
@@ -196,8 +209,8 @@ function PersonWindow({ member: m, venues, roles, modules, groupName, canMail, o
       {canLimit(m.role) ? (
         <Field group label="Venues" hint={list === null
           ? 'They see and work at every venue, new ones too.'
-          : 'They see and work at the venues ticked, and no others. What every venue shares (menus, suppliers, recipes) they can look at but not change.'}>
-          <VenuesPick venues={venues} value={list} onChange={setList} />
+          : 'They see and work at the venues ticked, and no others. What every venue shares (menus, suppliers, recipes) they can look at but not change. Stock is never more than their role gives.'}>
+          <VenuesPick venues={venues} value={list} onChange={setList} stock={stock} onStock={setStock} />
           <SaveRow dirty={listChanged} mine={!(saveVenues.isSuccess && listChanged)} mutation={saveVenues} testid="team-venues-save" label="Save venues"
             disabled={!!list && !list.length} refused={list && !list.length ? 'Tick at least one venue' : undefined} onSave={() => saveVenues.mutate(list)} />
         </Field>

@@ -78,6 +78,9 @@ export function Section() {
         <li><strong>Not open to them yet</strong>: gift vouchers, loyalty, allergen checks, setting up the links to other
           tills and delivery apps, card machine accounts, order flows, remote access, email settings and monitoring,
           Pepper&apos;s rules, exporting or erasing a guest, and Report a problem. It is missing from their menu, or the page says so.</li>
+        <li><strong>Stock, venue by venue</strong>: beside each ticked venue, say how much they may do with stock there:
+          look only, count and log, or everything. It is never more than their role gives, and it holds on the Stock
+          pages, on the phone and in Pepper. Booking a delivery in follows Supplier orders, not this.</li>
         <li><strong>Moving stock</strong>: they can send to any venue, and book in only what comes to theirs.</li>
         <li><strong>A new venue</strong> isn&apos;t theirs until you tick it.</li>
         <li><strong>Owners and admins</strong> always have every venue.</li>

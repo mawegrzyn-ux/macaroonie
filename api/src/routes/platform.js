@@ -247,6 +247,7 @@ export default async function platformRoutes(app) {
       effective_role:    effectiveRole,
       // Limited to certain venues (docs/VENUE_ACCESS.md): every venue list is theirs only.
       venues_limited:    req.tenantId ? req.venueLimit !== null : false,
+      stock_at:          req.venueStock ?? {},   // { [venue id]: level }, below the role's
       enabled_modules:   enabledModules,
       permissions,
       nav_tree:          navTree,

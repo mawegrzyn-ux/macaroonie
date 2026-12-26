@@ -10,7 +10,7 @@
 
 import { useEffect } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { usePermission } from '@/hooks/usePermission'
+import { useStockPermission } from '@/hooks/usePermission'
 import { VenuePicker, useVenues, useVenueChoice } from '@/components/staff/shared'
 import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import { ErrorNote, Note, Section } from '@/components/kit'
@@ -20,9 +20,9 @@ import { Spinner } from '@/components/stock/shared'
 import { wasteSays } from '@/components/stock/stockWords'
 
 export default function MobileStockWaste() {
-  const { canView, canUse, loaded } = usePermission('stock')
   const { data: venues = [] } = useVenues()
   const [venueId, setVenueId] = useVenueChoice(venues)
+  const { canView, canUse, loaded } = useStockPermission(venueId)
   const [params, setParams] = useSearchParams()
   const asked = params.get('venue')
   useEffect(() => {

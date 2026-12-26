@@ -86,7 +86,7 @@ export default function Counts({ venueId, countId, onOpenCount }) {
     if (!countId) return undefined
     return () => { qc.invalidateQueries({ queryKey: ['stock', venueId, 'counts'] }) }
   }, [qc, countId, venueId])
-  const { data: meta } = useStockMeta()
+  const { data: meta } = useStockMeta(venueId)
   const { data, isLoading, error } = useCounts(venueId)
   // Lines that didn't get to the server are still on the sheet: going back asks first.
   const leave = useLeaveQuestion()
