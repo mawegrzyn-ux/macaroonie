@@ -179,7 +179,7 @@ Around it:
 
 - No COGS, gross profit or cost of sales figure anywhere, including Cash Recon.
 - No sales forecast. There are future bookings, a 7-day weather forecast and past sales by weekday.
-- Every tenant is self-contained: nothing passes recipes from a franchisor to its franchisees.
+- Every tenant is self-contained. Recipe packs (5.7) are the one thing passed from a group to another, by consent.
 
 ## 4. Principles
 
@@ -335,6 +335,74 @@ The rate is `taxFor()`'s for the chosen order type, so the page has an order typ
   pounds need till reports view everywhere.*
 - **Order of work**: the Recipes page opens on "Costed: 62% of last 30 days' sales" with the
   uncosted dishes sorted by sales value, the same idea as the item mapping coverage.
+
+### 5.7 Recipe packs from a franchisor to its franchisees
+
+*Story `inventory.franchisor-recipes`. Written 26 Dec 2026 before the code, and attacked before it was built.*
+
+One group publishes recipes as a pack; another takes the ones it wants as its own. It is the only place
+where one group's data is given to another, so the wall comes first and the comfort second.
+
+**The pack.** An owner or admin with Recipes Manage names a pack and picks recipes. The prep recipes they
+use come with them. Publishing keeps a numbered copy that never changes (the database refuses an update):
+each recipe's name, kind, category, portions or yield and loss, shelf life, method, photo and lines (item,
+quantity, unit, what that is in the item's base unit, usable part, line note), and each item's name, base
+unit and usable part. Only live recipes in use, with every line's amount known, can go out; anything else
+is named and stops the publish. The page shows exactly what goes out before the button. Later edits go
+nowhere until the next publish, and a publish that changes nothing is refused.
+
+**The link, by consent on both sides.** The franchisor makes a code for one pack and one group: 80 random
+bits, good once, for 14 days, stored as a hash and shown once. It passes the code on itself. An owner or
+admin of the other group types it in, sees who it is from, the pack's name and what the other side will
+see, and accepts. A wrong, used, expired or ended code, one's own, or one of a practice group all get the same answer.
+Either side ends the link at any time. From then on nothing arrives; what was taken stays.
+
+**What never crosses.** Franchisor to franchisee: supplier names, prices and codes, costs, margins,
+targets, stock, sales, venues, people, a recipe's notes and code, its variations and dish links, allergens,
+calories, and every id: recipes and items are known by a one-way key made from their id. Franchisee to franchisor: everything but
+the group's name and the day it accepted. Not which recipes it took, which version it has, or what it
+changed. The franchisee reads that sentence before accepting.
+
+**Taking.** Recipes Manage, and every venue. The franchisee sees the latest version and picks recipes. Each
+item is matched to one of its own: ticked for it only when it matched that item before under the same
+name, or one of its items has exactly that name; otherwise a person picks it, or adds the item
+(needs Items and prices Manage, through that page's own route). An amount is written as the pack has it when the
+franchisee's item gives the same size for that unit, else in the pack's base unit, else it is refused with
+what to do. Everything is written in one go or not at all, and only what the page showed (the version and
+each recipe's stamp are sent back).
+
+- A first take makes a **draft** marked as from the pack: not costed as finished, and unknown for
+  allergens, until a person checks it and makes it live.
+- It never replaces a recipe the franchisee made. One of the same name stays, and the new one gets the
+  pack's name behind its own.
+- A prep recipe in two packs of one franchisor is one recipe: the later published of the two is the one offered.
+- Photos: copied and made again as a new picture (no camera data) at publish, kept out of public reach, and
+  written into the franchisee's own library when taken. Only pictures of the franchisor's own library go.
+
+**A new version is an offer.** For each recipe: what the pack changed since the version taken, and what the
+franchisee changed itself. Taking replaces ingredients, amounts, method and photo with the pack's, its own changes too,
+and the page says so. The name, category, code, notes, draft or live, dish links and variations stay the franchisee's.
+Leaving it changes nothing. A recipe the franchisor took out stays, and is listed as no longer in the pack.
+One the franchisee deleted is offered again, unticked, as deleted. Taking runs what a save on the Recipes page
+runs: checks on nesting and kept batches, price creep, allergen and calorie checks opened again, usage of
+open days worked out again. Closed stock periods don't change.
+
+**Allergens.** A pack says nothing about them, and the page says so: a franchisor's word is not the
+franchisee's supplier's. An item added from a pack has no supplier product, so it is unknown, never free.
+
+**Passing it on.** A recipe taken from a pack can't go into a pack of one's own.
+Practice groups neither publish nor take.
+
+**How the wall is built.** Four tables belong to the franchisor (`recipe_packs`, `recipe_pack_recipes`,
+`recipe_pack_versions`, `recipe_pack_links`) and two to the franchisee (`recipe_pack_taken`,
+`recipe_pack_items`), each with forced row security. One file, `services/recipePackLinks.js`, holds the only system mode
+queries: find a link by its code, or this group's live links. What it finds is read with
+`withTenant()` as the franchisor, and only the latest version's kept copy. Everything written is written as the franchisee.
+The copy is checked against a strict shape again when read, control and direction characters are taken out, and texts are drawn as plain text.
+
+**Not in the first version** (questions for the owner): locking recipes so a franchisee can't change them,
+showing the franchisor who follows which version, allowing a master franchisee to pass a pack on, one link for
+several packs, matching a pack's prep recipe or dish to one the franchisee already has.
 
 ## 6. Stock
 

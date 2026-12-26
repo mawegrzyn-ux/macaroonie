@@ -743,3 +743,9 @@ next edit). Cost is estimated from each message's tokens at list prices; cached 
 | Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Rounds | Notes |
 |---|---|---|---|---|---|---|---|---|
 | In a practice group, customers who order at tills and kiosks and a kitchen that cooks, round whoever switches a device on (`docs/RESTAURANT_SCENE.md` 7, step 4) | before the first line of code: build 45 to 60 min, merge 30 to 50 min, about 20 files | 22 min (09:24 to 09:47) | | | 26 files, migration 419 | claude-opus-5-6 / not shown by the session | no spec round, no review round | |
+
+### Inventory: recipe packs between groups (IF18, 26 Dec 2026)
+
+| Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Spec rounds | Notes |
+|---|---|---|---|---|---|---|---|---|
+| IF18. Recipe packs a franchisor passes to its franchisees (inventory.franchisor-recipes; `docs/INVENTORY.md` 5.7): publish a numbered, frozen pack, link two groups by consent, match its items, take recipes, take or leave each change (recipes; core, purchasing and shared files) | wave plan 4 to 6 h; own figure before the first line of code (2026-12-26T11:26Z): 2 to 2 h 45 of agent time in one pull request, waits for other deploys apart. Start 11:22Z | | | | | claude-opus-5-6 / not shown by the session | | |
