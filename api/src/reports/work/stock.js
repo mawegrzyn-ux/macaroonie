@@ -393,10 +393,10 @@ async function periodsIn(tx, tenantId, venueIds, ranges) {
 }
 
 /** A period's figures: as frozen when closed, else worked out now (one memo per run). */
-async function figuresFor(tx, tenantId, p, memo) {
+async function figuresFor(tx, tenantId, p, memo, usualRead) {
   const key = 'stock_period:' + p.id
   if (memo?.has?.(key)) return memo.get(key)
-  const f = p.status === 'closed' && p.figures ? p.figures : await periodFigures(tx, tenantId, p)
+  const f = p.status === 'closed' && p.figures ? p.figures : await periodFigures(tx, tenantId, p, { usualRead })
   memo?.set?.(key, f)
   return f
 }
@@ -419,8 +419,9 @@ export const VARIANCE_WORKS = {
       if (!periods.length) return []
       const reviews = await loadReviews(tx, tenantId, periods.map(p => p.id))
       const out = []
+      const usualRead = new Map()
       for (const p of periods) {
-        const f = await figuresFor(tx, tenantId, p, memo)
+        const f = await figuresFor(tx, tenantId, p, memo, usualRead)
         const seen = reviews.get(p.id) || new Map()
         for (const r of f.rows || []) {
           out.push({
@@ -451,8 +452,9 @@ export const VARIANCE_WORKS = {
     async fill(tx, { tenantId, venueIds, ranges, memo }) {
       const periods = await periodsIn(tx, tenantId, venueIds, ranges)
       const out = []
+      const usualRead = new Map()
       for (const p of periods) {
-        const f = await figuresFor(tx, tenantId, p, memo)
+        const f = await figuresFor(tx, tenantId, p, memo, usualRead)
         const fc = f.food_cost || {}
         const dc = f.drink_cost || {}
         out.push({

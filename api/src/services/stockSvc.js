@@ -595,7 +595,8 @@ export async function loadStockMoves(tx, tenantId, { venueIds = null, itemIds = 
     if (want) moves = moves.filter(m => want.has(m.item_id))
   }
   moves.sort((a, b) => new Date(a.at) - new Date(b.at))
-  if (costs) await fillCosts(tx, tenantId, moves)
+  // Every move there is of these items up to `to` is the paid ledger's own reading: it isn't read again.
+  if (costs) await fillCosts(tx, tenantId, moves, { whole: !from && !kinds && !exceptCountId })
   return moves
 }
 
@@ -649,16 +650,18 @@ function mergeMoves(merges, moves) {
  * What each move cost at its time: the delivery's own price, else the weighted average paid at the
  * venue just before it (paidLedger() over every move of the item there: deliveries, transfers in,
  * returns as credited), else the last paid. A move whose cost is its document's (cost_fixed: a
- * transfer line's) keeps it, even none.
+ * transfer line's) keeps it, even none. whole: these are every move of their items there.
  */
-async function fillCosts(tx, tenantId, moves) {
+async function fillCosts(tx, tenantId, moves, { whole = false } = {}) {
   const need = moves.filter(m => m.cost_per_base == null && !m.cost_fixed)
   if (need.length) {
     const itemIds = [...new Set(need.map(m => m.item_id))]
     const venueIds = [...new Set(need.map(m => m.venue_id))]
     const latest = new Date(Math.max(...need.map(m => new Date(m.at).getTime())))
-    const ledger = paidLedgers(await loadStockMoves(tx, tenantId, { venueIds, itemIds, to: latest, ledger: true, fold: true }))
-    for (const m of need) m.cost_per_base = paidOf(ledger(m.venue_id, m.item_id).at(m.at, { before: true }))?.per_base ?? null
+    const ledger = paidLedgers(whole ? moves : await loadStockMoves(tx, tenantId, { venueIds, itemIds, to: latest, ledger: true, fold: true }))
+    // All worked out before any is written: the ledger reads these same moves, as their documents have them.
+    const costs = need.map(m => paidOf(ledger(m.venue_id, m.item_id).at(m.at, { before: true }))?.per_base ?? null)
+    need.forEach((m, n) => { m.cost_per_base = costs[n] })
   }
   for (const m of moves) {
     m.value = m.kind === 'count' || m.cost_per_base == null ? null : Math.round(m.qty_base * m.cost_per_base * 100) / 100

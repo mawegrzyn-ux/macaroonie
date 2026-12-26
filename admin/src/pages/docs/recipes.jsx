@@ -81,9 +81,11 @@ export function Section() {
       <P>
         <Mono>loadRecipes()</Mono> (every recipe with its lines), <Mono>loadCostItems()</Mono> (items with their own
         units, no prices), <Mono>loadReceipts()</Mono> (received lines of the window plus each venue&apos;s latest
-        per item, only lines whose <Mono>base_unit</Mono> is the item&apos;s as it is now) and <Mono>loadCosting(tx, tenantId, venueId, {'{ basis, recipes }'})</Mono>, which reads them once
+        per item, only lines whose <Mono>base_unit</Mono> is the item&apos;s as it is now) and <Mono>loadCosting(tx, tenantId, venueId, {'{ basis, recipes, only }'})</Mono>, which reads them once
         with <Mono>loadItemQuotes()</Mono> and <Mono>loadPreferred()</Mono> into the ctx the engine takes.{' '}
-        <Mono>recipeView()</Mono> puts the engine&apos;s answer on a recipe, money only with costs.
+        <Mono>recipeView()</Mono> puts the engine&apos;s answer on a recipe, money only with costs. With{' '}
+        <Mono>only</Mono> on standard prices nothing of what was paid is read (at a venue that is its whole stock
+        ledger), and <Mono>itemCost()</Mono> throws for a paid basis: for a page that shows this basis alone.
       </P>
       <H3>Routes: /api/recipes</H3>
       <P>

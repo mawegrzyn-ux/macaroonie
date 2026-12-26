@@ -327,11 +327,12 @@ export async function pricesAt(tx, tenantId, venueId, itemIds, at, { moves = nul
  * A period's figures worked out now (a stored period, or the current one to
  * now): every item at the venue with a move in it or stock at either end,
  * by periodVariance() over itemVariance() per item. itemIds narrows the
- * items (one item for By venue); sales: false skips net food sales.
+ * items (one item for By venue); sales: false skips net food sales; usualRead: a Map kept from one
+ * period to the next by a reader of many (what items are usually sold as, the same at every venue).
  * -> { period, rows: [{ item_id, name, base_unit, category, how, ...figures }],
  *      totals, food_cost, drink_cost, band, flagged, settings, sales: { net_food_pence, net_drink_pence, net_pence, late_food_pence }, worked_at }
  */
-export async function periodFigures(tx, tenantId, period, { itemIds = null, settings = null, now = new Date(), sales = true } = {}) {
+export async function periodFigures(tx, tenantId, period, { itemIds = null, settings = null, now = new Date(), sales = true, usualRead = null } = {}) {
   const to = period.to_at || now
   const [moves, late, set, money] = await Promise.all([
     // The days before the period only make its opening figure.
@@ -362,7 +363,12 @@ export async function periodFigures(tx, tenantId, period, { itemIds = null, sett
     return { item_id: id, name: i.name, base_unit: i.base_unit, category: i.category ?? null, active: i.is_active, how: p?.how ?? null, ...r }
   })
   const unused = rows.filter(r => !Object.values(r.kinds).some(Boolean)).map(r => r.item_id)
-  const usual = await usualKinds(tx, tenantId, unused)
+  // The same for every venue: a reader of many periods (a report) keeps what was asked already in `usualRead`.
+  const known = usualRead || new Map()
+  const ask = unused.filter(id => !known.has(id))
+  const found = await usualKinds(tx, tenantId, ask)
+  for (const id of ask) known.set(id, found.get(id) ?? null)
+  const usual = new Map(unused.filter(id => known.get(id)).map(id => [id, known.get(id)]))
   for (const r of rows) if (usual.has(r.item_id) && unused.includes(r.item_id)) r.usual_kinds = usual.get(r.item_id)
   const view = periodVariance({ items: rows, net_food_pence: money ? money.net_food_pence : null, net_drink_pence: money ? money.net_drink_pence : null, settings: set })
   return { period, ...view, sales: money, worked_at: new Date().toISOString() }

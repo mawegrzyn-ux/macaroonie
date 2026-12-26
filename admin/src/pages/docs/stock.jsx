@@ -36,7 +36,7 @@ export function Section() {
         <Mono>stock.js</Mono> never uses a procurement binding at its top level).
       </P>
       <P>
-        <Mono>loadStockMoves(tx, tenantId, {'{ venueIds, itemIds, from, to, kinds, costs, exceptCountId }'})</Mono> in{' '}
+        <Mono>loadStockMoves(tx, tenantId, {'{ venueIds, itemIds, from, to, kinds, costs, exceptCountId, fold }'})</Mono> in{' '}
         <Mono>api/src/services/stockSvc.js</Mono> reads <Mono>MOVE_SOURCES</Mono>, a list of{' '}
         <Mono>{'{ kind, load }'}</Mono>: deliveries (received <Mono>purchase_order_lines</Mono>, base qty ={' '}
         <Mono>received_qty</Mono> x the line&apos;s own <Mono>pack_base_qty</Mono>, only lines in the item&apos;s base
@@ -53,6 +53,17 @@ export function Section() {
         <Mono>loadCountItems()</Mono> sit beside it. Since phase 5 <Mono>SALES_COUNTED</Mono> is true: usage from
         sales is a source too (kind <Mono>usage</Mono>), and every answer carries <Mono>salesNote()</Mono> (up to when
         sales are taken off: the last run, <Mono>salesTakenOff()</Mono>).
+      </P>
+      <P>
+        <strong>Reading a long history</strong> (inventory.speed-at-scale): most moves are days of sales, so{' '}
+        <Mono>fold</Mono> has the database add them up between the item&apos;s other moves (<Mono>true</Mono>, or up to
+        a moment and day by day after it). On hand, a paid average and a period&apos;s opening come to the same, to four
+        decimals. A folded move has no day, channels or cost, so what shows moves folds only to where its days start.{' '}
+        <Mono>{'loadStockOnHand(..., { read })'}</Mono> hands over the moves it read, for{' '}
+        <Mono>costLookup()</Mono>, <Mono>itemCostsAt()</Mono> and <Mono>pricesAt()</Mono> to take as{' '}
+        <Mono>moves</Mono>. The stock reports read a venue at a time. Nothing stores a level.{' '}
+        <Mono>api/test/support/scale/</Mono> makes a big group and times the pages, reports and jobs on it;{' '}
+        <Mono>stock-fold.test.mjs</Mono> holds folded against day by day.
       </P>
       <H3>Tables</H3>
       <P>
