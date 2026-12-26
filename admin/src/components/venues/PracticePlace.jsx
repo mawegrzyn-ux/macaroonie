@@ -42,12 +42,12 @@ export function PracticePlace({ tenantId }) {
       <ErrorNote error={copy.error || remove.error} />
       {done && (
         <Note tone="done" testid="practice-done">
-          <p className="font-semibold">{done.made ? 'Made' : 'Brought up to date'} from {done.copied}: {many(done.devices, 'device')}, {many(done.tables, 'table')}{done.plan ? ' and its floor plan' : ''}.</p>
+          <p className="font-semibold">{done.made ? 'Made' : 'Brought up to date'} from {done.copied}: {[done.devices && many(done.devices, 'device'), done.tables && many(done.tables, 'table'), done.plan && 'its floor plan'].filter(Boolean).join(', ') || 'its settings'}.</p>
           {!done.plan && <p className="mt-1">{done.copied} has no floor plan saved. Open Live restaurant at the practice location to make one.</p>}
           {done.staff && <p className="mt-1">Sign in to its tills as <strong>{done.staff.name}</strong> with PIN <strong className="tabular-nums">{done.staff.pin}</strong>. Note it now: it isn&apos;t shown again.</p>}
         </Note>
       )}
-      {asking === 'copy' && <Ask title={'Bring ' + mine?.name + ' up to date?'} text={'Its tills, kitchen, tables and floor plan are put back to what ' + (mine?.copied || 'the real one') + ' has now. What was sold there stays.'} yes="Yes, bring it up to date"
+      {asking === 'copy' && <Ask danger={false} title={'Bring ' + mine?.name + ' up to date?'} text={'Its tills, kitchen, tables and floor plan are put back to what ' + (mine?.copied || 'the real one') + ' has now. What was sold there stays.'} yes="Yes, bring it up to date"
         busy={copy.isPending} onYes={() => copy.mutate()} onNo={() => setAsking(null)} testid="practice-ask-copy" />}
       {asking === 'remove' && <Ask title={'Remove ' + mine?.name + '?'} text="Everything sold, booked and counted there goes with it, and its devices stop working. Your real venues stay as they are." yes="Yes, remove it"
         busy={remove.isPending} onYes={() => remove.mutate()} onNo={() => setAsking(null)} testid="practice-ask-remove" />}
