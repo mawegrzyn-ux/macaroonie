@@ -1780,6 +1780,8 @@
     "api/test/scene.test.mjs",
     "admin/src/components/scene/**",
     "admin/src/pages/LiveRestaurant.jsx",
+    "admin/src/pages/StoreDesigner.jsx",
+    "shared/test/scene-edit.test.mjs",
     "admin/src/pages/help/live-restaurant.jsx",
     "admin/src/pages/docs/live-restaurant.jsx",
     "docs/RESTAURANT_SCENE.md"

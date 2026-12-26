@@ -694,7 +694,7 @@ next edit). Cost is estimated from each message's tokens at list prices; cached 
 
 | Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Rounds | Notes |
 |---|---|---|---|---|---|---|---|---|
-| A newer push stops the older run; a change to notes only runs the quick checks and the tests that read the notes | 15 min build, 20 merge | BUILD | MERGE | TOTAL | SIZE | claude-opus-5-6 / xhigh | ROUNDS | Which API tests read the notes was found by running the 58 that open files with a log on every read, not only by searching: two of them |
+| A newer push stops the older run; a change to notes only runs the quick checks and the tests that read the notes | 15 min build, 20 merge | 22 min (02:13 to 02:35) | MERGE | TOTAL | SIZE | claude-opus-5-6 / xhigh | ROUNDS | Which API tests read the notes was found by running the 58 that open files with a log on every read, not only by searching: two of them |
 
 ### The Arena plan ready made on the live restaurant (25 Dec 2026)
 
@@ -718,7 +718,13 @@ next edit). Cost is estimated from each message's tokens at list prices; cached 
 
 | Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Rounds | Notes |
 |---|---|---|---|---|---|---|---|---|
-| A venue's menus, devices, kitchen and floor plan copied into a practice group, and again to bring it up to date (`docs/RESTAURANT_SCENE.md` 8, the rest of a) | none made before starting | 16 min (00:21 to 00:37) | | | 20 files, no migration | claude-opus-5-6 / not shown by the session | no spec round, no review round | The browser run found a refusal the API test had missed |
+| A venue's menus, devices, kitchen and floor plan copied into a practice group, and again to bring it up to date (`docs/RESTAURANT_SCENE.md` 8, the rest of a) | none made before starting | 16 min (00:21 to 00:37) | 40 min (PR #753 opened 00:55:52, one CI fix round for a bookings test that failed on Saturdays, CI green 01:35:19, merged 01:35:45) | **56 min** | 20 files, no migration | claude-opus-5-6 / not shown by the session | no spec round, no review round | The browser run found a refusal the API test had missed |
+
+### The store designer, first version (26 Dec 2026)
+
+| Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Rounds | Notes |
+|---|---|---|---|---|---|---|---|---|
+| A floor plan drawn and changed on the page: the plan from above, the 3D room beside it, a list of things, what is in the way, the last ten plans (`docs/RESTAURANT_SCENE.md` 9) | none made before starting | 22 min (02:13 to 02:35) | | | 25 files, migration 417 | claude-opus-5-6 / not shown by the session | no spec round, no review round | New things first landed on each other: found in the first browser run |
 
 ### Inventory wave 12, venues per person (IF16, 26 Dec 2026)
 

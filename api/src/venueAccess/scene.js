@@ -12,6 +12,8 @@ export const answers = {
     'DELETE /api/scene/venues/:venueId/plan',
     'GET /api/scene/venues/:venueId/plan',
     'PUT /api/scene/venues/:venueId/plan',
+    'GET /api/scene/venues/:venueId/plan/versions',
+    'GET /api/scene/venues/:venueId/plan/versions/:versionId',
     'GET /api/scene/venues/:venueId/screens/:id',
     'POST /api/scene/venues/:venueId/seat',
   ),
