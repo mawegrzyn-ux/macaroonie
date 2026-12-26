@@ -7,7 +7,7 @@
 // sequencer, as if a person had tapped it, so what the picture shows, the
 // screens and the group's reports are one thing.
 //
-//   - Only in a practice group (services/practice.js): asked at every beat.
+//   - Only in a practice group or at a practice location (services/practice.js): asked at every beat.
 //   - A device that is on is its person's. Customers walk up to a till someone
 //     has and say what they want: the next order put through there is theirs
 //     (shared/scene/asking.js). Nobody goes to a kiosk that is on, and the stations a kitchen screen shows are left
@@ -18,7 +18,7 @@
 
 import { withTenant } from '../config/db.js'
 import { httpError } from '../middleware/error.js'
-import { isPracticeGroup } from './practice.js'
+import { isPractice } from './practice.js'
 import { tillConfig, loadTillStaff } from './posSvc.js'
 import { kioskConfig } from './kioskSvc.js'
 import { kitchenConfigNow } from './kitchenSvc.js'
@@ -121,7 +121,7 @@ export async function crewView(tx, tenantId, venueId) {
 }
 
 export async function setCrew(tenantId, venueId, { running, pace }, by) {
-  if (!await isPracticeGroup(tenantId)) throw httpError(422, 'Staff and customers run by themselves in a practice group only')
+  if (!await isPractice(tenantId)) throw httpError(422, 'Staff and customers run by themselves at a practice location only')
   return withTenant(tenantId, async tx => {
     await tx`
       INSERT INTO scene_crews (venue_id, tenant_id, running, pace, changed_by) VALUES (${venueId}, ${tenantId}, ${running}, ${pace}, ${by})
@@ -160,7 +160,7 @@ export function kitchenTaps(orders, stations, cfg, now, { collects = true } = {}
  * when one is due. Nothing when another beat has just been or is still at it.
  */
 export async function beat(tenantId, venueId, log) {
-  if (!await isPracticeGroup(tenantId)) throw httpError(422, 'Staff and customers run by themselves in a practice group only')
+  if (!await isPractice(tenantId)) throw httpError(422, 'Staff and customers run by themselves at a practice location only')
   const [turn] = await withTenant(tenantId, tx => tx`
     UPDATE scene_crews SET beat_at = now(), busy_until = now() + make_interval(secs => ${HELD_MS / 1000})
      WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND running

@@ -109,11 +109,16 @@ const rows = await sql\`SELECT * FROM venues WHERE id = \${venueId}\``}</Code>
         neither seen nor written (<Mono>practice_none</Mono>, migration 424), print jobs are kept as printed, and{' '}
         <Mono>isPractice()</Mono> stops emails, notices, report posts and live card payments.
       </P>
+      <P>
+        <Mono>copyPlace()</Mono> in <Mono>services/practicePlace.js</Mono> makes it from a real venue: that venue&apos;s own rows, by the table list of{' '}
+        <Mono>practiceCopy.js</Mono>, with ids worked out from the real ones so copying again updates the same rows. Shared rows aren&apos;t copied.
+      </P>
       <DataTable
         head={['Route', 'Who', 'What']}
         rows={[
-          ['GET /api/practice-location', 'signed in', '{ practice, venues }: it, and the real venues, whichever the office is at.'],
-          ['POST /api/practice-location', 'owner, admin', '{ name }: makes it. 409 when the group has one.'],
+          ['GET /api/practice-location', 'signed in', '{ practice: { id, name, copied_from, copied, copied_at }, venues }: it, and the real venues, whichever the office is at.'],
+          ['POST /api/practice-location', 'owner, admin', '{ copy: venue id, name }: makes it from that venue. {}: brings it up to date. { id, made, copied, devices, tables, plan, staff: { name, pin } }.'],
+          ['DELETE /api/practice-location', 'owner, admin', 'Takes it away with everything done there.'],
         ]}
       />
       <H3>Still filter tenant_id yourself</H3>

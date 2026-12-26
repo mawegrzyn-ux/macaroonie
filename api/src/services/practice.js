@@ -14,8 +14,7 @@
 //   printers             practice location only: migration 424 keeps its tickets as printed
 //
 // A new way out (a provider's API, a push) needs the same question. Devices
-// can be switched on in the live restaurant's picture only in a practice group
-// so far (isPracticeGroup(), deviceSeats.js).
+// can be switched on in the live restaurant's picture only where it is so.
 
 import { sql, systemSql, withSystem } from '../config/db.js'
 import { asSystem, atPractice, practiceNow } from '../config/venueLimit.js'

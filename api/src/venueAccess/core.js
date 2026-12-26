@@ -33,6 +33,7 @@ export const answers = {
   // Changes something every venue shares.
   ...group(
     'POST /api/practice-location',
+    'DELETE /api/practice-location',
     'PATCH /api/access/module-groups/:key',
     'PATCH /api/access/modules/:key',
     'POST /api/access/roles',

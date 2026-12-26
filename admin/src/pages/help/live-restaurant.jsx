@@ -65,7 +65,7 @@ export function Section() {
         need to pick the ones that are wrong.
       </P>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li>This only says where a device stands. It shows <strong>On</strong> when the real till, kiosk or kitchen screen is running. In a practice group there is no real one, so you switch it on in the picture (below).</li>
+        <li>This only says where a device stands. It shows <strong>On</strong> when the real till, kiosk or kitchen screen is running. At a practice location there is no real one, so you switch it on in the picture (below).</li>
         <li>A device is in one place. Pick it somewhere else and it leaves the first.</li>
         <li>A device you switch off, or move to another venue, leaves the picture. It has its place again if it comes back, unless you gave the place to another one.</li>
         <li>A new floor plan keeps the devices whose places are on it too. The page says how many lose their place before you save.</li>
@@ -73,8 +73,8 @@ export function Section() {
       </ul>
       <H3>Switch a till, kiosk or kitchen screen on here</H3>
       <P>
-        In a <strong>practice group</strong> you can use the devices in the picture. A practice group is a restaurant group for
-        trying things out: ask Macaroonie to make one for you, with your restaurant copied into it. You need Manage on Store tech and a saved floor plan.
+        At your <strong>practice location</strong> you can use the devices in the picture. An owner or admin makes it on the Venues page (Help,
+        Managing Venues). Pick it in the list of venues at the top. You need Manage on Store tech and a saved floor plan.
       </P>
       <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
         <li>Tap a till, a kiosk or a kitchen screen, in the picture or under <strong>Devices you can switch on</strong>, then <strong>Switch it on here</strong>.</li>
@@ -83,7 +83,7 @@ export function Section() {
         <li>Close it and it goes on running at its place in the picture. Tap it to use it again.</li>
       </ol>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li>It is a real device of that group. What it sells is in the group&apos;s sales, and its orders go to its kitchen.</li>
+        <li>It works like a real device. What it sells is in the practice location&apos;s sales only, and its orders go to its kitchen.</li>
         <li>The two sides of a two sided kiosk are switched on one by one, as two kiosks.</li>
         <li>It stays linked in this browser. On another computer it shows a new code: type it in and it carries on as the same device.</li>
         <li><strong>Switch it off</strong> is like pulling its plug. It is still in Store tech, where you can remove it.</li>
@@ -95,7 +95,7 @@ export function Section() {
       </P>
       <H3>Staff and customers that run by themselves</H3>
       <P>
-        In a practice group, under the picture, tap <strong>Start them</strong>. Customers come in, order at a till or a kiosk and pay. Staff take
+        At a practice location, under the picture, tap <strong>Start them</strong>. Customers come in, order at a till or a kiosk and pay. Staff take
         the orders, cook them and hand them over. Choose <strong>Quiet</strong>, <strong>Steady</strong> or <strong>Busy</strong> for how often a customer comes.
       </P>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
@@ -107,9 +107,9 @@ export function Section() {
         <li>A customer nobody serves leaves after about four minutes. In the picture, tap one who <strong>wants to order</strong> to see what they want.</li>
         <li>They stop when nobody has this page open, and go on when you come back the same day.</li>
       </ul>
-      <P>Their orders are real orders in the practice group: they are in its reports and on its kitchen screens, and nowhere else.</P>
+      <P>Their orders are in the practice location&apos;s reports and on its kitchen screens, and nowhere else.</P>
 
-      <InfoBox type="info">Outside a practice group nothing at your venue changes from this page, and taps on a kitchen screen here do nothing.</InfoBox>
+      <InfoBox type="info">Outside a practice location nothing at your venue changes from this page, and taps on a kitchen screen here do nothing.</InfoBox>
     </section>
   )
 }

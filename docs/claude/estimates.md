@@ -757,6 +757,7 @@ next edit). Cost is estimated from each message's tokens at list prices; cached 
 |---|---|---|---|---|---|---|---|---|
 | Step 1: the database rule, the request's world, the office's list, the sweep (`docs/PRACTICE_LOCATION.md`) | told the owner "several hours, in several steps" for the whole; none for this step | about 60 min (11:54 to 12:50, some of it on #762) | | | 27 files, migration 423 | claude-opus-5-6 / not shown by the session | no spec round, no review round | The first rule took 12 s on a big sum (0.3 after), and the first sweep looked with the rule it tested |
 | Step 2: devices, signed links, ways out, guests and vouchers, numbers counted apart (`docs/PRACTICE_LOCATION.md` 6) | none made before starting | about 20 min (13:25 to 13:45) | | | 33 files, migration 424 | claude-opus-5-6 / not shown by the session | no spec round, no review round | Numbers the group counts up would have clashed with ones hidden at the practice location: step 1 had missed it |
+| Step 3: made from a real venue on the Venues page, up to date, removed; the live restaurant there; Help | none made before starting | about 40 min (13:55 to 14:35) | | | 20 files, no migration | claude-opus-5-6 / not shown by the session | no spec round, no review round | The owner asked for all three steps in one pull request (#765) |
 
 ### Inventory: recipe packs between groups (IF18, 26 Dec 2026)
 

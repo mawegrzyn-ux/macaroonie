@@ -62,7 +62,7 @@ export function OfficeVenueProvider({ tenantId, children }) {
 
 /**
  * The practice location (docs/PRACTICE_LOCATION.md): { here, practice, venues,
- * go(id) }. `here`: the office is at it. go() moves between it and a real
+ * ready, go(id) }. `here`: the office is at it. go() moves between it and a real
  * venue, loading the page again.
  */
 export function usePracticePlace() {
@@ -74,7 +74,7 @@ export function usePracticePlace() {
   const gone = here && !!data && practice?.id !== getPracticeVenue()
   useEffect(() => { if (gone) { setPracticeVenue(null); window.location.reload() } }, [gone])
   return {
-    here, practice, venues: data?.venues ?? [],
+    here, practice, ready: !!data, venues: data?.venues ?? [],
     go(id, tenantId) {
       if (id === practice?.id) setPracticeVenue(id)
       else { setPracticeVenue(null); keep(keyOf(tenantId), id) }

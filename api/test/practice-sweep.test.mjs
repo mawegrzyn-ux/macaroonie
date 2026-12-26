@@ -23,6 +23,7 @@ import { processNotification } from '../src/jobs/notifications.js'
 import { nextPoNumber } from '../src/services/purchasingSvc.js'
 import { linkCustomer } from '../src/routes/customers.js'
 import { tillOrder, guestKioskOrder } from '../src/services/liveOrders.js'
+import { placesOf } from '../../shared/scene/places.js'
 import { ulid } from '../../shared/pos/ids.js'
 
 const DATE = /^(date|week|week_start|weekStart|day)$/
@@ -37,11 +38,12 @@ const FOR_EVERYONE = {
 }
 let ctx
 
-const rowsOf = where => atPractice(where, 'the sweep reads each world', () => withTenant(ctx.t, async tx => {
+const rowsNow = (tenant, tables) => withTenant(tenant, async tx => {
   const out = {}
-  for (const t of ctx.tables) out[t] = (await tx.unsafe(`SELECT to_jsonb(x) AS r FROM "${t}" x WHERE tenant_id = $1`, [ctx.t])).map(x => x.r)
+  for (const t of tables) out[t] = (await tx.unsafe(`SELECT to_jsonb(x) AS r FROM "${t}" x WHERE tenant_id = $1`, [tenant])).map(x => x.r)
   return out
-}))
+})
+const rowsOf = where => atPractice(where, 'the sweep reads each world', () => rowsNow(ctx.t, ctx.tables))
 const strings = (v, out) => { if (typeof v === 'string') out.add(v); else if (v && typeof v === 'object') for (const x of Object.values(v)) strings(x, out); return out }
 const print = rows => rows.map(r => JSON.stringify(r)).sort().join('\n')
 
@@ -89,17 +91,82 @@ before(async () => {
     SELECT DISTINCT c.table_name AS n FROM information_schema.columns c JOIN information_schema.tables t USING (table_schema, table_name)
      WHERE c.table_schema = 'public' AND c.column_name = 'tenant_id' AND t.table_type = 'BASE TABLE' ORDER BY 1`).map(r => r.n)
   const owner = as(A.owner, ids.a)
-  const P = (await ok(owner.post('/api/practice-location', { name: 'Zpractice place' }))).id
-  ctx = { t: ids.a, b: ids.b, V: filled.ids.venue, P, tables, owner, filled, app: await getApp(), at: { [PRACTICE_HEADER]: P } }
+  const first = await rowsNow(ids.a, tables)
+  const made = await ok(owner.post('/api/practice-location', { copy: filled.ids.venue, name: 'Zpractice place' }))
+  const P = made.id
+  ctx = { first, made, t: ids.a, b: ids.b, V: filled.ids.venue, P, tables, owner, filled, app: await getApp(), at: { [PRACTICE_HEADER]: P } }
 })
 after(closeApp)
 
 test('one a group, made by an owner or admin, and offered beside the real ones', async () => {
-  assert.equal((await ctx.owner.post('/api/practice-location', {})).status, 409)
   assert.equal((await as(A.operator, ctx.t).post('/api/practice-location', {})).status, 403)
   const { practice, venues } = await ok(ctx.owner.get('/api/practice-location'))
   assert.deepEqual([practice.id, venues.some(v => v.id === ctx.P), venues.length >= 2], [ctx.P, false, true])
   assert.equal((await ok(as(B.owner, ctx.b).get('/api/practice-location'))).practice, null)
+})
+
+test('it is a copy of a real one, on its menus, and copying again brings it up to date', async () => {
+  const again = body => ctx.owner.post('/api/practice-location', body)
+  const setup = async (v, h) => ok(ctx.owner.get(`/api/pos/venues/${v}/setup`, undefined, h))
+  const names = l => (l || []).map(x => x.name).sort()
+  assert.ok(ctx.made.devices > 0 && ctx.made.plan && /^\d{4}$/.test(ctx.made.staff.pin), JSON.stringify(ctx.made))
+  // Making it wrote nothing that a real location sees, but a menu's words in other languages.
+  const now = await rowsOf('')
+  assert.deepEqual(ctx.tables.filter(x => !['menu_translations', 'practice_venues'].includes(x) && print(ctx.first[x]) !== print(now[x])), [])
+  const [a, b] = [await setup(ctx.V, {}), await setup(ctx.P, ctx.at)]
+  for (const k of ['streams', 'order_types', 'kds_stations', 'courses', 'roles']) assert.deepEqual(names(b[k]), names(a[k]), k)
+  assert.ok(b.kds_stations.length && b.kds_stations.every(s => !a.kds_stations.some(x => x.id === s.id)), 'its own stations')
+  // Nothing of it names a row only the real location has.
+  const [only, inside] = [new Set(Object.values(now).flat().map(r => r.id)), await rowsOf(ctx.P)]
+  for (const rows of Object.values(inside)) for (const r of rows) only.delete(r.id)
+  const mine = await itsRows()
+  const wrong = []
+  for (const [t, rows] of Object.entries(inside)) for (const r of rows) if (t !== 'practice_venues' && mine.ids.has(String(r.id))) for (const id of JSON.stringify(r).match(UUID) || []) if (only.has(id) && id !== ctx.V) wrong.push(t + ' names ' + id + ' of ' + Object.keys(now).find(x => now[x].some(y => y.id === id)))
+  assert.deepEqual([...new Set(wrong)].slice(0, 5), [])
+  // Renamed at the real one, and copied again: the same rows.
+  const st = a.kds_stations[0]
+  await withTenant(ctx.t, tx => tx`UPDATE kds_stations SET name = 'Zqx renamed' WHERE id = ${st.id}`)
+  const more = await ok(again({}))
+  assert.deepEqual([more.id, more.made, more.staff], [ctx.P, false, null], 'its PIN is told once')
+  const c = await setup(ctx.P, ctx.at)
+  assert.deepEqual(c.kds_stations.map(s => s.id).sort(), b.kds_stations.map(s => s.id).sort())
+  assert.ok(names(c.kds_stations).includes('Zqx renamed'))
+  await withTenant(ctx.t, tx => tx`UPDATE kds_stations SET name = ${st.name} WHERE id = ${st.id}`)
+  await ok(again({}))
+  const other = (await ok(ctx.owner.get('/api/practice-location'))).venues.find(v => v.id !== ctx.V)
+  assert.equal((await again({ copy: other.id })).status, 422, 'taken away first')
+  assert.equal((await again({ copy: ctx.P })).status, 404)
+  assert.equal((await as(A.operator, ctx.t).delete('/api/practice-location')).status, 403)
+  assert.equal((await ctx.owner.delete('/api/practice-location', undefined, { 'x-tenant-id': ctx.b })).status >= 400, true)
+})
+
+test('its live restaurant: devices switched on in the picture, staff and customers', async () => {
+  const url = '/api/scene/venues/' + ctx.P
+  const real = '/api/scene/venues/' + ctx.V
+  assert.equal((await ok(ctx.owner.get(real))).practice, false)
+  assert.equal((await ctx.owner.put(real + '/crew', { running: true, pace: 'busy' })).status, 422)
+  const live = await ok(there.get(url))
+  assert.ok(live.practice && live.plan_version)
+  const { plan } = await ok(there.get(url + '/plan'))
+  const place = placesOf(plan).find(p => p.takes === 'terminal').place
+  assert.equal((await ctx.owner.post(real + '/seat', { place })).status, 422)
+  const seat = new URL((await ok(there.post(url + '/seat', { place }))).url).searchParams.get('seat')
+  const inside = { [INTERNAL_CALL_HEADER]: INTERNAL_CALL_SECRET }
+  const shown = (await ctx.app.inject({ method: 'POST', url: '/pos-api/pairings', payload: { app: 'terminal', seat }, headers: inside })).json()
+  const { device } = await ok(there.post(`/api/pos/venues/${ctx.P}/link`, { code: shown.code, name: 'Zpractice seat' }))
+  assert.ok((await ok(there.get(url))).links.some(l => l.place === place && l.device_id === device.id))
+  await ok(ctx.owner.put(url + '/crew', { running: true, pace: 'busy' }, ctx.at))
+  await ok(there.post(url + '/seat/off', { place }))
+  const before = await rowsOf('')
+  let did = 0
+  for (let i = 0; i < 6; i += 1) {
+    await at(() => withTenant(ctx.t, tx => tx`UPDATE scene_crews SET beat_at = now() - interval '10 seconds', next_guest_at = now() - interval '1 second' WHERE venue_id = ${ctx.P}`))
+    did += (await ok(there.post(url + '/crew/beat', {}))).did
+  }
+  assert.ok(did > 0, 'nobody ordered')
+  await ok(ctx.owner.put(url + '/crew', { running: false, pace: 'busy' }, ctx.at))
+  const now = await rowsOf('')
+  assert.deepEqual(ctx.tables.filter(x => print(before[x]) !== print(now[x])), [])
 })
 
 test('every table that holds a venue\'s rows has the rule', async () => {
@@ -324,4 +391,19 @@ test('a report counts the sales of the world it is asked in, and what was run st
   assert.deepEqual(await run({}), [real])
   const runs = async where => (await atPractice(where, 'each world\'s runs', () => withTenant(ctx.t, tx => tx`SELECT id FROM report_runs WHERE report_name = 'Zq today'`))).length
   assert.deepEqual([await runs(''), await runs(ctx.P)], [2, 1])
+})
+
+test('taken away, it goes with everything done there, and nothing real does', async () => {
+  // The group's own design, shared as it looks there: it stays.
+  const [design] = await sql`UPDATE kiosk_designs SET share_venue_id = ${ctx.P} WHERE id = (SELECT id FROM kiosk_designs WHERE tenant_id = ${ctx.t} LIMIT 1) RETURNING id`
+  const before = await rowsOf('')
+  assert.ok((await itsRows()).ids.size > 100)
+  await ok(ctx.owner.delete('/api/practice-location'))
+  const [all, now] = [await rowsOf('both'), await rowsOf('')]
+  assert.equal((await sql`SELECT share_venue_id FROM kiosk_designs WHERE id = ${design.id}`)[0].share_venue_id, null)
+  assert.deepEqual(ctx.tables.filter(x => !['practice_venues', 'pos_pairings', 'screen_pairings', 'kiosk_designs'].includes(x) && print(before[x]) !== print(now[x])), [])
+  assert.deepEqual(ctx.tables.filter(x => all[x].length !== now[x].length), [], 'left behind')
+  assert.equal((await ok(ctx.owner.get('/api/practice-location'))).practice, null)
+  const again = await ok(ctx.owner.post('/api/practice-location', { copy: ctx.V }))
+  assert.ok(again.made && again.id !== ctx.P)
 })

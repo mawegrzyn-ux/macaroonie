@@ -73,9 +73,13 @@ location works there as anywhere, and only there.
 - Order, return and transfer numbers and a screen's code are counted apart (`practice_venue_id` stamps, `everyVenue()`):
   one taken there, which real work can't see, would have refused every real one after it. A promotion's code is still one
   for the group: a code used there can't be made again at a real location.
-- Not open there yet: switching devices on in the live restaurant and the simulated staff (`isPracticeGroup()`), step 3.
 
-**Left for step 3**, beside section 5:
+**Step 3 built 26 Dec 2026**: an owner or admin makes it on the Venues page (`services/practicePlace.js`), brings it up to
+date and removes it. Only the venue's own rows are copied; what the group shares is the same row in both. The live
+restaurant's devices, staff and customers work there.
+
+**Left**:
+- menu screens, printers and staff aren't copied, and a promotion only for the real venue isn't there;
 - its tills and kiosks don't say Practice themselves: they show the location's name;
 - what the group shares can be changed from it: order lists, purchasing settings, designs, a shared kitchen flow, items
   (`FOR_EVERYONE` in the sweep). On purpose for now, as the menu is;
