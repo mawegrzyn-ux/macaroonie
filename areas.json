@@ -1871,6 +1871,7 @@
     "shared/variance.js"
    ],
    "public": [
+    "admin/src/components/stock/kitchenWords.js",
     "admin/src/components/stock/FoodCostWeek.jsx",
     "admin/src/components/stock/OverviewTile.jsx",
     "admin/src/components/stock/shared.jsx",

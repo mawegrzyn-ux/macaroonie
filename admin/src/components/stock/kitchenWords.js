@@ -5,6 +5,9 @@
 import { formatBase } from '../../../../shared/procurement.js'
 import { count, dayName, names } from './stockWords.js'
 
+// For purchasing's kitchenAsk.jsx: this file is the public one.
+export { count, dayName }
+
 /** data: GET /stock/venues/:id/kitchen. */
 export function kitchenSays(data) {
   if (!data) return ''
