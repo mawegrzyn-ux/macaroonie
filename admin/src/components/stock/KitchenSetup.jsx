@@ -45,8 +45,11 @@ export function KitchenSetup({ venueId, venue, canManage }) {
   if (!value) return <Section title="Central kitchen">{error ? <ErrorNote error={error} /> : <Spinner />}</Section>
   const item = (n, patch) => set({ items: value.items.map((x, i) => (i === n ? { ...x, ...patch } : x)) })
   const toggle = (k, v) => set({ [k]: value[k].includes(v) ? value[k].filter(x => x !== v) : [...value[k], v] })
-  const missing = value.lead_days == null || value.lead_days === '' ? 'Say how many days\' notice it needs' : value.is_active && !value.items.length ? 'Add what it supplies' : value.is_active && !value.venue_ids.length ? 'Tick a venue it supplies' : null
+  const missing = !Number.isInteger(Number(value.lead_days ?? NaN)) || value.lead_days === '' || value.lead_days > 14 ? 'Days\' notice is a whole number, 0 to 14' : value.is_active && !value.items.length ? 'Add what it supplies' : value.is_active && !value.venue_ids.length ? 'Tick a venue it supplies' : null
   const name = venue || 'This venue'
+  // As the ticks are now, before they are saved too.
+  const ticked = new Set(data.venues.filter(v => value.is_active && value.venue_ids.includes(v.id)).map(v => v.name))
+  const without = data.not_supplied.filter(v => !ticked.has(v))
   return (
     <Section title="Central kitchen" hint={'A venue that makes food for the others. They ask it on Supplier orders, and it sends what they asked for.'} testid="kitchen-setup">
       <ReadOnlyFieldset disabled={!canManage || save.isPending} className="space-y-5">
@@ -61,7 +64,7 @@ export function KitchenSetup({ venueId, venue, canManage }) {
                       <span className="flex-1 min-w-[10rem] text-sm font-semibold">{i.name}{i.off && <span className="block text-[13px] font-normal text-amber-800">Switched off, so nobody can ask for it</span>}</span>
                       <span className="flex items-center gap-2 text-sm"><span className="text-muted-foreground">Keep back</span>
                         <QtyUnit qty={i.keep?.qty ?? null} unit={i.keep?.unit || i.default_unit} units={i.units} label={i.name + ' kept back'} qtyTestid="kitchen-keep"
-                          onQty={v => item(n, { keep: v ? { qty: v, unit: i.keep?.unit || i.default_unit } : null })} onUnit={u => item(n, { keep: i.keep ? { ...i.keep, unit: u } : null })} />
+                          onQty={v => item(n, { keep: { qty: v, unit: i.keep?.unit || i.default_unit } })} onUnit={u => item(n, { keep: { qty: i.keep?.qty ?? null, unit: u } })} />
                       </span>
                       {canManage && <IconBtn icon={X} label={'Take ' + i.name + ' off'} onClick={() => set({ items: value.items.filter((_, x) => x !== n) })} />}
                     </div>
@@ -100,9 +103,9 @@ export function KitchenSetup({ venueId, venue, canManage }) {
           </>
         )}
       </ReadOnlyFieldset>
-      {data.not_supplied.length > 0 && value.items.length > 0 && (
+      {without.length > 0 && value.items.length > 0 && (
         <Note tone="due" testid="kitchen-not-supplied">
-          {names(data.not_supplied, 6)} {data.not_supplied.length === 1 ? 'isn\'t' : 'aren\'t'} supplied by a kitchen, and logged no prep batch in the last 28 days. A sauce kept as stock comes off at every venue that sells it, so theirs goes below zero until they are supplied or log what they make.
+          {names(without, 6)} {without.length === 1 ? 'isn\'t' : 'aren\'t'} supplied by a kitchen, and logged no prep batch in the last 28 days. A sauce kept as stock comes off at every venue that sells it, so theirs goes below zero until they are supplied or log what they make.
         </Note>
       )}
       {canManage && <SaveRow dirty={dirty} mutation={save} disabled={!!missing} refused={missing && dirty ? <span className="text-amber-800">{missing}.</span> : null} onSave={() => save.mutate(value, sending(value))} label={<span data-testid="kitchen-save">Save the kitchen</span>} />}

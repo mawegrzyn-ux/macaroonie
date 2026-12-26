@@ -25,7 +25,7 @@ import { requireOwnVenue } from '../middleware/venue.js'
 import { deliveryDateChoices, deliveryDayProblem, deadlineText, nextDeliveryDate, nowAt, addDays } from '../../../shared/procurement.js'
 import { arrivingBefore, deliveryAfter } from '../../../shared/forecast.js'
 import { entriesToBase } from '../../../shared/stock.js'
-import { isOpen, changeProblem } from '../../../shared/centralKitchen.js'
+import { anySent, isOpen, changeProblem } from '../../../shared/centralKitchen.js'
 import { loadVenue } from '../services/purchasingSvc.js'
 import { changedSince, loadCountItems, loadStockOnHand, saveMark, savedBefore, stockPerson } from '../services/stockSvc.js'
 import { loadIncoming, suggestFor, venuePars } from '../services/stockForecastSvc.js'
@@ -203,9 +203,12 @@ export default async function purchasingKitchenRoutes(app) {
       return {
         day: s.next_delivery, after: s.after,
         lines: s.lines.map(l => {
-          const unit = items.get(l.item_id)?.default_unit, was = last.get(l.item_id)
+          const item = items.get(l.item_id), unit = item?.default_unit, was = last.get(l.item_id)
+          // In the unit it was asked in while that is still its size, else the same amount in the item's own.
+          const same = was && item?.count_units.find(c => c.label === was.unit && Math.abs(c.base_qty * was.qty - was.qty_base) < 0.01)
+          const own = item?.count_units.find(c => c.key === unit)
           // Nothing to go on: what was asked for last time, said so.
-          const from = l.basis === 'none' && was ? { basis: 'last', qty: was.qty, unit: items.get(l.item_id).count_units.find(c => c.label === was.unit)?.key ?? unit, summary: 'As last time: ' + was.qty + ' ' + was.unit } : null
+          const from = l.basis === 'none' && was ? { basis: 'last', qty: same || !own ? was.qty : Math.round((was.qty_base / own.base_qty) * 1000) / 1000, unit: same ? same.key : unit, summary: 'As last time: ' + was.qty + ' ' + was.unit } : null
           return { item_id: l.item_id, name: l.name, basis: l.basis, qty: l.qty, unit, summary: l.summary, words: l.words, ...from }
         }),
       }
@@ -275,7 +278,7 @@ export default async function purchasingKitchenRoutes(app) {
       const lock = await lockAsk(tx, req.tenantId, req.params.askId)
       const a = await ownAsk(tx, req, lock.id)
       if (lock.version !== b.version) throw changedMeanwhile('This request')
-      if (a.cancelled_at || a.closed_at || a.lines.some(l => l.sent_base > 0)) {
+      if (a.cancelled_at || a.closed_at || anySent(a.lines, a.transfers)) {
         throw httpError(409, a.cancelled_at ? 'It is cancelled already.' : a.from_name + ' has sent some of it or closed it already.', { code: 'too_late' })
       }
       await tx`UPDATE kitchen_asks SET cancelled_at = now(), cancelled_by = ${by}, save_key = NULL, version = version + 1 WHERE id = ${a.id} AND tenant_id = ${req.tenantId}`

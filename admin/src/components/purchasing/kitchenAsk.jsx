@@ -60,19 +60,20 @@ function AskWindow({ venueId, open, onOpen, onClose }) {
   const api = useApi()
   const qc = useQueryClient()
   const [picked, setPicked] = useState(null)
-  const [typed, setTyped] = useState({})
-  const [note, setNote] = useState(null)
+  const [typed, setTyped] = useState(open.typed || {})
+  const [note, setNote] = useState(open.note ?? null)
   const [why, setWhy] = useState({})
+  const [filled, setFilled] = useState(null)
   const [cancelling, setCancelling] = useState(false)
   const saveKey = useSaveKey(venueId)
   const query = d => '?' + new URLSearchParams({ ...(d ? { day: d } : {}), ...(open.ask_id ? { ask_id: open.ask_id } : {}) })
   const base = `/purchasing/venues/${venueId}/kitchens/${open.kitchen_id}`
-  const { data, error } = useQuery({
+  const { data, error, isFetchedAfterMount } = useQuery({
     queryKey: ['kitchen-asks', venueId, open.kitchen_id, open.ask_id || 'new', picked], queryFn: () => api.get(base + query(picked)), placeholderData: x => x, refetchOnMount: 'always', refetchOnWindowFocus: false,
   })
   const [first, setFirst] = useState(null)
   // As it was when it opened: a copy read again under it never takes what is typed, and its version is what is sent.
-  if (data && !first) setFirst(data)
+  if (data && isFetchedAfterMount && !first) setFirst(data)
   const ask = first?.ask || null
   const locked = !!first && (!first.can_ask || (!!ask && !ask.can_change))
   const had = new Map((ask?.lines || []).map(l => [l.item_id, l]))
@@ -99,6 +100,7 @@ function AskWindow({ venueId, open, onOpen, onClose }) {
       const fill = s.lines.filter(l => Number(l.qty) > 0 && !(Number(of(rows.find(i => i.item_id === l.item_id) || l).qty) > 0))
       setTyped(x => ({ ...x, ...Object.fromEntries(fill.map(l => [l.item_id, { qty: l.qty, unit: l.unit }])) }))
       setWhy(Object.fromEntries(fill.map(l => [l.item_id, l.summary])))
+      setFilled(fill.length)
     },
   })
   const code = save.error?.body?.code || save.error?.code
@@ -131,7 +133,7 @@ function AskWindow({ venueId, open, onOpen, onClose }) {
                 {data.sees_stock && <Btn className="h-12" busy={suggest.isPending} onClick={() => suggest.mutate()} data-testid="kitchen-ask-suggest"><Sparkles className="w-4 h-4" />Suggest</Btn>}
               </div>
               <ErrorNote error={suggest.error} />
-              {suggest.isSuccess && !Object.keys(why).length && <p className="text-sm text-muted-foreground" role="status">Nothing more to suggest: there is enough, it has an amount already, or nothing says how much you use.</p>}
+              {filled === 0 && !suggest.isPending && <p className="text-sm text-muted-foreground" role="status">Nothing more to suggest: there is enough, it has an amount already, or nothing says how much you use.</p>}
               <div className="rounded-xl border divide-y">
                 {rows.map(i => {
                   const t = of(i)
@@ -156,7 +158,7 @@ function AskWindow({ venueId, open, onOpen, onClose }) {
                 <input value={words} onChange={e => setNote(e.target.value)} maxLength={500} className={inputCls} placeholder="e.g. Party of 40 on Saturday" />
               </Field>
               <SaveError error={save.error} also="Ask for this as well" busy={save.isPending} onAlso={() => { saveKey.next(); save.mutate() }} />
-              {code === 'already_asked' && already && <Btn onClick={() => onOpen({ kitchen_id: open.kitchen_id, ask_id: already })} data-testid="kitchen-ask-open-other">Open that request</Btn>}
+              {code === 'already_asked' && already && <Btn onClick={() => onOpen({ kitchen_id: open.kitchen_id, ask_id: already, typed, note })} data-testid="kitchen-ask-open-other">Open that request, with your amounts</Btn>}
               {['changed_meanwhile', 'too_late'].includes(code) && <Btn onClick={done}>Close and look again</Btn>}
             </>
           )}

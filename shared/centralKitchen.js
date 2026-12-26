@@ -6,6 +6,7 @@
 //
 //   askLines(lines, transfers)   each line with what was sent and arrived, from the request's transfers
 //   askState(ask, lines, transfers)   ASK_STATES' key
+//   anySent(lines, transfers)    whether anything went for it, a substitute too
 //   isOpen(ask)                  whether the kitchen still has something to send
 //   changeProblem(ask, sent, settings, now, name)   why the venue can't change it any more, or null
 //   askEntry(line, on_hand)      what Send starts a line at: { qty, unit }
@@ -49,22 +50,25 @@ export function askLines(lines, transfers) {
   })
 }
 
+/** Whether anything went for it: a line's food, or a transfer still on its way with something else in its place. */
+export const anySent = (lines, transfers) => lines.some(l => l.sent_base > 0) || (transfers || []).some(t => t.status !== 'cancelled')
+
 export const isOpen = a => !a.cancelled_at && !a.closed_at && !a.settled_at
 
 /** lines: askLines()'s. A request is over when all of it is sent or somebody said nothing more is coming. */
 export function askState(ask, lines, transfers) {
   if (ask.cancelled_at) return 'cancelled'
-  const sent = lines.some(l => l.sent_base > 0) || (transfers || []).some(t => t.status !== 'cancelled')
+  const sent = anySent(lines, transfers)
   const over = !!ask.closed_at || lines.every(l => l.to_send_base <= 0)
   if (!sent) return over ? 'not_coming' : 'asked'
   if (!over) return 'part_sent'
   return (transfers || []).some(t => t.status === 'sent') ? 'on_way' : 'arrived'
 }
 
-/** now: { date, time } at the kitchen. */
+/** ask with its transfers (loadAsks()); now: { date, time } at the kitchen. */
 export function changeProblem(ask, lines, settings, now, name = 'The kitchen') {
   if (ask.cancelled_at) return 'This request was cancelled.'
-  if (lines.some(l => l.sent_base > 0)) return name + ' has sent some of it already. Ring them about the rest.'
+  if (anySent(lines, ask.transfers)) return name + ' has sent some of it already. Ring them about the rest.'
   if (ask.closed_at) return name + ' said nothing more is coming.'
   const why = deliveryDayProblem({ ...settings, delivery_days: [] }, ask.day, now, name)
   return why ? 'The time to change it has passed. Ring ' + name + ', and they send what you agree.' : null
@@ -101,7 +105,7 @@ export function kitchenNeeds({ need, keep = new Map(), hand = new Map(), partsOf
     inner = next
     if (same) break
   }
-  return rows.filter(r => r.asked_base > 0 || r.for_batches_base > 0 || (r.to_make_base ?? 0) > 0).map(({ _make, ...r }) => r)
+  return rows.filter(r => r.asked_base > 0 || r.for_batches_base > 0 || (r.to_make_base ?? 0) > 0 || (r.count_first && r.keep_base > 0)).map(({ _make, ...r }) => r)
 }
 
 /**

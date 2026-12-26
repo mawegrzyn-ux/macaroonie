@@ -88,7 +88,9 @@ export default async function stockKitchenRoutes(app) {
       const [k] = await tx`SELECT id FROM central_kitchens WHERE tenant_id = ${req.tenantId} AND venue_id = ${venueId}`
       const all = await loadAsks(tx, req.tenantId, { from: venueId, since: today })
       const open = all.filter(isOpen)
-      const day = q.day || open[0]?.day || today
+      // One forgotten is on every later day's list: it never opens the list on its own day, before today's work.
+      const first = open[0]?.day
+      const day = q.day || (first && first > today ? first : today)
       const due = open.filter(a => a.day <= day)
       const need = new Map(), info = new Map()
       for (const a of due) for (const l of a.lines) {

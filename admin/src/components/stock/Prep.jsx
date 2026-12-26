@@ -30,17 +30,25 @@ function useProduction(venueId) {
 }
 
 /** How much of a batch there is to make (base units) as a person would type it: 2500 g as 2.5 kg. */
-const startOf = ({ base, base_unit: b }, k) => (b === 'g' || b === 'ml' ? (base >= 1000 ? { amount: base / 1000, unit: b === 'g' ? 'kg' : 'l' } : { amount: base, unit: b }) : { amount: base, unit: k?.unit || 'batch' })
+const startOf = ({ base, base_unit: b }, k) => (!(base > 0) ? null : b === 'g' || b === 'ml' ? (base >= 1000 ? { amount: base / 1000, unit: b === 'g' ? 'kg' : 'l' } : { amount: base, unit: b }) : { amount: base, unit: k?.unit || 'batch' })
 
 /** Logging a batch in a window, filled in: { recipe_id, base, base_unit } from the central kitchen's list (Kitchen.jsx). */
 export function LogBatchWindow({ venueId, start, onClose }) {
   const { data, error } = useProduction(venueId)
   const [label, setLabel] = useState(null)
+  const [typed, setTyped] = useState(false)
+  const [made, setMade] = useState(null)
   const k = data?.kept.find(x => x.recipe_id === start.recipe_id)
   return (
     <>
-      <Modal title={k ? 'Log a batch of ' + k.name : 'Log a batch'} onClose={onClose} dirty={false} testid="prep-log-window" footer={<Btn onClick={onClose}>Close</Btn>}>
-        {!data ? (error ? <ErrorNote error={error} /> : <Spinner />) : k ? <LogBatch venueId={venueId} kept={[k]} start={startOf(start, k)} onLabel={b => setLabel({ what: 'recipe', id: b.recipe_id, name: b.name, made_at: b.made_at })} />
+      <Modal title={k ? 'Log a batch of ' + k.name : 'Log a batch'} onClose={onClose} dirty={typed && !made} testid="prep-log-window" footer={<Btn kind={made ? 'main' : undefined} onClick={onClose} data-testid="prep-log-done">{made ? 'Done' : 'Close'}</Btn>}>
+        {made ? (
+          <Note tone="done" testid="prep-saved">
+            <p className="font-semibold inline-flex items-center gap-1"><Check className="w-4 h-4" />Made: {batchAmount(made)} of {made.name}.</p>
+            <p>{made.again ? 'Your last try did get there, so it is logged once. ' : ''}If it was a mistake, undo it on Stock, Prep.</p>
+            <span className="block pt-2"><Btn onClick={() => setLabel({ what: 'recipe', id: made.recipe_id, name: made.name, made_at: made.made_at })} data-testid="prep-saved-label"><Printer className="w-4 h-4" />Print its label</Btn></span>
+          </Note>
+        ) : !data ? (error ? <ErrorNote error={error} /> : <Spinner />) : k ? <div onChange={() => setTyped(true)}><LogBatch venueId={venueId} kept={[k]} start={startOf(start, k)} onMade={setMade} /></div>
           : <p className="text-sm">It isn&apos;t kept as stock any more.</p>}
       </Modal>
       {label && <Suspense fallback={null}><LabelWindow venueId={venueId} start={label} onClose={() => setLabel(null)} /></Suspense>}
@@ -48,8 +56,8 @@ export function LogBatchWindow({ venueId, start, onClose }) {
   )
 }
 
-/** Logging a batch: which, how much came out, and what it takes off stock. start: { amount, unit } to begin with. */
-function LogBatch({ venueId, kept, onLabel, start = null }) {
+/** Logging a batch: which, how much came out, and what it takes off stock. start: { amount, unit } to begin with; in a window, onMade(batch). */
+function LogBatch({ venueId, kept, onLabel, start = null, onMade }) {
   const api = useApi()
   const qc = useQueryClient()
   const [id, setId] = useState('')
@@ -71,7 +79,7 @@ function LogBatch({ venueId, kept, onLabel, start = null }) {
   const reset = () => { setAmount(1); setUnit('batch'); setBatches(null); setAt('') }
   const save = useMutation({
     mutationFn: () => api.post(`/stock/venues/${venueId}/production`, { ...body, save_key: saveKey.now() }),
-    onSuccess: e => { saveKey.next(); reset(); setId(''); setLast(e); qc.invalidateQueries({ queryKey: ['stock', venueId] }) },
+    onSuccess: e => { saveKey.next(); reset(); setId(''); setLast(e); onMade?.(e); qc.invalidateQueries({ queryKey: ['stock', venueId] }) },
     onError: err => lookAgain(qc, err, venueId, 'production'),
   })
   return (

@@ -189,7 +189,7 @@ test('the forecast: the kitchen uses what it sends; a venue\'s batch has history
     await sql`INSERT INTO stock_transfer_lines (tenant_id, transfer_id, item_id, qty, unit, qty_base) VALUES (${ids.a}, ${t.id}, ${chicken.id}, 7, 'kg', 7000)`
   }
   const s = await ok(owner.get(`/api/stock/venues/${hq}/suggested-order?supplier_id=${sup.id}`))
-  assert.ok(!s.lines.some(l => l.name === 'Chicken') || s.lines.find(l => l.name === 'Chicken').basis === 'forecast')
+  assert.equal(s.lines.find(l => l.name === 'Chicken')?.basis, 'forecast', 'what it only passes on is in its order')
   const { suggestFor } = await import('../src/services/stockForecastSvc.js')
   const [v] = await sql`SELECT * FROM venues WHERE id = ${hq}`
   const at = (venue, item) => suggestFor(sql, ids.a, { venue, supplier: { id: sup.id, name: 'x', delivery_days: [], lead_days: 1, next_delivery: addDays(today, 1) }, items: [item] })
@@ -203,6 +203,31 @@ test('the forecast: the kitchen uses what it sends; a venue\'s batch has history
   const fresh = (await at(w, { ...line, since: addDays(today, -4) })).lines[0], old = (await at(w, line)).lines[0]
   assert.equal(fresh.forecast_base, 2000, 'today and tomorrow')
   assert.ok(old.forecast_base < 2000, 'the days before would read as none used')
+})
+
+test('a substitute sent is something sent; last time\'s amount holds when its unit changes size', async () => {
+  const other = await ok(owner.post('/api/inventory/items', { name: 'Rice', base_unit: 'g' }))
+  const tray = await ok(owner.post(`/api/inventory/items/${other.id}/units`, { name: 'tray', base_qty: 2000 }))
+  await ok(setup({ items: [{ item_id: sauceItem }, { item_id: chicken.id }, { item_id: other.id }] }))
+  const d5 = addDays(day, 2)
+  const a = await ok(ask(soho, [{ item_id: other.id, qty: 4, unit: 'tray' }], { day: d5 }))
+  const t = await ok(send({ ...a, venue: soho }, [kg(tomato.id, 8)]))
+  const v = await seen(soho, a.id)
+  assert.deepEqual([v.state, v.can_change, v.can_cancel], ['part_sent', false, false])
+  assert.equal((await operator.post(`/api/purchasing/kitchen-asks/${a.id}/cancel`, { version: v.version })).json.code, 'too_late')
+  await ok(operator.post(`/api/stock/transfers/${t.id}/cancel`, { mistake: true }))
+  const unit = tray.units?.find(u => u.name === 'tray') || tray
+  await ok(owner.patch('/api/inventory/units/' + unit.id, { name: 'tray', base_qty: 2500 }))
+  const s = (await ok(owner.get(`/api/purchasing/venues/${soho}/kitchens/${kitchenId}/suggest?day=${addDays(d5, 1)}`))).lines.find(l => l.name === 'Rice')
+  if (s.basis === 'last') assert.deepEqual([s.qty, s.unit], [8, 'kg'], '4 trays of 2 kg')
+  else assert.equal(s.qty, 0)
+  // On its way, all of it: still not to be merged away, as a cancel would open the request again.
+  const b = await seen(soho, a.id)
+  await ok(send({ ...b, venue: soho }, [kg(other.id, 8)]))
+  await ok(setup())
+  const m = await owner.post(`/api/inventory/items/${tomato.id}/merge`, { from_item_id: other.id, dry_run: true })
+  assert.match(m.body, /not received/)
+  await clear()
 })
 
 test('what a kitchen supplies or was asked for is not merged, nor stopped being kept; taken off, it stays to be sent', async () => {

@@ -351,7 +351,10 @@ export async function supplierItems(tx, tenantId, venue, supplierId, { today }) 
             OR EXISTS (SELECT 1 FROM stock_usage_days u
                         WHERE u.tenant_id = i.tenant_id AND u.venue_id = ${venue.id} AND u.item_id = i.id AND u.day >= ${from}::date)
             OR EXISTS (SELECT 1 FROM stock_production_items x JOIN stock_production p ON p.id = x.production_id AND p.tenant_id = x.tenant_id
-                        WHERE x.tenant_id = i.tenant_id AND x.item_id = i.id AND p.venue_id = ${venue.id} AND p.undone_at IS NULL AND p.day >= ${from}::date))`
+                        WHERE x.tenant_id = i.tenant_id AND x.item_id = i.id AND p.venue_id = ${venue.id} AND p.undone_at IS NULL AND p.day >= ${from}::date)
+            -- What a central kitchen supplies it uses by sending it.
+            OR EXISTS (SELECT 1 FROM central_kitchen_items ck JOIN central_kitchens k ON k.id = ck.kitchen_id AND k.tenant_id = ck.tenant_id
+                        WHERE ck.tenant_id = i.tenant_id AND ck.item_id = i.id AND k.venue_id = ${venue.id} AND k.is_active))`
   // What a central kitchen supplies here is asked for from it, never ordered as well.
   const supplied = await suppliedTo(tx, tenantId, venue.id, all.map(r => r.item_id))
   const rows = all.filter(r => !supplied.has(r.item_id))

@@ -70,7 +70,11 @@ export function SendTransfer({ venueId, editing = null, ask = null, onDone }) {
       return editing ? api.put(`/stock/transfers/${editing.id}`, body) : api.post(`/stock/venues/${venueId}/transfers`, { ...body, ...(ask ? { ask: { id: ask.id, version: ask.version, rest: missing.length ? rest : 'later' } } : {}), save_key: saveKey.now() })
     },
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['stock'] }); onDone() },
-    onError: err => lookAgain(qc, err, venueId, 'transfers'),
+    onError: err => {
+      lookAgain(qc, err, venueId, 'transfers')
+      // The request may have moved on: the list has it as it is now when this window closes.
+      if (ask) qc.invalidateQueries({ queryKey: ['stock', venueId, 'kitchen'] })
+    },
   })
   const ready = toId && lines.length && lines.every(l => l.qty > 0)
   const toName = others.find(v => v.id === toId)?.name

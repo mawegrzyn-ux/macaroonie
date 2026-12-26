@@ -43,8 +43,17 @@ export function shortWords(a) {
 
 export const STATE_TONE = { asked: 'due', part_sent: 'due', on_way: 'info', arrived: 'done', not_coming: 'late', cancelled: 'plain' }
 
-/** A base quantity in the unit a person would type it in: whole tens of grams in kg, else the base unit. */
+/**
+ * A base quantity in the unit a person would type it in: the item's own count unit when it comes out
+ * exactly (4 of a tray of 12 doesn't), else the biggest standard unit that does. What is filled in is
+ * then what was asked for, to the gram.
+ */
 export function typedFrom(base, item) {
-  const units = item?.units || [], u = units.find(x => x.key === item?.default_unit) || units[0]
-  return u ? { qty: Math.round((base / u.base_qty) * 1000) / 1000, unit: u.key } : { qty: base, unit: item?.base_unit }
+  const units = item?.units || []
+  const standard = units.filter(x => x.kind === 'standard').sort((a, b) => b.base_qty - a.base_qty)
+  for (const u of [units.find(x => x.key === item?.default_unit), ...standard.filter(x => x.base_qty <= base), ...standard]) {
+    const n = u && Math.round((base / u.base_qty) * 1000) / 1000
+    if (n > 0 && Math.abs(n * u.base_qty - base) < 0.0001) return { qty: n, unit: u.key }
+  }
+  return { qty: base, unit: item?.base_unit }
 }

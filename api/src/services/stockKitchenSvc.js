@@ -20,7 +20,7 @@
 
 import { httpError } from '../middleware/error.js'
 import { wholeGroup } from '../config/venueLimit.js'
-import { askLines, askState, changeProblem } from '../../../shared/centralKitchen.js'
+import { anySent, askLines, askState, changeProblem, SHORT_TOLD_HOURS } from '../../../shared/centralKitchen.js'
 
 /** A kitchen's days under a supplier's names, as shared/procurement.js reads them. */
 export const kitchenSettings = k => ({
@@ -73,7 +73,7 @@ export async function loadAsks(tx, tenantId, { ids = null, from = null, to = nul
       FROM kitchen_asks a
      WHERE a.tenant_id = ${tenantId}
        ${ids ? tx`AND a.id = ANY(${ids}::uuid[])` : tx`AND ${from ? tx`a.from_venue_id = ${from}` : tx`a.to_venue_id = ${to}`}
-         AND (a.day >= ${since}::date OR (a.cancelled_at IS NULL AND a.closed_at IS NULL AND a.settled_at IS NULL))`}
+         AND (a.day >= ${since}::date OR a.closed_at > now() - make_interval(hours => ${SHORT_TOLD_HOURS}) OR (a.cancelled_at IS NULL AND a.closed_at IS NULL AND a.settled_at IS NULL))`}
      ORDER BY a.day, a.asked_at`
   if (!asks.length) return []
   const all = asks.map(a => a.id)
@@ -98,7 +98,7 @@ export async function loadAsks(tx, tenantId, { ids = null, from = null, to = nul
 /** What someone is shown of a request. settings and now (the kitchen's clock): whether its venue can still change it. */
 export function askView(a, { settings = null, now = null } = {}) {
   const why = settings ? changeProblem(a, a.lines, settings, now, a.from_name) : null
-  const sent = a.lines.some(l => l.sent_base > 0)
+  const sent = anySent(a.lines, a.transfers)
   return {
     id: a.id, kitchen_id: a.kitchen_id, from_name: a.from_name, to_name: a.to_name, day: a.day, note: a.note, version: a.version, state: a.state,
     asked_at: a.asked_at, asked_by: a.asked_by, changed_at: a.changed_at, changed_by: a.changed_by, cancelled_at: a.cancelled_at, cancelled_by: a.cancelled_by,
@@ -144,7 +144,10 @@ export async function settleAsk(tx, tenantId, id, { close = null, reopen = null 
      WHERE id = ${id} AND tenant_id = ${tenantId}`
 }
 
-/** Why items can't be merged, or stopped being kept: a kitchen supplies one, or one is asked for and not sent. -> words or null */
+/**
+ * Why items can't be merged, or stopped being kept: a kitchen supplies one, one is asked for and not sent, or on
+ * its way for a request (cancelling that transfer would open the request again). -> words or null
+ */
 export async function kitchenHolds(tx, tenantId, itemIds) {
   const [s] = await wholeGroup(tx, () => tx`
     SELECT i.name, v.name AS kitchen, true AS supplied FROM central_kitchen_items c JOIN central_kitchens k ON k.id = c.kitchen_id AND k.tenant_id = c.tenant_id
@@ -153,9 +156,10 @@ export async function kitchenHolds(tx, tenantId, itemIds) {
     UNION ALL
     SELECT i.name, v.name, false FROM kitchen_ask_lines l JOIN kitchen_asks a ON a.id = l.ask_id AND a.tenant_id = l.tenant_id
       JOIN venues v ON v.id = a.from_venue_id AND v.tenant_id = a.tenant_id JOIN inv_items i ON i.id = l.item_id AND i.tenant_id = l.tenant_id
-     WHERE l.tenant_id = ${tenantId} AND l.item_id = ANY(${itemIds}::uuid[]) AND a.cancelled_at IS NULL AND a.closed_at IS NULL AND a.settled_at IS NULL
+     WHERE l.tenant_id = ${tenantId} AND l.item_id = ANY(${itemIds}::uuid[]) AND a.cancelled_at IS NULL
+       AND ((a.closed_at IS NULL AND a.settled_at IS NULL) OR EXISTS (SELECT 1 FROM stock_transfers t WHERE t.ask_id = a.id AND t.tenant_id = a.tenant_id AND t.status = 'sent'))
      LIMIT 1`)
   if (!s) return null
   return s.supplied ? `${s.name} is supplied by ${s.kitchen}: take it off what it supplies first (Stock, Settings, Central kitchen).`
-    : `${s.name} is asked for from ${s.kitchen} and not sent yet: send it or close the request first (Stock, Kitchen).`
+    : `${s.name} is asked for from ${s.kitchen} and not sent, or not received, yet: finish or close that request first (Stock, Kitchen).`
 }
