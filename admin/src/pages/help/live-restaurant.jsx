@@ -65,6 +65,7 @@ export function Section() {
         need to pick the ones that are wrong.
       </P>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li>This only says where a device stands. It shows <strong>On</strong> when the real till, kiosk or kitchen screen is running. In a practice group there is no real one, so you switch it on in the picture (below).</li>
         <li>A device is in one place. Pick it somewhere else and it leaves the first.</li>
         <li>A device you switch off, or move to another venue, leaves the picture. It has its place again if it comes back, unless you gave the place to another one.</li>
         <li>A new floor plan keeps the devices whose places are on it too. The page says how many lose their place before you save.</li>
@@ -99,7 +100,8 @@ export function Section() {
       </P>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
         <li><strong>Take someone&apos;s place</strong>: switch a till, a kiosk or a kitchen screen on, and that job is yours. The rest go on by themselves. The page says which are yours.</li>
-        <li><strong>Give it back</strong>: switch it off, and within a minute or two it runs by itself again.</li>
+        <li><strong>Give it back</strong>: switch it off, and it runs by itself again. If you only close the page, that takes five minutes.</li>
+        <li><strong>What each device says</strong>: <strong>Yours</strong> is switched on here, <strong>Runs by itself</strong> is worked by the simulated staff and customers, <strong>Off</strong> is doing nothing, and <strong>Not set up</strong> is a place with no device yet: switch it on to link one.</li>
         <li><strong>On a kiosk</strong>, order as a customer would. Choose to pay at the counter, and the till takes the money.</li>
         <li><strong>On a till</strong>, customers line up for you, three at most. The card by the till says what the first one wants and how they pay. Put it through: the next order you send or take money for is theirs. The card then says whether it was right. Kiosk customers who pay at the counter are on the till too.</li>
         <li>A customer nobody serves leaves after about four minutes. In the picture, tap one who <strong>wants to order</strong> to see what they want.</li>

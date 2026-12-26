@@ -16,6 +16,7 @@ export const answers = {
     'GET /api/scene/venues/:venueId/plan/versions/:versionId',
     'GET /api/scene/venues/:venueId/screens/:id',
     'POST /api/scene/venues/:venueId/seat',
+    'POST /api/scene/venues/:venueId/seat/off',
     'PUT /api/scene/venues/:venueId/crew',
     'POST /api/scene/venues/:venueId/crew/beat',
   ),

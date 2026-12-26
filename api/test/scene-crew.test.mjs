@@ -148,6 +148,19 @@ test('customers walk up to a till someone has, and the next order put through th
   await online('kiosk', false)
 })
 
+test('a device is its person\'s the moment it is switched on in the picture, and given back the moment it is off', async () => {
+  const [k] = await sql`SELECT id FROM pos_devices WHERE venue_id = ${V} AND kind = 'kiosk'`
+  await ok(there.put(url + '/links', { links: [{ place: 'kiosk-1', device_id: k.id }] }))
+  await sql`UPDATE pos_devices SET secret_hash = 'x', last_seen_at = now() - interval '1 day' WHERE id = ${k.id}`
+  const state = async () => { const { crew: c } = await ok(there.get(url)); return [c.works.includes(k.id), c.yours.includes('Kiosk 1')] }
+  assert.deepEqual(await state(), [true, false])
+  await ok(there.post(url + '/seat', { place: 'kiosk-1' }))
+  assert.deepEqual(await state(), [false, true])
+  await ok(there.post(url + '/seat/off', { place: 'kiosk-1' }))
+  assert.deepEqual(await state(), [true, false])
+  assert.equal((await owner.post('/api/scene/venues/' + realVenue + '/seat/off', { place: 'kiosk-1' })).status, 422, 'never in a real group')
+})
+
 test('one beat at a time, however many pages ask; one that never ended is given up', async () => {
   await later()
   const before = (await checks()).length

@@ -55,3 +55,4 @@ Key files and mistakes to avoid for this area: read it before changing code here
 - **A tap sent twice is refused, and a refusal is kept** in the managers' Refused changes: `kitchenTaps()` names only what the kitchen's own rules say is there now.
 - **When an order was put through is the server's time** (`pos_events.created_at`), never the check's own: a till's clock may be wrong, and a customer would get an order from before they came, or none.
 - **`cast.orders()` before `cast.asking()`**: a customer who has been served is taken over by their order there. The other way round they walk out and a stranger waits for the food.
+- **A device counts as on for 5 minutes after it was last heard from, and says so only once a minute** (`deviceOnline()`, `requireDevice()`): switching on or off in the picture says it at once (`seenNow()`), or a till given back would stand idle.

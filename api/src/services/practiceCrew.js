@@ -11,8 +11,8 @@
 //   - A device that is on is its person's. Customers walk up to a till someone
 //     has and say what they want: the next order put through there is theirs
 //     (shared/scene/asking.js). Nobody goes to a kiosk that is on, and the stations a kitchen screen shows are left
-//     to whoever has it on. Switched off, it is theirs again within a minute
-//     or two (shared/techBoard.js deviceOnline()).
+//     to whoever has it on. Switched off in the picture it is given back at once
+//     (seenNow()); one just closed counts as on for 5 minutes (deviceOnline()).
 //   - A beat is one small step, asked for by the page every few seconds. With
 //     nobody looking there are none, so nothing runs on by itself.
 
@@ -94,7 +94,16 @@ async function guestsNow(tx, tenantId, venueId, asking, roles) {
     : at - new Date(g.came_at) < PATIENCE_MS && roles.served.some(d => d.id === g.device_id)))
 }
 
-/** What the page is told: { running, pace, tills, kiosks, stations, yours, asking, why }. asking: the customers at people's tills. why: the reason nobody comes or nothing is cooked, or null. */
+/** A device switched on in the picture is its person's from this moment, and switched off nobody's: not only once it is heard from, or no longer is. */
+export async function seenNow(tenantId, venueId, place, on) {
+  await withTenant(tenantId, tx => tx`
+    UPDATE pos_devices d SET last_seen_at = CASE WHEN ${on} THEN now() ELSE now() - interval '1 hour' END
+      FROM scene_links l
+     WHERE l.tenant_id = ${tenantId} AND l.venue_id = ${venueId} AND l.place = ${place} AND l.device_id = d.id
+       AND d.tenant_id = ${tenantId} AND d.venue_id = ${venueId} AND d.revoked_at IS NULL AND d.secret_hash IS NOT NULL`)
+}
+
+/** What the page is told: { running, pace, tills, kiosks, stations, works, yours, asking, why }. works: the ids of the devices that run by themselves. asking: the customers at people's tills. why: the reason nobody comes or nothing is cooked, or null. */
 export async function crewView(tx, tenantId, venueId) {
   const [row] = await tx`
     SELECT running AND beat_at > now() - make_interval(hours => ${LEFT_HOURS}) AS running, pace, asking FROM scene_crews
@@ -105,6 +114,7 @@ export async function crewView(tx, tenantId, venueId) {
   return {
     running: !!row?.running, pace: row?.pace || 'steady',
     tills: names(r.tills), kiosks: names(r.kiosks), stations: names(r.free), yours: names(r.person),
+    works: row?.running ? [...r.tills, ...r.kiosks, ...(r.free.length ? r.devices.filter(d => d.kind === 'kds' && !r.person.includes(d)) : [])].map(d => d.id) : [],
     asking: row?.running ? (await guestsNow(tx, tenantId, venueId, row.asking, r)).map(({ lines, ...g }) => ({ ...g, lines: lines.map(({ key: _, ...l }) => l) })) : [],
     why: !sells ? 'no_devices' : !r.staff.length && !r.devices.some(d => d.kind === 'kiosk') ? 'no_staff' : !r.stations.length ? 'no_kitchen' : null,
   }

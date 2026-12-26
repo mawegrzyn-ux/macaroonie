@@ -5,3 +5,5 @@
 - A customer nobody serves leaves after about four minutes.
 
 Migration 421 (`scene_crews.asking`).
+
+Also: each till, kiosk and kitchen screen says Yours, Runs by itself, Off or Not set up, those that work are lit in the picture, and one you switch off is worked again at once.

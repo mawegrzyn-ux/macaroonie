@@ -45,7 +45,9 @@ export function useSeats(venueId, places, can) {
     urls: useMemo(() => JSON.parse(text), [text]), error, asks,
     onCode: useMemo(() => Object.fromEntries(Object.keys(JSON.parse(text)).map(p => [p, shown => setAsks(a => ({ ...a, [p]: shown }))])), [text]),
     turnOn: place => setOn(l => (l.includes(place) ? l : [...l, place])),
-    turnOff: place => { setAsks(a => ({ ...a, [place]: false })); setOn(l => l.filter(p => p !== place)); qc.removeQueries({ queryKey: key(place) }) },
+    turnOff: place => { setAsks(a => ({ ...a, [place]: false })); setOn(l => l.filter(p => p !== place)); qc.removeQueries({ queryKey: key(place) })
+      // Given back at once; if this fails it is within 5 minutes, when it hasn't been heard from.
+      api.post(`/scene/venues/${venueId}/seat/off`, { place }).then(() => qc.invalidateQueries({ queryKey: ['scene', venueId] })).catch(() => {}) },
   }
 }
 
