@@ -341,11 +341,13 @@ test('11: a day comes whole, a copied day keeps its names, and a booking can be 
   assert.equal((await list(`venue_id=${V.id}&date=${D}&limit=50`)).length, 50, 'as many as asked for')
   assert.equal((await list(`venue_id=${V.id}`)).length, 100, 'wider than a day, by the hundred')
 
-  await ok(owner.put(`${S}/template/2`, { is_open: true, slot_interval_mins: 15 }), 'open')
-  await ok(owner.post(`${S}/template/2/sittings`, { opens_at: '12:00', closes_at: '14:00', name: 'Zop Lunch' }), 'sitting')
-  await ok(owner.post(`${S}/copy-day`, { source_dow: 2, target_dow: 3 }), 'copy')
+  // Two weekdays test 6 didn't open (it opens the one of today + 10).
+  const [from, to] = [dowOf(plus(today, 11)), dowOf(plus(today, 12))]
+  await ok(owner.put(`${S}/template/${from}`, { is_open: true, slot_interval_mins: 15 }), 'open')
+  await ok(owner.post(`${S}/template/${from}/sittings`, { opens_at: '12:00', closes_at: '14:00', name: 'Zop Lunch' }), 'sitting')
+  await ok(owner.post(`${S}/copy-day`, { source_dow: from, target_dow: to }), 'copy')
   const week = await ok(owner.get(S), 'the week')
-  assert.deepEqual(week.find(t => t.day_of_week === 3).sittings.map(x => x.name), ['Zop Lunch'])
+  assert.deepEqual(week.find(t => t.day_of_week === to).sittings.map(x => x.name), ['Zop Lunch'])
 
   // The venue has never had a booking without a table: its row is made.
   const b = await book(plus(today, 41), '12:00', 'Zop Later')
