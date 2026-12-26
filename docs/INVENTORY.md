@@ -419,35 +419,43 @@ sent or arrived**: both are read from the transfers.
 - `central_kitchen_items`: what it supplies (kept prep batches and items), each with what it keeps back for itself
   (`keep_base`; a kitchen that also sells needs some left).
 - `central_kitchen_venues`: whom it supplies. Never itself. A venue may have more than one kitchen, and a kitchen may
-  be supplied by another, but one item comes to a venue from one kitchen only: the save refuses a second.
+  be supplied by another, but one item comes to a venue from one kitchen only, and never round in a circle (A sends B
+  chicken, B sends A chicken: nobody buys it). The save refuses both.
 
 **The venue asks** (Supplier orders, Order: "Ask <kitchen>", above the order lists; Supplier orders Use). A request
 of its own, `kitchen_asks` and `kitchen_ask_lines`, not a restaurant order: batches have no supplier price, by a
 database rule, and a purchase order has a number, a price, an email and an invoice this must not have. No approval:
 nothing is bought. The form shows each item's on hand, what is on its way, the usual amount from the order lists and
-what was asked for last time. Suggest is `suggestFor()` with the kitchen as the supplier. Saved with one button.
+what was asked for last time. Suggest is `suggestFor()` with the kitchen as the supplier and an item's own count unit as
+the pack; with nothing to go on (no history, no usual amount) it is what was asked for last time. Saved with one button.
 - One open request for a venue, kitchen and day: a second person is shown the one there is (409 `already_asked`). The
   window's `save_key` answers a save sent twice.
-- It can be changed or cancelled until the time to ask by has passed or something was sent, whichever is first. A
-  change carries the version it was opened at (409 `changed_meanwhile`). After that the venue rings the kitchen, which
-  sends what they agree.
+- It can be changed until the time to ask by has passed or something was sent, whichever is first, and cancelled until
+  something was sent. After that the venue rings the kitchen, which sends what they agree. Every change, send and
+  cancel raises the request's `version`; a change or a send made from an older one is refused (409 `changed_meanwhile`),
+  so two cooks never send the same request twice. The request is always locked before its transfer.
 
 **The kitchen's list** (Stock, Kitchen: a tab only a central kitchen has, on the phone too; Stock View to see, Use
 to act). A day at a time, up to and including that day:
-- *To make*: asked for and not sent yet, plus what is kept back, less what is on hand (below zero or never counted
-  counts as none, and says so). Log a batch opens the Prep window filled in with it.
+- *To make* (kept batches): asked for and not sent yet, plus what is kept back, less what is on hand, plus what those
+  batches need of other kept batches. An item never counted there, or below zero, gets no figure but "Count it first":
+  either way the sum would be wrong. Log a batch opens the Prep window filled in with it.
+- *To get in* (bought items): the same sum, with nothing to log.
 - *To send*, by venue: each line asked for, sent so far and still to send. Send opens the transfer window filled with
-  what is still to send, no more than there is, changed freely. The transfer keeps `ask_id`.
+  what is still to send (no more than there is, where that is known), changed freely. The transfer keeps `ask_id`.
 - Sending asks one thing when a line is short: is the rest coming later, or is this all. "This is all" closes the
-  request (`done_at`). Nothing more is coming closes one with no transfer.
+  request (`closed_at`, `closed_with` the transfer). Nothing more is coming closes one with no transfer.
 
 **Closing by itself.** `askState()` in `shared/centralKitchen.js`, from the request and its transfers: asked, part
-sent, on its way, arrived, cancelled, not coming. A line's sent and arrived are the sums over its transfers that
-weren't cancelled. Everything sent sets `done_at`. A transfer cancelled opens the request again. The venue sees "asked
-5 kg, 4 kg sent, 3 kg arrived" and which lines came short.
+sent, on its way, arrived, cancelled, not coming. A line's sent and arrived are the sums over its transfers; of a
+cancelled one only what had arrived counts, the rest is owed again. `settled_at` (everything sent) is worked out again
+after every send, change and cancel (`settleAsk()`); it is not a person's closing. Cancelling the transfer a request
+was closed with opens it again; "Nothing more is coming" stays. An opened one may sit beside a newer one for the same
+day. The venue sees "asked 5 kg, 4 kg sent, 3 kg arrived" and which lines came short.
 
 **On its way.** `loadIncoming()` counts what was asked for and not sent yet, on its day, beside purchase orders and
-transfers, so Suggest and up to par never order it twice.
+transfers, so Suggest and up to par never order it twice. Only until its day is over: one forgotten must not hide the
+need for ever. The request being changed is left out of its own sum.
 
 **Who supplies an item at a venue.** With a kitchen supplying it, the kitchen does: the supplier order form marks it
 "From <kitchen>", and Fill, Suggest and Pepper's suggested order leave it out. It can still be typed in.
@@ -461,22 +469,33 @@ venue that does neither goes below zero. Choosing it by venue isn't needed for t
 every past sale took off, so it is left out: the set-up names the open venues that aren't supplied and have logged no
 batch in 28 days.
 
-**The forecast.** At the kitchen, what batches and transfers used is history already. At the venue, a batch has
-history only since it was first kept: marked days before that are no history for it (they would read as days of no use).
+**The forecast.** At a kitchen, `suggestFor()` takes transfers out as use (chicken only passed on would read as never
+used) and each weekday's own usual, not scaled by sales or opening times: it may sell nothing, and prep is done on closed
+days. At the venue, a batch has history only since it was last kept: marked days before that would read as no use.
 
 **Changes after the fact.** An item no longer supplied, a venue no longer supplied, a kitchen switched off: nothing new
-can be asked for; what was asked for stays on the list until it is sent or closed. Two items made one: supplied items
-and open requests follow. A transfer with a request can't be sent to another venue by a change.
+can be asked for; what was asked for stays on the list until it is sent or closed, and the tab stays while there is any.
+A batch a kitchen supplies, or that is on an open request, can't be stopped being kept, and such an item can't be merged:
+take it off first (the refusal says so). An item once asked for is switched off, never deleted. A transfer with a
+request can't be sent to another venue by a change.
 
 **Venues per person.** `kitchen_asks` has both ends (`from_venue_id` the kitchen, `to_venue_id` who asked), class
 `ends`, its lines `parent`. The kitchen sees the other venue's name and what it asked for, never its stock. Asking and
-changing need the asking venue, everything else the kitchen (`venueProblem()`). The set-up tables are `shared`; a
-limited person is told the kitchen's name, not whom else it supplies.
+changing go by the asking venue and Supplier orders, not its Stock level, as a delivery booked in does; everything else is
+the kitchen's (`venueProblem()`, under `/api/stock/venues/:venueId/kitchen`). A kitchen is named by its own id, never its
+venue's. `central_kitchens` and its items are `shared`; `central_kitchen_venues` is `venue`, so the database keeps whom
+else it supplies from someone limited.
 
-**Told.** Home, at the kitchen: requests to send, today or late. At the venue: a request that is closed short or not
-coming, for two days; what is on its way is the transfer's own card.
+**Told.** Home, at the kitchen: requests to send today or late. At the venue (Supplier orders' own card, as whoever asks
+may not have Stock): a request that closed short or isn't coming, for two days; what is on its way is the transfer's card.
 
-**Not in this version**: delivery rounds, planning from the forecast, lots, Pepper tools, a printed pick list.
+**Not in this version**: delivery rounds, planning from the forecast, ingredients short for what was asked for, lots,
+Pepper tools, a printed pick list.
+
+**What attacking it changed** (two reviewers, 24 findings, before any code): what arrived of a cancelled transfer
+counts; `version` against two cooks; a person's closing kept apart from everything sent; no make figure for an item not
+counted; use at the kitchen; a forgotten request; loops; merges, deletes and stopping a batch refused; who may ask; what
+a limited person can read.
 
 ## 7. Usage from sales
 

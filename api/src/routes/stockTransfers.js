@@ -38,6 +38,7 @@ import { httpError } from '../middleware/error.js'
 import { requireOwnVenue } from '../middleware/venue.js'
 import { entriesToBase, entriesText, lostInTransit, stillToCome, transitAge, TRANSFER_STATUSES, COUNT_BACK_DAYS } from '../../../shared/stock.js'
 import { loadCountItems, transferVenueNames, itemCostsAt, saveMark, savedBefore, changedSince } from '../services/stockSvc.js'
+import { changedMeanwhile, lockAsk, settleAsk } from '../services/stockKitchenSvc.js'
 import { stockAccess, stockPerson, venueProblem } from './stock.js'
 import { formatBase } from '../../../shared/procurement.js'
 
@@ -63,6 +64,9 @@ export const TransferBody = z.object({
   unit: Unit.optional(),
   note: Note,
   sent_at: z.string().datetime({ offset: true }).optional(),
+  // Sent for what a venue asked the central kitchen for (migration 420): the request as it was seen
+  // (version), and whether the rest of a short line comes later or this is all.
+  ask: z.object({ id: Id, version: z.number().int().positive(), rest: z.enum(['later', 'none']) }).strict().optional(),
   save_key: Id.optional(),
 }).strict()
 // What arrived, each line's quantity in one of the item's units (0: none came). The first and
@@ -82,13 +86,20 @@ export const CancelBody = z.object({ mistake: z.boolean().optional() }).strict()
 
 const r2 = n => (n == null ? null : Math.round(n * 100) / 100)
 const r4 = n => Math.round(Number(n) * 10000) / 10000
-const T_COLS = 'id, number, from_venue_id, to_venue_id, status, note, sent_at, sent_by, received_at, received_by, receive_note, cancelled_at, cancelled_by, cancel_mistake, edited_at, edited_by, created_at'
+const T_COLS = 'id, number, from_venue_id, to_venue_id, status, note, sent_at, sent_by, received_at, received_by, receive_note, cancelled_at, cancelled_by, cancel_mistake, edited_at, edited_by, created_at, ask_id'
 
 /** One unit's quantity in the item's base unit, its size from the item's own choices (422 when it doesn't fit). */
 function inBase(item, qty, unit) {
   const r = entriesToBase([{ qty, unit: unit || item.default_unit }], item.count_units, item)
   if (r.problem) throw httpError(422, r.problem, { code: 'unit' })
   return { qty_base: r.qty_base ?? 0, label: r.entries[0]?.label || unit || item.base_unit, typed: entriesText(r.entries) }
+}
+
+/** The request a transfer was sent for, locked: always before the transfer itself. -> its id, or null */
+async function lockAskOf(tx, tenantId, transferId) {
+  const [t] = await tx`SELECT ask_id FROM stock_transfers WHERE id = ${transferId} AND tenant_id = ${tenantId}`
+  if (t?.ask_id) await lockAsk(tx, tenantId, t.ask_id)
+  return t?.ask_id ?? null
 }
 
 async function loadTransfer(tx, tenantId, id, lock = false) {
@@ -150,7 +161,7 @@ function transferView(t, req, access, units = null) {
   return {
     id: t.id, number: t.number, label: 'Transfer ' + t.number, status: t.status, status_label: TRANSFER_STATUSES[t.status],
     from_venue_id: t.from_venue_id, from_name: t.from_name, to_venue_id: t.to_venue_id, to_name: t.to_name,
-    note: t.note, sent_at: t.sent_at, sent_by: t.sent_by, received_at: t.received_at, received_by: t.received_by,
+    ask_id: t.ask_id, note: t.note, sent_at: t.sent_at, sent_by: t.sent_by, received_at: t.received_at, received_by: t.received_by,
     receive_note: t.receive_note, cancelled_at: t.cancelled_at, cancelled_by: t.cancelled_by,
     cancel_mistake: t.cancel_mistake, edited_at: t.edited_at, edited_by: t.edited_by,
     receipts, part_received: open && receipts.length > 0, transit_hours: age.hours, transit_late: age.late,
@@ -276,13 +287,21 @@ export default async function stockTransferRoutes(app) {
         return { ...transferView(t, req, access), again: true }
       }
       const to = await checkToVenue(tx, req.tenantId, b.to_venue_id)
+      if (b.ask) {
+        const ask = await lockAsk(tx, req.tenantId, b.ask.id)
+        if (ask.from_venue_id !== from || ask.to_venue_id !== to.id) throw httpError(422, 'That request isn\'t between these two venues', { code: 'ask' })
+        // Two cooks, one request: the second is told, and nothing goes twice.
+        if (ask.version !== b.ask.version) throw changedMeanwhile('This request')
+        if (ask.cancelled_at || ask.closed_at) throw httpError(409, 'This request is ' + (ask.cancelled_at ? 'cancelled' : 'closed') + ' already', { code: 'ask_over' })
+      }
       await tx`SELECT pg_advisory_xact_lock(hashtext(${'stock_transfer:' + req.tenantId}))`
       const [{ next }] = await wholeGroup(tx, () => tx`SELECT COALESCE(max(number), 0)::int + 1 AS next FROM stock_transfers WHERE tenant_id = ${req.tenantId}`)
       const [t] = await tx`
-        INSERT INTO stock_transfers (tenant_id, number, from_venue_id, to_venue_id, status, note, sent_at, sent_by, save_key, save_hash)
-        VALUES (${req.tenantId}, ${next}, ${from}, ${to.id}, 'sent', ${b.note || null}, ${at}, ${by}, ${mark.save_key}, ${mark.save_hash})
+        INSERT INTO stock_transfers (tenant_id, number, from_venue_id, to_venue_id, status, note, sent_at, sent_by, ask_id, save_key, save_hash)
+        VALUES (${req.tenantId}, ${next}, ${from}, ${to.id}, 'sent', ${b.note || null}, ${at}, ${by}, ${b.ask?.id ?? null}, ${mark.save_key}, ${mark.save_hash})
         RETURNING ${tx.unsafe(T_COLS)}`
       await writeLines(tx, req.tenantId, t.id, from, lines, at)
+      if (b.ask) await settleAsk(tx, req.tenantId, b.ask.id, { close: b.ask.rest === 'none' ? { by, transferId: t.id } : null })
       return transferView((await withLines(tx, req.tenantId, [t]))[0], req, access)
     })
     return reply.code(row.again ? 200 : 201).send(row)
@@ -297,6 +316,7 @@ export default async function stockTransferRoutes(app) {
     const access = await stockAccess(req)
     const { by } = await stockPerson(req)
     return withTenant(req.tenantId, async tx => {
+      const askId = await lockAskOf(tx, req.tenantId, req.params.transferId)
       const t = await loadTransfer(tx, req.tenantId, req.params.transferId, true)
       if (t.status !== 'sent') throw httpError(409, 'Only a transfer in transit can be changed: this one is ' + TRANSFER_STATUSES[t.status].toLowerCase(), { code: 'transfer_status', status: t.status })
       const why = venueProblem(req, t.from_venue_id)
@@ -304,9 +324,11 @@ export default async function stockTransferRoutes(app) {
       const [got] = await tx`SELECT count(*)::int AS n FROM stock_transfer_receipts WHERE transfer_id = ${t.id} AND tenant_id = ${req.tenantId}`
       if (got.n) throw httpError(409, 'Some of this transfer has arrived already: it can\'t be changed, only received or cancelled', { code: 'part_received' })
       const lines = bodyLines(b, t.from_venue_id)
+      if (askId && b.to_venue_id !== t.to_venue_id) throw httpError(422, 'This was sent for what that venue asked for, so it can\'t go to another. Cancel it and send a new one.', { code: 'ask' })
       const to = await checkToVenue(tx, req.tenantId, b.to_venue_id)
       await tx`DELETE FROM stock_transfer_lines WHERE transfer_id = ${t.id} AND tenant_id = ${req.tenantId}`
       await writeLines(tx, req.tenantId, t.id, t.from_venue_id, lines, t.sent_at)
+      if (askId) await settleAsk(tx, req.tenantId, askId)
       const [done] = await tx`
         UPDATE stock_transfers SET to_venue_id = ${to.id}, note = ${b.note || null}, edited_at = now(), edited_by = ${by}, updated_at = now()
          WHERE id = ${t.id} AND tenant_id = ${req.tenantId} RETURNING ${tx.unsafe(T_COLS)}`
@@ -372,6 +394,7 @@ export default async function stockTransferRoutes(app) {
     const access = await stockAccess(req)
     const { by } = await stockPerson(req)
     return withTenant(req.tenantId, async tx => {
+      const askId = await lockAskOf(tx, req.tenantId, req.params.transferId)
       const t = await loadTransfer(tx, req.tenantId, req.params.transferId, true)
       if (t.status !== 'sent') throw httpError(409, 'Only a transfer in transit can be cancelled: this one is ' + TRANSFER_STATUSES[t.status].toLowerCase(), { code: 'transfer_status', status: t.status })
       const why = venueProblem(req, t.from_venue_id)
@@ -383,6 +406,8 @@ export default async function stockTransferRoutes(app) {
       const [done] = await tx`
         UPDATE stock_transfers SET status = 'cancelled', cancelled_at = now(), cancelled_by = ${by}, cancel_mistake = ${!!b.mistake}, save_key = NULL, updated_at = now()
          WHERE id = ${t.id} AND tenant_id = ${req.tenantId} RETURNING ${tx.unsafe(T_COLS)}`
+      // What the venue asked for is owed again, and with this transfer goes the word that it was all.
+      if (askId) await settleAsk(tx, req.tenantId, askId, { reopen: t.id })
       return transferView((await withLines(tx, req.tenantId, [done]))[0], req, access)
     })
   })

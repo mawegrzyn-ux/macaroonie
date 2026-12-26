@@ -1056,7 +1056,7 @@ export async function sweepVoidWaste(log = null) {
 // Logging waste, sending stock and an adjustment make a new record each time, so the same
 // one sent again would count twice. Its window makes a key (`save_key`, a uuid) and sends it
 // with every try; the record keeps the key and a hash of what was sent.
-const KEYED = { stock_waste: 'venue_id', stock_production: 'venue_id', stock_transfers: 'from_venue_id', stock_adjustments: 'venue_id' }
+const KEYED = { stock_waste: 'venue_id', stock_production: 'venue_id', stock_transfers: 'from_venue_id', stock_adjustments: 'venue_id', kitchen_asks: 'to_venue_id' }
 
 /** What a record keeps of the save that made it, from the route's parsed body (its fields are in the schema's order). */
 export function saveMark({ save_key, ...sent }) {

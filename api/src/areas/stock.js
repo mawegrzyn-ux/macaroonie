@@ -16,6 +16,7 @@ import stockFoodCostRoutes from '../routes/stockFoodCost.js'
 import stockForecastRoutes from '../routes/stockForecast.js'
 import foodLabelRoutes from '../routes/foodLabels.js'
 import stockProductionRoutes from '../routes/stockProduction.js'
+import stockKitchenRoutes from '../routes/stockKitchen.js'
 
 export const routes = [
   // Stock on hand and each item's ledger (migration 287; inventory phase 4a, migrations 305 to 307)
@@ -38,6 +39,8 @@ export const routes = [
   [stockForecastRoutes, { prefix: '/api/stock' }],
   // Prep batches kept as stock: which, batches made, undone (inventory.production, migration 414)
   [stockProductionRoutes, { prefix: '/api/stock' }],
+  // A central kitchen: its set-up, what the venues asked for, what to make (inventory.central-kitchen, migration 420)
+  [stockKitchenRoutes, { prefix: '/api/stock' }],
   // Food labels: a guest's for a dish, a kitchen one for a prep batch, printed through the hub (inventory.labels, migration 415)
   [foodLabelRoutes, { prefix: '/api/stock' }],
 ]

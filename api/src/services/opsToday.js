@@ -29,7 +29,8 @@ import { localParts, longDate, shortDate, mondayOf, money } from '../ai/tools/ut
 import { staffTools } from '../ai/tools/staff.js'
 import { rotaTools } from '../ai/tools/rota.js'
 import { openDatesOrNull } from './openDays.js'
-import { orderNo, deadlinePassed } from '../../../shared/procurement.js'
+import { formatBase, orderNo, deadlinePassed } from '../../../shared/procurement.js'
+import { SHORT_TOLD_HOURS } from '../../../shared/centralKitchen.js'
 import { weekAhead } from '../../../shared/localInfo.js'
 import { loadStates, applyStates, canChange } from './opsTasks.js'
 import { deviceOnline } from '../../../shared/techBoard.js'
@@ -297,12 +298,13 @@ const SOURCES = {
   // hasn't been started or sent for approval, and orders sent back to change.
   async purchasing(ctx, v, s) {
     const yesterday = addDays(s.date, -1)
-    const [waitingToSend, sent, unbooked, due, drafts] = await Promise.all([
+    const [waitingToSend, sent, unbooked, due, drafts, kitchens] = await Promise.all([
       callApi(ctx, 'GET', `/api/purchasing/pos?venue_id=${v.id}&status=to_send&order=asc&limit=60`),
       callApi(ctx, 'GET', `/api/purchasing/pos?venue_id=${v.id}&status=sent&from=${s.date}&to=${s.date}&limit=60`),
       callApi(ctx, 'GET', `/api/purchasing/pos?venue_id=${v.id}&status=sent&to=${yesterday}&limit=60`),
       callApi(ctx, 'GET', `/api/purchasing/venues/${v.id}/orders-due`),
       callApi(ctx, 'GET', `/api/purchasing/orders?venue_id=${v.id}`),
+      callApi(ctx, 'GET', `/api/purchasing/venues/${v.id}/kitchens`),
     ])
     // One being emailed right now is nobody's task.
     // One still waiting after a few minutes ('late') is listed again: it may never go by itself in time.
@@ -313,7 +315,19 @@ const SOURCES = {
     const lateToSend = p => !!p.delivery_date && deadlinePassed(p, dayOnly(p.delivery_date), now)
     // Late ones first, then the soonest deliveries (the list comes soonest first).
     const ordered = [...toSend.filter(lateToSend), ...toSend.filter(p => !lateToSend(p))]
+    // What the central kitchen closed short, or won't send, said for two days (migration 420).
+    const cameShort = kitchens.asks.filter(a => a.closed_at && a.lines.some(l => l.to_send_base > 0) && Date.now() - new Date(a.closed_at).getTime() < SHORT_TOLD_HOURS * 3600_000)
     const tasks = [
+      ...cameShort.slice(0, 10).map(a => {
+        const lines = a.lines.filter(l => l.to_send_base > 0)
+        return {
+          key: 'kitchen_short:' + a.id, area: 'purchasing', kind: 'kitchen_short', compliance: false,
+          title: a.from_name + (a.state === 'not_coming' ? ' isn\'t sending what you asked for' : ' sent less than you asked for'),
+          detail: 'For ' + shortDate(a.day) + ': ' + lines.map(l => formatBase(l.to_send_base, l.base_unit) + ' of ' + l.name).join(', ').slice(0, 140) + ' not coming' + (a.closed_note ? '. ' + a.closed_note.slice(0, 100) : ''),
+          due: null, group: 'now',
+          action: { path: '/purchasing', label: 'Look at it' },
+        }
+      }),
       ...drafts.filter(o => o.return_note).slice(0, 10).map(o => ({
         key: 'order_back:' + o.id, area: 'purchasing', kind: 'order_sent_back', compliance: false,
         title: 'Change the order sent back: ' + (o.list_name || 'other items'),
@@ -654,6 +668,18 @@ const SOURCES = {
           + (x.late ? ' · on its way for ' + transitText(x.transit_hours) : ''),
         due: null, group: x.late ? 'late' : 'now',
         action: { path: '/stock?tab=transfers&venue=' + v.id + '&transfer=' + x.id, label: 'Receive it' },
+      })
+    }
+    // A central kitchen (migration 420): what the venues asked for, one card for a day.
+    const waiting = t.can_count ? t.to_send || [] : []
+    for (const day of [...new Set(waiting.map(a => a.day))]) {
+      const of = waiting.filter(a => a.day === day)
+      tasks.push({
+        key: 'kitchen_send:' + v.id + ':' + day, area: 'stock', kind: 'kitchen_to_send', compliance: false,
+        title: 'Send ' + (day < s.date ? shortDate(day) + '\'s' : 'today\'s') + ' food to ' + (of.length === 1 ? of[0].to_name : plural(of.length, 'venue')),
+        detail: of.map(a => a.to_name + (a.part ? ' (part sent)' : '')).join(', ').slice(0, 160),
+        due: null, group: day < s.date ? 'late' : 'now',
+        action: { path: '/stock?tab=kitchen&venue=' + v.id + '&date=' + day, label: 'Open the list' },
       })
     }
     // Wave 6: chased at the sender too, once it has been in transit past a day.
