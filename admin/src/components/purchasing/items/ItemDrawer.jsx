@@ -21,7 +21,7 @@ import { CustomFieldsCard } from '@/components/forms/CustomFields'
 import { UnitsCard } from '@/components/purchasing/units'
 import { ItemForm } from '@/components/purchasing/items/ItemForm'
 import { Sellers } from '@/components/purchasing/items/Sellers'
-import { MergeWindow } from '@/components/purchasing/items/MergeWindow'
+import { MERGE_NEEDS, MergeWindow, useCanMerge } from '@/components/purchasing/items/MergeWindow'
 import { Substitutes } from '@/components/purchasing/items/Substitutes'
 import { Spinner } from '@/components/purchasing/items/parts'
 import { itemSubtitle } from '@/components/purchasing/itemWords'
@@ -42,6 +42,7 @@ export function ItemDrawer({ itemId, canEdit, onCreated, onClose, onOpenItem }) 
   const [part, setPart] = useState(() => (PARTS.some(p => p.key === params.get('part')) ? params.get('part') : 'prices'))
   const [merging, setMerging] = useState(false)
   const [merged, setMerged] = useState(null)
+  const canMerge = useCanMerge(canEdit)
   const close = () => leave(onClose)
 
   const refresh = updated => {
@@ -92,8 +93,8 @@ export function ItemDrawer({ itemId, canEdit, onCreated, onClose, onOpenItem }) 
           )}
           {canEdit && item.is_active && (
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="flex-1 min-w-[14rem] text-sm text-muted-foreground">You have it twice, under two names? Make the two one: prices, recipes and lists come together.</p>
-              <Btn onClick={() => leave(() => setMerging(true))} data-testid="item-merge">Make it one with another</Btn>
+              <p className="flex-1 min-w-[14rem] text-sm text-muted-foreground">You have it twice, under two names? {canMerge ? 'Make the two one: prices, recipes and lists come together.' : MERGE_NEEDS}</p>
+              {canMerge && <Btn onClick={() => leave(() => setMerging(true))} data-testid="item-merge">Make it one with another</Btn>}
             </div>
           )}
           {merging && <MergeWindow item={item} onClose={() => setMerging(false)} onMerged={(id, said) => { setMerging(false); if (id === item.id) { setMerged(said); setPart('prices') } else onOpenItem(id) }} />}
