@@ -92,7 +92,7 @@ const rows = await sql\`SELECT * FROM venues WHERE id = \${venueId}\``}</Code>
         176 refuses to run, listing them, when some tenant tables belong to another role (fix: as
         postgres, <Mono>ALTER TABLE ... OWNER TO macaroonie_user</Mono>).
       </P>
-      <H3>The practice location (migration 422)</H3>
+      <H3>The practice location (migration 423)</H3>
       <P>
         One of the group&apos;s own venues can be its practice location (<Mono>practice_venues</Mono>, one a group). Its rows aren&apos;t
         there for anything that hasn&apos;t asked for them: a second restrictive policy, <Mono>practice_limit</Mono>, on every table that

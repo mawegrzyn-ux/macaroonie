@@ -90,7 +90,10 @@ export const order = 105
  */
 export const decisions = {
   settings: [],
-  out: {},
+  out: {
+    // docs/INVENTORY.md 5.7: neither side learns from a report what the page doesn't say.
+    'recipe packs between groups: seen on the Recipes page\'s Packs tab only': ['recipe_packs', 'recipe_pack_recipes', 'recipe_pack_versions', 'recipe_pack_links', 'recipe_pack_items', 'recipe_pack_taken'],
+  },
 }
 
 export const subjects = [

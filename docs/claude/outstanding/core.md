@@ -123,6 +123,6 @@ Built: a device marked shared for a venue; Who is this? before any change (a nam
 
 **785. Venues per person: big sums are slow for a limited login** *(26 Dec 2026; measured while building the practice location)*
 - `venue_sees()` (migration 416) is called for every row of a table that knows its venue by a parent (order lines, count lines, invoice lines): a sum of 120,000 order lines took 12 s in place of 0.05. Only for a login limited to certain venues; everyone else is not slowed.
-- `EXISTS (SELECT 1 FROM <parent> ...)` in the policy did the same in 0.3 s (`practice_policy()`, migration 422): the same change to `venue_policy()`'s `parent` class, and to its policies, would do.
+- `EXISTS (SELECT 1 FROM <parent> ...)` in the policy did the same in 0.3 s (`practice_policy()`, migration 423): the same change to `venue_policy()`'s `parent` class, and to its policies, would do.
 
 **786. The practice location, steps 2 and 3** *(26 Dec 2026)*: `docs/PRACTICE_LOCATION.md` 5 and 6.

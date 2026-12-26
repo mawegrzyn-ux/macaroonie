@@ -73,7 +73,7 @@ export const VENUE_TABLES = Object.fromEntries([
     supply_order_suggestions website_allergen_info website_gallery_images website_menu_documents website_opening_hours`),
   ...list('scope', 'ai_conversations report_print_links report_runs'),
   ...list('special', 'email_log promotions'),
-  ...list('hidden', 'allergen_checks calorie_checks ext_documents report_data_links store_openings'),
+  ...list('hidden', 'allergen_checks calorie_checks ext_documents recipe_pack_items recipe_pack_links recipe_pack_recipes recipe_pack_taken recipe_pack_versions recipe_packs report_data_links store_openings'),
   // Set up once for every venue: read by all, changed only with every venue.
   ...list('shared', `
     practice_venues ai_image_keys ai_settings brand_fonts central_kitchen_items central_kitchens costing_settings custom_fields dashboard_tiles email_look ext_catalog

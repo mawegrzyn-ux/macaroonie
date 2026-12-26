@@ -53,7 +53,7 @@ location, no real venue's row is seen or changed.
 
 ## 6. Where the build stands
 
-**Step 1 built 26 Dec 2026** (migration 422). Nobody can make a practice location in the office yet, so nothing shows of it.
+**Step 1 built 26 Dec 2026** (migration 423). Nobody can make a practice location in the office yet, so nothing shows of it.
 - A venue of the other world isn't found, by `requireOwnVenue()` and in a body (`middleware/venue.js`).
 - What the whole group shares is worked out outside the practice location (`wholeGroup()`): allergen checks asked for there
   would have been worked out from that one venue, over the real ones.

@@ -166,7 +166,7 @@ export function dishScopes(dish, ctx, venueIds = [], { dishIds = null } = {}) {
 
 // ── The walk ──────────────────────────────────────────────────
 
-const DRAFT_TEXT = r => r.name + ' is a draft ' + (r.source === 'reader' ? 'read in by ' : 'made by ') + ASSISTANT_NAME + ', not checked yet: lines that weren\'t matched are in its notes, so it may be missing ingredients'
+const DRAFT_TEXT = r => (r.source === 'pack' ? r.name + ' is a draft taken from a recipe pack, not checked yet' : r.name + ' is a draft ' + (r.source === 'reader' ? 'read in by ' : 'made by ') + ASSISTANT_NAME + ', not checked yet: lines that weren\'t matched are in its notes, so it may be missing ingredients')
 
 /**
  * Every item a dish can hold at a scope, on usageOf()'s own walk: its recipe
@@ -759,10 +759,13 @@ export function dismissalHolds(was, now) {
  * differences are the same and no new substitute came (dismissalHolds(),
  * else it opens again); an accepted one with something to look at again
  * (the draft was put back, something changed, a substitute came) opens again.
+ * One asked again (ask_again, migration 422) stays as it is while anything in the dish is unknown.
  */
 export function nextCheck(stored, check) {
   if (!hasReview(check)) {
     if (!stored) return { op: 'none', status: null, reopened: false }
+    // Asked again as something in the dish became unknown (a recipe pack taken): it stays until all is known.
+    if (stored.ask_again && check?.checkable && !check.complete) return { op: 'update', status: stored.status, reopened: false }
     if (stored.status === 'accepted') return { op: 'update', status: 'accepted', reopened: false }
     return { op: 'delete', status: null, reopened: false }
   }

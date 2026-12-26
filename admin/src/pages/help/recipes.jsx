@@ -348,6 +348,10 @@ export function Section() {
         at its last change. In Reports, <strong>Recipe costs on past days</strong> gives each recipe&apos;s cost at the end
         of a period&apos;s first day and at the end of its last day, as the recipe was then and at that day&apos;s prices.
       </P>
+      <H3>Recipes from another restaurant group</H3>
+      <P>
+        A franchisor can pass its recipes on as a pack, on the <strong>Packs</strong> tab. See Recipe packs in this Help.
+      </P>
       <H3>A typical yield</H3>
       <P>
         In an open item&apos;s <strong>Units and yield</strong>, <strong>Suggest a typical yield</strong> asks
