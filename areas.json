@@ -1880,6 +1880,7 @@
     "api/src/services/stockVarianceSvc.js",
     "api/src/services/stockWasteEvents.js",
     "api/test/stock-*.test.mjs",
+    "api/test/support/scale/**",
     "shared/foodCost.js",
     "shared/centralKitchen.js",
     "shared/forecast.js",

@@ -78,7 +78,7 @@ export const RECIPE_WORKS = {
       if (!recipes.size) return []
       const rows = []
       for (const venueId of venues) {
-        const ctx = await loadCosting(tx, tenantId, venueId, { recipes })
+        const ctx = await loadCosting(tx, tenantId, venueId, { recipes, only: true })
         for (const r of recipes.values()) {
           const c = recipeCost(r, ctx)
           rows.push({
