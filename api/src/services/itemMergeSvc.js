@@ -20,6 +20,7 @@
 //       preview is the same run, rolled back by the route); what stands in the
 //       way is in `problems`, and then nothing was changed
 
+import { kitchenHolds } from './stockKitchenSvc.js'
 import { createHash } from 'node:crypto'
 import { httpError } from '../middleware/error.js'
 import { resolveQuotes, itemCodeConflicts } from './purchasingSvc.js'
@@ -47,6 +48,8 @@ async function whatStops(tx, tenantId, keep, from) {
   if (from.merged_into) return [`${from.name} was already merged into another item.`]
   const batch = [keep, from].find(i => i.prep_recipe_id)
   if (batch) return [`${batch.name} is a prep batch you keep as stock: it is made by its recipe, so it can't be merged with an item.`]
+  const held = await kitchenHolds(tx, tenantId, [keep.id, from.id])
+  if (held) out.push(held)
   if (!keep.is_active) out.push(`${keep.name} is switched off. Switch it on first, or keep the other one.`)
   if (keep.base_unit !== from.base_unit) {
     out.push(`${keep.name} is kept by ${COUNTED[keep.base_unit]} and ${from.name} by ${COUNTED[from.base_unit]}, so their prices, recipes and counts are in amounts that can't be added up. ` +

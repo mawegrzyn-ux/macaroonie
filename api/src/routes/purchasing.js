@@ -69,6 +69,7 @@ import {
 } from '../../../shared/procurement.js'
 import { loadStockOnHand, stockPerson } from '../services/stockSvc.js'
 import { suggestFor, loadIncoming } from '../services/stockForecastSvc.js'
+import { suppliedTo } from '../services/stockKitchenSvc.js'
 import { deliveryAfter, arrivingBefore } from '../../../shared/forecast.js'
 import { venueToday } from '../services/stockUsageSvc.js'
 import { priceChanged, creepBefore, firesCostAlerts } from '../services/priceCreepSvc.js'
@@ -385,6 +386,9 @@ async function loadOrder(tx, tenantId, order, who) {
   ]
   const ids = rows.map(r => r.item_id)
   const { picks, quotes } = await resolveQuotes(tx, tenantId, venue.id, ids)
+  // What a central kitchen supplies here is asked for from it: said on its line, with no usual amount to fill in
+  // (here or by Pepper's fill_to_par). It can still be typed in.
+  const fromKitchen = await suppliedTo(tx, tenantId, venue.id, ids)
   // Prices lines are pinned to that are no longer offered (switched off,
   // or their supplier is): such a line says so instead of moving.
   const goneIds = lines.filter(l => l.qty > 0 && l.quote_id && !(quotes.get(l.item_id) || []).some(q => q.id === l.quote_id)).map(l => l.quote_id)
@@ -452,12 +456,13 @@ async function loadOrder(tx, tenantId, order, who) {
     const gone = goneQuote
       ? { why: goneQuote.supplier_active === false ? 'supplier_off' : 'price_off', quote: quoteView(goneQuote, venue.id, prices) }
       : qty > 0 && r.is_active === false ? { why: 'item_off' } : null
-    const par = r.pars?.[venue.id] ?? null
+    const par = fromKitchen.has(r.item_id) ? null : r.pars?.[venue.id] ?? null
     return {
       item_id: r.item_id, name: r.name, code: r.code, base_unit: r.base_unit, storage: r.storage,
       category_name: r.category_name ?? null, category_sort: r.category_sort ?? 9999,
       on_list: r.on_list, is_active: r.is_active, list_sort: r.sort_order ?? 9999,
       par_base: par,
+      ...(fromKitchen.has(r.item_id) ? { kitchen_name: fromKitchen.get(r.item_id) } : {}),
       par_packs: chosen && par != null ? packsToPar(par, chosen, parStock(parMode, stock.of(r.item_id))) : null,
       ...(who.stock ? { stock: stock.of(r.item_id) } : {}),
       quote: quoteView(chosen, venue.id, prices),
@@ -633,7 +638,9 @@ async function supplierLines(tx, tenantId, order, venueId, supplierId) {
   ]
   const { picks, quotes } = await resolveQuotes(tx, tenantId, venueId, rows.map(r => r.item_id))
   const out = []
+  const fromKitchen = await suppliedTo(tx, tenantId, venueId, rows.map(r => r.item_id))
   for (const r of rows) {
+    if (fromKitchen.has(r.item_id)) continue // asked for from the central kitchen, never ordered as well
     const line = lineBy.get(r.item_id)
     const all = quotes.get(r.item_id) || []
     const pinned = line?.quote_id ? all.find(q => q.id === line.quote_id) || null : null

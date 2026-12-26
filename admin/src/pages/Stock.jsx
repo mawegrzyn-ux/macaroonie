@@ -9,6 +9,8 @@
 //   Usage         what sales took off, dishes sold without a full recipe
 //   Variance      what was used against what sales explain, by period
 //   Counts        starting a count, counting by area, the review, approving
+//   Kitchen       what the other venues asked a central kitchen for, to make and
+//                 send (only a venue that supplies others has it)
 //   Prep          batches of prep recipes kept as stock, and food labels
 //   Waste         logging waste, a day's waste, the last seven days
 //   Transfers     receiving what is on its way here, sending, the history
@@ -21,7 +23,7 @@
 // that count: the tabs wait behind All counts.
 //
 // The address says where it opens: ?venue= &tab= (on-hand | usage | variance |
-// counts | prep | waste | transfers | adjustments | settings) &period= (a stock
+// counts | kitchen | prep | waste | transfers | adjustments | settings) &period= (a stock
 // period on the Variance tab: Today's variance to review) &count= (a count)
 // &item= (an item's history) &transfer= (a transfer to receive) &date= (the
 // Waste tab's trading day) &waste= (an entry on it: a Waste report's row).
@@ -36,12 +38,13 @@ import { useVenues, useVenueChoice } from '@/components/staff/shared'
 import { useLeaveQuestion } from '@/components/layout/leaveGuard'
 import { inRole } from '@/components/InRole'
 import { EmptyPage, ErrorNote, PageHeader, Tabs, ViewOnly } from '@/components/kit'
-import { Spinner, StockHeadPlaces } from '@/components/stock/shared'
+import { Spinner, StockHeadPlaces, useStockMeta } from '@/components/stock/shared'
 
 const OnHand = lazy(() => import('@/components/stock/OnHand'))
 const Counts = lazy(() => import('@/components/stock/Counts'))
 const Adjustments = lazy(() => import('@/components/stock/Adjustments'))
 const StockSettings = lazy(() => import('@/components/stock/StockSettings'))
+const Kitchen = lazy(() => import('@/components/stock/Kitchen'))
 const Prep = lazy(() => import('@/components/stock/Prep'))
 const Waste = lazy(() => import('@/components/stock/Waste'))
 const Transfers = lazy(() => import('@/components/stock/Transfers'))
@@ -54,6 +57,7 @@ const TABS = [
   { key: 'usage', label: 'Usage' },
   { key: 'variance', label: 'Variance' },
   { key: 'counts', label: 'Counts', use: true },
+  { key: 'kitchen', label: 'Kitchen', use: true },
   { key: 'prep', label: 'Prep', use: true },
   { key: 'waste', label: 'Waste', use: true },
   { key: 'transfers', label: 'Transfers', use: true },
@@ -61,7 +65,7 @@ const TABS = [
   { key: 'settings', label: 'Settings' },
 ]
 // What belongs to one tab, or to the venue before: gone from the address with it.
-const NOTHING_OPEN = { count: '', item: '', transfer: '', date: '', waste: '', period: '' }
+const NOTHING_OPEN = { part: '', count: '', item: '', transfer: '', date: '', waste: '', period: '' }
 
 function Stock() {
   const leave = useLeaveQuestion()
@@ -77,6 +81,9 @@ function Stock() {
   const perm = useStockPermission(venueId)
   const { canManage } = perm
   const tab = TABS.find(t => t.key === params.get('tab')) || TABS[0]
+  // A venue that supplies no other has no Kitchen tab, but the one opened from a link says so.
+  const { data: meta } = useStockMeta(venueId)
+  const tabs = TABS.filter(t => t.key !== 'kitchen' || meta?.is_kitchen || tab.key === 'kitchen')
   // ?venue= (Today, a report's row, Pepper) picks the venue once.
   const asked = params.get('venue')
   useEffect(() => {
@@ -96,7 +103,7 @@ function Stock() {
       </PageHeader>
       <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10">
         <div className="max-w-5xl space-y-4">
-          {!counting && <Tabs value={tab.key} tabs={TABS} onChange={key => { if (key !== tab.key) go({ tab: key }) }} label="Stock" testid="stock-tabs" />}
+          {!counting && <Tabs value={tab.key} tabs={tabs} onChange={key => { if (key !== tab.key) go({ tab: key }) }} label="Stock" testid="stock-tabs" />}
           <ErrorNote error={error} />
           {!venueId ? (isSuccess && !venues.length ? <EmptyPage icon={Boxes} title="Add a venue first" text="Stock is kept for each venue." /> : !error && <Spinner />) : (
             <StockHeadPlaces.Provider value={places}>
@@ -106,6 +113,7 @@ function Stock() {
                 {tab.key === 'usage' && <Usage venueId={venueId} canManage={canManage} />}
                 {tab.key === 'variance' && <Variance venueId={venueId} askedPeriod={params.get('period')} canManage={canManage} onGo={go} />}
                 {tab.key === 'counts' && <Counts venueId={venueId} countId={params.get('count')} onOpenCount={id => set({ count: id })} />}
+                {tab.key === 'kitchen' && <Kitchen venueId={venueId} askedDay={params.get('date')} />}
                 {tab.key === 'prep' && <Prep venueId={venueId} />}
                 {tab.key === 'waste' && <Waste venueId={venueId} askedDay={params.get('date')} picked={params.get('waste')} />}
                 {tab.key === 'transfers' && <Transfers venueId={venueId} transferId={params.get('transfer')} onOpenTransfer={id => set({ transfer: id })} />}

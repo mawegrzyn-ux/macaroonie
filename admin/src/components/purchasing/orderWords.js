@@ -132,6 +132,7 @@ export function itemFacts(it, { quote = null, view = {}, suggested = null, count
   const s = it.stock
   const last = view.last && it.last
   return [
+    it.kitchen_name && 'comes from ' + it.kitchen_name + ': ask them for it',
     view.supplier && quote && 'From ' + quote.supplier_name,
     s && (s.on_hand != null ? 'on hand ' + base(s.on_hand) : counted && 'not counted yet'),
     it.par_base != null && !said && 'usual ' + base(it.par_base),

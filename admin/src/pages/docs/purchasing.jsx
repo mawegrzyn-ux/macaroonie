@@ -930,6 +930,13 @@ export function Section() {
         (<Mono>{'{ price, supplier, code, last, last_qty }'}</Mono>; only the price is on to start with, and is offered only
         when the order has <Mono>show_prices</Mono>). Below <Mono>sm</Mono> the usual amount and Take off sit beside the item&apos;s name.
       </P>
+      <H3>Asking the central kitchen (migration 420)</H3>
+      <P>
+        <Mono>routes/purchasingKitchen.js</Mono> and <Mono>components/purchasing/kitchenAsk.jsx</Mono>; the tables, the rule and the
+        kitchen&apos;s side are under Stock, The central kitchen. <Mono>loadOrder()</Mono> gives a line{' '}
+        <Mono>kitchen_name</Mono> and no par when a kitchen supplies the item, and <Mono>supplierLines()</Mono> leaves it out of
+        Suggest.
+      </P>
       <H3>Suggest (inventory phase 9a, migration 320)</H3>
       <P>
         <Mono>POST /api/purchasing/orders/:id/suggest</Mono> <Mono>{'{ supplier_id, delivery_date?, item_ids?, dry_run?, stamp? }'}</Mono>{' '}

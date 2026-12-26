@@ -116,8 +116,15 @@ export default async function stockRoutes(app) {
 
   app.get('/meta', { preHandler: canView }, async req => {
     const access = await stockAccess(req)
-    const settings = await withTenant(req.tenantId, tx => loadStockSettings(tx, req.tenantId))
-    return { ...access, can_approve: access.can_manage, settings, me: await who(req), sales_counted: SALES_COUNTED }
+    const venueId = z.string().uuid().safeParse(req.query?.venue_id).data
+    const { settings, kitchen } = await withTenant(req.tenantId, async tx => ({
+      settings: await loadStockSettings(tx, req.tenantId),
+      // A central kitchen (migration 420), or one switched off with something still asked for: it has the Kitchen tab.
+      kitchen: venueId ? (await tx`
+        SELECT 1 FROM central_kitchens WHERE tenant_id = ${req.tenantId} AND venue_id = ${venueId} AND is_active
+        UNION ALL SELECT 1 FROM kitchen_asks WHERE tenant_id = ${req.tenantId} AND from_venue_id = ${venueId} AND cancelled_at IS NULL AND closed_at IS NULL AND settled_at IS NULL LIMIT 1`).length > 0 : false,
+    }))
+    return { is_kitchen: kitchen, ...access, can_approve: access.can_manage, settings, me: await who(req), sales_counted: SALES_COUNTED }
   })
 
   app.get('/venues/:venueId', { preHandler: canView }, async req => {

@@ -17,7 +17,7 @@ import { ChefHat, Check, Printer, Undo2 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { useUnsavedWork } from '@/components/layout/leaveGuard'
-import { Ask, Btn, Chip, EmptyPage, ErrorNote, Field, Note, Pick, SaveError, Section, inputCls, useSaveKey } from '@/components/kit'
+import { Ask, Btn, Chip, EmptyPage, ErrorNote, Field, Modal, Note, Pick, SaveError, Section, inputCls, useSaveKey } from '@/components/kit'
 import { ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import { HowItWorks, QtyUnit, Spinner, StockHead, lookAgain, pounds, qty, when } from '@/components/stock/shared'
 import { batchAmount, count, names, prepSays } from '@/components/stock/stockWords'
@@ -29,13 +29,40 @@ function useProduction(venueId) {
   return useQuery({ queryKey: ['stock', venueId, 'production'], queryFn: () => api.get(`/stock/venues/${venueId}/production?days=15`), enabled: !!venueId })
 }
 
-/** Logging a batch: which, how much came out, and what it takes off stock. */
-function LogBatch({ venueId, kept, onLabel }) {
+/** How much of a batch there is to make (base units) as a person would type it: 2500 g as 2.5 kg. */
+const startOf = ({ base, base_unit: b }, k) => (!(base > 0) ? null : b === 'g' || b === 'ml' ? (base >= 1000 ? { amount: base / 1000, unit: b === 'g' ? 'kg' : 'l' } : { amount: base, unit: b }) : { amount: base, unit: k?.unit || 'batch' })
+
+/** Logging a batch in a window, filled in: { recipe_id, base, base_unit } from the central kitchen's list (Kitchen.jsx). */
+export function LogBatchWindow({ venueId, start, onClose }) {
+  const { data, error } = useProduction(venueId)
+  const [label, setLabel] = useState(null)
+  const [typed, setTyped] = useState(false)
+  const [made, setMade] = useState(null)
+  const k = data?.kept.find(x => x.recipe_id === start.recipe_id)
+  return (
+    <>
+      <Modal title={k ? 'Log a batch of ' + k.name : 'Log a batch'} onClose={onClose} dirty={typed && !made} testid="prep-log-window" footer={<Btn kind={made ? 'main' : undefined} onClick={onClose} data-testid="prep-log-done">{made ? 'Done' : 'Close'}</Btn>}>
+        {made ? (
+          <Note tone="done" testid="prep-saved">
+            <p className="font-semibold inline-flex items-center gap-1"><Check className="w-4 h-4" />Made: {batchAmount(made)} of {made.name}.</p>
+            <p>{made.again ? 'Your last try did get there, so it is logged once. ' : ''}If it was a mistake, undo it on Stock, Prep.</p>
+            <span className="block pt-2"><Btn onClick={() => setLabel({ what: 'recipe', id: made.recipe_id, name: made.name, made_at: made.made_at })} data-testid="prep-saved-label"><Printer className="w-4 h-4" />Print its label</Btn></span>
+          </Note>
+        ) : !data ? (error ? <ErrorNote error={error} /> : <Spinner />) : k ? <div onChange={() => setTyped(true)}><LogBatch venueId={venueId} kept={[k]} start={startOf(start, k)} onMade={setMade} /></div>
+          : <p className="text-sm">It isn&apos;t kept as stock any more.</p>}
+      </Modal>
+      {label && <Suspense fallback={null}><LabelWindow venueId={venueId} start={label} onClose={() => setLabel(null)} /></Suspense>}
+    </>
+  )
+}
+
+/** Logging a batch: which, how much came out, and what it takes off stock. start: { amount, unit } to begin with; in a window, onMade(batch). */
+function LogBatch({ venueId, kept, onLabel, start = null, onMade }) {
   const api = useApi()
   const qc = useQueryClient()
   const [id, setId] = useState('')
-  const [amount, setAmount] = useState(1)
-  const [unit, setUnit] = useState('batch')
+  const [amount, setAmount] = useState(start?.amount ?? 1)
+  const [unit, setUnit] = useState(start?.unit ?? 'batch')
   const [batches, setBatches] = useState(null)
   const [at, setAt] = useState('')
   const [last, setLast] = useState(null)
@@ -52,7 +79,7 @@ function LogBatch({ venueId, kept, onLabel }) {
   const reset = () => { setAmount(1); setUnit('batch'); setBatches(null); setAt('') }
   const save = useMutation({
     mutationFn: () => api.post(`/stock/venues/${venueId}/production`, { ...body, save_key: saveKey.now() }),
-    onSuccess: e => { saveKey.next(); reset(); setId(''); setLast(e); qc.invalidateQueries({ queryKey: ['stock', venueId] }) },
+    onSuccess: e => { saveKey.next(); reset(); setId(''); setLast(e); onMade?.(e); qc.invalidateQueries({ queryKey: ['stock', venueId] }) },
     onError: err => lookAgain(qc, err, venueId, 'production'),
   })
   return (

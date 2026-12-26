@@ -12,6 +12,7 @@
 //                    switched off once used)
 //   Limits and orders   the variance band (phase 6a), how order lists read
 //                    pars (phase 5) and the suggested order's buffer (phase 9a)
+//   Central kitchen  whether this venue supplies the others (KitchenSetup.jsx; ?part=kitchen)
 // The areas' and reasons' order, a new one and a name save as they are done.
 // What a part holds and hasn't saved is kept over a fresh copy (useEdits()),
 // and changing part, tab or venue asks first (SaveRow's `dirty`).
@@ -22,6 +23,7 @@
 
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useSearchParams } from 'react-router-dom'
 import { ChevronRight, ListChecks, Pencil, Plus, X } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -31,6 +33,7 @@ import { NumInput } from '@/components/purchasing/shared'
 import { ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import { ItemFinder, KindBadge, Spinner, StockHead, useEdits, useStockList } from '@/components/stock/shared'
 import { count } from '@/components/stock/stockWords'
+import { KitchenSetup } from '@/components/stock/KitchenSetup'
 import { WEEKDAYS, WASTE_KINDS, WASTE_KIND_KEYS } from '@shared/stock.js'
 import { bufferProblem } from '@shared/forecast.js'
 
@@ -41,6 +44,7 @@ const PARTS = [
   { value: 'rules', label: 'Counting rules' },
   { value: 'reasons', label: 'Waste reasons' },
   { value: 'limits', label: 'Limits and orders' },
+  { value: 'kitchen', label: 'Central kitchen' },
 ]
 
 function useStockSettings() {
@@ -431,7 +435,8 @@ function Buffer({ canManage }) {
 }
 
 export default function StockSettings({ venueId, canManage }) {
-  const [part, setPart] = useState('areas')
+  const [params] = useSearchParams()
+  const [part, setPart] = useState(PARTS.some(p => p.value === params.get('part')) ? params.get('part') : 'areas')
   const leave = useLeaveQuestion()
   const { data } = useStockSettings()
   const venue = data?.venues?.find(v => v.venue_id === venueId)?.name
@@ -445,6 +450,7 @@ export default function StockSettings({ venueId, canManage }) {
       {part === 'rules' && <CountingRules canManage={canManage} />}
       {part === 'reasons' && <WasteReasons canManage={canManage} />}
       {part === 'limits' && <><VarianceBand canManage={canManage} /><Pars venueId={venueId} canManage={canManage} /><Buffer canManage={canManage} /></>}
+      {part === 'kitchen' && <KitchenSetup venueId={venueId} venue={venue} canManage={canManage} />}
     </div>
   )
 }

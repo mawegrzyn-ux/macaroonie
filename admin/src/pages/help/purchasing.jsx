@@ -242,6 +242,23 @@ export function Section() {
         <strong>Take it off</strong>. It is never moved to another price or supplier by itself.
       </P>
 
+      <H3>Asking the central kitchen</H3>
+      <P>
+        If a central kitchen supplies your venue, the Order tab has <strong>From the central kitchen</strong> at the top. Tap{' '}
+        <strong>Ask</strong>, pick the day, and say how much of each thing you want. <strong>Suggest</strong> fills in what you
+        are likely to need, less what is on hand and on its way (it needs Stock view). Where nothing says how much you use, it
+        puts what you asked for last time. One request is made for a day: if somebody has asked already, open theirs and change it.
+      </P>
+      <P>
+        There is no price, no approval and no email. You can change a request until the time to ask by, and cancel it until
+        something is sent. After that, ring the kitchen. The list says where each request is: asked for, part sent, on its way, arrived, or
+        not coming, and what came short. You receive it on Stock, Transfers. Home tells you when the kitchen sends less than you
+        asked for.
+      </P>
+      <P>
+        On an order to a supplier, an item the kitchen supplies says it comes from there. It isn&apos;t filled in or suggested, so
+        it isn&apos;t ordered twice. You can still type an amount.
+      </P>
       <H3>5. Deliveries (Supplier orders → Deliveries)</H3>
       <P>
         The page says first what is going on (<em>1 delivery due today. 2 orders still to send.</em>), then lists

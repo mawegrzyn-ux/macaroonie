@@ -62,6 +62,7 @@ export const forms = {
     leave: {
       lines: 'a transfer of several items is sent on the Stock page or by Pepper',
       sent_at: 'a transfer is sent now from the form',
+      ask: 'what a venue asked the central kitchen for is sent from the Kitchen tab',
       save_key: 'the form\'s own key (once)',
     },
   },

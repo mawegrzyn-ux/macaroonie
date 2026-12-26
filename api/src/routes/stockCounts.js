@@ -71,6 +71,7 @@ import {
   loadStockOnHand, loadCountItems, loadStockSettings, loadVenueSettings, countScope, itemCostsAt,
   transferVenueNames,
 } from '../services/stockSvc.js'
+import { loadAsks } from '../services/stockKitchenSvc.js'
 import { stockAccess, stockPerson, who } from './stock.js'
 import { stampOf } from '../services/stamp.js'
 import { periodsForCount, toReview, undoApprovalProblem, unmakePeriods } from '../services/stockVarianceSvc.js'
@@ -589,6 +590,11 @@ export default async function stockCountRoutes(app) {
       const sent = going.map(({ other, ...x }) => ({ ...x, to_name: ends.get(other) }))
       const outgoingLate = sent.filter(x => x.status === 'sent').map(x => ({ ...x, ...transitWords(x) })).filter(x => x.late)
       const arrived = sent.filter(x => x.status === 'received')
+      // A central kitchen (migration 420): what the venues asked for that isn't sent, for today or before.
+      const asked = await tx`
+        SELECT a.id, a.day::text AS day FROM kitchen_asks a WHERE a.tenant_id = ${req.tenantId} AND a.from_venue_id = ${venueId} AND a.day <= ${q.date}::date
+           AND a.cancelled_at IS NULL AND a.closed_at IS NULL AND a.settled_at IS NULL ORDER BY a.day`
+      const toSend = asked.length ? (await loadAsks(tx, req.tenantId, { ids: asked.map(a => a.id) })).map(a => ({ id: a.id, to_name: a.to_name, day: a.day, part: a.state === 'part_sent' })) : []
       // Phase 6a: closed periods with flagged items nobody has reviewed yet (reviewing is Stock manage).
       const variance = access.can_manage ? await toReview(tx, req.tenantId, venueId) : []
       return {
@@ -598,7 +604,7 @@ export default async function stockCountRoutes(app) {
         missed: missed && !(dueToday && !done && dueToday.kind === missed.kind && (dueToday.key_list_id ?? null) === missed.key_list_id)
           ? { ...missed, key_list_name: settings.rota.find(r => r.key_list_id && r.key_list_id === missed.key_list_id)?.key_list_name ?? null } : null,
         draft: open.find(c => c.status === 'draft') || null,
-        waiting, incoming, variance, outgoing_late: outgoingLate, arrived,
+        waiting, incoming, variance, outgoing_late: outgoingLate, arrived, to_send: toSend,
         can_count: access.can_count, can_manage: access.can_manage,
       }
     })
