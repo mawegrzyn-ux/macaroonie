@@ -8,14 +8,13 @@ Each section is replaced, not added to; git keeps the earlier ones. Check a clai
 code before acting on it, as with a compacted summary. Names and where things live only, never a
 credential or secret value.
 
-Last written: 26 Dec 2026 at about 08:25Z. Merged since the file before this one, on the owner's word and with every
+Last written: 26 Dec 2026 at about 11:15Z. Merged since the file before this one, on the owner's word and with every
 check green on the merged head:
-- Venues per person (26 Dec, inventory wave 12, `docs/VENUE_ACCESS.md`): #754 (migration 416; an owner ticks which venues
-  a login has, held by the database, a route list that refuses by default) and #756 (migration 418; how much each
-  person may do with stock at each venue).
-- Practice groups: a real restaurant copied into one (#753, 26 Dec).
+- The central kitchen (26 Dec, `docs/INVENTORY.md` 6.5): #759 (migration 420; one venue makes food and supplies the
+  others; nobody is one until it is set up).
+- The live restaurant's crew in a practice group (#758, migration 419), another session's.
 
-Main's highest migration is 418 (417 is #755's, the store designer; two each of 406, 407, 408, 410 and 414; the runner tracks names).
+Main's highest migration is 420 (two each of 406, 407, 408, 410 and 414; the runner tracks names).
 The next session starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be started
 without them.
 
@@ -220,6 +219,9 @@ Questions put to the owner with no answer yet, and the work that stops until the
     What a limited login can't use yet is in core item 552 (gift vouchers, loyalty, allergen checks, some set-up): say
     which to open first. They see every guest's name and contact details if their role has Customers: say if that is wrong.
     Terms 5.1(b) now holds; its words weren't changed;
+  - from the central kitchen (26 Dec, stock item 553): food goes to a venue at what it cost the kitchen. Say if a charge or
+    mark-up between venues, or the kitchen's labour, is wanted. To use it: keep the sauces and bases as stock (Stock, Prep),
+    set the kitchen up at its venue (Stock, Settings, Central kitchen), and count there once what it supplies;
   - the checks and decisions that are the owner's: `inventory.spec-reader-live-check` and
     `invoice-live-check` (real spec sheets and invoices with the live model),
     `purchasing-device-check` (a real tablet and phone), `calorie-law-confirm` (which labelling
@@ -274,8 +276,9 @@ Branches, worktrees, pull requests and background runs still open when the sessi
   02219899) and #749 (merged 23:34Z as 052fe70e, a third fix round of two lines of test data on the owner's "Go
   ahead"). Row IF15; outstanding 549 to 551. Wave 12, venues per person (session_01N2DW33Hu95RdHhWtvGJNPE, on the owner's
   "Whichever u want" of 26 Dec): #754 (merged 07:51Z on 26 Dec as d7e3b9cd) and #756 (merged 08:19Z as d8f6cf48); this session's merges
-  were refused at first: the starting session merged the one, the owner allowed the other. Row IF16; outstanding core 552. No inventory work is running.
-  Not started, on the owner's word: central kitchen and franchisor recipes. Its numbers: outstanding 553 to 559; a
+  were refused at first: the starting session merged the one, the owner allowed the other. Row IF16; outstanding core 552. The central kitchen
+  (session_01N2DW33U35qNXtk6TWqs4Gc, on the owner's "Yes" of 26 Dec): #759 (merged 11:11Z as 46ba2b51). Row IF17; outstanding 553.
+  No inventory work is running. Not started, on the owner's word: franchisor recipes. Its numbers: outstanding 554 to 559; a
   migration takes the next number above main's highest when its branch starts, checked again before pushing.
 - **The live restaurant** (session_01N2DW32JW4uXgWpt7KgMwZf, 25 Dec): done, nothing open. #743 (floor plans saved for
   a venue, each device linked to its place, migration 412; merged 20:23Z as 705725c1), #746 (drawn in 3D in place of
