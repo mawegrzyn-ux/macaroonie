@@ -8,7 +8,7 @@ Each section is replaced, not added to; git keeps the earlier ones. Check a clai
 code before acting on it, as with a compacted summary. Names and where things live only, never a
 credential or secret value.
 
-Last written: 26 Dec 2026 at about MERGETIME. Merged since the file before this one, on the owner's word and with every
+Last written: 26 Dec 2026 at about 08:25Z. Merged since the file before this one, on the owner's word and with every
 check green on the merged head:
 - Venues per person (26 Dec, inventory wave 12, `docs/VENUE_ACCESS.md`): #754 (migration 416; an owner ticks which venues
   a login has, held by the database, a route list that refuses by default) and #756 (migration 418; how much each
@@ -273,8 +273,8 @@ Branches, worktrees, pull requests and background runs still open when the sessi
   labels (session_01N2DW2zdL6VBftthXFmCD15, on the owner's "Start wave 11"): #745 (merged 21:14Z on 25 Dec as
   02219899) and #749 (merged 23:34Z as 052fe70e, a third fix round of two lines of test data on the owner's "Go
   ahead"). Row IF15; outstanding 549 to 551. Wave 12, venues per person (session_01N2DW33Hu95RdHhWtvGJNPE, on the owner's
-  "Whichever u want" of 26 Dec): #754 (merged 07:51Z on 26 Dec as d7e3b9cd) and #756 (MERGE756), both merged by the
-  starting session as this one's merges were refused. Row IF16; outstanding core 552. No inventory work is running.
+  "Whichever u want" of 26 Dec): #754 (merged 07:51Z on 26 Dec as d7e3b9cd) and #756 (merged 08:19Z as d8f6cf48); this session's merges
+  were refused at first: the starting session merged the one, the owner allowed the other. Row IF16; outstanding core 552. No inventory work is running.
   Not started, on the owner's word: central kitchen and franchisor recipes. Its numbers: outstanding 553 to 559; a
   migration takes the next number above main's highest when its branch starts, checked again before pushing.
 - **The live restaurant** (session_01N2DW32JW4uXgWpt7KgMwZf, 25 Dec): done, nothing open. #743 (floor plans saved for
