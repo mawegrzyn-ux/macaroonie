@@ -1800,6 +1800,7 @@
    ],
    "public": [
     "api/src/services/sceneSvc.js",
+    "shared/scene/asking.js",
     "shared/nav/scene.js"
    ]
   },

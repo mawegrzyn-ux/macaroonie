@@ -132,8 +132,8 @@ Each step is useful on its own, and each is a pull request.
 4. **Simulated staff and customers.** *Built 26 Dec 2026 (migration 419, `api/src/services/practiceCrew.js`), without the simulator's plan: customers
    come at random at a chosen pace, at the tills and kiosks nobody has switched on (outstanding 783).* The simulator's plan of who comes when and what they order
    (`sim/lib/plan.mjs`), moved to `shared/`, driven at a chosen speed through the practice devices.
-5. **Taking over a role, and playing a customer** (section 6). *Built for tills, kiosks and kitchen screens by switching one on (section 8); telling a till's
-   simulated staff what you want is not.*
+5. **Taking over a role, and playing a customer** (section 6). *Built for tills, kiosks and kitchen screens by switching one on (section 8), with customers who line up at a till you have (26 Dec 2026, migration 421,
+   `shared/scene/asking.js`); telling a till's simulated staff what you want is not.*
 
 **Since then:** switching devices on in the picture is scoped in section 8, and recommends a practice
 *group* in place of step 3's practice venue; the store designer is section 9.

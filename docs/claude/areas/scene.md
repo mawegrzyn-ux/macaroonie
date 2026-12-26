@@ -19,6 +19,7 @@ Key files and mistakes to avoid for this area: read it before changing code here
 - The store designer (section 9 of the design, migration 417): `admin/src/pages/StoreDesigner.jsx` with `admin/src/components/scene/designer/` (`PlanSheet` the floor from above, fingers and drags; `Room3d` on `world.setPlan()`; `panels.jsx`), every rule in `shared/scene/edit.js` (`addThing()`, `moveTo()`, `turnTo()`, `sizeTo()`, `problemsOf()`, `peopleOn()`), the list of things in `shared/scene/things.js`. `PUT /plan` takes `base` and answers 409 `plan_changed`; `keepPlan()` keeps the ten before in `scene_plan_versions`. Tests: `shared/test/scene-edit.test.mjs`.
 
 - Staff and customers that run by themselves (migration 419, table `scene_crews`): `api/src/services/practiceCrew.js` (`beat()` one step, `crewRoles()` who does what, `kitchenTaps()`, `setCrew()`, `crewView()`), `api/src/services/liveOrders.js` (the till area's: `tillOrder()`, `guestKioskOrder()`, `takePaymentEvents()`), `admin/src/components/scene/Crew.jsx` (the panel, and the page asking for beats). `people.js`: a guest stands where they ordered (`order.place`), `cast.taken()` is who steps aside. Tests: `api/test/scene-crew.test.mjs`.
+- Customers at a till a person has (migration 421, `scene_crews.asking`): `shared/scene/asking.js` (`asked()` a line as a customer says it, `compared()`, `served()` who has which order), `customerWish()` in `liveOrders.js`, `guestsNow()` in `practiceCrew.js`, `admin/src/components/scene/Guest.jsx` (the card by the till), `cast.asking()` in `people.js` (the line).
 
 ## Mistakes to avoid
 
@@ -52,3 +53,6 @@ Key files and mistakes to avoid for this area: read it before changing code here
 - **A device that is on is a person's** (`deviceOnline()`): the crew numbers and sells only on devices that are off. Two that number one till's orders at once would give the same number twice.
 - **One beat at a time**: `busy_until` is taken in one UPDATE. Several pages, or several API processes, ask at the same moment.
 - **A tap sent twice is refused, and a refusal is kept** in the managers' Refused changes: `kitchenTaps()` names only what the kitchen's own rules say is there now.
+- **When an order was put through is the server's time** (`pos_events.created_at`), never the check's own: a till's clock may be wrong, and a customer would get an order from before they came, or none.
+- **`cast.orders()` before `cast.asking()`**: a customer who has been served is taken over by their order there. The other way round they walk out and a stranger waits for the food.
+- **A device counts as on for 5 minutes after it was last heard from, and says so only once a minute** (`deviceOnline()`, `requireDevice()`): switching on or off in the picture says it at once (`seenNow()`), or a till given back would stand idle.

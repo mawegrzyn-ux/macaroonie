@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import { fitView, footprintOf, frameOf, screenMatrix, slotsOf } from '../scene/frame.js'
 import { makeWalk } from '../scene/walk.js'
 import { makeCast, standAt } from '../scene/people.js'
+import { asked, compared, served, together } from '../scene/asking.js'
 import { checkPlan } from '../scene/plan.js'
 import { lostPlaces, placeDevices, placesOf } from '../scene/places.js'
 import { SAMPLE_PLAN } from '../scene/plans/sample.js'
@@ -222,4 +223,43 @@ test('a guest stands where they ordered, and who works at a till a person takes 
   assert.equal(staff(), all - 1)
   cast.taken([])
   assert.equal(staff(), all)
+})
+
+test('customers wait in line at a person\'s till; the first one served waits for their order, one who gives up leaves', () => {
+  const cast = makeCast(SAMPLE_PLAN, makeWalk(SAMPLE_PLAN))
+  const run = secs => { for (let i = 0; i < secs * 10; i += 1) cast.tick(0.1) }
+  const who = id => cast.people.find(p => p.id === id)
+  const line = [{ id: 'a', place: 'till-1' }, { id: 'b', place: 'till-1' }]
+  cast.orders([]); cast.asking(line)
+  run(20)
+  const first = who('ask:a')
+  const till = standAt(SAMPLE_PLAN.items.find(i => i.id === 'till-1'), -1, 0.75).at
+  const far = p => Math.hypot(p.pos[0] - till[0], p.pos[1] - till[1])
+  assert.ok(far(first) < 0.7 && far(who('ask:b')) > far(first))
+  cast.orders([{ id: 'o', number: '9', counter: true, status: 'active', place: 'till-1', guest: 'a' }]); cast.asking(line.slice(1))
+  assert.equal(who('o'), first, 'the same person')
+  assert.equal(cast.people.filter(p => p.role === 'guest').length, 2)
+  run(20)
+  assert.ok(first.paid && far(who('ask:b')) < 0.7, 'the next one steps up')
+  cast.asking([]); run(30)
+  assert.equal(who('ask:b'), undefined)
+  assert.equal(who('o'), first)
+})
+
+test('an order is right when the same dishes with the same choices are on it', () => {
+  const mod = (option_id, label, prefix = null) => ({ group_id: 'g', group: 'Extras', option_id, label, prefix, price: 0, base: false, depth: 0 })
+  const line = (item_id, name, qty = 1, modifiers = []) => ({ item_id, name, qty, modifiers, combo: null, status: 'sent' })
+  const guest = (id, came_at, lines) => ({ id, device_id: 't', came_at, lines: lines.map(asked) })
+  const burger = line('1', 'Burger', 2, [mod('x', 'Cheese'), mod('y', 'Onion', 'no')])
+  assert.deepEqual(compared([asked(burger)], [asked({ ...burger, qty: 1 }), asked({ ...burger, qty: 1, modifiers: [...burger.modifiers].reverse() })]), { missing: [], extra: [] })
+  assert.deepEqual(together([asked(line('2', 'Cola')), asked(line('1', 'Burger')), asked(line('2', 'Cola'))]).map(l => [l.name, l.qty]), [['Cola', 2], ['Burger', 1]])
+  const wrong = compared([asked(burger)], [asked(line('1', 'Burger', 2)), asked(line('2', 'Cola'))])
+  assert.match(wrong.missing[0], /^2 x Burger \(.*Cheese/)
+  assert.deepEqual(wrong.extra, ['2 x Burger', 'Cola'])
+  const check = (id, over = {}) => ({ id, mode: 'counter', opened_device_id: 't', put_at: '2026-01-01T12:05:00Z', cancelled: null, lines: [line('2', 'Cola')], ...over })
+  const [a, b] = [guest('a', '2026-01-01T12:01:00Z', [line('2', 'Cola')]), guest('b', '2026-01-01T12:02:00Z', [line('2', 'Cola')])]
+  const got = checks => served([b, a], checks).map(g => [g.id, g.served?.check_id ?? null])
+  assert.deepEqual(got([check('1')]), [['a', '1'], ['b', null]], 'first come, first served')
+  assert.deepEqual(got([check('1', { opened_device_id: 'other' }), check('2', { cancelled: {} }), check('3', { put_at: null })]), [['a', null], ['b', null]])
+  assert.deepEqual(got([check('1', { put_at: '2026-01-01T12:00:30Z' })]), [['a', null], ['b', null]], 'put through before they came')
 })

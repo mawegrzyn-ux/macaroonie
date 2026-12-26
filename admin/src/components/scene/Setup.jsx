@@ -116,7 +116,7 @@ export function PlaceLinks({ venueId, plan, live, devices, links, at, linked }) 
   const next = changed.length ? placeDevices(plan, devices, Object.fromEntries(places.map(p => [p.place, now(p.place)]))).at : at
   return (
     <Section title="Where each device is" testid="scene-links"
-      hint="Pick the device at each place on the plan. A place with none picked shows the next one of its kind.">
+      hint={'Pick the device at each place on the plan. A place with none picked shows the next one of its kind. This only says where it stands: ' + (live.practice ? 'switch it on above, or in the picture.' : 'it shows On when the device itself is running.')}>
       {!live.can_screens && <Note tone="info">You need Menu screens access to place the menu screens.</Note>}
       {!places.length && <p className="text-sm text-muted-foreground">This plan has no place for a till, a kiosk or a screen.</p>}
       {places.length > 0 && <>

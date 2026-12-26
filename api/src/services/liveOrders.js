@@ -16,6 +16,7 @@ import { checkOffers } from '../../../shared/pos/offers.js'
 import { chargesWhere } from '../../../shared/pos/charges.js'
 import { nextNumbers } from '../../../shared/pos/numbers.js'
 import { kioskOrder } from '../../../shared/kiosk.js'
+import { asked, together } from '../../../shared/scene/asking.js'
 import { dishPicker, seededRandom, streamOf, streamTypes, pick, FIRST_NAMES } from './tillSalesGen.js'
 
 /** One to three dishes and often a drink. */
@@ -32,6 +33,25 @@ function basketFrom(pools, rng, take) {
 const noteFor = amount => [500, 1000, 2000, 5000].find(n => amount <= n) || Math.ceil(amount / 5000) * 5000
 const paymentOf = (amount, cash) => ({ id: ulid(), amount, ...(cash ? { tender: 'cash', tendered: noteFor(amount) } : { tender: 'card_external' }) })
 
+/** What a customer at a till has, picked with `rng`: { stream, row (the order type, how it asks), lines }. */
+function chosen({ config, device, now, rng }) {
+  const stream = streamOf(config, device.settings?.revenue_stream_id) || config.revenue_streams?.[0] || null
+  const types = streamTypes(config, stream?.id)
+  const row = types.length > 1 && rng() < 0.4 ? pick(types, rng) : types.find(t => t.type.id === stream?.default_order_type_id) || types[0]
+  const dishes = dishPicker(config, rng)
+  const lines = basketFrom(dishes.poolsAt(stream?.id || null, now), rng,
+    pool => dishes.lineFrom(pool, { revenue_stream_id: stream?.id || null, order_type_id: row?.type.id || null }, { courses: false, at: now }))
+  return { stream, types, row, lines }
+}
+
+/** What a customer would ask someone at this till for: { name, type (when there is a choice), pays, lines }, or { error }. */
+export function customerWish({ config, device, now = Date.now(), seed }) {
+  const rng = seededRandom(seed)
+  const { types, row, lines } = chosen({ config, device, now, rng })
+  if (!lines.length) return { error: 'Nothing on the till\'s menu can be sold now' }
+  return { name: pick(FIRST_NAMES, rng), type: types.length > 1 ? row.type.name : null, pays: rng() < 0.3 ? 'cash' : 'card', lines: together(lines.map(asked)) }
+}
+
 /**
  * An order taken and paid at a till by one of its staff: { events }, or
  * { error } when nothing on its menu can be sold.
@@ -40,14 +60,9 @@ const paymentOf = (amount, cash) => ({ id: ulid(), amount, ...(cash ? { tender: 
  */
 export function tillOrder({ config, device, staff, numbers, date, range = null, now = Date.now(), seed }) {
   const rng = seededRandom(seed)
-  const stream = streamOf(config, device.settings?.revenue_stream_id) || config.revenue_streams?.[0] || null
-  const types = streamTypes(config, stream?.id)
-  const row = types.length > 1 && rng() < 0.4 ? pick(types, rng) : types.find(t => t.type.id === stream?.default_order_type_id) || types[0]
+  const { stream, row, lines } = chosen({ config, device, now, rng })
   const typeId = row?.type.id || null
   const at = new Date(now).toISOString()
-  const dishes = dishPicker(config, rng)
-  const lines = basketFrom(dishes.poolsAt(stream?.id || null, now), rng,
-    pool => dishes.lineFrom(pool, { revenue_stream_id: stream?.id || null, order_type_id: typeId }, { courses: false, at: now }))
   if (!lines.length) return { error: 'Nothing on the till\'s menu can be sold now' }
   const [checkId, events] = [ulid(), []]
   let check = null
