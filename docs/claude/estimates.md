@@ -737,3 +737,9 @@ next edit). Cost is estimated from each message's tokens at list prices; cached 
 | Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Rounds | Notes |
 |---|---|---|---|---|---|---|---|---|
 | In a practice group, customers who order at tills and kiosks and a kitchen that cooks, round whoever switches a device on (`docs/RESTAURANT_SCENE.md` 7, step 4) | before the first line of code: build 45 to 60 min, merge 30 to 50 min, about 20 files | 22 min (09:24 to 09:47) | | | 26 files, migration 419 | claude-opus-5-6 / not shown by the session | no spec round, no review round | |
+
+### The checks on a PC of our own (26 Dec 2026)
+
+| Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Rounds | Notes |
+|---|---|---|---|---|---|---|---|---|
+| The API tests can run on a spare PC in place of GitHub's machines: free ports and folders per job, a setup script, a guide (`docs/CHECKS_PC.md`) | none made before starting | 9 min (11:05 to 11:14) | | | 12 files | claude-opus-5-6 / xhigh | no spec round, no review round | Two jobs run side by side here showed each leaves a database's volume behind, so the tidy-up is hourly and not nightly. No real runner tried yet |

@@ -138,10 +138,23 @@ jobs:
   # The total work is the same; the answer comes back several times sooner.
   # A change to notes only runs the part 'notes' instead of all five: the few
   # tests that read them (parts.notes in scripts/testing/suites.json).
+  #
+  # Nine tenths of a check's machine time is here, so these are the jobs that
+  # can run on a computer of our own (docs/CHECKS_PC.md): on it when the
+  # repository variable CHECKS_RUNNER holds its label (checks-pc), on GitHub's
+  # machines when the variable is empty or gone, and always on GitHub's while
+  # the repository is public (then a stranger's pull request could run on it).
+  # Several of these jobs share that computer, so nothing here is fixed: the
+  # services take free ports, and files go in the job's own temporary folder.
+  # They get no secret: the deploy, which has the server's key, stays on
+  # GitHub's machines.
   api-tests:
     name: API tests (${{ matrix.part == 'sweep' && 'cross-tenant sweep' || matrix.part == 'notes' && 'the ones that read the notes' || format('part {0} of 4', matrix.part) }})
     needs: scope
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.repository.private && vars.CHECKS_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -152,7 +165,7 @@ jobs:
         image: postgres:16
         env:
           POSTGRES_PASSWORD: postgres
-        ports: ['5432:5432']
+        ports: ['5432']
         options: >-
           --health-cmd "pg_isready -U postgres"
           --health-interval 5s
@@ -160,19 +173,33 @@ jobs:
           --health-retries 10
       redis:
         image: redis:7
-        ports: ['6379:6379']
+        ports: ['6379']
 
     env:
-      DATABASE_URL: postgres://maca_app:maca_app@localhost:5432/macaroonie_test
-      REDIS_URL: redis://localhost:6379
       AUTH0_DOMAIN: ci.invalid
       AUTH0_AUDIENCE: https://api.ci.invalid
       STRIPE_SECRET_KEY: sk_test_ci
       NODE_ENV: test
-      UPLOAD_DIR: /tmp/macaroonie-uploads
-      PRIVATE_DIR: /tmp/macaroonie-private
 
     steps:
+      # The ports the services were given, and folders in the job's temporary
+      # folder, which the runner empties before and after every job (TMPDIR is
+      # os.tmpdir() to the tests: the PDF maker's lock is there).
+      - name: This job's own addresses and folders
+        env:
+          PG_PORT: ${{ job.services.postgres.ports['5432'] }}
+          REDIS_PORT: ${{ job.services.redis.ports['6379'] }}
+        run: |
+          test -n "$PG_PORT" && test -n "$REDIS_PORT"
+          {
+            echo "PG_ADMIN=postgres://postgres:postgres@127.0.0.1:$PG_PORT/postgres"
+            echo "DATABASE_URL=postgres://maca_app:maca_app@127.0.0.1:$PG_PORT/macaroonie_test"
+            echo "REDIS_URL=redis://127.0.0.1:$REDIS_PORT"
+            echo "TMPDIR=$RUNNER_TEMP"
+            echo "UPLOAD_DIR=$RUNNER_TEMP/macaroonie-uploads"
+            echo "PRIVATE_DIR=$RUNNER_TEMP/macaroonie-private"
+          } >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
@@ -184,14 +211,14 @@ jobs:
 
       - name: A test database owned by a role that isn't a superuser
         run: |
-          psql postgres://postgres:postgres@localhost:5432/postgres \
+          psql "$PG_ADMIN" \
             -c "CREATE ROLE maca_app LOGIN PASSWORD 'maca_app'" \
             -c "CREATE DATABASE macaroonie_test OWNER maca_app"
           # The cross-tenant sweep sends thousands of bad ids on purpose and
           # Postgres logs an ERROR for each. GitHub prints the service's log
           # after the tests, which buried the failing tests under it: keep
           # only FATAL and worse.
-          psql postgres://postgres:postgres@localhost:5432/postgres \
+          psql "$PG_ADMIN" \
             -c "ALTER SYSTEM SET log_min_messages = 'fatal'" \
             -c "SELECT pg_reload_conf()"
 

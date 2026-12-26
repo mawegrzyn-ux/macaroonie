@@ -245,6 +245,21 @@ npm install && npm run dev        # :5173, proxies /api → :3000`}</Code>
           ['test/menu-order.test.mjs', 'A menu saved without positions keeps the order it was sent in (sections, dishes, options, groups, notes, the published copy too); dishes with equal positions come back by name.'],
         ]}
       />
+      <H3>The API tests on a PC of our own</H3>
+      <P>
+        In <Mono>ci.yml</Mono> the job <Mono>api-tests</Mono>, about nine tenths of a
+        check&apos;s machine time, runs on the self-hosted runner whose label is in the repository
+        variable <Mono>CHECKS_RUNNER</Mono> (<Mono>checks-pc</Mono>). With no such variable, or
+        while the repository is public, it runs on GitHub&apos;s machines. It has no secret and a
+        read-only token; the deploy, which has the server&apos;s key, always runs on GitHub&apos;s.
+        Several of these jobs share the PC, so Postgres and Redis take free ports and every file
+        goes in the job&apos;s own <Mono>RUNNER_TEMP</Mono>.{' '}
+        <Mono>scripts/checks-pc/setup.sh</Mono> prepares an Ubuntu 24.04 PC (<Mono>--check</Mono>{' '}
+        only looks, <Mono>--remove</Mono> takes it off) and refuses while the repository is
+        public. The steps, and what to do when the PC is off, are in{' '}
+        <Mono>docs/CHECKS_PC.md</Mono>.
+      </P>
+
       <H3>The cross-tenant sweep</H3>
       <P>
         Both tenants are filled with <Mono>fillTenant()</Mono> (B with its own mark, so A&apos;s
