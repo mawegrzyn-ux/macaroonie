@@ -8,15 +8,15 @@ Each section is replaced, not added to; git keeps the earlier ones. Check a clai
 code before acting on it, as with a compacted summary. Names and where things live only, never a
 credential or secret value.
 
-Last written: 25 Dec 2026 at about 23:45Z. Merged since the file before this one, on the owner's word and with every
+Last written: 26 Dec 2026 at about MERGETIME. Merged since the file before this one, on the owner's word and with every
 check green on the merged head:
-- Inventory wave 11 (25 Dec): #745 (migration 413; `inventory.remakes-usage`, `gloriafood-usage`: what the kitchen
-  makes again and GloriaFood orders come off stock) and #749 (migrations 414 and 415; `inventory.production`,
-  `inventory.labels`: prep batches kept as stock, and food labels).
-- The live restaurant: #743, #746 to #748 and #750 (see In flight).
+- Venues per person (26 Dec, inventory wave 12, `docs/VENUE_ACCESS.md`): #754 (migration 416; an owner ticks which venues
+  a login has, held by the database, a route list that refuses by default) and #756 (migration 418; how much each
+  person may do with stock at each venue).
+- Practice groups: a real restaurant copied into one (#753, 26 Dec).
 
-Main's highest migration is 415 (there are two each of 406, 407, 408 and 410; the runner tracks names). The next
-session starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be started
+Main's highest migration is 418 (417 is #755's, the store designer; two each of 406, 407, 408, 410 and 414; the runner tracks names).
+The next session starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be started
 without them.
 
 ## Standing instructions
@@ -56,6 +56,8 @@ what order, what is not to be touched.
 - **Deny rules** (`.claude/settings.json`, since #657) block git stash, a forced or mirror push, an
   amending commit, running `deploy.sh` and reading the real `.env` files, in every permission mode.
   A denied call is the rule working: do the rest and tell the owner, never route around it.
+- **A new signed-in route or tenant table needs its answer for people limited to certain venues** (26 Dec, CLAUDE.md
+  rules 3 and 6): `api/src/venueAccess/<area>.js` and `venue_policy()`. CI's venue sweep names what is missing.
 - **The guard hook** (`.claude/hooks/guard.mjs`, since #659) refuses bad migration names, numbers
   and edits, added BOM or no-break spaces, model ids in commit or PR text, and `rm` with a
   variable. A refusal is the rule working; a false positive is fixed in the hook and its test
@@ -214,6 +216,10 @@ Questions put to the owner with no answer yet, and the work that stops until the
     till whether its GloriaFood orders are rung up there too: until then they take nothing off stock (item 549).
     Print a food label on each kind of printer (none has come out of a real one), and confirm what the law asks of
     a label where they trade: nobody has checked (item 551). Nothing is kept as a prep batch until they pick it (item 550);
+  - from wave 12 (26 Dec): nobody is limited to certain venues until an owner does it on Logins (a person, **Only some**).
+    What a limited login can't use yet is in core item 552 (gift vouchers, loyalty, allergen checks, some set-up): say
+    which to open first. They see every guest's name and contact details if their role has Customers: say if that is wrong.
+    Terms 5.1(b) now holds; its words weren't changed;
   - the checks and decisions that are the owner's: `inventory.spec-reader-live-check` and
     `invoice-live-check` (real spec sheets and invoices with the live model),
     `purchasing-device-check` (a real tablet and phone), `calorie-law-confirm` (which labelling
@@ -266,9 +272,11 @@ Branches, worktrees, pull requests and background runs still open when the sessi
   b8516eb5). Row IF14; outstanding 545 to 548. Wave 11, production and
   labels (session_01N2DW2zdL6VBftthXFmCD15, on the owner's "Start wave 11"): #745 (merged 21:14Z on 25 Dec as
   02219899) and #749 (merged 23:34Z as 052fe70e, a third fix round of two lines of test data on the owner's "Go
-  ahead"). Row IF15; outstanding 549 to 551. No inventory work is running. Not started, on the owner's word: 12,
-  venues per person, central kitchen and franchisor recipes. Its numbers: outstanding 552 to 559; a migration takes
-  the next number above main's highest when its branch starts, checked again before pushing.
+  ahead"). Row IF15; outstanding 549 to 551. Wave 12, venues per person (session_01N2DW33Hu95RdHhWtvGJNPE, on the owner's
+  "Whichever u want" of 26 Dec): #754 (merged 07:51Z on 26 Dec as d7e3b9cd) and #756 (MERGE756), both merged by the
+  starting session as this one's merges were refused. Row IF16; outstanding core 552. No inventory work is running.
+  Not started, on the owner's word: central kitchen and franchisor recipes. Its numbers: outstanding 553 to 559; a
+  migration takes the next number above main's highest when its branch starts, checked again before pushing.
 - **The live restaurant** (session_01N2DW32JW4uXgWpt7KgMwZf, 25 Dec): done, nothing open. #743 (floor plans saved for
   a venue, each device linked to its place, migration 412; merged 20:23Z as 705725c1), #746 (drawn in 3D in place of
   the pixel art, at the owner's wish; merged 21:28Z as 8219e110) and #747 (the Arena floor plan ready to use; merged
