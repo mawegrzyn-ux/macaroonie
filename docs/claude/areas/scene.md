@@ -18,6 +18,8 @@ Key files and mistakes to avoid for this area: read it before changing code here
 
 - The store designer (section 9 of the design, migration 417): `admin/src/pages/StoreDesigner.jsx` with `admin/src/components/scene/designer/` (`PlanSheet` the floor from above, fingers and drags; `Room3d` on `world.setPlan()`; `panels.jsx`), every rule in `shared/scene/edit.js` (`addThing()`, `moveTo()`, `turnTo()`, `sizeTo()`, `problemsOf()`, `peopleOn()`), the list of things in `shared/scene/things.js`. `PUT /plan` takes `base` and answers 409 `plan_changed`; `keepPlan()` keeps the ten before in `scene_plan_versions`. Tests: `shared/test/scene-edit.test.mjs`.
 
+- Staff and customers that run by themselves (migration 419, table `scene_crews`): `api/src/services/practiceCrew.js` (`beat()` one step, `crewRoles()` who does what, `kitchenTaps()`, `setCrew()`, `crewView()`), `api/src/services/liveOrders.js` (the till area's: `tillOrder()`, `guestKioskOrder()`, `takePaymentEvents()`), `admin/src/components/scene/Crew.jsx` (the panel, and the page asking for beats). `people.js`: a guest stands where they ordered (`order.place`), `cast.taken()` is who steps aside. Tests: `api/test/scene-crew.test.mjs`.
+
 ## Mistakes to avoid
 
 - **Never commit a real restaurant's floor plan without the owner's own yes for that plan.** The repository is public on GitHub, and what is pushed stays seen after it goes private. A venue's plan is saved in the database from the page. In the code are `plans/sample.js`, a made-up one, and `plans/arena.js`, a real one the owner may publish (25 Dec 2026, with its cash machine; that yes is for this plan only). Name it "Arena" and nothing more: no brand, no town, no drawings.
@@ -46,3 +48,7 @@ Key files and mistakes to avoid for this area: read it before changing code here
 - **Two outlines exactly side along side don't cross** (`onTop()` in `edit.js`): two tills in one line, half over each other, share no crossing line. It looks at spots inside the piece they could share.
 - **A drag is one change**: `PlanSheet` draws it itself and tells the page at its end, or Undo would go back a pixel at a time.
 - **A new kind in `kinds.js` is offered only once it is in `things.js`**, with its usual size and what it stands on.
+- **What the crew does goes through `takeEvents()`**, never a table or a shorter way: the follow-ups (screens told, receipts, loyalty) are there. It asks `isPractice()` at every beat, as real orders would come of it anywhere else.
+- **A device that is on is a person's** (`deviceOnline()`): the crew numbers and sells only on devices that are off. Two that number one till's orders at once would give the same number twice.
+- **One beat at a time**: `busy_until` is taken in one UPDATE. Several pages, or several API processes, ask at the same moment.
+- **A tap sent twice is refused, and a refusal is kept** in the managers' Refused changes: `kitchenTaps()` names only what the kitchen's own rules say is there now.

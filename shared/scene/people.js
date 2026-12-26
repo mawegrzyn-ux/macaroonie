@@ -49,9 +49,10 @@ export function makeCast(plan, walk, { accent = 0x1f7a4c } = {}) {
   const uniform = id => ({ ...lookOf(id), top: 0x2c2d3a, apron: accent, cap: accent })
 
   // The staff: one at each till, and cooks at the stations the plan names.
+  const atTills = new Map()
   tills.slice(0, spots.tillStaff ?? 1).forEach((t, i) => {
     const s = standAt(t, 1, 0.3)
-    add({ id: 'till-' + i, role: 'till', name: 'On ' + (t.name || 'the till'), pos: walk.near(s.at), look: s.look, home: s, ...uniform('till' + i) })
+    atTills.set(t.id, add({ id: 'till-' + i, role: 'till', name: 'On ' + (t.name || 'the till'), pos: walk.near(s.at), look: s.look, home: s, ...uniform('till' + i) }))
   })
   const stations = (spots.cooks || []).map(ids => ids.map(id => items.find(i => i.id === id)).filter(Boolean).map(i => standAt(i, 1, 0.34)))
   stations.filter(s => s.length).forEach((round, i) => {
@@ -65,8 +66,17 @@ export function makeCast(plan, walk, { accent = 0x1f7a4c } = {}) {
     return n < 0 ? wait.length - 1 : n
   }
 
+  /** Where a guest orders: at the till or kiosk they ordered at (o.place), else at a till with someone on it. */
+  function orderAt(o) {
+    const [id, back] = String(o.place || '').split(':')
+    const it = items.find(i => i.id === id && ['till', 'kiosk'].includes(i.kind))
+    if (it?.kind === 'kiosk') return standAt(it, back === 'back' ? -1 : 1, 0.5)
+    if (it) return standAt(it, -1, 0.75)
+    return tills.length ? standAt(tills[hash(o.id) % Math.min(tills.length, spots.tillStaff ?? 1)], -1, 0.75) : { at: collect, look: [0, -1] }
+  }
+
   function arrive(o, there) {
-    const till = tills.length ? standAt(tills[hash(o.id) % Math.min(tills.length, spots.tillStaff ?? 1)], -1, 0.75) : { at: collect, look: [0, -1] }
+    const till = orderAt(o)
     const place = placeToWait()
     const spot = wait[place] || collect
     const g = add({ id: o.id, role: 'guest', name: 'Order ' + o.number, number: o.number, place, ...lookOf(o.id), pos: there ? walk.near(spot) : walk.near(door), look: [0.4, -0.9] })
@@ -88,7 +98,16 @@ export function makeCast(plan, walk, { accent = 0x1f7a4c } = {}) {
 
   return {
     people, guests,
-    /** The kitchen's orders as they are now: [{ id, number, counter, status }]. */
+    /** The tills a person has taken here (places): who stood there steps aside until they are given back. */
+    taken(places) {
+      const away = new Set(places)
+      for (const [id, p] of atTills) {
+        const n = people.indexOf(p)
+        if (away.has(id) && n >= 0) people.splice(n, 1)
+        else if (!away.has(id) && n < 0) people.push(p)
+      }
+    },
+    /** The kitchen's orders as they are now: [{ id, number, counter, status, place }]. place: the till or kiosk it was ordered at. */
     orders(list) {
       active = list.filter(o => o.status === 'active').length
       const seen = new Set()

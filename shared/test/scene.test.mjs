@@ -5,7 +5,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fitView, footprintOf, frameOf, screenMatrix, slotsOf } from '../scene/frame.js'
 import { makeWalk } from '../scene/walk.js'
-import { makeCast } from '../scene/people.js'
+import { makeCast, standAt } from '../scene/people.js'
 import { checkPlan } from '../scene/plan.js'
 import { lostPlaces, placeDevices, placesOf } from '../scene/places.js'
 import { SAMPLE_PLAN } from '../scene/plans/sample.js'
@@ -202,4 +202,24 @@ test('stairs are in the way only where they stand, and flights that make no sens
   assert.equal(checkPlan(plan(stairs.options)), null)
   assert.match(checkPlan(plan({ flights: [{ from: 0, to: 3000, steps: 1e9, up: [0, 2000] }] })), /flights/)
   assert.match(checkPlan(plan({ base: { spot: 1 } })), /flights/)
+})
+
+test('a guest stands where they ordered, and who works at a till a person takes steps aside', () => {
+  const cast = makeCast(SAMPLE_PLAN, makeWalk(SAMPLE_PLAN))
+  const until = (g, done) => { for (let i = 0; i < 400 && !done(g); i += 1) cast.tick(0.1) }
+  const kiosk = SAMPLE_PLAN.items.find(i => i.kind === 'kiosk')
+  cast.orders([])
+  cast.orders([{ id: 'k', number: '7', counter: true, status: 'active', place: kiosk.id }, { id: 't', number: '8', counter: true, status: 'active', place: 'till-2' }])
+  for (const [id, item, side, reach] of [['k', kiosk, 1, 0.5], ['t', SAMPLE_PLAN.items.find(i => i.id === 'till-2'), -1, 0.75]]) {
+    const g = cast.guests.get(id)
+    until(g, x => x.pause > 0)
+    const { at } = standAt(item, side, reach)
+    assert.ok(Math.hypot(g.pos[0] - at[0], g.pos[1] - at[1]) < 0.7, id + ' at ' + g.pos + ', not ' + at)
+  }
+  const staff = () => cast.people.filter(p => p.role === 'till').length
+  const all = staff()
+  cast.taken(['till-1'])
+  assert.equal(staff(), all - 1)
+  cast.taken([])
+  assert.equal(staff(), all)
 })
