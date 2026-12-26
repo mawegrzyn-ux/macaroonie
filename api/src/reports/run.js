@@ -21,7 +21,7 @@
 
 import crypto from 'node:crypto'
 import { withReport, withTenant } from '../config/db.js'
-import { currentLimit } from '../config/venueLimit.js'
+import { currentLimit, practiceNow } from '../config/venueLimit.js'
 import { env } from '../config/env.js'
 import { normaliseReport, reportProblems, resolveParams, rowId, valueSubject, venueScope, LIMITS } from '../../../shared/reports/spec.js'
 import { todayIn, addDays } from '../../../shared/reports/period.js'
@@ -63,7 +63,9 @@ function cacheKey(ctx, spec, params, mode, cap) {
   return crypto.createHash('sha1')
     .update(JSON.stringify([ctx.tenantId, ctx.userKey || '', levels, spec, params, mode, cap ?? null, atOf(ctx)?.toISOString() ?? null,
       // The venues the person has now (docs/VENUE_ACCESS.md): a changed list never answers from an older run.
-      currentLimit()?.slice().sort() ?? null]))
+      currentLimit()?.slice().sort() ?? null,
+      // And the practice location's figures are never a real one's (docs/PRACTICE_LOCATION.md).
+      practiceNow()]))
     .digest('hex')
 }
 

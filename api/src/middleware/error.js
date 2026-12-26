@@ -4,6 +4,7 @@ import { ZodError } from 'zod'
 import { currentLimit, VENUE_WORDS, GROUP_WORDS } from '../config/venueLimit.js'
 import { VENUE_TABLES } from '../config/venueTables.js'
 
+const PRACTICE_NONE = 'Guest records, loyalty and gift vouchers are the group\'s real ones, so the practice location doesn\'t use them. Switch to a real location first.'
 const limited = () => { try { return currentLimit() !== null } catch { return false } }
 
 export function errorHandler(err, req, reply) {
@@ -48,6 +49,9 @@ export function errorResponse(err) {
     const everyones = ['shared', 'every'].includes(VENUE_TABLES[table])
     return { status: 403, body: { error: everyones ? GROUP_WORDS : VENUE_WORDS, code: 'venue_limit' } }
   }
+
+  // The practice location has no guests, members or vouchers (migration 424).
+  if (err.code === '42501' && /"practice_none"/.test(err.message || '')) return { status: 422, body: { error: PRACTICE_NONE, code: 'practice' } }
 
   // PostgreSQL foreign key violation
   if (err.code === '23503') return { status: 409, body: { error: 'Referenced resource not found' } }

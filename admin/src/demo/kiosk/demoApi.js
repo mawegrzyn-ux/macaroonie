@@ -176,3 +176,7 @@ export function setPlatformTenantOverride() {}
 export function onSignInNeeded() { return () => {} }
 export function onSignedInAgain() { return () => {} }
 export function renewSignIn() { return false }
+
+// The practice location (lib/api.js): the demo has none.
+export const getPracticeVenue = () => null
+export const setPracticeVenue = () => {}

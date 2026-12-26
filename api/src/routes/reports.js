@@ -61,8 +61,8 @@
 
 import crypto from 'node:crypto'
 import { z } from 'zod'
-import { withTenant, systemSql } from '../config/db.js'
-import { runAs } from '../config/venueLimit.js'
+import { withTenant, systemSql, withSystem } from '../config/db.js'
+import { runAs, atPractice } from '../config/venueLimit.js'
 import { mostOfAll } from '../venueAccess/modules.js'
 import { personLimit, bothLimits } from '../middleware/venueLimit.js'
 import { requireAuth, requirePermission } from '../middleware/auth.js'
@@ -373,8 +373,8 @@ export async function reportPrintRoutes(app) {
     const say = (code, title, text) => printHeaders(reply.code(code)).send(messageHtml(title, text))
     const gone = () => say(410, 'This print page has run out', 'A print page works for ' + PRINT_MINUTES + ' minutes. Go back to the report and press Print again.')
     const id = String(req.params.linkId || '')
-    // System mode: the link says which group it belongs to.
-    const [link] = UUID_RE.test(id) ? await systemSql`SELECT * FROM report_print_links WHERE id = ${id}` : []
+    // System mode, both worlds: the link says which group it belongs to, and whether it was made at its practice location.
+    const [link] = UUID_RE.test(id) ? await atPractice('both', 'the link says where it was made', () => withSystem(tx => tx`SELECT * FROM report_print_links WHERE id = ${id}`)) : []
     if (!link) return say(404, 'This print page isn\'t there', 'Go back to the report and press Print again.')
     if (new Date(link.expires_at).getTime() <= Date.now()) return gone()
 
@@ -386,7 +386,7 @@ export async function reportPrintRoutes(app) {
       tenantId: link.tenant_id, sub: link.user_sub, email: link.user_email, levels,
       ctx: { tenantId: link.tenant_id, userKey: link.user_sub, levels },
     }
-    return runAs(limit, () => draw(req, reply, link, p, say))
+    return atPractice(link.practice_venue_id, 'a print page is of the world it was made in', () => runAs(limit, () => draw(req, reply, link, p, say)))
   })
 
   async function draw(req, reply, link, p, say) {

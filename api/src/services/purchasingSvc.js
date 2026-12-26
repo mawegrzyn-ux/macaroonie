@@ -17,7 +17,7 @@ import { PdfDoc, A4, fitText, wrapText } from './pdfDoc.js'
 import { sendEmail, emailCredentials } from './emailSvc.js'
 import { env } from '../config/env.js'
 import { withTenant, withSystem } from '../config/db.js'
-import { wholeGroup } from '../config/venueLimit.js'
+import { everyVenue } from '../config/venueLimit.js'
 import { httpError } from '../middleware/error.js'
 import { loadBusinessNames } from './businessNamesSvc.js'
 
@@ -514,7 +514,7 @@ export async function backfillSentLate(log, { batch = 200 } = {}) {
 export async function nextPoNumber(tx, tenantId) {
   await tx`SELECT pg_advisory_xact_lock(hashtext(${'po-number:' + tenantId}))`
   // The group's highest, whoever's venues it is at (docs/VENUE_ACCESS.md 9.2).
-  const [r] = await wholeGroup(tx, () => tx`SELECT COALESCE(MAX(number), 0) + 1 AS n FROM purchase_orders WHERE tenant_id = ${tenantId}`)
+  const [r] = await everyVenue(tx, () => tx`SELECT COALESCE(MAX(number), 0) + 1 AS n FROM purchase_orders WHERE tenant_id = ${tenantId}`)
   return Number(r.n)
 }
 

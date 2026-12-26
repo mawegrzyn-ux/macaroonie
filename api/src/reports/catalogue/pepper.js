@@ -347,6 +347,6 @@ export const subjects = [
     list: ['started', 'channel', 'who', 'model', 'closed'],
     sort: [{ by: 'started', dir: 'desc' }],
     // What was said, the chat's own key and the working state: never reported.
-    skip: ['title', 'system_prompt', 'guest_key', 'running_until', 'tools_key', 'thinking_from_seq'],
+    skip: ['title', 'practice_venue_id', 'system_prompt', 'guest_key', 'running_until', 'tools_key', 'thinking_from_seq'],
   }),
 ]

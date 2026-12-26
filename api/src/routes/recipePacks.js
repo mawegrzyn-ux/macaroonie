@@ -29,7 +29,7 @@ import { withTenant } from '../config/db.js'
 import { requireAuth, requirePermission, permissionLevels, hasRole } from '../middleware/auth.js'
 import { permissionAtLeast } from '../config/modules.js'
 import { httpError } from '../middleware/error.js'
-import { isPractice } from '../services/practice.js'
+import { isPracticeGroup } from '../services/practice.js'
 import { marksUsageOnChange } from '../services/stockUsageSvc.js'
 import { firesCostAlerts } from '../services/priceCreepSvc.js'
 import { acceptCode, codeHash, endLink, liveLink, liveLinks, newCode, offerByCode, readOffer } from '../services/recipePackLinks.js'
@@ -71,7 +71,7 @@ async function canShare(req, reply) {
       SELECT 1 FROM users WHERE tenant_id = ${req.tenantId} AND auth0_user_id = ${req.user.sub} AND is_active AND role IN ('owner', 'admin')`)
     if (!own) return reply.code(403).send({ error: 'One of this group\'s own owners or admins has to do this' })
   }
-  if (await isPractice(req.tenantId)) return reply.code(422).send({ error: 'A practice group neither shares recipe packs nor gets them', code: 'practice' })
+  if (await isPracticeGroup(req.tenantId)) return reply.code(422).send({ error: 'A practice group neither shares recipe packs nor gets them', code: 'practice' })
 }
 const SHARE = { preHandler: [canManage, canShare] }
 
@@ -101,7 +101,7 @@ export default async function recipePackRoutes(app) {
     const lv = await permissionLevels(req, ['recipes', 'purchasing_setup'])
     const can = {
       share: hasRole(req, 'owner', 'admin') && permissionAtLeast(lv.recipes, 'manage'), take: permissionAtLeast(lv.recipes, 'manage'),
-      add_items: permissionAtLeast(lv.purchasing_setup, 'manage'), practice: await isPractice(req.tenantId),
+      add_items: permissionAtLeast(lv.purchasing_setup, 'manage'), practice: await isPracticeGroup(req.tenantId),
     }
     const links = await liveLinks(req.tenantId)
     const offers = []
