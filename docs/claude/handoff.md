@@ -8,15 +8,16 @@ Each section is replaced, not added to; git keeps the earlier ones. Check a clai
 code before acting on it, as with a compacted summary. Names and where things live only, never a
 credential or secret value.
 
-Last written: 26 Dec 2026 at about 12:41Z. Merged since the file before this one, on the owner's word and with every
+Last written: 26 Dec 2026 at about 18:00Z. Merged since the file before this one, on the owner's word and with every
 check green on the merged head:
-- Recipe packs from a franchisor to its franchisees (26 Dec, `docs/INVENTORY.md` 5.7): #763 (migration 422; nothing is
-  shared until one group gives a code and an owner or admin of the other accepts it). It also mended the in-app Docs
-  page, which hadn't opened since #759.
-- The API tests can run on a PC of the owner's (#761) and customers who line up at a person's till in a practice group
-  (#762, migration 421), other sessions'.
+- Making two inventory items one needs Recipes at Manage too (#766, no migration).
+- Quick order in each supplier's own layout, mistyped codes suggested, baskets by product name and from a saved order
+  email (#767, migration 425), and faster stock and costing reads for big groups (#769, migration 427; the timings run
+  again from `api/test/support/scale/`): the last three inventory stories a session could build.
+- A practice location in each group (#765, migrations 423 and 424, `docs/PRACTICE_LOCATION.md`) and petty cash receipts on one
+  page (#768, migration 426), other sessions'.
 
-Main's highest migration is 422 (two each of 406, 407, 408, 410 and 414; the runner tracks names).
+Main's highest migration is 427 (two each of 406, 407, 408, 410 and 414; the runner tracks names).
 The next session starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be started
 without them.
 
@@ -68,7 +69,7 @@ what order, what is not to be touched.
   every pull request and every push to main, so commits made outside a session are checked too.
   CI has 11 checks, fewer when only notes changed (`wait-ci.sh` counts none). Run `node scripts/check-rules.mjs origin/main`
   after the last commit, before a push. On main its advice is to leave what the deploy ran.
-- **The admin's main bundle** is about 5,351,000 bytes, some 918 KB under the 6 MiB precache limit
+- **The admin's main bundle** is about 5,436,000 bytes (26 Dec, #767), some 855 KB under the 6 MiB precache limit
   (6,291,456). Load the next big page or panel lazily (rule 24).
 - **Local test runs share one Postgres** (25 Dec): five or more at once use up its 100 connections, and tests then fail
   at random with "Internal server error" (`ALTER SYSTEM SET max_connections = 300`, then restart it). Never start a
@@ -201,7 +202,8 @@ Questions put to the owner with no answer yet, and the work that stops until the
     allergens (wave 3b, built and merged in #688), `matrix-own-venues` and `yield-from-pepper-marked`
     with recipes (wave 4, built in #691), `count-undo` with counts (wave 6), `receipt-split` with
     invoices and expenses (wave 9). The owner confirmed on 23 Dec, relayed by the session that
-    started wave 3b: "Keep the ideas, merge #688": the three built stay; leave `speed-at-scale`, `quick-order-layouts` and `basket-more` for later. A small idea
+    started wave 3b: "Keep the ideas, merge #688": the three built stay. The three left for later (`speed-at-scale`, `quick-order-layouts`, `basket-more`) were built on 26 Dec on
+    their "start the three put-off pieces, merge when green". A small idea
     that would hold its wave up moves to the next wave, said in the pull request;
   - answered on 23 Dec, and again at 13:32Z ("keep the paid-price alerts"): price creep alerts have a
     group setting for the basis they follow (`inventory.alerts-basis-decision`), list prices the
@@ -228,6 +230,11 @@ Questions put to the owner with no answer yet, and the work that stops until the
     let a master franchisee pass a pack on, or cover several packs with one code? All no today, and the franchisee is told
     so before accepting. To use it: Recipes, Packs, New pack, Publish, Make a code; the other group's owner or admin enters it
     on the same tab. Nobody is sent a message about a new version: tell them;
+  - from wave 15 (26 Dec, purchasing item 556): baskets aren't fetched from a supplier's website, and nothing signs in to one. It
+    needs the owner to name a supplier with a documented way in, a key in the group's own name and terms that allow it. Forwarding
+    order emails to an address of ours needs a mail provider's inbound address and a DNS record. Saved order emails haven't been tried
+    on a real supplier's. A stock report over 30 venues takes about a minute, close to nginx's 60 seconds (stock item 557): filter it, or
+    schedule it. A stored stock level would be the proper answer, once a real group is slow;
   - the checks and decisions that are the owner's: `inventory.spec-reader-live-check` and
     `invoice-live-check` (real spec sheets and invoices with the live model),
     `purchasing-device-check` (a real tablet and phone), `calorie-law-confirm` (which labelling
@@ -286,9 +293,11 @@ Branches, worktrees, pull requests and background runs still open when the sessi
   (session_01N2DW33U35qNXtk6TWqs4Gc, on the owner's "Yes" of 26 Dec): #759 (merged 11:11Z as 46ba2b51). Row IF17; outstanding 553.
   Franchisor recipes (session_01N2DW33jayZ7NpP5rk9ia1k, on the owner's "Start franchisor recipes" of 26 Dec): #763 (merged 12:41Z
   as db7a05c0, by the starting session on the owner's "merge #763 when green"). Row IF18; outstanding recipes 554 and 555.
-  **That was the last large story of the initiative. No inventory work is running.** What is left of it: `inventory.quick-order-layouts`,
-  `basket-more` and `speed-at-scale`, which the owner left for later; `shared-device-person`, which waits on
-  `purchasing-use-scope`; and the owner's own checks (Questions waiting). Free outstanding numbers: 556 to 559.
+  Merging needs Recipes (session _01N2DW32chTN2oP1ujTexdSh, on the owner's "Require Recipes access"): #766 (merged 14:00Z as 508be8cd).
+  Wave 15 (session_01N2DW2zNVsmcn14t4tYtk7m, on the owner's "start the three put-off pieces, merge when green"): #767 (merged 15:54Z as
+  e16df49c) and #769 (merged 17:53Z as 43680e55). Rows IF19 and IF20; outstanding purchasing 556 and stock 557.
+  **Every story a session can build is built. No inventory work is running.** What is left: `inventory.shared-device-person`, which waits on
+  `purchasing-use-scope`, and the owner's own checks (Questions waiting). Free outstanding numbers: 558 and 559.
 - **The live restaurant** (session_01N2DW32JW4uXgWpt7KgMwZf, 25 Dec): done, nothing open. #743 (floor plans saved for
   a venue, each device linked to its place, migration 412; merged 20:23Z as 705725c1), #746 (drawn in 3D in place of
   the pixel art, at the owner's wish; merged 21:28Z as 8219e110) and #747 (the Arena floor plan ready to use; merged
