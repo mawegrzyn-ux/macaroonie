@@ -53,15 +53,17 @@ location, no real venue's row is seen or changed.
 
 ## 6. Where the build stands (26 Dec 2026)
 
-Step 1 on a branch, not finished. Done: migration 422 (the rule on 245 tables), the request's world
-(`practiceNow()`, `atPractice()` in `api/src/config/venueLimit.js`), `/api/practice-location`, the sweep: no
-answer at a real location holds anything of the practice one, and with the rule taken off two tables it says so.
+Step 1 on a branch, not finished. Done: migration 422 (the rule on every table that holds a venue's rows), the
+request's world (`practiceNow()`, `atPractice()` in `api/src/config/venueLimit.js`), a venue of the other world not
+found (`middleware/venue.js`), work on what the whole group shares done outside the practice location
+(`wholeGroup()`: allergen checks would have been worked out from the practice location alone),
+`/api/practice-location`, and the sweep. It finds the practice location's rows without the rule it tests: with the
+rule taken off a table it names the leak (its first version looked with the rule, and saw nothing).
 Left in step 1:
-- a crash setting up a central kitchen from the practice location;
-- `promotions`, `report_runs`, `report_print_links`, `report_files`: stored with a list of venues or a result, so the
-  rule can't tell; a report's cache has to be kept apart by world, as it is by limit;
-- the group's own settings changed from the practice location (order lists, purchasing settings, designs): shared
-  on purpose, or refused there: to decide table by table;
+- `report_runs`, `report_print_links`, `report_files`: a stored result; a report's cache has to be kept apart by world,
+  as it is by limit (`reports/run.js`);
+- the group's own settings changed from the practice location (order lists, purchasing settings, designs, a shared
+  kitchen flow): on purpose for now, listed in the sweep (`FOR_EVERYONE`), to decide one by one;
 - the office's list of locations, and its header.
 Measured (120,000 order lines, 200,000 till lines): tables with their own venue cost nothing; a table that knows it
 by its parent takes about 0.15 s more on a sum of all its rows, nothing for one row. `venue_sees()`, which venues per

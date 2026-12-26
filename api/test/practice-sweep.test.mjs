@@ -17,6 +17,13 @@ const DATE = /^(date|week|week_start|weekStart|day)$/
 const OTHER = { dow: ['1'], type: ['bounces'], email: ['nobody@zqx.test'], gateway: ['demo'], key: ['x'], token: ['x'], n: ['0'] }
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g
 const DAYS = 'date=2026-10-19&from=2025-01-01&to=2027-12-31&week=2026-10-19&week_start=2026-10-19'
+// What work at the practice location may change for the whole group, with why.
+const FOR_EVERYONE = {
+  kds_flows: 'a kitchen flow every venue may use', order_lists: 'the group\'s', order_list_items: 'the group\'s', purchasing_settings: 'the group\'s', voucher_designs: 'the group\'s',
+  allergen_checks: 'worked out again with every real venue in view', calorie_checks: 'the same',
+  reports: 'a person\'s own', report_schedules: 'a person\'s own', report_data_links: 'a person\'s own', user_notify: 'a person\'s own',
+  report_runs: 'a report that was run', report_files: 'its file', report_print_links: 'its print page',
+}
 let ctx
 
 const rowsOf = where => atPractice(where, 'the sweep reads each world', () => withTenant(ctx.t, async tx => {
@@ -27,22 +34,36 @@ const rowsOf = where => atPractice(where, 'the sweep reads each world', () => wi
 const strings = (v, out) => { if (typeof v === 'string') out.add(v); else if (v && typeof v === 'object') for (const x of Object.values(v)) strings(x, out); return out }
 const print = rows => rows.map(r => JSON.stringify(r)).sort().join('\n')
 
-/** What only one world's rows hold: those `mine` sees and `theirs` doesn't. */
-async function onlyIn(mine, theirs) {
-  const [a, b] = [await rowsOf(mine), await rowsOf(theirs)]
-  const seen = new Set(), seenIds = new Set([ctx.t, ctx.P])
-  for (const t of ctx.tables) for (const r of b[t]) { strings(r, seen); if (r.id) seenIds.add(String(r.id)) }
-  const text = [...seen].join('\n')
-  const ids = new Map(), words = new Map(), rows = {}
-  for (const t of ctx.tables) {
-    const there = new Set(b[t].map(r => JSON.stringify(r)))
-    rows[t] = a[t].filter(r => !there.has(JSON.stringify(r)))
-    for (const r of rows[t]) {
-      if (r.id && !seenIds.has(String(r.id))) ids.set(String(r.id), t)
-      for (const s of strings(r, new Set())) if (/Zpractice/.test(s) && !text.includes(s)) words.set(s, t)
+/**
+ * The practice location's rows, found without the rule that is being tested:
+ * those that name it, and those that name one of those, and so on.
+ * { ids, words (texts only they hold), tables }
+ */
+async function itsRows() {
+  const all = await rowsOf('both')
+  const mine = new Set([ctx.P])
+  const taken = new Map(ctx.tables.map(t => [t, new Set()]))
+  for (let grew = true; grew;) {
+    grew = false
+    for (const t of ctx.tables) for (const r of all[t]) {
+      if (taken.get(t).has(r)) continue
+      const names = Object.entries(r).some(([k, v]) => k !== 'id' && (/_id$/.test(k) || k === 'venue_ids') && (Array.isArray(v) ? v.length === 1 && mine.has(v[0]) : mine.has(String(v))))
+      if (!names && !(t === 'venues' && r.id === ctx.P)) continue
+      taken.get(t).add(r)
+      if (r.id) mine.add(String(r.id))
+      grew = true
     }
   }
-  return { ids, words, rows }
+  const rest = new Set()
+  for (const t of ctx.tables) for (const r of all[t]) if (!taken.get(t).has(r)) strings(r, rest)
+  const text = [...rest].join('\n')
+  const ids = new Map(), words = new Map()
+  for (const [t, rows] of taken) for (const r of rows) {
+    // The office is told its id and name, and what belongs to the group may name it.
+    if (r.id && r.id !== ctx.P) ids.set(String(r.id), t)
+    for (const w of strings(r, new Set())) if (/Zpractice/.test(w) && w !== 'Zpractice place' && !text.includes(w)) words.set(w, t)
+  }
+  return { ids, words, tables: [...taken].filter(([, r]) => r.size).map(([t]) => t) }
 }
 const leaksIn = (body, sent, { ids, words }) => [...new Set([
   ...(body.match(UUID) || []).filter(id => ids.has(id) && !sent.includes(id)).map(id => 'id of ' + ids.get(id)),
@@ -104,13 +125,13 @@ test('filled as a real location is, from the practice location: no real venue\'s
   const now = await rowsOf('')
   const changed = ctx.tables.filter(x => print(before[x]) !== print(now[x]))
   t.diagnostic('changed for real locations: ' + changed.join(' '))
-  ctx.changed = changed
   assert.deepEqual(crashes, [])
+  assert.deepEqual(changed.filter(x => !FOR_EVERYONE[x]), [], 'a real location\'s rows, or the group\'s, changed')
 })
 
 test('no answer at a real location holds anything of the practice one', { timeout: 20 * 60_000 }, async t => {
-  const only = await onlyIn(ctx.P, '')
-  const filled = Object.entries(only.rows).filter(([, r]) => r.length).map(([x]) => x)
+  const only = await itsRows()
+  const filled = only.tables
   t.diagnostic('its rows: ' + only.ids.size + ' ids, ' + only.words.size + ' texts, in ' + filled.length + ' tables')
   assert.ok(only.ids.size > 50 && filled.length > 40, 'too little to look for')
   const real = await rowsOf('')

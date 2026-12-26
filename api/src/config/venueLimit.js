@@ -94,11 +94,12 @@ export async function limitTransaction(tx, limit = currentLimit(), practice = pr
 }
 
 export async function wholeGroup(tx, fn) {
-  const [{ was }] = await tx`SELECT COALESCE(current_setting('app.venue_ids', true), '') AS was`
-  if (!was) return fn(tx)
-  await tx`SELECT set_config('app.venue_ids', '', true)`
+  // Out of the practice location too: worked out from there it would hold that one venue only, or name it.
+  const [was] = await tx`SELECT COALESCE(current_setting('app.venue_ids', true), '') AS venues, COALESCE(current_setting('app.practice_venue', true), '') AS practice`
+  if (!was.venues && !was.practice) return fn(tx)
+  await tx`SELECT set_config('app.venue_ids', '', true), set_config('app.practice_venue', '', true)`
   // Not put back when fn throws: the transaction is over then.
   const out = await fn(tx)
-  await tx`SELECT set_config('app.venue_ids', ${was}, true)`
+  await tx`SELECT set_config('app.venue_ids', ${was.venues}, true), set_config('app.practice_venue', ${was.practice}, true)`
   return out
 }

@@ -56,3 +56,7 @@ BEGIN
     END IF;
   END LOOP;
 END $$;
+
+-- A promotion names its venues in a list; none is every venue.
+CREATE POLICY practice_limit ON promotions AS RESTRICTIVE USING ((SELECT practice_word()) <> 'split' OR venue_ids = '{}'
+  OR CASE WHEN (SELECT practice_here()) IS NULL THEN NOT venue_ids <@ (SELECT practice_hidden()) ELSE (SELECT practice_here()) = ANY (venue_ids) END);
