@@ -8,13 +8,15 @@ Each section is replaced, not added to; git keeps the earlier ones. Check a clai
 code before acting on it, as with a compacted summary. Names and where things live only, never a
 credential or secret value.
 
-Last written: 26 Dec 2026 at about 11:15Z. Merged since the file before this one, on the owner's word and with every
+Last written: 26 Dec 2026 at about 12:41Z. Merged since the file before this one, on the owner's word and with every
 check green on the merged head:
-- The central kitchen (26 Dec, `docs/INVENTORY.md` 6.5): #759 (migration 420; one venue makes food and supplies the
-  others; nobody is one until it is set up).
-- The live restaurant's crew in a practice group (#758, migration 419), another session's.
+- Recipe packs from a franchisor to its franchisees (26 Dec, `docs/INVENTORY.md` 5.7): #763 (migration 422; nothing is
+  shared until one group gives a code and an owner or admin of the other accepts it). It also mended the in-app Docs
+  page, which hadn't opened since #759.
+- The API tests can run on a PC of the owner's (#761) and customers who line up at a person's till in a practice group
+  (#762, migration 421), other sessions'.
 
-Main's highest migration is 420 (two each of 406, 407, 408, 410 and 414; the runner tracks names).
+Main's highest migration is 422 (two each of 406, 407, 408, 410 and 414; the runner tracks names).
 The next session starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be started
 without them.
 
@@ -222,6 +224,10 @@ Questions put to the owner with no answer yet, and the work that stops until the
   - from the central kitchen (26 Dec, stock item 553): food goes to a venue at what it cost the kitchen. Say if a charge or
     mark-up between venues, or the kitchen's labour, is wanted. To use it: keep the sauces and bases as stock (Stock, Prep),
     set the kitchen up at its venue (Stock, Settings, Central kitchen), and count there once what it supplies;
+  - from recipe packs (26 Dec, recipes item 554): should a franchisor be able to lock a recipe, see who has which version,
+    let a master franchisee pass a pack on, or cover several packs with one code? All no today, and the franchisee is told
+    so before accepting. To use it: Recipes, Packs, New pack, Publish, Make a code; the other group's owner or admin enters it
+    on the same tab. Nobody is sent a message about a new version: tell them;
   - the checks and decisions that are the owner's: `inventory.spec-reader-live-check` and
     `invoice-live-check` (real spec sheets and invoices with the live model),
     `purchasing-device-check` (a real tablet and phone), `calorie-law-confirm` (which labelling
@@ -278,8 +284,11 @@ Branches, worktrees, pull requests and background runs still open when the sessi
   "Whichever u want" of 26 Dec): #754 (merged 07:51Z on 26 Dec as d7e3b9cd) and #756 (merged 08:19Z as d8f6cf48); this session's merges
   were refused at first: the starting session merged the one, the owner allowed the other. Row IF16; outstanding core 552. The central kitchen
   (session_01N2DW33U35qNXtk6TWqs4Gc, on the owner's "Yes" of 26 Dec): #759 (merged 11:11Z as 46ba2b51). Row IF17; outstanding 553.
-  No inventory work is running. Not started, on the owner's word: franchisor recipes. Its numbers: outstanding 554 to 559; a
-  migration takes the next number above main's highest when its branch starts, checked again before pushing.
+  Franchisor recipes (session_01N2DW33jayZ7NpP5rk9ia1k, on the owner's "Start franchisor recipes" of 26 Dec): #763 (merged 12:41Z
+  as db7a05c0, by the starting session on the owner's "merge #763 when green"). Row IF18; outstanding recipes 554 and 555.
+  **That was the last large story of the initiative. No inventory work is running.** What is left of it: `inventory.quick-order-layouts`,
+  `basket-more` and `speed-at-scale`, which the owner left for later; `shared-device-person`, which waits on
+  `purchasing-use-scope`; and the owner's own checks (Questions waiting). Free outstanding numbers: 556 to 559.
 - **The live restaurant** (session_01N2DW32JW4uXgWpt7KgMwZf, 25 Dec): done, nothing open. #743 (floor plans saved for
   a venue, each device linked to its place, migration 412; merged 20:23Z as 705725c1), #746 (drawn in 3D in place of
   the pixel art, at the owner's wish; merged 21:28Z as 8219e110) and #747 (the Arena floor plan ready to use; merged
