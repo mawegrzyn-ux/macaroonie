@@ -28,7 +28,7 @@ export function Section() {
         Nothing on it is typed in as a stock level: what is on hand is worked out from what happened, the last
         approved count plus every delivery booked in, adjustment, waste and transfer since, less what sales took
         off. The venue is the one in the bar at the top. The page has nine tabs: On hand, Usage, Variance, Counts, Prep, Waste,
-        Transfers, Adjustments and Settings, and the line under its name says how each stands (<em>42 items. 3 are below
+        Transfers, Adjustments and Settings (a central kitchen has a tenth, Kitchen), and the line under its name says how each stands (<em>42 items. 3 are below
         the usual amount.</em>). How a figure is worked out is behind <strong>How this is worked out</strong> at the foot of a tab.
       </P>
       <InfoBox type="info">
@@ -308,6 +308,38 @@ export function Section() {
         ingredients whether it is kept or not.
       </P>
 
+      <H3>A central kitchen that supplies the venues</H3>
+      <P>
+        One venue can make food for the others. Nobody is a central kitchen to begin with. Someone with Manage on Stock
+        and every venue sets one up: pick the venue at the top, then <strong>Settings</strong>, <strong>Central kitchen</strong>.
+      </P>
+      <DataTable
+        head={['What to fill in', 'What it does']}
+        rows={[
+          ['What it supplies', 'Items, and prep recipes you keep as stock (keep them on Prep first). Keep back is what the kitchen needs for itself, if it sells food too'],
+          ['Which venues', 'They see Ask and the kitchen\'s name on Supplier orders, Order. An item comes to a venue from one kitchen only'],
+          ['Days it sends out', 'None ticked means any day'],
+          ['Days\' notice and Ask by', 'How early a venue has to ask, on the kitchen\'s clock. After that they can\'t change what they asked for, only cancel it until something is sent'],
+        ]}
+      />
+      <P>
+        The kitchen then has a <strong>Kitchen</strong> tab, on the phone too (Apps, Central kitchen). It lists what is asked for
+        up to the day you pick. <strong>To make</strong> is what is asked for and not sent, and what you keep back, less what
+        is on hand; a base that goes into a sauce is on the list too. <strong>Log a batch</strong> opens filled in with that amount.
+        <strong> To get in</strong> is what you buy and pass on. Something never counted there, or below zero, says <strong>Count it
+        first</strong>: no figure would be right.
+      </P>
+      <P>
+        <strong>Send</strong> on a venue&apos;s request fills in what they asked for, as far as you have it. Change what
+        differs. If it is short, say whether the rest comes later (it stays on your list) or this is all (they are told). It is a
+        transfer like any other: it leaves your stock at once, at what it cost you, and goes on theirs when they receive it. If
+        you cancel it, their request opens again. <strong>Nothing more is coming</strong> closes a request without sending.
+      </P>
+      <InfoBox type="info">
+        A prep recipe kept as stock is kept at every venue. A venue that makes its own logs its batches on its own Prep tab,
+        and may be sent some as well: both go into one figure. A venue that does neither goes below zero, and the set-up names
+        the ones that look so. No price is charged between venues, and the kitchen&apos;s labour isn&apos;t in the cost.
+      </InfoBox>
       <H3>Food labels</H3>
       <InfoBox type="warn">
         We haven&apos;t checked these labels against the law. Whether one says all it has to, in the way it has to, is for

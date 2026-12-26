@@ -107,11 +107,6 @@ export function SendTransfer({ venueId, editing = null, ask = null, onDone }) {
               })}
             </div>
           )}
-          <Field label={lines.length ? 'Add another item' : 'What are you sending?'} group>
-            <ItemFinder items={items.filter(i => !lines.some(l => l.item_id === i.item_id))} testid="transfer-search" pickTestid="transfer-add"
-              more={i => (i.on_hand == null ? 'Not counted here' : qty(i.on_hand, i.base_unit) + ' on hand')}
-              onPick={i => change(() => setLines(x => [...x, { item_id: i.item_id, qty: null, unit: i.default_unit }]))} />
-          </Field>
           {missing.length > 0 && (
             <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 space-y-2" data-testid="transfer-ask-short">
               <p className="text-sm font-semibold text-amber-900">Short: {missing.map(l => qty(l.short, l.base_unit) + ' of ' + l.name).join(', ')}</p>
@@ -120,6 +115,11 @@ export function SendTransfer({ venueId, editing = null, ask = null, onDone }) {
               <p className="text-[13px] text-amber-900">{rest === 'later' ? 'It stays on your list.' : ask.to_name + ' is told the rest isn\'t coming.'}</p>
             </div>
           )}
+          <Field label={lines.length ? 'Add another item' : 'What are you sending?'} group>
+            <ItemFinder items={items.filter(i => !lines.some(l => l.item_id === i.item_id))} testid="transfer-search" pickTestid="transfer-add"
+              more={i => (i.on_hand == null ? 'Not counted here' : qty(i.on_hand, i.base_unit) + ' on hand')}
+              onPick={i => change(() => setLines(x => [...x, { item_id: i.item_id, qty: null, unit: i.default_unit }]))} />
+          </Field>
           <Field label="Note (optional)">
             <input value={note} onChange={e => change(() => setNote(e.target.value))} maxLength={500} className={inputCls} placeholder="e.g. For the weekend" />
           </Field>
