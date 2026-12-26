@@ -63,10 +63,19 @@ export const COUNT_LINE_TABLES = [...STOCK_TABLES, 'stock_areas']
 export const ADJUSTMENT_TABLES = MOVE_TABLES
 
 const DAY = 86400000
-const dayIn = (at, tz) => new Intl.DateTimeFormat('en-CA', { timeZone: tz || 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(at))
+// A formatter for each zone, made once: they are slow to make, and a report asks for the day of every move.
+const DAY_IN = new Map()
+const dayIn = (at, tz) => {
+  const zone = tz || 'Europe/London'
+  if (!DAY_IN.has(zone)) DAY_IN.set(zone, new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }))
+  return DAY_IN.get(zone).format(new Date(at))
+}
 const inRanges = (day, ranges) => !ranges?.length || ranges.some(r => (!r.from || day >= r.from) && (!r.to || day <= r.to))
 const lastDay = ranges => (ranges?.length && ranges.every(r => r.to) ? ranges.map(r => r.to).sort().at(-1) : null)
 // The end of the period's last day anywhere (a day ends by 14:00 UTC the next day in every time zone).
+const firstDay = ranges => (ranges?.length && ranges.every(r => r.from) ? ranges.map(r => r.from).sort()[0] : null)
+// Before the period's first day began anywhere.
+const startOf = day => (day ? new Date(new Date(day + 'T00:00:00Z').getTime() - DAY) : null)
 const endOf = day => (day ? new Date(new Date(day + 'T00:00:00Z').getTime() + DAY + 14 * 3600000) : null)
 
 async function itemsAndZones(tx, tenantId, itemIds) {
@@ -80,6 +89,17 @@ async function itemsAndZones(tx, tenantId, itemIds) {
   return { itemOf: new Map(items.map(i => [i.id, i])), tzOf: new Map(venues.map(v => [v.id, v.timezone])) }
 }
 
+/**
+ * A venue at a time: every move of thirty venues at once was more than the server's memory, and one
+ * question over all of them longer than a report may take. fill(venueId) -> its rows.
+ */
+async function eachVenue(tx, tenantId, venueIds, fill) {
+  const ids = venueIds || (await tx`SELECT id FROM venues WHERE tenant_id = ${tenantId} ORDER BY id`).map(v => v.id)
+  const out = []
+  for (const id of new Set(ids)) for (const r of await fill([id])) out.push(r)
+  return out
+}
+
 const r2 = n => (n == null ? null : Math.round(n * 100) / 100)
 
 export const STOCK_WORKS = {
@@ -91,12 +111,13 @@ export const STOCK_WORKS = {
       ['received_since', 'numeric'], ['adjusted_since', 'numeric'], ['never_counted', 'boolean'], ['value', 'numeric'],
       ['sold_since', 'numeric'],
     ],
-    async fill(tx, { tenantId, venueIds }) {
-      const rows = await loadStockOnHand(tx, tenantId, { venueIds })
+    fill: (tx, { tenantId, venueIds: all }) => eachVenue(tx, tenantId, all, async venueIds => {
+      let moves
+      const rows = await loadStockOnHand(tx, tenantId, { venueIds, read: m => { moves = m } })
       if (!rows.length) return []
       const itemIds = [...new Set(rows.map(r => r.item_id))]
       const { itemOf } = await itemsAndZones(tx, tenantId, itemIds)
-      const costOf = await costLookup(tx, tenantId, [...new Set(rows.map(r => r.venue_id))], itemIds)
+      const costOf = await costLookup(tx, tenantId, [...new Set(rows.map(r => r.venue_id))], itemIds, null, { moves })
       return rows.filter(r => itemOf.has(r.item_id)).map(r => {
         const i = itemOf.get(r.item_id)
         const per = r.on_hand == null ? null : costOf(r.venue_id, r.item_id, null)
@@ -108,7 +129,7 @@ export const STOCK_WORKS = {
           value: per == null ? null : r2(r.on_hand * per),
         }
       })
-    },
+    }),
   },
 
   stock_moves: {
@@ -117,9 +138,10 @@ export const STOCK_WORKS = {
       ['at', 'timestamptz'], ['date', 'date'], ['kind', 'text'], ['change', 'numeric'], ['counted', 'numeric'],
       ['balance', 'numeric'], ['source', 'text'], ['by', 'text'], ['value', 'numeric'], ['paid', 'numeric'],
     ],
-    async fill(tx, { tenantId, venueIds, ranges }) {
+    fill: (tx, { tenantId, venueIds: all, ranges }) => eachVenue(tx, tenantId, all, async venueIds => {
       // Every move up to the period's end: the balance runs from the first one.
-      const moves = await loadStockMoves(tx, tenantId, { venueIds, to: endOf(lastDay(ranges)), costs: true })
+      // Before its first day only what each balance came to matters: sales then come added up.
+      const moves = await loadStockMoves(tx, tenantId, { venueIds, to: endOf(lastDay(ranges)), costs: true, fold: startOf(firstDay(ranges)) })
       if (!moves.length) return []
       const { itemOf, tzOf } = await itemsAndZones(tx, tenantId, [...new Set(moves.map(m => m.item_id))])
       const byPair = new Map()
@@ -132,7 +154,7 @@ export const STOCK_WORKS = {
       for (const list of byPair.values()) {
         for (const [n, m] of runningBalance(list).entries()) {
           const day = dayIn(m.at, tzOf.get(m.venue_id))
-          if (!inRanges(day, ranges) || !itemOf.has(m.item_id)) continue
+          if (m.folded || !inRanges(day, ranges) || !itemOf.has(m.item_id)) continue
           const i = itemOf.get(m.item_id)
           const money = m.change == null || m.cost_per_base == null ? null : r2(m.change * m.cost_per_base)
           out.push({
@@ -147,7 +169,7 @@ export const STOCK_WORKS = {
         }
       }
       return out
-    },
+    }),
   },
 
   // Wave 6 (inventory.stock-report-values): the adjustments with a value, as the Adjustments tab shows them.
@@ -184,7 +206,7 @@ export const STOCK_WORKS = {
       ['difference', 'numeric'], ['value', 'numeric'], ['areas', 'text'], ['counted_by', 'text'], ['confirmed_zero', 'boolean'],
       ['off', 'boolean'], ['latest', 'boolean'],
     ],
-    async fill(tx, { tenantId, venueIds, ranges }) {
+    fill: (tx, { tenantId, venueIds: all, ranges }) => eachVenue(tx, tenantId, all, async venueIds => {
       const counts = await tx`
         SELECT c.id, c.venue_id, c.kind, c.status, c.counted_at
           FROM stock_counts c
@@ -212,7 +234,7 @@ export const STOCK_WORKS = {
       const venues = [...new Set(kept.map(c => c.venue_id))]
       const latest = new Date(Math.max(...kept.map(c => new Date(c.counted_at).getTime())))
       const [moves, costOf, { itemOf }] = await Promise.all([
-        loadStockMoves(tx, tenantId, { venueIds: venues, itemIds, to: latest }),
+        loadStockMoves(tx, tenantId, { venueIds: venues, itemIds, to: latest, fold: true }),
         costLookup(tx, tenantId, venues, itemIds, latest),
         itemsAndZones(tx, tenantId, itemIds),
       ])
@@ -238,7 +260,7 @@ export const STOCK_WORKS = {
           off: !!row.diff, latest: latestOf.get(c.venue_id)?.id === c.id,
         }
       })
-    },
+    }),
   },
 
   // Phase 4b: waste, a row per item of each entry (logged, not undone; and each till void marked

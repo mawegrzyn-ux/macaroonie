@@ -107,7 +107,8 @@ async function weekEstimates(tx, tenantId, venueId, { start, end, from, to, now,
   const until = new Date(Math.min(new Date(to).getTime(), now.getTime()))
   if (!(until > new Date(from))) return { food: null, drink: null }
   const [moves, closed, [full]] = await Promise.all([
-    loadStockMoves(tx, tenantId, { venueIds: [venueId], to: now }),
+    // Between two counts only what sales came to matters (keyIntervals()), the days themselves from the week on (itemWeek()).
+    loadStockMoves(tx, tenantId, { venueIds: [venueId], to: now, fold: from }),
     tx`SELECT id, from_at, to_at, figures->'rows' AS rows FROM stock_periods
         WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND status = 'closed'
           AND to_at > ${from}::timestamptz - interval '62 days' AND from_at < ${to} ORDER BY from_at`,
@@ -250,7 +251,7 @@ export async function venueOverTarget(tx, tenantId, venueId, pre = {}) {
     pre.recipes || loadRecipes(tx, tenantId),
   ])
   // On the basis the group's price alerts follow (inventory.alerts-basis-decision), so the sweep, Today and the alerts agree.
-  const ctx = await loadDishCosting(tx, tenantId, venueId, { recipes, basis: settings.alerts_basis || 'standard' })
+  const ctx = await loadDishCosting(tx, tenantId, venueId, { recipes, basis: settings.alerts_basis || 'standard', only: true })
   const rows = []
   const scopes = types.length ? types : [{ id: null, name: null }]
   for (const menu of menus) {

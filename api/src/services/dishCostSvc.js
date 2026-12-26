@@ -112,9 +112,9 @@ export async function goodsIndex(tx, tenantId) {
  * The cost engine's ctx for dishes at a venue (null = the group's own
  * prices) on a basis: loadCosting()'s, with the links, rules, options,
  * names, goods and the dishes of `menus`. The items option rules add or
- * swap in are priced too.
+ * swap in are priced too. only: loadCosting()'s, for a reader of this basis alone.
  */
-export async function loadDishCosting(tx, tenantId, venueId = null, { basis = 'standard', menus = [], recipes = null, itemIds: more = [] } = {}) {
+export async function loadDishCosting(tx, tenantId, venueId = null, { basis = 'standard', menus = [], recipes = null, itemIds: more = [], only = false } = {}) {
   const [all, links, rules, options, scopes, goods] = await Promise.all([
     recipes || loadRecipes(tx, tenantId),
     loadLinks(tx, tenantId),
@@ -124,7 +124,7 @@ export async function loadDishCosting(tx, tenantId, venueId = null, { basis = 's
     goodsIndex(tx, tenantId),
   ])
   const itemIds = [...rules.flatMap(r => ruleThings(r).map(t => t.item_id)).filter(Boolean), ...more]
-  const base = await loadCosting(tx, tenantId, venueId, { basis, recipes: all, itemIds })
+  const base = await loadCosting(tx, tenantId, venueId, { basis, recipes: all, itemIds, only })
   return { ...base, links, rules, options, names: scopes.names, scopes, goods, dishes: dishMap(menus) }
 }
 

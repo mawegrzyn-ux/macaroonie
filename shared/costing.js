@@ -222,6 +222,8 @@ export function itemCost(item, venueId, data = {}, basis = 'standard') {
   })
   if (!item) return out(null)
   if (basis === 'last' || basis === 'average') {
+    // Read for the standard price alone (loadCosting()'s `only`): what was paid isn't in it, which must not read as nothing paid.
+    if (data.standard_only) throw new Error('These costs were read for the standard price only: ask loadCosting() for what was paid')
     // inventory.recipe-page-tidy: nothing paid in the item's base unit, but deliveries in an old one (data.old_units).
     const oldUnits = get(data.old_units, item.id) || []
     const none = () => out(null, oldUnits.length ? { problem: 'old_unit', old_units: oldUnits } : {})

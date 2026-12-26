@@ -441,7 +441,7 @@ export default async function recipeRoutes(app) {
     return withTenant(req.tenantId, async tx => {
       const venue = await venueOf(tx, req.tenantId, q.venue_id)
       const all = await loadRecipes(tx, req.tenantId)
-      const ctx = await loadCosting(tx, req.tenantId, venue?.id ?? null, { basis: q.basis, recipes: all })
+      const ctx = await loadCosting(tx, req.tenantId, venue?.id ?? null, { basis: q.basis, recipes: all, only: true })
       const words = (q.q || '').toLowerCase().split(/\s+/).filter(Boolean)
       const active = q.active || 'on'
       const usedIn = new Map()

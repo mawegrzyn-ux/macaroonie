@@ -298,9 +298,11 @@ async function transferMoves(tx, tenantId, cut) {
   }).map(m => ({ ...m, cost_fixed: true }))
 }
 
+// Made once: a formatter costs a tenth of a millisecond, and a venue's ledger has a few hundred thousand days of sales.
+const DAY_WORDS = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
 const dayWords = d => {
   try {
-    return new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(d + 'T12:00:00Z'))
+    return DAY_WORDS.format(new Date(d + 'T12:00:00Z'))
   } catch {
     return d
   }
@@ -322,12 +324,15 @@ async function usageMoves(tx, tenantId, cut) {
      WHERE u.tenant_id = ${tenantId}
        ${cut.venueIds ? tx`AND u.venue_id = ANY(${cut.venueIds}::uuid[])` : tx``}
        ${cut.itemIds ? tx`AND u.item_id = ANY(${cut.itemIds}::uuid[])` : tx``}
+       ${cut.notItems?.length ? tx`AND NOT u.item_id = ANY(${cut.notItems}::uuid[])` : tx``}
+       ${cut.after ? tx`AND GREATEST(u.at, COALESCE(u.before_at, u.at)) > ${ts(cut.after)}` : tx``}
        ${cut.to ? tx`AND LEAST(u.at, COALESCE(u.before_at, u.at)) <= ${ts(cut.to)}` : tx``}
        ${cut.from ? tx`AND u.at >= ${ts(cut.from)}` : tx``}
      ORDER BY u.at`
   const from = cut.from ? ts(cut.from).getTime() : null
   const to = cut.to ? ts(cut.to).getTime() : null
-  const inCut = m => (from == null || ts(m.at).getTime() >= from) && (to == null || ts(m.at).getTime() <= to)
+  const after = cut.after ? ts(cut.after).getTime() : null
+  const inCut = m => (from == null || ts(m.at).getTime() >= from) && (to == null || ts(m.at).getTime() <= to) && (after == null || ts(m.at).getTime() > after)
   // Wave 6 (inventory.count-moment): a day split by a count taken mid-trading is two moves, what
   // sold before the count at the last sale before it, the rest at the day's last sale.
   return rows.flatMap(r => {
@@ -339,6 +344,63 @@ async function usageMoves(tx, tenantId, cut) {
       { ...base, at: r.at, qty_base: Math.round((r.qty_base - r.before_qty) * 10000) / 10000, source: { type: 'usage', id: r.day, label: label + ', after the count' } },
     ].filter(m => m.qty_base !== 0)
   }).filter(inCut)
+}
+
+/**
+ * Usage from sales added up between an item's other moves, for a reader that
+ * needs what is left and never the days themselves (loadStockMoves()'s `fold`):
+ * two years of sales are most of a venue's moves, and every one of them went
+ * through this process to be added up.
+ *
+ * others: every other move of these venues and items. For each item, one move
+ * for the sales between two moments of its others (its counts, deliveries,
+ * waste...), at the last of them, and one of its own for sales at the very moment
+ * of another move, so what comes before what is as it was. Up to `until` (a
+ * moment, or null for all) only: from there on every day is a move, as
+ * usageMoves() gives it. Moments are compared to the millisecond, as the ledger
+ * does. The same quantities, to the last decimal: they are kept to four, and
+ * added up as such.
+ */
+async function foldedUsage(tx, tenantId, cut, others) {
+  const until = cut.fold === true ? null : ts(cut.fold)
+  const at = new Map() // venue|item -> the moments of its other moves
+  for (const m of others) {
+    const t = ts(m.at).getTime()
+    if (until && t > until.getTime()) continue
+    const k = m.venue_id + '|' + m.item_id
+    const had = at.get(k)
+    if (had) had.add(t); else at.set(k, new Set([t]))
+  }
+  const keys = [...at.keys()]
+  const moments = keys.map(k => '{' + [...at.get(k)].sort((a, b) => a - b).map(t => new Date(t).toISOString()).join(',') + '}')
+  const rows = await tx`
+    WITH marks AS MATERIALIZED ( -- its text read once, not again for every day of sales
+      SELECT v AS venue_id, i AS item_id, t::timestamptz[] AS t
+        FROM unnest(${keys.map(k => k.slice(0, 36))}::uuid[], ${keys.map(k => k.slice(37))}::uuid[], ${moments}::text[]) x(v, i, t)
+    ), sales AS (
+      -- As usageMoves(): a day split by a count is two moves (part 2 is what sold before it), one that comes to nothing none.
+      SELECT u.venue_id, u.item_id, x.qty, x.at, date_trunc('milliseconds', x.at) AS ms
+        FROM stock_usage_days u
+        CROSS JOIN (VALUES (1), (2)) p(part)
+        CROSS JOIN LATERAL (SELECT u.before_qty IS NOT NULL AND u.before_at IS NOT NULL AS split) y
+        CROSS JOIN LATERAL (SELECT CASE WHEN p.part = 2 THEN u.before_qty WHEN y.split THEN u.qty_base - u.before_qty ELSE u.qty_base END AS qty,
+                                   CASE WHEN p.part = 2 THEN u.before_at ELSE u.at END AS at) x
+       WHERE u.tenant_id = ${tenantId} AND (p.part = 1 OR y.split) AND NOT (y.split AND x.qty = 0)
+         ${cut.venueIds ? tx`AND u.venue_id = ANY(${cut.venueIds}::uuid[])` : tx``}
+         ${cut.itemIds ? tx`AND u.item_id = ANY(${cut.itemIds}::uuid[])` : tx``}
+         ${cut.notItems?.length ? tx`AND NOT u.item_id = ANY(${cut.notItems}::uuid[])` : tx``}
+         ${cut.to ? tx`AND x.at <= ${ts(cut.to)}` : tx``}
+         ${until ? tx`AND x.at <= ${until}` : tx``}
+    ), placed AS (
+      SELECT s.*, m.t, width_bucket(s.ms, COALESCE(m.t, '{}'::timestamptz[])) AS n
+        FROM sales s LEFT JOIN marks m ON m.venue_id = s.venue_id AND m.item_id = s.item_id
+    )
+    SELECT venue_id, item_id, max(at) AS at, (-sum(qty))::float8 AS qty_base
+      FROM placed GROUP BY venue_id, item_id, n, (n > 0 AND t[n] = ms)`
+  return rows.map(r => ({
+    venue_id: r.venue_id, item_id: r.item_id, at: r.at, kind: 'usage', qty_base: r.qty_base, cost_per_base: null, cost_fixed: true, folded: true,
+    channels: {}, kinds: null, by: null, source: { type: 'usage', id: null, label: 'Sales' },
+  }))
 }
 
 /**
@@ -485,14 +547,36 @@ export const MOVE_SOURCES = [
  * both inclusive; null = no limit), in time order. kinds narrows the
  * sources; costs: true fills cost_per_base and value (signed pounds; a
  * count's value is left to the caller, which knows its change).
+ *
+ * fold: for a reader that never looks at the single days of sales, or only at
+ * those after a moment: true, or that moment. The sales before it come added up
+ * between the item's other moves (foldedUsage()), so on hand, the balance at any
+ * other move and what was paid are the same, from a few rows instead of every
+ * day's. A folded move has no day, channels or cost. Not with `from` or `kinds`.
  */
-export async function loadStockMoves(tx, tenantId, { venueIds = null, itemIds = null, from = null, to = null, kinds = null, costs = false, exceptCountId = null, ledger = false } = {}) {
+export async function loadStockMoves(tx, tenantId, { venueIds = null, itemIds = null, from = null, to = null, kinds = null, costs = false, exceptCountId = null, ledger = false, fold = null } = {}) {
   if ((venueIds && !venueIds.length) || (itemIds && !itemIds.length)) return []
   // ledger: read for the paid ledger only (quantities and paid-in costs): a till void not yet broken in
   // gives its quantities without a cost and is not kept, as its cost would read this ledger again.
-  const read = cut => Promise.all(MOVE_SOURCES.filter(s => !kinds || kinds.includes(s.kind)).map(s => s.load(tx, tenantId, { venueIds, exceptCountId, ledger, ...cut }))).then(l => l.flat())
+  const load = (sources, cut) => Promise.all(sources.map(s => s.load(tx, tenantId, { venueIds, exceptCountId, ledger, ...cut })))
   // Items merged into these (migration 410): what is recorded for one after its merge counts for the item it became.
   const merges = await itemMerges(tx, tenantId)
+  // A merged item's sales are followed day by day: which item they are for turns on the merge's moment.
+  const inMerge = [...new Set(merges.flatMap(g => [g.from, g.to]))]
+  const read = async cut => {
+    const sources = MOVE_SOURCES.filter(s => !kinds || kinds.includes(s.kind))
+    if (!fold || from || kinds) return (await load(sources, cut)).flat()
+    const at = sources.findIndex(s => s.load === usageMoves)
+    const others = await load(sources.filter((_, n) => n !== at), cut)
+    const [folded, days, merged] = await Promise.all([
+      foldedUsage(tx, tenantId, { venueIds, ...cut, fold, notItems: inMerge }, others.flat()),
+      fold === true ? [] : usageMoves(tx, tenantId, { venueIds, ...cut, after: fold, notItems: inMerge }),
+      inMerge.length ? usageMoves(tx, tenantId, { venueIds, ...cut, itemIds: inMerge.filter(id => !cut.itemIds || cut.itemIds.includes(id)) }) : [],
+    ])
+    // In the sources' own order: it settles two moves at one moment.
+    others.splice(at, 0, [...folded, ...days, ...merged])
+    return others.flat()
+  }
   let moves = await read({ itemIds: itemIds && merges.length ? withMerged(merges, itemIds) : itemIds, from, to })
   if (merges.length) {
     const want = itemIds ? new Set(itemIds) : null
@@ -573,7 +657,7 @@ async function fillCosts(tx, tenantId, moves) {
     const itemIds = [...new Set(need.map(m => m.item_id))]
     const venueIds = [...new Set(need.map(m => m.venue_id))]
     const latest = new Date(Math.max(...need.map(m => new Date(m.at).getTime())))
-    const ledger = paidLedgers(await loadStockMoves(tx, tenantId, { venueIds, itemIds, to: latest, ledger: true }))
+    const ledger = paidLedgers(await loadStockMoves(tx, tenantId, { venueIds, itemIds, to: latest, ledger: true, fold: true }))
     for (const m of need) m.cost_per_base = paidOf(ledger(m.venue_id, m.item_id).at(m.at, { before: true }))?.per_base ?? null
   }
   for (const m of moves) {
@@ -593,11 +677,13 @@ function paidOf(p) {
  * once: (venueId, itemId, at) -> pounds per base unit or null (the weighted
  * average paid carried through the ledger, else the last paid). For many
  * moments at once (a report's count lines). how: true answers { per_base,
- * how: 'average' | 'last', last, last_from } or null instead.
+ * how: 'average' | 'last', last, last_from } or null instead. moves: the ledger of
+ * these items at these venues up to `to` when the caller has read it already.
  */
-export async function costLookup(tx, tenantId, venueIds, itemIds, to = null, { how = false } = {}) {
+export async function costLookup(tx, tenantId, venueIds, itemIds, to = null, { how = false, moves = null } = {}) {
   if (!itemIds.length || !venueIds.length) return () => null
-  const ledger = paidLedgers(await loadStockMoves(tx, tenantId, { venueIds, itemIds, to, ledger: true }))
+  // Sales leave the average paid as it is, whatever day they were: only what was held at each delivery counts.
+  const ledger = paidLedgers(moves || await loadStockMoves(tx, tenantId, { venueIds, itemIds, to, ledger: true, fold: true }))
   const paid = (venueId, itemId, at) => {
     const p = ledger(venueId, itemId).at(at ?? new Date())
     const o = paidOf(p)
@@ -607,19 +693,23 @@ export async function costLookup(tx, tenantId, venueIds, itemIds, to = null, { h
 }
 
 /** What each item cost at the venue at a moment (now: the stock value), pounds per base unit, by costLookup(). */
-export async function itemCostsAt(tx, tenantId, venueId, itemIds, at = null) {
+export async function itemCostsAt(tx, tenantId, venueId, itemIds, at = null, { moves = null } = {}) {
   const out = new Map()
   if (!itemIds.length) return out
-  const costOf = await costLookup(tx, tenantId, [venueId], itemIds, at)
+  const costOf = await costLookup(tx, tenantId, [venueId], itemIds, at, { moves })
   for (const id of itemIds) out.set(id, costOf(venueId, id, at))
   return out
 }
 
 // ── On hand ───────────────────────────────────────────────────────────
 
-/** Each item at each venue by stockOnHand(), as it stands now (or at `at`). */
-export async function loadStockOnHand(tx, tenantId, { venueIds = null, itemIds = null, allItems = false, at = null, exceptCountId = null } = {}) {
-  const moves = await loadStockMoves(tx, tenantId, { venueIds, itemIds, to: at, exceptCountId })
+/**
+ * Each item at each venue by stockOnHand(), as it stands now (or at `at`).
+ * read: is given the moves it was worked out from (costLookup()'s `moves`).
+ */
+export async function loadStockOnHand(tx, tenantId, { venueIds = null, itemIds = null, allItems = false, at = null, exceptCountId = null, read = null } = {}) {
+  const moves = await loadStockMoves(tx, tenantId, { venueIds, itemIds, to: at, exceptCountId, fold: true })
+  read?.(moves)
   const key = (v, i) => v + '|' + i
   const byPair = new Map()
   for (const m of moves) {
