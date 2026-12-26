@@ -60,3 +60,19 @@ END $$;
 -- A promotion names its venues in a list; none is every venue.
 CREATE POLICY practice_limit ON promotions AS RESTRICTIVE USING ((SELECT practice_word()) <> 'split' OR venue_ids = '{}'
   OR CASE WHEN (SELECT practice_here()) IS NULL THEN NOT venue_ids <@ (SELECT practice_hidden()) ELSE (SELECT practice_here()) = ANY (venue_ids) END);
+
+-- What was worked out and kept (a report's run and its print page, a chat) is
+-- seen in the world it was made in: stamped by itself, null for the real one.
+DO $$
+DECLARE t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['report_runs', 'report_print_links', 'ai_conversations'] LOOP
+    EXECUTE format('ALTER TABLE %I ADD COLUMN practice_venue_id uuid DEFAULT practice_here() REFERENCES venues(id) ON DELETE CASCADE', t);
+    EXECUTE format('DROP POLICY IF EXISTS practice_limit ON %I', t);
+    EXECUTE format('CREATE POLICY practice_limit ON %I AS RESTRICTIVE USING ((SELECT practice_word()) <> ''split'' OR practice_venue_id IS NOT DISTINCT FROM (SELECT practice_here()))', t);
+  END LOOP;
+  -- Tables whose rows are one of those's: their rule came with venues per person's, or not at all.
+  DROP POLICY IF EXISTS practice_limit ON report_files;
+  PERFORM practice_policy('report_files', 'run_id', 'report_runs');
+END $$;
+

@@ -111,9 +111,18 @@ export async function withReport(tenantId, { timeoutMs = 20000, before = null } 
   })
 }
 
-/** Run `fn(tx)` in a system-mode transaction (see systemSql). */
+/**
+ * Run `fn(tx)` in a system-mode transaction (see systemSql). At a practice
+ * location, or in both worlds, as atPractice() says (docs/PRACTICE_LOCATION.md);
+ * systemSql by itself never sees one.
+ */
 export async function withSystem(fn) {
-  return systemSql.begin(fn)
+  const practice = practiceNow()
+  if (practice === null) return systemSql.begin(fn)
+  return systemSql.begin(async tx => {
+    await limitTransaction(tx, null, practice)
+    return fn(tx)
+  })
 }
 
 /**

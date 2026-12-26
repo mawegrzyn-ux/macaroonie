@@ -92,6 +92,24 @@ const rows = await sql\`SELECT * FROM venues WHERE id = \${venueId}\``}</Code>
         176 refuses to run, listing them, when some tenant tables belong to another role (fix: as
         postgres, <Mono>ALTER TABLE ... OWNER TO macaroonie_user</Mono>).
       </P>
+      <H3>The practice location (migration 422)</H3>
+      <P>
+        One of the group&apos;s own venues can be its practice location (<Mono>practice_venues</Mono>, one a group). Its rows aren&apos;t
+        there for anything that hasn&apos;t asked for them: a second restrictive policy, <Mono>practice_limit</Mono>, on every table that
+        holds a venue&apos;s rows, in system mode too. The office sends <Mono>X-Practice-Venue</Mono> while it is at it
+        (<Mono>lib/api.js</Mono>); <Mono>practiceNow()</Mono> in <Mono>config/venueLimit.js</Mono> puts it on each transaction, and only the
+        practice location&apos;s rows and what the whole group shares are seen then. Code outside a request says so with{' '}
+        <Mono>atPractice(where, reason, fn)</Mono>. A new table with a <Mono>venue_id</Mono> calls <Mono>practice_policy()</Mono> beside{' '}
+        <Mono>venue_policy()</Mono>; <Mono>api/test/practice-sweep.test.mjs</Mono> fails without it. The design is{' '}
+        <Mono>docs/PRACTICE_LOCATION.md</Mono>.
+      </P>
+      <DataTable
+        head={['Route', 'Who', 'What']}
+        rows={[
+          ['GET /api/practice-location', 'signed in', '{ practice, venues }: it, and the real venues, whichever the office is at.'],
+          ['POST /api/practice-location', 'owner, admin', '{ name }: makes it. 409 when the group has one.'],
+        ]}
+      />
       <H3>Still filter tenant_id yourself</H3>
       <P>
         RLS is the backstop, not the filter. Every query still says{' '}

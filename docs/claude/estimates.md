@@ -743,10 +743,16 @@ next edit). Cost is estimated from each message's tokens at list prices; cached 
 | Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Rounds | Notes |
 |---|---|---|---|---|---|---|---|---|
 | In a practice group, customers who order at tills and kiosks and a kitchen that cooks, round whoever switches a device on (`docs/RESTAURANT_SCENE.md` 7, step 4) | before the first line of code: build 45 to 60 min, merge 30 to 50 min, about 20 files | 22 min (09:24 to 09:47) | 24 min (PR #758 opened 09:56:30, CI green 10:20:00, merged 10:20:17) | **46 min** | 26 files, migration 419 | claude-opus-5-6 / not shown by the session | no spec round, no review round | |
-| Customers who line up at a till a person has, say what they want and are told whether they got it (`docs/RESTAURANT_SCENE.md` 6) | before the first line of code: build 35 to 45 min, merge 25 to 35 min, about 18 files | 24 min (11:08 to 11:33) | | | 33 files, migration 421 | claude-opus-5-6 / not shown by the session | no spec round, no review round | The card over the till took too much of its height: moved beside it after the first browser run |
+| Customers who line up at a till a person has, say what they want and are told whether they got it (`docs/RESTAURANT_SCENE.md` 6) | before the first line of code: build 35 to 45 min, merge 25 to 35 min, about 18 files | 24 min (11:08 to 11:33), and 5 min (11:47 to 11:52, with the owner's question on Off) | 30 min (PR #762 opened 11:46:53, CI run again after the added fix, green 12:16, merged 12:17:01) | **about 60 min** | 33 files, migration 421 | claude-opus-5-6 / not shown by the session | no spec round, no review round | The card over the till took too much of its height: moved beside it after the first browser run |
 
 ### The checks on a PC of our own (26 Dec 2026)
 
 | Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Rounds | Notes |
 |---|---|---|---|---|---|---|---|---|
 | The API tests can run on a spare PC in place of GitHub's machines: free ports and folders per job, a setup script, a guide (`docs/CHECKS_PC.md`) | none made before starting | 9 min (11:05 to 11:14) | | | 12 files | claude-opus-5-6 / xhigh | no spec round, no review round | Two jobs run side by side here showed each leaves a database's volume behind, so the tidy-up is hourly and not nightly. No real runner tried yet |
+
+### The practice location in each group (26 Dec 2026)
+
+| Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Rounds | Notes |
+|---|---|---|---|---|---|---|---|---|
+| Step 1: the database rule, the request's world, the office's list, the sweep (`docs/PRACTICE_LOCATION.md`) | told the owner "several hours, in several steps" for the whole; none for this step | BUILD | | | FILES files, migration 422 | claude-opus-5-6 / not shown by the session | no spec round, no review round | The first rule took 12 s on a big sum (0.3 after), and the first sweep looked with the rule it tested |

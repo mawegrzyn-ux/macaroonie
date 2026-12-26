@@ -9,7 +9,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { useApi } from '@/lib/api'
+import { useApi, getPracticeVenue, setPracticeVenue } from '@/lib/api'
 import { chosenVenue } from './venueRule.js'
 
 const VenueContext = createContext(null)
@@ -54,10 +54,33 @@ export function OfficeVenueProvider({ tenantId, children }) {
   // Whether another venue would drop what isn't saved on the page.
   const dropsWork = useCallback(() => ![...readers.current].some(part => part.current.keepsWork), [])
   const value = useMemo(() => ({
-    venues, isLoading, venueId, setVenueId, pick, dropsWork, read, inUse,
+    tenantId, venues, isLoading, venueId, setVenueId, pick, dropsWork, read, inUse,
     venue: venues.find(v => v.id === venueId) ?? null,
-  }), [venues, isLoading, venueId, setVenueId, pick, dropsWork, read, inUse])
+  }), [tenantId, venues, isLoading, venueId, setVenueId, pick, dropsWork, read, inUse])
   return <VenueContext.Provider value={value}>{children}</VenueContext.Provider>
+}
+
+/**
+ * The practice location (docs/PRACTICE_LOCATION.md): { here, practice, venues,
+ * go(id) }. `here`: the office is at it. go() moves between it and a real
+ * venue, loading the page again.
+ */
+export function usePracticePlace() {
+  const api = useApi()
+  const { data } = useQuery({ queryKey: ['practice-location'], queryFn: () => api.get('/practice-location'), staleTime: 300_000, retry: false })
+  const here = !!getPracticeVenue()
+  const practice = data?.practice ?? null
+  // It was taken away, or is another group's: back to the real ones.
+  const gone = here && !!data && practice?.id !== getPracticeVenue()
+  useEffect(() => { if (gone) { setPracticeVenue(null); window.location.reload() } }, [gone])
+  return {
+    here, practice, venues: data?.venues ?? [],
+    go(id, tenantId) {
+      if (id === practice?.id) setPracticeVenue(id)
+      else { setPracticeVenue(null); keep(keyOf(tenantId), id) }
+      window.location.reload()
+    },
+  }
 }
 
 /** The office's venue, or null outside the office shell. */

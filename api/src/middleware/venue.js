@@ -15,7 +15,7 @@
 // a real one from the practice location.
 
 import { withTenant, withSystem } from '../config/db.js'
-import { asSystem, limitTransaction, practiceNow } from '../config/venueLimit.js'
+import { asSystem, atPractice, practiceNow } from '../config/venueLimit.js'
 import { httpError } from './error.js'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -66,13 +66,11 @@ export async function refuseOtherTenantsVenues(req) {
   if (!ids.size) return
   // System mode, both worlds: it has to see other tenants' venues to refuse them.
   const here = practiceNow()
-  const venues = await asSystem('only whether an id is another group\'s venue', () => withSystem(async tx => {
-    await limitTransaction(tx, null, 'both')
-    return tx`
+  const why = 'only whether an id is another group\'s venue, or the other world\'s'
+  const venues = await asSystem(why, () => atPractice('both', why, () => withSystem(tx => tx`
       SELECT v.id, v.tenant_id = ${req.tenantId} AS own, p.venue_id IS NOT NULL AS practice,
              EXISTS (SELECT 1 FROM practice_venues h WHERE h.tenant_id = ${req.tenantId} AND h.venue_id::text = ${here}) AS at_practice
-        FROM venues v LEFT JOIN practice_venues p ON p.venue_id = v.id WHERE v.id = ANY(${[...ids]}::uuid[])`
-  }))
+        FROM venues v LEFT JOIN practice_venues p ON p.venue_id = v.id WHERE v.id = ANY(${[...ids]}::uuid[])`)))
   // The one world never names the other's: a real location's row would point at the practice one.
   if (venues.some(v => !v.own || v.practice !== v.at_practice)) throw httpError(404, 'Venue not found')
 }

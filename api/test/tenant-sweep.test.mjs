@@ -83,17 +83,23 @@ async function sampleIds(tables, tenantId) {
   return out
 }
 
+/** One query over every table. Postgres would take 2 seconds to compile it each time (jit), and 0.02 to run it. */
+const everyTable = (parts, tenantId) => sql.begin(async tx => {
+  await tx`SET LOCAL jit = off`
+  return tx.unsafe(parts.join(' UNION ALL '), [tenantId])
+})
+
 /** Every id one tenant has, with the table it is in. */
 async function everyId(tables, tenantId) {
   const parts = tables.map(t => `SELECT '${t}' AS t, id::text AS id FROM "${t}" WHERE tenant_id = $1`)
-  const rows = await sql.unsafe(parts.join(' UNION ALL '), [tenantId])
+  const rows = await everyTable(parts, tenantId)
   return new Map([[tenantId, 'tenants'], ...rows.map(r => [r.id, r.t])])
 }
 
 /** One md5 per table over a tenant's rows. */
 async function fingerprint(tables, tenantId) {
   const parts = tables.map(t => `SELECT '${t}' AS t, md5(coalesce(string_agg(x::text, ',' ORDER BY x::text), '')) AS h FROM "${t}" x WHERE tenant_id = $1`)
-  const rows = await sql.unsafe(parts.join(' UNION ALL '), [tenantId])
+  const rows = await everyTable(parts, tenantId)
   return Object.fromEntries(rows.map(r => [r.t, r.h]))
 }
 

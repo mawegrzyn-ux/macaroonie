@@ -51,21 +51,23 @@ location, no real venue's row is seen or changed.
 3. An owner makes it from a real location and brings it up to date; the live restaurant, switching devices on
    and the simulated staff work there; "Practice" on every page while the office is at it.
 
-## 6. Where the build stands (26 Dec 2026)
+## 6. Where the build stands
 
-Step 1 on a branch, not finished. Done: migration 422 (the rule on every table that holds a venue's rows), the
-request's world (`practiceNow()`, `atPractice()` in `api/src/config/venueLimit.js`), a venue of the other world not
-found (`middleware/venue.js`), work on what the whole group shares done outside the practice location
-(`wholeGroup()`: allergen checks would have been worked out from the practice location alone),
-`/api/practice-location`, and the sweep. It finds the practice location's rows without the rule it tests: with the
-rule taken off a table it names the leak (its first version looked with the rule, and saw nothing).
-Left in step 1:
-- `report_runs`, `report_print_links`, `report_files`: a stored result; a report's cache has to be kept apart by world,
-  as it is by limit (`reports/run.js`);
-- the group's own settings changed from the practice location (order lists, purchasing settings, designs, a shared
-  kitchen flow): on purpose for now, listed in the sweep (`FOR_EVERYONE`), to decide one by one;
-- the office's list of locations, and its header.
-Measured (120,000 order lines, 200,000 till lines): tables with their own venue cost nothing; a table that knows it
-by its parent takes about 0.15 s more on a sum of all its rows, nothing for one row. `venue_sees()`, which venues per
-person (416) uses for the same tables, took 12 s on that sum: worth changing there too, for logins limited to certain
-venues.
+**Step 1 built 26 Dec 2026** (migration 422). Nobody can make a practice location in the office yet, so nothing shows of it.
+- A venue of the other world isn't found, by `requireOwnVenue()` and in a body (`middleware/venue.js`).
+- What the whole group shares is worked out outside the practice location (`wholeGroup()`): allergen checks asked for there
+  would have been worked out from that one venue, over the real ones.
+- A report's run, file and print page and a chat with Pepper are stamped with the world they were made in.
+- The sweep finds the practice location's rows without the rule it tests. Its first version looked with the rule, and saw
+  no leak with the rule taken off three tables.
+
+**Left for steps 2 and 3**, beside section 5:
+- what the group shares can be changed from it: order lists, purchasing settings, designs, a shared kitchen flow, items
+  (`FOR_EVERYONE` in the sweep). On purpose for now, as the menu is;
+- a login limited to certain venues has it only when it is one of theirs, and Logins can't offer it yet;
+- the phone app and the installer don't offer it.
+
+**Cost**, on 120,000 order lines and 200,000 till lines: a table with its own venue, nothing; one that knows it by its
+parent, about 0.15 s more on a sum of every row, nothing for one row; an ordinary page, under a millisecond a query.
+`venue_sees()`, which venues per person (416) uses for those same tables, took 12 s on that sum
+(`docs/claude/outstanding/core.md` 785).

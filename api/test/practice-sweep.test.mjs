@@ -22,7 +22,6 @@ const FOR_EVERYONE = {
   kds_flows: 'a kitchen flow every venue may use', order_lists: 'the group\'s', order_list_items: 'the group\'s', purchasing_settings: 'the group\'s', voucher_designs: 'the group\'s',
   allergen_checks: 'worked out again with every real venue in view', calorie_checks: 'the same',
   reports: 'a person\'s own', report_schedules: 'a person\'s own', report_data_links: 'a person\'s own', user_notify: 'a person\'s own',
-  report_runs: 'a report that was run', report_files: 'its file', report_print_links: 'its print page',
 }
 let ctx
 
@@ -162,4 +161,26 @@ test('no answer at a real location holds anything of the practice one', { timeou
   t.diagnostic('calls: ' + calls.length + ', statuses: ' + JSON.stringify(statuses))
   assert.deepEqual([...new Set(leaks)], [])
   assert.deepEqual(crashes, [])
+})
+
+test('a report counts the sales of the world it is asked in, and what was run stays there', async () => {
+  const both = fn => atPractice('both', 'a sale in each', () => withTenant(ctx.t, fn))
+  // One sale at the real location, three at the practice one, all today.
+  await both(async tx => {
+    for (const [v, n] of [[ctx.V, 1], [ctx.P, 3]]) {
+      const [d] = await tx`INSERT INTO pos_days (tenant_id, venue_id, business_date, opened_at) VALUES (${ctx.t}, ${v}, current_date, now()) RETURNING id`
+      for (let i = 0; i < n; i += 1) {
+        await tx`INSERT INTO pos_checks (id, tenant_id, venue_id, day_id, mode, status, state, last_seq, total, opened_at, closed_at)
+                 VALUES (${'zq' + v + i}, ${ctx.t}, ${v}, ${d.id}, 'counter', 'closed', '{}', ${900000 + i}, 1000, now(), now())`
+      }
+    }
+  })
+  const spec = { subject: 'till.checks', rows: ['venue.name'], values: [{ measure: 'checks' }], filters: [{ field: 'date', op: 'in_period', value: { relative: 'today' } }] }
+  const saved = await ok(ctx.owner.post('/api/reports', { name: 'Zq today', spec }))
+  const run = async at => (await ok(ctx.owner.post(`/api/reports/${saved.id ?? saved.report.id}/run`, {}, at))).rows.map(r => r.cells.at(-1)).map(Number)
+  assert.deepEqual(await run({}), [1])
+  assert.deepEqual(await run(ctx.at), [3], 'asked in the same minute: not the kept answer of the other world')
+  assert.deepEqual(await run({}), [1])
+  const runs = async where => (await atPractice(where, 'each world\'s runs', () => withTenant(ctx.t, tx => tx`SELECT id FROM report_runs WHERE report_name = 'Zq today'`))).length
+  assert.deepEqual([await runs(''), await runs(ctx.P)], [2, 1])
 })
