@@ -4,7 +4,7 @@
 //   Orders        how orders reach it (email with a PDF or Excel copy, or print /
 //                 Excel / PDF for staff to send), its delivery days, by when to
 //                 order, minimum, delivery charge, whether marking an order sent
-//                 needs its reference
+//                 needs its reference, the layout of its quick order (QuickLayout.jsx)
 //   Closed days   closures.jsx (migration 407)
 //   Venues        each venue's account number, and what else differs there:
 //                 delivery days, order time, the drivers' phone, slot and
@@ -29,8 +29,9 @@ import { Btn, Check, Chip, ConfirmDelete, Drawer, ErrorNote, Field, Modal, Numbe
 import { CodeTag, DayPicker, money } from '@/components/purchasing/shared'
 import { ClosuresCard } from '@/components/purchasing/closures'
 import { CustomFieldsCard } from '@/components/forms/CustomFields'
+import { QuickLayout } from '@/components/purchasing/items/QuickLayout'
 import { Spinner, useEdits } from '@/components/purchasing/items/parts'
-import { ORDER_TIMES, SEND_METHODS, noticeWords } from '@shared/procurement.js'
+import { ORDER_TIMES, SEND_METHODS, noticeWords, quickLayoutProblem } from '@shared/procurement.js'
 import { CREDIT_OVERDUE_DAYS } from '@shared/returns.js'
 import { count, daysWords, deliveryExample, deliverySays, orderBy, packWords, perWords, venueSays } from '@/components/purchasing/itemWords'
 
@@ -98,7 +99,7 @@ function useSupplierForm(s, stored, onSaved) {
 function Ordering({ s, canEdit, onSaved }) {
   const { f, set, dirty, save } = useSupplierForm(s, {
     send_method: s.send_method, email_attachment: s.email_attachment, delivery_days: s.delivery_days, cutoff_time: s.cutoff_time ? hhmm(s.cutoff_time) : null,
-    lead_days: s.lead_days, min_order: s.min_order, delivery_charge: s.delivery_charge, ref_required: s.ref_required, credit_days: s.credit_days,
+    lead_days: s.lead_days, min_order: s.min_order, delivery_charge: s.delivery_charge, ref_required: s.ref_required, credit_days: s.credit_days, quick_order: s.quick_order ?? null,
   }, onSaved)
   const off = !canEdit
   return (
@@ -134,13 +135,15 @@ function Ordering({ s, canEdit, onSaved }) {
         <Check checked={!!f.ref_required} disabled={off} onChange={v => set('ref_required', v)} label="They give a reference for each order"
           hint="Staff have to type it in when they mark an order as sent. It is there for chasing the order and checking the invoice." />
       </Section>
+      <QuickLayout s={s} value={f.quick_order} disabled={off} onChange={v => set('quick_order', v)} />
       <Section title="When something was wrong">
         <Field label="Days their credit notes may take" hint={`After that we remind you to chase it. Empty: ${CREDIT_OVERDUE_DAYS} days.`}>
           {off ? <span className="block text-sm font-medium min-h-[1.5rem]">{f.credit_days ?? CREDIT_OVERDUE_DAYS}</span>
             : <span data-testid="supplier-credit-days"><NumberBox value={f.credit_days} onChange={v => set('credit_days', v)} min={1} max={180} ariaLabel="Days their credit notes may take" className="w-32" /></span>}
         </Field>
       </Section>
-      {canEdit && <SaveRow dirty={dirty} mutation={save} onSave={() => save.mutate(f)} label="Save changes" testid="supplier-ordering-save" />}
+      {canEdit && <SaveRow dirty={dirty} mutation={save} onSave={() => save.mutate(f)} label="Save changes" testid="supplier-ordering-save"
+        disabled={!!quickLayoutProblem(f.quick_order)} refused={quickLayoutProblem(f.quick_order) ? <span className="text-amber-800">{quickLayoutProblem(f.quick_order)}.</span> : null} />}
     </>
   )
 }

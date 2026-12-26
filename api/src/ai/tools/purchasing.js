@@ -76,7 +76,7 @@ import {
   packBaseQty, packLabel, fmtNum, formatBase, perUnitLabel, unitPrice, quotePrice, chooseQuote,
   fitQty, qtyProblem, packsToPar, parStock, lineAmounts, orderTotals, supplierForVenue, nextDeliveryDate,
   minutesToCutoff, deliveryTempOk, receiveStatusFor, arrivedQty, asShown, itsName, itsNo, orderNo, orderNoIn, convertQty, splitProblem, noticeWords, SEND_METHODS,
-  deliveryDayProblem, bankHolidayNote, deadlineText, slotText, deadlinePassed, quickOrder, outOfStock,
+  deliveryDayProblem, bankHolidayNote, deadlineText, slotText, deadlinePassed, supplierQuickOrder, outOfStock,
 } from '../../../../shared/procurement.js'
 import { DateStr, TimeStr, localParts, longDate, pickByName, zonedInstant, remember, CustomIn, customPlan, VenueText, venueFor } from './util.js'
 import { ASSISTANT_NAME } from '../../../../shared/assistant.js'
@@ -651,7 +651,7 @@ export async function openOrder(ctx, venue, input, { create }) {
 async function basketTarget(ctx, input) {
   await requireDraftOrApprove(ctx)
   if (!!input.attached_file === !!input.rows?.length) {
-    throw new ToolError('Give either rows (codes and quantities) or attached_file (a CSV attached in this chat).', 422)
+    throw new ToolError('Give either rows (codes or names, and quantities) or attached_file (a CSV attached in this chat).', 422)
   }
   const venue = await orderVenue(ctx, input)
   const order = await openOrder(ctx, venue, input, { create: true })
@@ -660,7 +660,8 @@ async function basketTarget(ctx, input) {
   const sup = pickByName(sups, input.supplier, x => x.name, 'supplier with prices', 'No supplier has prices to order from yet.')
   let basket, source = 'the conversation'
   if (input.rows?.length) {
-    basket = { rows: input.rows.map(r => ({ code: r.code, qty: r.quantity })) }
+    if (input.rows.some(r => !r.code && !r.name)) throw new ToolError('Each row needs the supplier\'s product code or the product\'s name.', 422)
+    basket = { rows: input.rows.map(r => ({ code: r.code, name: r.name, pack: r.pack, qty: r.quantity })) }
   } else {
     const f = await chatTextFile(ctx, input.attached_file, { verb: 'read', rows: 'codes and quantities', readOut: 'codes and quantities' })
     basket = { file: f.file }
@@ -712,24 +713,33 @@ async function stockPlan(ctx, input) {
 }
 
 function basketLines(r) {
+  // Found by its name, not by a code: said.
+  const how = x => (x.by === 'name' ? ' (matched by name)' : '')
+  const its = x => [x.code, x.item_name].filter(Boolean).join(' ')
   const out = [
-    ...r.added.map(a => 'Add ' + a.code + ' ' + a.item_name + ': ' + fmtNum(a.qty) + ' x ' + a.pack),
-    ...r.changed.map(c => c.code + ' ' + c.item_name + ': ' + fmtNum(c.from_qty) + ' to ' + fmtNum(c.qty) + ' x ' + c.pack +
-      (c.from ? ' (was ' + c.from.supplier_name + (c.from.code ? ' ' + c.from.code : '') + ', ' + c.from.pack + ')' : '')),
+    ...r.added.map(a => 'Add ' + its(a) + ': ' + fmtNum(a.qty) + ' x ' + a.pack + how(a)),
+    ...r.changed.map(c => its(c) + ': ' + fmtNum(c.from_qty) + ' to ' + fmtNum(c.qty) + ' x ' + c.pack +
+      (c.from ? ' (was ' + c.from.supplier_name + (c.from.code ? ' ' + c.from.code : '') + ', ' + c.from.pack + ')' : '') + how(c)),
     ...r.removed.map(x => 'Take off ' + x.item_name + (x.code ? ' (' + x.code + ')' : '') + ': was ' + fmtNum(x.qty)),
   ]
   return out.length > 25 ? [...out.slice(0, 25), 'and ' + plural(out.length - 25, 'more change')] : out
 }
 
 /** What the card warns about: quantities rounded up and codes left out. */
+const unknownName = u => [u.code, u.name].filter(Boolean).join(' ')
 function basketWarnings(r) {
+  const plain = r.unknown.filter(u => !u.near?.length)
   return [
     ...[...r.added, ...r.changed].filter(x => x.qty_problem).slice(0, 10).map(x =>
-      x.item_name + ' (' + x.code + '): ' + fmtNum(x.basket_qty) + ' in the basket, ' + x.qty_problem.toLowerCase() + ' here, so ' + fmtNum(x.qty) + '.'),
-    ...(r.unknown.length ? ['Not found at ' + r.supplier.name + ': ' + r.unknown.slice(0, 15).map(u => u.code).join(', ') +
-      (r.unknown.length > 15 ? ' and ' + (r.unknown.length - 15) + ' more' : '') + '. Left out: add them with add_supplier_price first.'] : []),
-    ...(r.switched_off.length ? ['Switched off here, left out: ' + r.switched_off.slice(0, 10).map(u => u.code + ' ' + u.item_name).join(', ') + '.'] : []),
-    ...(r.ambiguous.length ? ['On more than one product, left out: ' + r.ambiguous.slice(0, 10).map(u => u.code + ' (' + u.items.join(', ') + ')').join('; ') + '.'] : []),
+      x.item_name + (x.code ? ' (' + x.code + ')' : '') + ': ' + fmtNum(x.basket_qty) + ' in the basket, ' + x.qty_problem.toLowerCase() + ' here, so ' + fmtNum(x.qty) + '.'),
+    ...r.unknown.filter(u => u.near?.length).slice(0, 15).map(u =>
+      'Left out, as it isn\'t clear which it is: ' + unknownName(u) + ' (' + fmtNum(u.qty) + '). It may be ' +
+        u.near.map(n => [n.code, n.item_name].filter(Boolean).join(' ') + ', ' + n.pack).join('; or ') + '.'),
+    ...(plain.length ? ['Not found at ' + r.supplier.name + ': ' + plain.slice(0, 15).map(unknownName).join(', ') +
+      (plain.length > 15 ? ' and ' + (plain.length - 15) + ' more' : '') + '. Left out: add them with add_supplier_price first.'] : []),
+    ...(r.kept?.length ? ['Stays on the order as it is, as one of those may be it: ' + r.kept.slice(0, 10).map(k => k.item_name).join(', ') + '.'] : []),
+    ...(r.switched_off.length ? ['Switched off here, left out: ' + r.switched_off.slice(0, 10).map(u => [u.code, u.item_name].filter(Boolean).join(' ')).join(', ') + '.'] : []),
+    ...(r.ambiguous.length ? ['On more than one product, left out: ' + r.ambiguous.slice(0, 10).map(u => (u.code || u.name) + ' (' + u.items.join(', ') + ')').join('; ') + '.'] : []),
     ...r.errors.slice(0, 10).map(e => 'Row ' + (e.row ?? (e.rows || []).join(', ')) + (e.code ? ' (' + e.code + ')' : '') + ': ' + e.error + '. Left out.'),
   ]
 }
@@ -897,8 +907,8 @@ function orderView(order, venue, sup, onlyQty) {
     })),
     suppliers: Object.values(sup).map(s => {
       const open = (order.open_pos || []).filter(p => p.supplier_id === s.id)
-      const quick = quickOrder(order.items.filter(i => i.qty > 0 && i.quote?.supplier_id === s.id)
-        .map(i => ({ code: i.quote.supplier_code, name: i.quote.product_name || i.name, qty: fitQty(i.qty, i.quote) })))
+      const quick = supplierQuickOrder(order.items.filter(i => i.qty > 0 && i.quote?.supplier_id === s.id)
+        .map(i => ({ code: i.quote.supplier_code, name: i.quote.product_name || i.name, pack: i.quote.pack_label, qty: fitQty(i.qty, i.quote) })), s.quick_order)
       return {
         supplier: s.name,
         next_delivery: longDate(s.next_delivery),
@@ -1144,9 +1154,9 @@ function poRow(p, cur) {
 
 function poDetailView(d, cur) {
   const prices = d.show_prices
-  // For the supplier's quick order on their website or app (quickOrder()).
-  const quick = d.no_order ? { text: '', noCode: [] } : quickOrder(d.lines.filter(l => !l.added_on_receipt)
-    .map(l => ({ code: l.supplier_code, name: l.product_name || l.item_name, qty: l.qty })))
+  // For the supplier's quick order on their website or app (supplierQuickOrder(): in the layout they take).
+  const quick = d.no_order ? { text: '', noCode: [] } : supplierQuickOrder(d.lines.filter(l => !l.added_on_receipt)
+    .map(l => ({ code: l.supplier_code, name: l.product_name || l.item_name, pack: l.pack_label, qty: l.qty })), d.quick_order)
   return {
     ...poRow(d, cur),
     ...(d.supplier_email ? { supplier_email: d.supplier_email } : {}),
@@ -2209,18 +2219,25 @@ export const purchasingTools = [
     modules: ['purchasing', 'purchasing_approve'],
     description:
       'Changes an order to match a supplier\'s basket (what is in their website\'s basket, or their quick order): ' +
-      'rows of the supplier\'s product code and quantity in their packs (up to 300, read from a message, PDF, photo ' +
+      'rows of the supplier\'s product code, or the product\'s name when none is printed, and quantity in their packs (up to 300, read from a message, PDF, photo ' +
       'or email), or attached_file: a CSV or text file attached in this chat (Code and Qty columns, or code:qty ' +
-      'lines). Each code is matched to that supplier\'s price here. Lines are added or set to the basket\'s ' +
+      'lines). Each code is matched to that supplier\'s price here; a name only to the one product called exactly that, and the ' +
+      'card says so. Where it isn\'t clear which one is meant the card says what it may be: ask the person, then send the row with that code. Lines are added or set to the basket\'s ' +
       'quantities (moved onto this supplier\'s price when they were on another), and that supplier\'s lines the ' +
       'basket doesn\'t have are taken off unless keep_missing. Codes not found here are listed and left out (add ' +
       'them with add_supplier_price first). Nothing goes to the supplier.',
     input: z.object({
       ...OrderTarget,
       supplier:      z.string().min(1).max(200),
-      rows:          z.array(z.object({ code: z.string().min(1).max(100), quantity: Qty })).max(300).optional(),
+      rows:          z.array(z.object({
+        code:     z.string().max(100).optional().describe('The supplier\'s product code, as printed'),
+        name:     z.string().max(300).optional().describe('The product\'s name, as printed; needed when there is no code'),
+        pack:     z.string().max(100).optional().describe('The pack printed beside it, e.g. "6 x 2 kg"'),
+        quantity: Qty,
+      })).max(300).optional(),
       attached_file: z.string().max(200).optional().describe('File name of a CSV or text file attached in this chat'),
       keep_missing:  z.boolean().optional().describe('Keep this supplier\'s lines that aren\'t in the basket'),
+      seen:          z.string().max(64).optional().describe('Set by the card: leave out'),
     }),
     confirm: true,
     async describe(ctx, input) {
@@ -2244,18 +2261,18 @@ export const purchasingTools = [
           'Nothing goes to ' + r.supplier.name + ' until the order is placed.',
         ],
         ...(basketWarnings(r).length ? { warningTitle: 'Check', warnings: basketWarnings(r) } : {}),
-        pin: { order_id: t.order.id, supplier: t.sup.id },
+        pin: { order_id: t.order.id, supplier: t.sup.id, seen: r.stamp },
         confirmLabel: 'Change the order',
       }
     },
     async run(ctx, input) {
       const t = await basketTarget(ctx, input)
       return audited(ctx, 'import_supplier_basket', { supplier: t.sup.name, source: t.source, rows: input.rows?.length ?? null, keep_missing: !!input.keep_missing }, async () => {
-        const r = await callApi(ctx, 'POST', '/api/purchasing/orders/' + t.order.id + '/reconcile', { body: t.body })
+        const r = await callApi(ctx, 'POST', '/api/purchasing/orders/' + t.order.id + '/reconcile', { body: { ...t.body, ...(input.seen ? { stamp: input.seen } : {}) } })
         return {
           order_id: t.order.id, venue: t.venue.name, supplier: r.supplier.name, source: t.source,
           added: r.added.length, changed: r.changed.length, taken_off: r.removed.length, unchanged: r.unchanged,
-          ...(r.unknown.length ? { not_found: r.unknown.map(u => u.code) } : {}),
+          ...(r.unknown.length ? { not_found: r.unknown.map(u => ({ asked: unknownName(u), quantity: u.qty, ...(u.near?.length ? { may_be: u.near.map(n => [n.code, n.item_name, n.pack].filter(Boolean).join(', ')) } : {}) })) } : {}),
           ...(r.errors.length ? { left_out: r.errors.slice(0, 20) } : {}),
           message: 'The order now matches the basket. Nothing has gone to the supplier yet.',
         }

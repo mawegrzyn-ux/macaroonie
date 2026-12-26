@@ -12,7 +12,7 @@ import { FileUp, Loader2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { btnCls } from '@/components/kit'
 
-const flat = v => (typeof v === 'string' ? v.trim() : v == null ? '' : Array.isArray(v) ? JSON.stringify([...v].sort()) : v)
+const flat = v => (typeof v === 'string' ? v.trim() : v == null ? '' : Array.isArray(v) ? JSON.stringify([...v].sort()) : typeof v === 'object' ? JSON.stringify(v) : v)
 /** The same to the person looking: spaces at the ends, empty for nothing and the order of picked days don't count. */
 export const alike = (a, b) => flat(a) === flat(b)
 

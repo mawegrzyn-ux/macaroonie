@@ -12,7 +12,7 @@ import { saveFile } from '@/lib/officeApp'
 import { cn } from '@/lib/utils'
 import { Btn, DateButton, ErrorNote, Field, IconBtn, Modal, Note, Section, Segmented, btnCls, inputCls } from '@/components/kit'
 import { CodeTag } from '@/components/purchasing/shared'
-import { fmtNum, checkoutText, quickOrder, quickOrderCsv } from '@shared/procurement.js'
+import { fmtNum, checkoutText, supplierQuickOrder } from '@shared/procurement.js'
 import { webLink } from '@shared/links.js'
 import { RowBtn, Rows } from './deliveryParts'
 import { orderNoIn, packWords } from './deliveryWords'
@@ -52,11 +52,11 @@ const QUICK_SEP_KEY = 'maca_quick_order_sep'
 
 /**
  * Codes for quick order: each supplier's codes and quantities (CODE:QTY,
- * quickOrder() in shared/procurement.js) to paste into the quick order box
+ * supplierQuickOrder() in shared/procurement.js) to paste into the quick order box
  * on their website or app, and the same as a CSV file (code, name, qty).
- * groups = [{ key, name, lines: [{ code, name, qty }] }], quantities in the
- * supplier's packs. onCsv(group) downloads the CSV (default: made here with
- * quickOrderCsv()). Lines without a supplier code are listed to add by hand.
+ * groups = [{ key, name, layout, lines: [{ code, name, pack, qty }] }], quantities in
+ * the supplier's packs; layout: the supplier's own (suppliers.quick_order), else null.
+ * onCsv(group) downloads the file (default: made here). Lines without a supplier code are listed to add by hand.
  */
 export function QuickOrderModal({ groups, onCsv, onClose }) {
   const [sep, setSepState] = useState(() => {
@@ -67,7 +67,7 @@ export function QuickOrderModal({ groups, onCsv, onClose }) {
   const [failed, setFailed] = useState(false)
   const [busy, setBusy] = useState(null)
   const [err, setErr] = useState(null)
-  const built = groups.map(g => ({ ...g, ...quickOrder(g.lines, { sep: sep === 'line' ? '\n' : ',' }) }))
+  const built = groups.map(g => ({ ...g, ...supplierQuickOrder(g.lines, g.layout, { sep: sep === 'line' ? '\n' : ',' }) }))
   const copy = async g => {
     const ok = await copyText(g.text)
     setFailed(!ok)
@@ -77,25 +77,28 @@ export function QuickOrderModal({ groups, onCsv, onClose }) {
     setBusy(g.key); setErr(null)
     try {
       if (onCsv) await onCsv(g)
-      else await saveBlob(new Blob([quickOrderCsv(g.lines)], { type: 'text/csv;charset=utf-8' }), `${String(g.name || 'supplier').replace(/[^\w-]+/g, '-')}-quick-order.csv`)
+      else await saveBlob(new Blob([g.file.content], { type: g.file.type + ';charset=utf-8' }), `${String(g.name || 'supplier').replace(/[^\w-]+/g, '-')}-quick-order.${g.file.ext}`)
     } catch (e) { setErr(e) } finally { setBusy(null) }
   }
   return (
     <Modal title="Codes for quick order" onClose={onClose} dirty={false}
       footer={<Btn onClick={onClose}>Close</Btn>}>
       <p className="text-sm">
-        Paste these into the quick order box on their website or app: their product codes with how many packs. The CSV file has the same, for a website that takes a file.
+        Paste these into the quick order box on their website or app: their product codes with how many packs. The file has the same, for a website that takes one.
       </p>
-      <Field label="Put the codes" group>
-        <Segmented value={sep} onChange={setSep}
-          options={[{ value: 'comma', label: 'On one line' }, { value: 'line', label: 'One on each line' }]} />
-      </Field>
+      {built.some(g => !g.own) && (
+        <Field label="Put the codes" group>
+          <Segmented value={sep} onChange={setSep}
+            options={[{ value: 'comma', label: 'On one line' }, { value: 'line', label: 'One on each line' }]} />
+        </Field>
+      )}
       {built.map(g => (
         <Section key={g.key} title={groups.length > 1 ? g.name : null} testid="quick-order-group">
           <div className="space-y-3">
+            {g.own && <p className="text-sm" data-testid="quick-order-own">In the layout {g.name}&apos;s website takes, as {g.layout.as === 'file' ? 'a file to upload' : 'text to paste'}.</p>}
             {g.coded.length > 0 ? (
               <textarea readOnly value={g.text} aria-label={`Codes for ${g.name}`} data-testid="quick-order-text"
-                rows={sep === 'line' ? Math.min(Math.max(g.coded.length, 2), 8) : 3}
+                rows={sep === 'line' || g.own ? Math.min(Math.max(g.coded.length, 2), 8) : 3}
                 onFocus={e => e.target.select()}
                 className={cn(inputCls, 'h-auto py-2 font-mono text-sm resize-none')} />
             ) : (
@@ -105,10 +108,12 @@ export function QuickOrderModal({ groups, onCsv, onClose }) {
             )}
             {g.coded.length > 0 && (
               <div className="flex flex-wrap gap-2">
-                <Btn kind={groups.length > 1 ? 'next' : 'main'} onClick={() => copy(g)} data-testid="quick-order-copy">
+                <Btn kind={g.own && g.layout.as === 'file' ? 'plain' : groups.length > 1 ? 'next' : 'main'} onClick={() => copy(g)} data-testid="quick-order-copy">
                   {copied === g.key ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}{copied === g.key ? 'Copied' : 'Copy'}
                 </Btn>
-                <Btn busy={busy === g.key} onClick={() => csv(g)} data-testid="quick-order-csv"><FileSpreadsheet className="w-4 h-4" />CSV file</Btn>
+                <Btn kind={g.own && g.layout.as === 'file' ? (groups.length > 1 ? 'next' : 'main') : 'plain'} busy={busy === g.key} onClick={() => csv(g)} data-testid="quick-order-csv">
+                  <FileSpreadsheet className="w-4 h-4" />{g.own ? 'The file' : 'CSV file'}
+                </Btn>
               </div>
             )}
             {g.noCode.length > 0 && (

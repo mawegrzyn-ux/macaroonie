@@ -3,8 +3,11 @@
 // Bringing a supplier's basket into an order (1 Nov 2026): what someone put
 // in the supplier's own website basket, or the supplier's quick order,
 // pasted (CODE:QTY, one a line, or the basket's rows with their headings)
-// or as a CSV / Excel file. It is matched to the supplier's prices here by
-// product code (POST /purchasing/orders/:id/reconcile): first what would
+// or as a CSV / Excel file, or the order's email or page saved as a file (26 Dec
+// 2026: basketFile.js on the server). It is matched to the supplier's prices here by
+// product code, and a line without one by its product's exact name (marked By name);
+// a line that may mean several, or has a slip in its code, is asked about, and what the
+// person says goes back as `picks` (POST /purchasing/orders/:id/reconcile): first what would
 // change, then Apply. Quantities go up to a price's minimum and steps, as
 // placing does. Codes not found here can be added from the window by people
 // with Supplier orders setup, Manage (meta.can_setup): an existing price of the supplier
@@ -17,7 +20,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Check, AlertTriangle, Plus, ArrowRight, Upload } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { Btn, ErrorNote, Field, Modal, Note, Pick, btnCls, inputCls } from '@/components/kit'
+import { Btn, Chip, ErrorNote, Field, Modal, Note, Pick, btnCls, inputCls } from '@/components/kit'
 import { NumInput, Toggle, CodeTag, fileToBase64 } from '@/components/purchasing/shared'
 import { ItemPickModal, PackFields } from '@/components/purchasing/invoice'
 import { packWords } from './deliveryWords'
@@ -51,24 +54,36 @@ export function BasketModal({ order, meta, onClose, onApplied }) {
   const [done, setDone] = useState(null)
   const [fileErr, setFileErr] = useState(null)
   const [adding, setAdding] = useState(null)
+  const [picks, setPicks] = useState({})       // an asked-about line's key -> the price it is
+  const [finding, setFinding] = useState(null)
   const [addErr, setAddErr] = useState(null)   // why a code couldn't be put on a price
   const list = suppliers || []
   const chosen = supplierId ?? (suppliers ? likelySupplier(order, list) : '')
   const supplier = list.find(s => s.id === chosen)
-  const reset = () => { setPreview(null); setDone(null) }
+  const reset = () => { setPreview(null); setDone(null); setPicks({}) }
 
-  const body = async () => ({
-    supplier_id: chosen, remove_missing: removeMissing,
+  const body = async said => ({
+    supplier_id: chosen, remove_missing: removeMissing, picks: Object.entries(said).map(([key, quote_id]) => ({ key, quote_id })),
     ...(file ? { file: await fileToBase64(file) } : { text }),
   })
   const run = useMutation({
-    mutationFn: async dry => api.post(`/purchasing/orders/${order.id}/reconcile`, { ...(await body()), dry_run: dry }),
-    onSuccess: (r, dry) => {
+    // said: the picks to look with. Making the changes sends what was shown (its stamp).
+    mutationFn: async ({ dry, said = picks }) => api.post(`/purchasing/orders/${order.id}/reconcile`,
+      { ...(await body(said)), dry_run: dry, ...(dry ? {} : { stamp: preview?.stamp }) }),
+    onSuccess: (r, { dry }) => {
       if (dry) { seenAt.current = Date.now(); setPreview(r); return }
       setDone(r)
       onApplied(r.order)
     },
+    // Not what was shown any more: look again before anything can be made.
+    onError: (e, { dry }) => { if (!dry && (e?.body?.code || e?.code) === 'changed_meanwhile') setPreview(null) },
   })
+  // One of a line's likely prices, or none again: looked at once more with it.
+  const pick = (key, quoteId) => {
+    const said = { ...picks }
+    if (quoteId) said[key] = quoteId; else delete said[key]
+    setPicks(said); run.mutate({ dry: true, said })
+  }
   const pickFile = f => {
     setFileErr(null); reset()
     if (f && f.size > MAX_FILE) { setFile(null); setFileErr(new Error('That file is too big: up to 2.9 MB. Save just the basket as a CSV.')); return }
@@ -79,7 +94,7 @@ export function BasketModal({ order, meta, onClose, onApplied }) {
   const ready = !!chosen && (file || text.trim())
   // Making the changes stands where seeing them stood: the second tap of a double tap doesn't.
   const seenAt = useRef(0)
-  const applyNow = () => { if (answersNow(seenAt.current, Date.now())) run.mutate(false) }
+  const applyNow = () => { if (answersNow(seenAt.current, Date.now())) run.mutate({ dry: false }) }
 
   // Bring the outcome into view in the window's own scroll area.
   const resultRef = useRef(null)
@@ -88,11 +103,18 @@ export function BasketModal({ order, meta, onClose, onApplied }) {
     const box = el?.closest('.overflow-y-auto')
     if (!el || !box) return
     box.scrollTo({ top: box.scrollTop + el.getBoundingClientRect().top - box.getBoundingClientRect().top - 8, behavior: 'smooth' })
-  }, [result])
+  }, [!!preview, !!done]) // eslint-disable-line react-hooks/exhaustive-deps -- not again for each line somebody says
 
   if (adding) {
     return <AddCodeModal order={order} supplier={supplier} entry={adding} onClose={() => setAdding(null)}
-      onAdded={() => { setAdding(null); run.mutate(true) }} onRefused={e => { setAdding(null); setAddErr(e) }} />
+      onAdded={() => { setAdding(null); run.mutate({ dry: true }) }} onRefused={e => { setAdding(null); setAddErr(e) }} />
+  }
+
+  if (finding) {
+    return (
+      <ItemPickModal po={{ venue_id: order.venue_id, supplier_id: supplier.id }} initialName={finding.name || finding.code} only
+        title={`Which one is ${finding.name || finding.code}?`} onPick={(_, q) => { setFinding(null); pick(finding.key, q.id) }} onClose={() => setFinding(null)} />
+    )
   }
 
   return (
@@ -100,7 +122,7 @@ export function BasketModal({ order, meta, onClose, onApplied }) {
       footer={done ? <Btn kind="main" onClick={onClose} data-testid="basket-done">Done</Btn> : <>
         {(run.error || fileErr || addErr) && <div className="w-full"><ErrorNote error={run.error || fileErr || addErr} /></div>}
         {!preview ? (
-          <Btn kind="main" busy={run.isPending} disabled={!ready} onClick={() => run.mutate(true)} data-testid="basket-check">See what would change</Btn>
+          <Btn kind="main" busy={run.isPending} disabled={!ready} onClick={() => run.mutate({ dry: true })} data-testid="basket-check">See what would change</Btn>
         ) : (
           <Btn kind="main" busy={run.isPending} disabled={!changes || run.isPending} onClick={applyNow} data-testid="basket-apply">{changes ? `Make ${count(changes, 'change')}` : 'Nothing to change'}</Btn>
         )}
@@ -111,7 +133,7 @@ export function BasketModal({ order, meta, onClose, onApplied }) {
         <>
           <p className="text-sm text-muted-foreground">
             Picked it on a supplier&apos;s own website? Bring their basket in and this order is set to match it, by their
-            product codes. You see what would change first. Nothing goes to the supplier.
+            product codes, or by the exact name where there is no code. You see what would change first. Nothing goes to the supplier.
           </p>
           <ErrorNote error={suppliersError} />
           <Field label="Supplier">
@@ -119,19 +141,17 @@ export function BasketModal({ order, meta, onClose, onApplied }) {
               onChange={v => { setSupplierId(v); reset() }}>
               <option value="">{isLoading ? 'Loading' : 'Choose a supplier'}</option>
               {list.map(s => (
-                <option key={s.id} value={s.id} disabled={!s.codes}>
-                  {s.name}{s.codes ? '' : ' (no product codes here yet)'}
-                </option>
+                <option key={s.id} value={s.id}>{s.name}{s.codes ? '' : ' (no product codes here yet)'}</option>
               ))}
             </Pick>
           </Field>
           {!preview && (
             <>
-              <Field label="A CSV, Excel or text file of the basket" group>
+              <Field label="A file of the basket" group hint="A CSV, Excel or text file from their website, or their order email or page saved as a file (.eml or .html).">
                 <div className="flex flex-wrap items-center gap-3">
                   <label className={btnCls('plain', 'cursor-pointer')}>
                     <Upload className="w-4 h-4" />{file ? 'Choose another file' : 'Choose a file'}
-                    <input type="file" accept=".csv,.tsv,.txt,.xlsx,.xls,text/csv,text/plain" className="sr-only" disabled={run.isPending} data-testid="basket-file"
+                    <input type="file" accept=".csv,.tsv,.txt,.xlsx,.xls,.eml,.html,.htm,text/csv,text/plain,text/html,message/rfc822" className="sr-only" disabled={run.isPending} data-testid="basket-file"
                       onChange={e => { pickFile(e.target.files?.[0]); e.target.value = '' }} />
                   </label>
                   {file && <><span className="text-sm font-medium break-all">{file.name}</span><Btn kind="quiet" onClick={() => pickFile(null)}>Take it out</Btn></>}
@@ -139,7 +159,7 @@ export function BasketModal({ order, meta, onClose, onApplied }) {
               </Field>
               {!file && (
                 <Field label="Or paste it: code and quantity"
-                  hint="MEA161:20, POR106:7 on one line or one a line (MEA161 20, MEA161 x 20 and 20 x MEA161 work too), or the basket's rows with their headings.">
+                  hint="MEA161:20, POR106:7 on one line or one a line (MEA161 20, MEA161 x 20 and 20 x MEA161 work too), or the basket's rows with their headings: Code or Product, and Qty.">
                   <textarea className={cn(inputCls, 'h-auto py-2 font-mono')} rows={6} value={text} disabled={run.isPending} data-testid="basket-text"
                     placeholder={'MEA161:20\nPOR106:7'} onChange={e => { setText(e.target.value); reset() }} />
                 </Field>
@@ -155,7 +175,8 @@ export function BasketModal({ order, meta, onClose, onApplied }) {
       )}
       {result && (
         <div ref={resultRef}>
-          <BasketResult result={result} done={!!done} canAdd={!!meta?.can_setup && !done} onAdd={u => { setAddErr(null); setAdding(u) }} />
+          <BasketResult result={result} done={!!done} canAdd={!!meta?.can_setup && !done} onAdd={u => { setAddErr(null); setAdding(u) }}
+            busy={run.isPending} onPick={done ? null : pick} onFind={setFinding} />
         </div>
       )}
     </Modal>
@@ -177,16 +198,27 @@ function Part({ title, of, tone = 'plain', testid, children }) {
 
 const rowsText = rows => (rows?.length ? (rows.length === 1 ? `line ${rows[0]}` : `lines ${rows.join(', ')}`) : '')
 
-function BasketResult({ result: r, done, canAdd, onAdd }) {
+function BasketResult({ result: r, done, canAdd, onAdd, busy, onPick, onFind }) {
   const lineCls = 'px-3 py-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm'
   const qtyNote = x => x.qty_problem && (
     <span className="basis-full text-[13px] text-amber-800" data-testid="basket-qty-note">
       {fmtNum(x.basket_qty)} in the basket: {x.qty_problem.toLowerCase()} here, so {fmtNum(x.qty)} will be ordered
     </span>
   )
+  // How a line without one of their codes was found, and the way back from a pick.
+  const byNote = x => x.by && (
+    <span className="basis-full flex flex-wrap items-center gap-2 text-[13px]" data-testid="basket-by" data-by={x.by}>
+      <Chip>{x.by === 'name' ? 'By name' : 'You said'}</Chip>
+      <span className="text-muted-foreground">{x.said} in the basket, {rowsText(x.rows)}</span>
+      {x.by === 'pick' && onPick && <Btn kind="quiet" disabled={busy} onClick={() => onPick(x.key, null)}>Not this one</Btn>}
+    </span>
+  )
+  const asked = r.unknown.filter(u => u.near?.length)
+  const unknown = r.unknown.filter(u => !u.near?.length)
   const changes = r.added.length + r.changed.length + r.removed.length
   return (
     <div className="space-y-3" data-testid="basket-result">
+      {r.tables > 1 && !done && <Note testid="basket-tables">The file has {r.tables} lists of products, and all of them were read. Check that nothing below is only offered or out of stock.</Note>}
       {done ? (
         <Note tone="done" className="flex items-start gap-2" testid="basket-done-note">
           <Check className="w-4 h-4 shrink-0 mt-0.5" /><span>The order now matches {r.supplier.name}'s basket: {[
@@ -205,6 +237,7 @@ function BasketResult({ result: r, done, canAdd, onAdd }) {
             <span className="flex-1 min-w-[160px]"><CodeTag code={a.code} className="mr-1.5" />{a.item_name}
               <span className="block text-[13px] text-muted-foreground">{packWords(a.pack)}</span></span>
             <strong className="tabular-nums">{fmtNum(a.qty)}</strong>
+            {byNote(a)}
             {qtyNote(a)}
           </div>
         ))}
@@ -217,6 +250,7 @@ function BasketResult({ result: r, done, canAdd, onAdd }) {
                 {packWords(c.pack)}{c.from ? `, was ${c.from.supplier_name}${c.from.code ? ` ${c.from.code}` : ''}, ${packWords(c.from.pack)}` : ''}
               </span></span>
             <span className="tabular-nums inline-flex items-center gap-1.5">{fmtNum(c.from_qty)}<ArrowRight className="w-3.5 h-3.5" /><strong>{fmtNum(c.qty)}</strong></span>
+            {byNote(c)}
             {qtyNote(c)}
           </div>
         ))}
@@ -230,28 +264,53 @@ function BasketResult({ result: r, done, canAdd, onAdd }) {
           </div>
         ))}
       </Part>
-      <Part title={`Not found at ${r.supplier.name}`} of={r.unknown.length} tone="warn" testid="basket-unknown">
-        {r.unknown.map(u => (
-          <div key={u.code} className={lineCls} data-testid="basket-unknown-line">
+      <Part title={done ? 'Left out, not clear which' : 'Which one is it?'} of={asked.length} tone="warn" testid="basket-asked">
+        {asked.map(u => (
+          <div key={u.key} className={lineCls} data-testid="basket-asked-line">
+            <span className="basis-full"><CodeTag code={u.code} className="mr-1.5" />{[u.name, u.pack].filter(Boolean).join(', ')}
+              <span className="block text-[13px] text-muted-foreground">{fmtNum(u.qty)} in the basket, {rowsText(u.rows)}. {u.code ? 'No product of theirs here has this code.' : 'No code, and the name fits more than one or not exactly.'}</span></span>
+            {onPick && u.near.map(n => (
+              <Btn key={n.quote_id} disabled={busy} onClick={() => onPick(u.key, n.quote_id)} data-testid="basket-pick" className="!h-auto min-h-[48px] !shrink py-2 text-left justify-start">
+                <span><CodeTag code={n.code} className="mr-1.5" />{n.item_name}<span className="block text-[13px] font-normal text-muted-foreground">{packWords(n.pack)}</span></span>
+              </Btn>
+            ))}
+            {onPick && <Btn kind="quiet" disabled={busy} onClick={() => onFind(u)}>Another one</Btn>}
+          </div>
+        ))}
+        {!done && <p className="px-3 py-2 text-[13px] text-muted-foreground">Left out until you say. Check the pack too.</p>}
+      </Part>
+      <Part title="Stays as it is on the order" of={r.kept?.length} testid="basket-kept">
+        {(r.kept || []).map(x => (
+          <div key={x.item_id} className={lineCls}>
+            <span className="flex-1 min-w-[160px]"><CodeTag code={x.code} className="mr-1.5" />{x.item_name}
+              <span className="block text-[13px] text-muted-foreground">Not taken off: one of the lines above may be it.</span></span>
+            <span className="tabular-nums">{fmtNum(x.qty)}</span>
+          </div>
+        ))}
+      </Part>
+      <Part title={`Not found at ${r.supplier.name}`} of={unknown.length} tone="warn" testid="basket-unknown">
+        {unknown.map(u => (
+          <div key={u.key} className={lineCls} data-testid="basket-unknown-line">
             <span className="flex-1 min-w-[160px]"><CodeTag code={u.code} className="mr-1.5" />{u.name || 'Not on Items and prices'}
               <span className="block text-[13px] text-muted-foreground">{fmtNum(u.qty)} in the basket, {rowsText(u.rows)}</span></span>
-            {canAdd && (
+            {onPick && <Btn disabled={busy} onClick={() => onFind(u)} data-testid="basket-find">Find it</Btn>}
+            {canAdd && u.code && (
               <Btn onClick={() => onAdd(u)} data-testid="basket-add-code"><Plus className="w-4 h-4" />Add it</Btn>
             )}
           </div>
         ))}
         {!canAdd && !done && (
-          <p className="px-3 py-2 text-[13px] text-muted-foreground">Left out. Somebody with Manage on Supplier orders setup can add these codes to {r.supplier.name}&apos;s prices.</p>
+          <p className="px-3 py-2 text-[13px] text-muted-foreground">Left out. Somebody with Manage on Supplier orders setup can add them to {r.supplier.name}&apos;s prices.</p>
         )}
       </Part>
       <Part title="Switched off here, left out" of={r.switched_off.length} tone="off" testid="basket-switched-off">
         {r.switched_off.map(u => (
-          <div key={u.code} className={lineCls}><span><CodeTag code={u.code} className="mr-1.5" />{u.item_name}</span></div>
+          <div key={u.code || u.name} className={lineCls}><span><CodeTag code={u.code} className="mr-1.5" />{u.item_name}</span></div>
         ))}
       </Part>
       <Part title="On two products here, left out" of={r.ambiguous.length} tone="off" testid="basket-ambiguous">
         {r.ambiguous.map(u => (
-          <div key={u.code} className={lineCls}><span><CodeTag code={u.code} className="mr-1.5" />{u.items.join(', ')}</span></div>
+          <div key={u.code || u.name} className={lineCls}><span><CodeTag code={u.code} className="mr-1.5" />{u.items.join(', ')}</span></div>
         ))}
       </Part>
       <Part title="Couldn't be read, left out" of={r.errors.length} tone="off" testid="basket-errors">
