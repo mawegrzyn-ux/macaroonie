@@ -246,3 +246,29 @@ test('Store tech at View looks and changes nothing; menu screens are linked with
   await ok(link([{ place: 'till-2', device_id: till }], V, tech))
   assert.deepEqual((await now()).links, { 'till-2': till, 'menu-screens:1': screen })
 })
+
+test('a save says what it was made from; the plans before are kept, the last ten, and open again', async () => {
+  const url = `/api/scene/venues/${V}/plan`
+  const put = body => owner.put(url, body)
+  const named = name => plan({ name })
+  await owner.delete(url)
+  await sql`DELETE FROM scene_plan_versions WHERE venue_id = ${V}`
+  const one = await ok(put({ plan: named('One'), base: null }))
+  assert.equal((await put({ plan: named('Late'), base: null })).json.code, 'plan_changed', 'made when none was saved')
+  const two = await ok(put({ plan: named('Two'), base: one.version }))
+  const stale = await put({ plan: named('Theirs'), base: one.version })
+  assert.deepEqual([stale.status, (await ok(owner.get(url))).plan.name], [409, 'Two'])
+  await ok(put({ plan: named('Two'), base: one.version }), 'the same plan sent again is no clash')
+  const versions = async () => (await ok(owner.get(url + '/versions'))).versions
+  assert.deepEqual((await versions()).map(v => v.name), ['One'], 'and no version of its own')
+  assert.ok(two.version)
+  for (let i = 3; i <= 14; i += 1) await ok(put({ plan: named('No ' + i) }))
+  assert.deepEqual([(await versions()).length, (await versions())[0].name], [10, 'No 13'])
+  const [last] = await versions()
+  assert.equal(last.things, SAMPLE_PLAN.items.length)
+  assert.equal((await ok(owner.get(url + '/versions/' + last.id))).plan.name, 'No 13')
+  assert.equal((await owner.get(`/api/scene/venues/${V2}/plan/versions/${last.id}`)).status, 404)
+  assert.equal((await as('a-scene-support', ids.a).get(url + '/versions')).status, 403)
+  await ok(owner.delete(url))
+  assert.equal((await versions())[0].name, 'No 14', 'one that was removed too')
+})

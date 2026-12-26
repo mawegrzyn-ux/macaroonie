@@ -13,7 +13,12 @@
 //   GET    /venues/:venueId/plan    the saved floor plan
 //   PUT    /venues/:venueId/plan    saves one, checked by checkPlan(); a link
 //                          the new plan has no fitting place for goes
+//                          { plan, base }: `base` is the version it was made
+//                          from (null: none saved then); 409 plan_changed when
+//                          another is saved now. Without it the last save wins
 //   DELETE /venues/:venueId/plan    removes it and its links
+//   GET    /venues/:venueId/plan/versions, /plan/versions/:id   the last ten
+//                          plans a save or a removal took the place of
 //   PUT    /venues/:venueId/links   links devices to places on the saved plan,
 //                          or unlinks them; places not named stay as they are
 //   GET /venues/:venueId/screens/:id   what a menu screen shows, as the
@@ -45,6 +50,7 @@ import { deviceOnline, seenState, SCREEN_ONLINE_MS } from '../../../shared/techB
 const UUID = z.string().uuid()
 // How long a finished order still counts: long enough for its guest to walk out.
 const DONE_MINS = 3
+const KEPT = 10 // plans kept from before
 
 const by = req => req.user?.email ?? null
 const Links = z.object({
@@ -69,6 +75,16 @@ async function linksOf(tx, tenantId, venueId) {
      WHERE l.tenant_id = ${tenantId} AND l.venue_id = ${venueId} AND (d.id IS NOT NULL OR s.id IS NOT NULL)
      ORDER BY l.place, l.id`
   return rows.map(r => ({ place: r.place, takes: r.takes, ...(r.device_id ? { device_id: r.device_id } : { screen_id: r.screen_id }) }))
+}
+
+/** Keeps the saved plan before another takes its place, or it is removed. The row is locked: its save is in the same transaction. */
+async function keepPlan(tx, tenantId, venueId) {
+  await tx`
+    INSERT INTO scene_plan_versions (tenant_id, venue_id, plan, saved_at, saved_by)
+    SELECT tenant_id, venue_id, plan, updated_at, updated_by FROM scene_plans WHERE tenant_id = ${tenantId} AND venue_id = ${venueId}`
+  await tx`
+    DELETE FROM scene_plan_versions WHERE tenant_id = ${tenantId} AND venue_id = ${venueId}
+       AND id NOT IN (SELECT id FROM scene_plan_versions WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} ORDER BY created_at DESC, id LIMIT ${KEPT})`
 }
 
 const pieces = items => (items || []).filter(i => !i.voided_at)
@@ -141,7 +157,13 @@ export default async function sceneRoutes(app) {
     if (wrong) throw httpError(422, wrong)
     // Letters Postgres can't keep in jsonb (a null, half of a pair).
     if (/\\u(0000|d[89a-f])/i.test(JSON.stringify(plan))) throw httpError(422, 'The plan has a letter in it that can\'t be saved.')
+    const base = req.body?.base === undefined ? undefined : UUID.nullable().parse(req.body.base)
     return withTenant(req.tenantId, async tx => {
+      // One save of a venue's plan at a time, also the first, which has no row to lock.
+      await tx`SELECT id FROM venues WHERE id = ${venueId} AND tenant_id = ${req.tenantId} FOR UPDATE`
+      const [now] = await tx`SELECT version, plan = ${tx.json(plan)}::jsonb AS same FROM scene_plans WHERE tenant_id = ${req.tenantId} AND venue_id = ${venueId}`
+      if (base !== undefined && (now?.version ?? null) !== base && !now?.same) throw httpError(409, 'Someone else saved this floor plan while you were changing it.', { code: 'plan_changed' })
+      if (now && !now.same) await keepPlan(tx, req.tenantId, venueId)
       // Written first: the row's lock holds off a save of links to the plan it replaces.
       const [row] = await tx`
         INSERT INTO scene_plans (venue_id, tenant_id, plan, updated_by)
@@ -162,8 +184,28 @@ export default async function sceneRoutes(app) {
 
   app.delete('/venues/:venueId/plan', { preHandler: canSetup }, async req => {
     const venueId = UUID.parse(req.params.venueId)
-    await withTenant(req.tenantId, tx => tx`DELETE FROM scene_plans WHERE tenant_id = ${req.tenantId} AND venue_id = ${venueId}`)
+    await withTenant(req.tenantId, async tx => {
+      await tx`SELECT venue_id FROM scene_plans WHERE tenant_id = ${req.tenantId} AND venue_id = ${venueId} FOR UPDATE`
+      await keepPlan(tx, req.tenantId, venueId)
+      await tx`DELETE FROM scene_plans WHERE tenant_id = ${req.tenantId} AND venue_id = ${venueId}`
+    })
     return { ok: true }
+  })
+
+  app.get('/venues/:venueId/plan/versions', { preHandler: canSetup }, async req => {
+    const venueId = UUID.parse(req.params.venueId)
+    const versions = await withTenant(req.tenantId, tx => tx`
+      SELECT id, plan->>'name' AS name, jsonb_array_length(plan->'items') AS things, saved_at, saved_by
+        FROM scene_plan_versions WHERE tenant_id = ${req.tenantId} AND venue_id = ${venueId} ORDER BY created_at DESC, id`)
+    return { versions }
+  })
+
+  app.get('/venues/:venueId/plan/versions/:versionId', { preHandler: canSetup }, async req => {
+    const [venueId, id] = [UUID.parse(req.params.venueId), UUID.parse(req.params.versionId)]
+    const [row] = await withTenant(req.tenantId, tx => tx`
+      SELECT plan, saved_at, saved_by FROM scene_plan_versions WHERE id = ${id} AND tenant_id = ${req.tenantId} AND venue_id = ${venueId}`)
+    if (!row) throw httpError(404, 'That floor plan isn\'t kept any more')
+    return row
   })
 
   app.put('/venues/:venueId/links', { preHandler: canSetup }, async req => {

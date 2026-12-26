@@ -22,6 +22,7 @@ export function Section() {
         rows={[
           ['scene_plans', 'One floor plan a venue (jsonb, passed by checkPlan()), who saved it and when. version is new at every save, so an open page fetches the plan again. No row: the made-up sample is drawn.'],
           ['scene_links', 'Which device is at a place on the plan: place (the thing\'s id, with :n for one of a row of menu screens) and device_id or screen_id. A device has one place. Goes with its plan, or with a deleted device. A device switched off or at another venue keeps its row, which no route returns until it is back.'],
+          ['scene_plan_versions', 'Migration 416: the last ten plans of a venue that a save or a removal took the place of, with who saved them and when.'],
         ]}
       />
       <P>
@@ -36,14 +37,22 @@ export function Section() {
         rows={[
           ['GET /api/scene/venues/:venueId', 'pos_setup view', 'Tills, kiosks and kitchen screens with whether each is on; menu screens (with Screens view); the kitchen\'s orders now and those finished in the last 3 minutes, as numbers and progress. Never a guest\'s name or a dish. Also plan_version (null: no plan) and the links; menu screens\' links with Screens view.'],
           ['GET /api/scene/venues/:venueId/plan', 'pos_setup view', 'The saved plan, its version, when and by whom. 404 with none.'],
-          ['PUT /api/scene/venues/:venueId/plan', 'pos_setup manage', '{ plan }. 422 in words when checkPlan() refuses it. Links with no fitting place on the new plan are removed; unlinked says how many.'],
+          ['PUT /api/scene/venues/:venueId/plan', 'pos_setup manage', '{ plan, base }. base is the version it was made from (null: none was saved); 409 plan_changed when another is saved now, left out the last save wins. 422 in words when checkPlan() refuses it. Links with no fitting place on the new plan are removed; unlinked says how many.'],
           ['DELETE /api/scene/venues/:venueId/plan', 'pos_setup manage', 'Removes the plan and its links.'],
+          ['GET /api/scene/venues/:venueId/plan/versions', 'pos_setup manage', 'The plans kept from before: { versions: [{ id, name, things, saved_at, saved_by }] }. /versions/:versionId gives one with its plan.'],
           ['PUT /api/scene/venues/:venueId/links', 'pos_setup manage', '{ links: [{ place, device_id | screen_id | null }] }. Only the places named change. Each device must be this venue\'s and of the kind the place takes. Menu screens\' places need Screens view.'],
           ['GET /api/scene/venues/:venueId/screens/:id', 'screens view', 'What that menu screen shows (screenConfig(), as the screen itself is told), with the order numbers when a board needs them.'],
           ['POST /api/scene/venues/:venueId/kitchen-link', 'pos_setup view', 'A 12-hour link to the kitchen\'s live view that can never bump, with watch=1.'],
           ['POST /api/scene/venues/:venueId/seat', 'pos_setup manage, a practice group', '{ place }: a 12-hour link that opens a till, kiosk or kitchen screen at that place on the saved plan. 422 in any other group.'],
         ]}
       />
+      <H3>The store designer</H3>
+      <P>
+        <Mono>/live-restaurant/designer</Mono> (<Mono>pages/StoreDesigner.jsx</Mono>, <Mono>components/scene/designer/</Mono>) changes the
+        plan on the page and saves it through the same route. Every rule is in <Mono>shared/scene/edit.js</Mono>: adding to a free spot, moving
+        and what a thing sticks to, turning, sizing, and <Mono>problemsOf()</Mono>. What can be added is <Mono>shared/scene/things.js</Mono>.
+        With <Mono>spots.auto</Mono> on a plan, <Mono>peopleOn()</Mono> works out the door, the queue, the collection point and the cooks after each change.
+      </P>
       <H3>Drawing</H3>
       <P>
         three.js, loaded with this page only. <Mono>shared/scene/frame.js</Mono> has the arithmetic, with no 3D library
