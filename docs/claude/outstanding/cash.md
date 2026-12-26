@@ -89,7 +89,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - ~~A figure typed on a submitted day said "Save failed" with no reason and stayed in its box.~~ A submitted day is read-only and says why; any other refused save says what the server said and marks the boxes. In the week grid a refused cell stays in red, and Submit week stops at it: it used to send the week without that figure.
 - ~~"Submit Declaration" on one day said nothing when it failed, and the expenses' own refusal said "Cannot edit a submitted report".~~ Done 23 Dec 2026, Counter step 6: Send in says why it couldn't, petty cash says the day is sent in, and nothing on the page fails without a line.
 
-**785. Petty cash receipts: limits and follow-ups** *(migration 426, 26 Dec 2026)*
+**787. Petty cash receipts: limits and follow-ups** *(migration 426, 26 Dec 2026)*
 - A PDF receipt shows in the page only where the browser has its own reader and a mouse; a phone gets a link. Drawing its pages would need a PDF library.
 - The items aren't in the report builder (`cash.expenses` has the summary line only), nor in the plain expense form or Pepper's `add_expense`.
 - A receipt can't be attached from the receipts page: Open the day does it.

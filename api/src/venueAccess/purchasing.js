@@ -72,6 +72,7 @@ export const answers = {
     'GET /api/purchasing/venues/:venueId/to-price',
     'GET /api/suppliers',
     'GET /api/suppliers/:id',
+    'GET /api/suppliers/:id/quick-order-sample',
   ),
   // Changes something every venue shares.
   ...group(

@@ -442,7 +442,7 @@ export function quickOrder(lines, { sep = ',' } = {}) {
     const key = code.toLowerCase()
     const had = byCode.get(key)
     if (had) had.qty = round4(had.qty + qty)
-    else byCode.set(key, { code, name: l.name, qty })
+    else byCode.set(key, { code, name: l.name, ...(l.pack ? { pack: l.pack } : {}), qty })
   }
   const coded = [...byCode.values()]
   return { text: coded.map(l => `${l.code}:${fmtNum(l.qty)}`).join(sep), coded, noCode }
@@ -465,6 +465,157 @@ export function quickOrderCsv(lines) {
     .map(r => r.map(csvCell).join(',')).join('\r\n') + '\r\n'
 }
 
+// ── A supplier's own quick order layout (26 Dec 2026) ──────────
+//
+// suppliers.quick_order: how one supplier's website wants its quick order,
+// when the usual one (CODE:QTY, and a CSV of code, name, qty) isn't it.
+//   { as: 'text' | 'file', separator, heading, columns: [{ key, title? }] }
+// null is the usual layout.
+
+export const QUICK_COLUMNS = [
+  { key: 'code', label: 'Their product code', title: 'code' },
+  { key: 'qty',  label: 'How many packs',     title: 'qty' },
+  { key: 'name', label: 'Product name',       title: 'name' },
+  { key: 'pack', label: 'Pack',               title: 'pack' },
+]
+// `plain`: made for a quick order box, not a table, so only the code and the quantity fit it.
+export const QUICK_SEPARATORS = [
+  { key: 'comma',     label: 'A comma',     char: ',' },
+  { key: 'semicolon', label: 'A semicolon', char: ';' },
+  { key: 'tab',       label: 'A tab',       char: '\t' },
+  { key: 'colon',     label: 'A colon',     char: ':', plain: true },
+  { key: 'space',     label: 'A space',     char: ' ', plain: true },
+]
+/** What a supplier's own layout starts from. */
+export const QUICK_LAYOUT_START = { as: 'text', separator: 'comma', heading: false, columns: [{ key: 'code' }, { key: 'qty' }] }
+
+/** Why a layout can't be used, or null. */
+export function quickLayoutProblem(layout) {
+  if (!layout) return null
+  const keys = (layout.columns || []).map(c => c.key)
+  if (new Set(keys).size !== keys.length) return 'Each column can be there once'
+  if (!keys.includes('code') || !keys.includes('qty')) return 'A quick order needs their product code and how many packs'
+  const sep = QUICK_SEPARATORS.find(s => s.key === layout.separator)
+  if (!sep) return 'Pick what goes between the columns'
+  if (sep.plain && keys.length > 2) return `${sep.label} between the columns only works with the code and the quantity`
+  return null
+}
+
+/**
+ * One cell of a layout: what csvCell() makes harmless, also when the program that opens it
+ * splits on another mark than the layout's (a name with ";=" or ",=" in it), quoted when needed.
+ */
+function layoutCell(v, char) {
+  let t = String(v ?? '').replace(/[\r\n]+/g, ' ').replace(/[,;\t]+(?=[\s"']*[=+\-@])/g, ' ').trim()
+  if (/^[=+\-@]/.test(t)) t = "'" + t
+  return t.includes(char) || t.includes('"') ? '"' + t.replace(/"/g, '""') + '"' : t
+}
+
+/**
+ * A supplier's quick order in its own layout, or the usual one when it has none:
+ * lines as quickOrder() takes them, with `pack` in words when a column asks for it.
+ * -> { text, coded, noCode, own, file: { content, ext, type } }. sep is the usual
+ * layout's alone (one line, or one a line).
+ */
+export function supplierQuickOrder(lines, layout, { sep = ',' } = {}) {
+  const usual = quickOrder(lines, { sep })
+  if (!layout || quickLayoutProblem(layout)) {
+    return { ...usual, own: false, file: { content: quickOrderCsv(lines), ext: 'csv', type: 'text/csv' } }
+  }
+  const { char } = QUICK_SEPARATORS.find(s => s.key === layout.separator)
+  const cell = (l, key) => layoutCell(key === 'qty' ? fmtNum(l.qty) : key === 'pack' ? String(l.pack ?? '').replace(/\s*\u00b7\s*/g, ' ') : l[key], char)
+  const rows = [
+    ...(layout.heading ? [layout.columns.map(c => layoutCell(c.title || QUICK_COLUMNS.find(x => x.key === c.key).title, char))] : []),
+    ...usual.coded.map(l => layout.columns.map(c => cell(l, c.key))),
+  ].map(r => r.join(char))
+  const table = ['comma', 'semicolon'].includes(layout.separator)
+  return {
+    ...usual, own: true, text: usual.coded.length ? rows.join('\n') : '',
+    file: { content: rows.map(r => r + '\r\n').join(''), ext: table ? 'csv' : 'txt', type: table ? 'text/csv' : 'text/plain' },
+  }
+}
+
+// ── Products found by what was meant ───────────────────────────
+
+const words = v => String(v ?? '').trim().replace(/\s+/g, ' ').toLowerCase()
+const isLive = q => q.live ?? !!(q.is_active && q.item_active)
+
+/**
+ * A supplier's prices a row with no code means: by the supplier's own name for the product, else the
+ * item's; whole names only, never a likeness. More than one is told apart by its pack, as the file of
+ * their prices now gives it. r = { product, item, pack }.
+ */
+export function quotesNamed(quotes, r) {
+  const first = [r.product && (q => words(q.product_name) === words(r.product)), r.item && (q => words(q.item_name) === words(r.item)), r.product && (q => words(q.item_name) === words(r.product))]
+    .filter(Boolean).map(t => quotes.filter(t)).find(l => l.length) || []
+  // What the row says besides must agree: another product name or another pack is another product.
+  const agrees = q => !(r.product && q.product_name && words(q.product_name) !== words(r.product) && words(q.item_name) !== words(r.product))
+    && !(r.item && words(q.item_name) !== words(r.item)) && !(r.pack && words(packLabel(q)) !== words(r.pack))
+  const found = first.filter(agrees)
+  // One switched on among some switched off is the one meant.
+  const live = found.filter(isLive)
+  return live.length ? live : found
+}
+
+// A code without the marks people leave out, and with the letters read for figures.
+const bareCode = c => String(c ?? '').toLowerCase().replace(/[^a-z0-9]/g, '')
+const LOOKS_LIKE = { o: '0', i: '1', l: '1', s: '5', b: '8', z: '2' }
+const readCode = c => bareCode(c).replace(/[oilsbz]/g, ch => LOOKS_LIKE[ch]).replace(/^0+(?=.)/, '')
+
+/** Typing slips between two texts (a letter missing, added, wrong, or two swapped), up to `most`, else null. */
+function slips(a, b, most) {
+  if (Math.abs(a.length - b.length) > most) return null
+  let before = [], last = Array.from({ length: b.length + 1 }, (_, i) => i)
+  for (let i = 1; i <= a.length; i++) {
+    const row = [i]
+    for (let j = 1; j <= b.length; j++) {
+      row[j] = Math.min(last[j] + 1, row[j - 1] + 1, last[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1))
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) row[j] = Math.min(row[j], before[j - 2] + 1)
+    }
+    if (Math.min(...row) > most) return null
+    before = last; last = row
+  }
+  return last[b.length] <= most ? last[b.length] : null
+}
+
+export const NEAR_MAX = 3
+
+/**
+ * The supplier prices a code that isn't one of theirs may have been meant for, the likeliest
+ * first: only ever to be offered, never taken by themselves. Prices switched on, with a code.
+ */
+export function nearCodes(code, quotes) {
+  const bare = bareCode(code), read = readCode(code)
+  if (bare.length < 3) return []
+  const most = bare.length >= 8 ? 2 : bare.length >= 4 ? 1 : 0
+  return (quotes || []).flatMap(q => {
+    const theirs = bareCode(q.supplier_code)
+    if (!theirs || !isLive(q)) return []
+    const off = theirs === bare ? 0 : readCode(q.supplier_code) === read ? 0.5 : most ? slips(bare, theirs, most) : null
+    return off == null ? [] : [{ q, off }]
+  }).sort((a, b) => a.off - b.off || (String(a.q.supplier_code) < String(b.q.supplier_code) ? -1 : 1)).slice(0, NEAR_MAX).map(x => x.q)
+}
+
+const nameWords = v => new Set(words(v).split(/[^\p{L}\p{N}.]+/u).filter(Boolean).map(w => (w.length > 3 ? w.replace(/s$/, '') : w)))
+
+// The words of the names on the price list: the same few thousand, compared with every line of a basket.
+const NAME_WORDS = new Map()
+
+/** The supplier prices named most like this, at least half the words shared: to be offered, as nearCodes(). */
+export function nearNames(name, quotes, most = NEAR_MAX) {
+  const want = nameWords(name)
+  if (!want.size) return []
+  const like = t => {
+    if (!t) return 0
+    if (!NAME_WORDS.has(t)) { if (NAME_WORDS.size > 20_000) NAME_WORDS.clear(); NAME_WORDS.set(t, nameWords(t)) }
+    const have = NAME_WORDS.get(t)
+    const both = [...want].filter(w => have.has(w)).length
+    return have.size ? (2 * both) / (want.size + have.size) : 0
+  }
+  return (quotes || []).filter(isLive).map(q => ({ q, like: Math.max(like(q.product_name), like(q.item_name)) }))
+    .filter(x => x.like >= 0.5).sort((a, b) => b.like - a.like || (a.q.id < b.q.id ? -1 : 1)).slice(0, most).map(x => x.q)
+}
+
 // ── A supplier's basket, back into an order (1 Nov 2026) ───────
 //
 // What someone ordered on a supplier's website, pasted or as a file, read
@@ -473,16 +624,34 @@ export function quickOrderCsv(lines) {
 // order's own form (MEA161:20,POR106:7), one a line ("MEA161, 20",
 // "MEA161 20", "MEA161 x 20", "20 x MEA161") or a pasted table with
 // headings; basketFromSheet() a spreadsheet's rows (a heading row naming the
-// code and quantity columns, else a code then a quantity).
+// quantity and the code or the product, else a code then a quantity).
+// Since 26 Dec 2026 a row may name its product instead of a code (or with a
+// code nobody saved here): basketDiff() fills in only the one product with
+// exactly that name, marked `by: 'name'`, and offers the rest to pick from.
 
 const BASKET_HEADINGS = {
   code: ['code', 'suppliercode', 'productcode', 'itemcode', 'sku', 'ref', 'reference', 'productref', 'stockcode',
-    'articlecode', 'articlenumber', 'artno', 'partnumber', 'productid', 'prodcode', 'catalogueno', 'catno', 'codes'],
-  qty: ['qty', 'quantity', 'amount', 'orderqty', 'orderquantity', 'quantityordered', 'qtyordered', 'cases', 'packs',
-    'units', 'noofunits', 'count', 'number', 'quantities'],
+    'articlecode', 'articlenumber', 'artno', 'partnumber', 'productid', 'prodcode', 'catalogueno', 'catno', 'codes',
+    'itemno', 'itemnumber', 'productno', 'productnumber', 'stockno'],
+  // The surest first: an email's table has an Amount of money beside its Qty.
+  qty: ['qty', 'quantity', 'orderqty', 'orderquantity', 'quantityordered', 'qtyordered', 'quantities', 'cases', 'packs',
+    'units', 'noofunits', 'count', 'number', 'amount'],
   name: ['name', 'description', 'product', 'productname', 'productdescription', 'item', 'itemname', 'itemdescription',
     'desc', 'title'],
+  pack: ['pack', 'packsize', 'packdescription', 'size', 'casesize', 'unitsize', 'packaging'],
 }
+// Count, number and amount: also what a table of sums is headed with.
+const SURE_QTY = BASKET_HEADINGS.qty.indexOf('count')
+/** Where a heading row has each column, or null when it isn't one a basket can be read by. */
+function basketColumns(keys, cells, sure = false) {
+  const at = {}
+  for (const k of ['code', 'name', 'pack']) at[k] = keys.indexOf(k)
+  const rank = i => BASKET_HEADINGS.qty.indexOf(String(cells[i]).toLowerCase().replace(/[^a-z]/g, ''))
+  at.qty = keys.map((k, i) => (k === 'qty' ? i : -1)).filter(i => i >= 0 && !(sure && rank(i) >= SURE_QTY)).sort((a, b) => rank(a) - rank(b))[0] ?? -1
+  return at.qty >= 0 && (at.code >= 0 || at.name >= 0) ? at : null
+}
+// How far down a page or an email's table its headings are looked for.
+const HEADINGS_WITHIN = 60
 const basketHeading = h => {
   const k = String(h ?? '').toLowerCase().replace(/[^a-z]/g, '')
   for (const [col, names] of Object.entries(BASKET_HEADINGS)) if (names.includes(k)) return col
@@ -494,6 +663,8 @@ const basketQty = v => {
   return /^\d+(?:\.\d+)?$/.test(t) ? round4(Number(t)) : null
 }
 export const BASKET_MAX_ROWS = 2000
+// Lines not found that likely prices are looked for: with more than this the file is for something else.
+const SUGGEST_ROWS = 200
 
 /** One line of a CSV (quotes allowed) split on its delimiter. */
 function splitCsvLine(line, delim) {
@@ -515,33 +686,38 @@ function splitCsvLine(line, delim) {
 
 /**
  * A spreadsheet's rows (arrays of cells) as basket rows: { rows: [{ row,
- * code, qty, name? } | { row, code?, error }] } with the file's row numbers,
- * or { error } when it has headings but no code or quantity column.
+ * code?, qty, name?, pack? } | { row, code?, error }] } with the file's row
+ * numbers (a code, a name or both), or { error } when nothing says which
+ * columns hold them. headings: only a table that says so itself (a page's or an
+ * email's, whose other tables hold addresses and sums).
  */
-export function basketFromSheet(sheet) {
+export function basketFromSheet(sheet, { headings = false } = {}) {
   const cells = (sheet || []).map(r => (Array.isArray(r) ? r : [r]).map(c => String(c ?? '').trim()))
   const first = cells.findIndex(r => r.some(Boolean))
   if (first < 0) return { rows: [] }
-  const keys = cells[first].map(basketHeading)
-  let codeCol = keys.indexOf('code'), qtyCol = keys.indexOf('qty'), nameCol = keys.indexOf('name'), start = first + 1
-  if (codeCol < 0 || qtyCol < 0) {
-    // Headings that name neither column mean a file in another layout.
-    if (keys.some(Boolean) || basketQty(cells[first][1]) == null) {
-      return { error: 'No code and quantity columns found. Use the headings Code and Qty, or a code then a quantity on each row.' }
-    }
-    codeCol = 0; qtyCol = 1; nameCol = -1; start = first
+  const keysOf = i => cells[i].map(basketHeading)
+  let start = first + 1
+  let col = basketColumns(keysOf(first), cells[first], headings)
+  if (!col && !headings && !keysOf(first).some(Boolean) && basketQty(cells[first][1]) != null) {
+    col = { code: 0, qty: 1, name: -1, pack: -1 }; start = first
   }
+  // Words above the table (an email's greeting, an address): its headings are further down.
+  for (let i = first + 1; !col && i < cells.length && i <= first + HEADINGS_WITHIN; i++) {
+    col = basketColumns(keysOf(i), cells[i], headings); start = i + 1
+  }
+  if (!col) return { error: 'No code and quantity columns found. Use the headings Code (or Product) and Qty, or a code then a quantity on each row.' }
   const rows = []
   for (let i = start; i < cells.length; i++) {
     const r = cells[i]
     if (!r.some(Boolean)) continue
-    const code = cleanCode(r[codeCol])
-    const qty = basketQty(r[qtyCol])
-    const name = nameCol >= 0 ? (r[nameCol] || null) : null
+    const code = col.code >= 0 ? cleanCode(r[col.code]) : ''
+    const qty = basketQty(r[col.qty])
+    const name = (col.name >= 0 && r[col.name]) || null
+    const pack = (col.pack >= 0 && r[col.pack]) || null
     const text = r.filter(Boolean).join(', ').slice(0, 80)
-    if (!code) rows.push({ row: i + 1, text, error: 'No code' })
-    else if (qty == null) rows.push({ row: i + 1, code, text, error: 'Quantity missing or not a number' })
-    else rows.push({ row: i + 1, code, qty, ...(name ? { name } : {}) })
+    if (!code && !name) rows.push({ row: i + 1, text, error: 'No code or product name' })
+    else if (qty == null) rows.push({ row: i + 1, ...(code ? { code } : {}), text, error: 'Quantity missing or not a number' })
+    else rows.push({ row: i + 1, ...(code ? { code } : {}), qty, ...(name ? { name } : {}), ...(pack ? { pack } : {}) })
   }
   return { rows }
 }
@@ -558,22 +734,22 @@ export function basketFromText(text) {
   // A CSV with headings (a first line of words), or three columns or more
   // without them: a sheet, with the code then the quantity first when it
   // has no headings for them (anything else is said once).
-  const words = cells.length >= 2 && cells.every(c => c && basketQty(c) == null)
-  if ((heads.includes('code') && heads.includes('qty')) || (!head.includes(':') && (words || cells.length >= 3))) {
+  const headWords = cells.length >= 2 && cells.every(c => c && basketQty(c) == null)
+  if (basketColumns(heads, cells) || (!head.includes(':') && (headWords || cells.length >= 3))) {
     return basketFromSheet(lines.map(l => splitCsvLine(l, delim)))
   }
+  // Copied with the words above it: a table's headings on a line further down.
+  const below = lines.slice(0, firstIdx + HEADINGS_WITHIN).findIndex(l => l.includes('\t') && basketColumns(l.split('\t').map(basketHeading), l.split('\t').map(c => c.trim())))
+  if (below > firstIdx) return basketFromSheet(lines.map(l => splitCsvLine(l, '\t')))
   const rows = []
   lines.forEach((line, i) => {
     const t = line.trim()
     if (!t) return
     // The quick order's form: pairs of code:qty separated by commas.
-    const pieces = t.includes(':') ? t.split(/[,;]/) : [t]
-    for (const piece of pieces) {
-      const s = piece.trim()
-      if (!s) continue
-      const r = basketPiece(s)
-      rows.push({ row: i + 1, ...r, ...(r.error ? { text: s.slice(0, 80) } : {}) })
-    }
+    const pieces = (t.includes(':') ? t.split(/[,;]/) : [t]).map(p => p.trim()).filter(Boolean).map(s => ({ s, r: basketPiece(s) }))
+    // A piece that can't be read may be the start of the next one's name (Sauce, Sweet Chilli: 4).
+    const broken = pieces.length > 1 && pieces.some(p => p.r.error)
+    for (const { s, r } of pieces) rows.push({ row: i + 1, ...r, ...(r.error ? { text: s.slice(0, 80) } : broken ? { loose: true } : {}) })
   })
   return { rows }
 }
@@ -588,73 +764,163 @@ function basketPiece(s) {
   }
   let m = s.match(/^(\S(?:.*?\S)?)\s*(?:[:=,;\t]|\s[x\u00d7*]\s*|\s)\s*(\d+(?:\.\d+)?)$/i)
   // "4 x XYZ 9" is 4 of XYZ 9, not 9 of "4 x XYZ".
-  if (m && !/^\d+(?:\.\d+)?\s*[x\u00d7*]\s/i.test(m[1])) return { code: cleanCode(m[1]), qty: round4(Number(m[2])) }
+  // `loose`: only a space before the number, which may be the end of a product's name (Cola 330).
+  if (m && !/^\d+(?:\.\d+)?\s*[x\u00d7*]\s/i.test(m[1])) {
+    const between = s.slice(m[1].length, s.length - m[2].length)
+    return { code: cleanCode(m[1]), qty: round4(Number(m[2])), ...(between.trim() ? {} : { loose: true }) }
+  }
   m = s.match(QTY_FIRST)
   if (m) return { code: cleanCode(m[2]), qty: round4(Number(m[1])) }
   return { code: cleanCode(s.split(/[\s,;:]/)[0]), error: "Couldn't read a code and a quantity" }
 }
 
+/** What a basket line is known by between a look and the change: its code, else its product and pack. */
+const basketKey = b => (b.code ? 'code:' + b.code.toLowerCase() + (b.name ? '|' + words(b.name) : '') : 'name:' + words(b.name) + '|' + words(b.pack))
+// What a file puts in the code column when there is no code.
+const NO_CODE = /^(?:[^\p{L}\p{N}]*|n\W?a|none|nil|null|tbc)$/iu
+
 /**
- * Basket rows merged by code (any case; the first spelling kept, the
- * quantities added up): { lines: [{ code, qty, rows, name }], errors }.
+ * Basket rows merged by code, or by product and pack without one (any case;
+ * the first spelling kept, the quantities added up):
+ * { lines: [{ code, qty, rows, name, pack?, loose?, parts? }], errors }. parts:
+ * the rows apart, when one code came with several names (basketDiff() needs them
+ * if it isn't a code of the supplier's).
  */
 export function mergeBasket(rows) {
   const by = new Map()
   const errors = []
-  for (const r of rows || []) {
-    if (r.error) { errors.push(r); continue }
-    const key = r.code.toLowerCase()
+  for (const row of rows || []) {
+    if (row.error) { errors.push(row); continue }
+    // Cut to what a code, a name and a pack can be: a file is a stranger's.
+    const r = { ...row, code: String(row.code || '').slice(0, 100), name: String(row.name || '').slice(0, 300), pack: String(row.pack || '').slice(0, 100) }
+    if (r.name && NO_CODE.test(r.code)) r.code = ''
+    const key = r.code ? 'code:' + r.code.toLowerCase() : basketKey(r)
     const had = by.get(key)
-    if (had) { had.qty = round4(had.qty + r.qty); had.rows.push(r.row) }
-    else by.set(key, { code: r.code, qty: r.qty, rows: [r.row], name: r.name || null })
+    if (had) {
+      if (r.code && (had.parts || words(had.name) !== words(r.name) || words(had.pack) !== words(r.pack))) (had.parts ||= [{ ...had, rows: [...had.rows] }]).push({ code: had.code, qty: r.qty, rows: [r.row], name: r.name || null, ...(r.pack ? { pack: r.pack } : {}), ...(r.loose ? { loose: true } : {}) })
+      had.qty = round4(had.qty + r.qty); had.rows.push(r.row); if (r.loose) had.loose = true
+    } else {
+      by.set(key, { code: r.code || null, qty: r.qty, rows: [r.row], name: r.name || null,
+        ...(r.pack ? { pack: r.pack } : {}), ...(r.loose ? { loose: true } : {}) })
+    }
   }
   return { lines: [...by.values()], errors }
+}
+
+// The whole of what is written about the pack: words, at most one count, one size, words.
+const SIZE = /^(?:[a-z]+ )*(?:(\d+) ?[x\u00d7*] ?)?(\d+(?:\.\d+)?) ?(kgs?|g|gr|grams?|ml|cl|ltrs?|litres?|l)(?: [a-z]+)*$/
+/** Whether a pack as a basket words it can be this price's: false only when it says another size. */
+function packMayBe(text, q) {
+  const t = words(text)
+  if (!t || t === words(packLabel(q))) return true
+  const m = t.replace(/[\u00b7,()]/g, ' ').replace(/ +/g, ' ').trim().match(SIZE)
+  if (!m) return !/\d/.test(t)   // figures nobody can read may say another pack
+  const unit = /^k/.test(m[3]) ? 'kg' : /^g/.test(m[3]) ? 'g' : /^(ml|cl)$/.test(m[3]) ? m[3] : 'l'
+  const theirs = UNITS[q.pack_unit]
+  return !!theirs && theirs.kind === UNITS[unit].kind &&
+    Math.abs(num(m[1] || 1) * Number(m[2]) * UNITS[unit].factor - num(q.pack_count || 1) * num(q.pack_qty) * theirs.factor) < 1e-6
+}
+
+/**
+ * Which of the supplier's prices a basket line without a known code names:
+ * { q } only for the one price with exactly that name, else { near }, what a
+ * person may pick from, and { may }, every price it may be. Two alike, one name in two packs, another pack or
+ * another code printed on the line, or a number that may be part of the name
+ * are all asked about.
+ */
+function basketNamed(b, quotes, byName, suggest) {
+  const name = b.name || b.code
+  const n = words(name)
+  const same = byName.get(n) || []
+  const live = same.filter(isLive)
+  if (same.length && !live.length) return { off: same[0] }
+  const told = live.length > 1 && b.pack ? live.filter(q => words(packLabel(q)) === words(b.pack)) : live
+  const one = told.length === 1 ? told[0] : null
+  const theirName = one && (one.product_name ? words(one.product_name) === n : true)
+  const otherCode = one && b.code && b.name && String(one.supplier_code ?? '').trim()
+  if (one && theirName && !otherCode && !b.loose && packMayBe(b.pack, one)) return { q: one }
+  if (!suggest) return { near: live, may: live }
+  const may = [...new Set([...live, ...nearCodes(b.code || b.name, quotes), ...(live.length ? [] : nearNames(name, quotes, quotes.length))])]
+  return { near: may.slice(0, Math.min(10, Math.max(NEAR_MAX, live.length))), may }
 }
 
 /**
  * What a supplier's basket changes on an order.
  *   basket: mergeBasket()'s lines;
- *   quotes: the supplier's prices with a code [{ id, item_id, item_name, supplier_code, live, product_name,
+ *   quotes: the supplier's prices [{ id, item_id, item_name, supplier_code, live, product_name,
  *           pack_name, pack_count, pack_qty, pack_unit, min_qty, order_multiple }] (live = the price and its
  *           item switched on);
  *   lines:  the order's lines with a quantity [{ item_id, item_name, qty, quote }] (quote: the price the line
  *           is on, with supplier_id, supplier_name, supplier_code and its pack, or null);
+ *   picks:  what a person said about lines that were asked about: { [key]: quote id };
  *   removeMissing: lines of this supplier the basket doesn't have are taken off.
- * Returns { added, changed, removed, unchanged, unknown, switched_off, ambiguous, errors }. qty is what will
- * be ordered: the basket's quantity up to the price's minimum and steps (basket_qty and qty_problem when that
- * changed it). A changed line on another price (another supplier, or another pack) says where it was (from).
- * An order has one line per item, so a second code in the basket for the same item is an error.
+ * Returns { added, changed, removed, kept, unchanged, picked, unknown, switched_off, ambiguous, errors }. qty is what
+ * will be ordered: the basket's quantity up to the price's minimum and steps (basket_qty and qty_problem when
+ * that changed it). A changed line on another price (another supplier, or another pack) says where it was
+ * (from). A line not found by its code says so: by 'name' (the one product with exactly that name) or 'pick'
+ * (a person said which), and `said`, the basket's own words; `picked` are the picks that change nothing. An unknown line has its `key` for picks and
+ * `near`, the prices it may mean, which are never taken by themselves; an order's line on one of those isn't
+ * taken off but `kept`, as the basket may well have it. An order has one line per item, so a second line in
+ * the basket for the same item is an error.
  */
-export function basketDiff({ basket, quotes, lines, supplierId, removeMissing = true }) {
+export function basketDiff({ basket, quotes, lines, supplierId, removeMissing = true, picks = {} }) {
+  const all = quotes || []
   const byCode = new Map()
-  for (const q of quotes || []) {
+  for (const q of all) {
     const k = String(q.supplier_code ?? '').trim().toLowerCase()
     if (!k) continue
     if (!byCode.has(k)) byCode.set(k, [])
     byCode.get(k).push(q)
   }
   const lineBy = new Map((lines || []).filter(l => num(l.qty) > 0).map(l => [l.item_id, l]))
-  const out = { added: [], changed: [], removed: [], unchanged: 0, unknown: [], switched_off: [], ambiguous: [], errors: [] }
-  const seen = new Map()   // item_id -> the basket code that has it
+  const out = { added: [], changed: [], removed: [], kept: [], unchanged: 0, picked: [], unknown: [], switched_off: [], ambiguous: [], errors: [] }
+  const seen = new Map()   // item_id -> how the basket line that has it is called
+  const asked = new Set()  // item_ids a line that is asked about may mean
   const label = q => [q.product_name, packLabel(q)].filter(Boolean).join(' \u00b7 ')
-  for (const b of basket || []) {
-    const all = byCode.get(b.code.toLowerCase()) || []
-    const live = all.filter(q => q.live)
-    const at = { rows: b.rows, code: b.code }
-    if (!all.length) { out.unknown.push({ ...at, qty: b.qty, ...(b.name ? { name: b.name } : {}) }); continue }
-    if (!live.length) { out.switched_off.push({ ...at, item_name: all[0].item_name }); continue }
-    if (live.length > 1) { out.ambiguous.push({ ...at, items: [...new Set(live.map(q => q.item_name))] }); continue }
-    const q = live[0]
-    if (seen.has(q.item_id)) {
-      out.errors.push({ ...at, error: `${seen.get(q.item_id)} is ${q.item_name} too: an order has one line for each item` })
+
+  // Which price each line means. A code is surest, then what a person said, then a name: the surer one has the item.
+  const byName = new Map()
+  for (const q of all) for (const n of new Set([words(q.product_name), words(q.item_name)])) if (n) byName.set(n, [...(byName.get(n) || []), q])
+  // One code with several names is one product only when it is a code of theirs.
+  const each = (basket || []).flatMap(b => (b.parts && !byCode.has(b.code.toLowerCase()) ? b.parts : [b]))
+  const found = []
+  let looked = 0
+  for (const b of each) {
+    const at = { rows: b.rows, code: b.code, ...(b.code ? {} : { name: b.name }) }
+    // A product column can hold the codes.
+    const coded = byCode.get(String(b.code || b.name).toLowerCase()) || []
+    const live = coded.filter(q => q.live)
+    if (live.length === 1) { found.push({ b, at, q: live[0], rank: 0 }); continue }
+    if (live.length > 1) {
+      out.ambiguous.push({ ...at, items: [...new Set(live.map(q => q.item_name))] })
+      for (const q of live) asked.add(q.item_id)
       continue
     }
-    seen.set(q.item_id, q.supplier_code)
+    if (coded.length) { out.switched_off.push({ ...at, item_name: coded[0].item_name }); continue }
+    const key = basketKey(b)
+    const said = b.name || b.code
+    const picked = Object.hasOwn(picks || {}, key) ? all.find(q => q.id === picks[key] && q.live) : null
+    if (picked) { found.push({ b, at, q: picked, by: 'pick', said, rank: 1 }); continue }
+    const named = basketNamed(b, all, byName, ++looked <= SUGGEST_ROWS)
+    if (named.q) { found.push({ b, at, q: named.q, by: 'name', said, rank: 2 }); continue }
+    if (named.off) { out.switched_off.push({ ...at, item_name: named.off.item_name }); continue }
+    for (const q of named.may) asked.add(q.item_id)
+    out.unknown.push({ ...at, qty: b.qty, ...(b.name ? { name: b.name } : {}), ...(b.pack ? { pack: b.pack } : {}), key,
+      near: named.near.map(q => ({ quote_id: q.id, item_id: q.item_id, item_name: q.item_name, code: q.supplier_code || null, pack: label(q) })) })
+  }
+
+  for (const { b, at, q, by, said } of found.sort((x, y) => x.rank - y.rank)) {
+    if (seen.has(q.item_id)) {
+      out.errors.push({ ...at, ...(by ? { by, said, key: basketKey(b) } : {}), error: `${seen.get(q.item_id)} is ${q.item_name} too: an order has one line for each item` })
+      continue
+    }
+    seen.set(q.item_id, q.supplier_code || said)
     const line = lineBy.get(q.item_id)
     // What will be ordered: the basket's quantity, up to the minimum and
     // steps here (as placing the order does), saying so when it changes.
     const problem = b.qty > 0 ? qtyProblem(b.qty, q) : null
-    const entry = { ...at, code: q.supplier_code, item_id: q.item_id, item_name: q.item_name, quote_id: q.id, pack: label(q),
+    const entry = { ...at, code: q.supplier_code || null, item_id: q.item_id, item_name: q.item_name, quote_id: q.id, pack: label(q),
+      ...(by ? { by, said, key: basketKey(b) } : {}),
       qty: b.qty > 0 ? fitQty(b.qty, q) : 0, ...(problem ? { basket_qty: b.qty, qty_problem: problem } : {}) }
     if (!line) {
       if (b.qty > 0) out.added.push(entry)
@@ -663,7 +929,7 @@ export function basketDiff({ basket, quotes, lines, supplierId, removeMissing = 
     }
     if (!(b.qty > 0)) { out.removed.push({ ...entry, qty: num(line.qty) }); continue }
     if (line.quote?.id === q.id) {
-      if (Math.abs(num(line.qty) - entry.qty) < 1e-9) out.unchanged++
+      if (Math.abs(num(line.qty) - entry.qty) < 1e-9) { out.unchanged++; if (by === 'pick') out.picked.push(entry) }
       else out.changed.push({ ...entry, from_qty: num(line.qty) })
     } else {
       out.changed.push({
@@ -675,8 +941,9 @@ export function basketDiff({ basket, quotes, lines, supplierId, removeMissing = 
   if (removeMissing) {
     for (const l of lineBy.values()) {
       if (seen.has(l.item_id) || !l.quote || l.quote.supplier_id !== supplierId) continue
-      out.removed.push({ item_id: l.item_id, item_name: l.item_name, quote_id: l.quote.id, code: l.quote.supplier_code || null,
-        pack: label(l.quote), qty: num(l.qty) })
+      // Too many lines unknown to look at each: none is said to be missing.
+      ;(asked.has(l.item_id) || looked > SUGGEST_ROWS ? out.kept : out.removed).push({ item_id: l.item_id, item_name: l.item_name, quote_id: l.quote.id,
+        code: l.quote.supplier_code || null, pack: label(l.quote), qty: num(l.qty) })
     }
   }
   return out

@@ -390,11 +390,20 @@ export function Section() {
         the same.
       </P>
       <P>
+        <strong>Mistyped codes.</strong> <Mono>GET /venues/:venueId/catalog?near=1</Mono>, asked for when a search found nothing, gives
+        items whose supplier code is a slip or two from it (<Mono>nearCodes()</Mono>), each with <Mono>near_quote_id</Mono>, for a person to
+        pick (<Mono>nearCodes.jsx</Mono>); it is never a <Mono>matched_quote_id</Mono>.
+      </P>
+      <P>
         <strong>Quick order.</strong> <Mono>quickOrder(lines, {'{ sep }'})</Mono> in{' '}
         <Mono>shared/procurement.js</Mono> takes <Mono>{'[{ code, name, qty }]'}</Mono> and returns{' '}
         <Mono>{'{ text, coded, noCode }'}</Mono>: <Mono>CODE:QTY</Mono> per code (the same code without
         regard to case summed once, the first spelling kept), joined by <Mono>sep</Mono> (comma, or a new
         line); lines without a code go to <Mono>noCode</Mono>, lines without a quantity above 0 are left out.{' '}
+        A supplier with a layout of its own (<Mono>suppliers.quick_order</Mono>, migration 425; null = the usual) gets{' '}
+        <Mono>supplierQuickOrder(lines, layout)</Mono>, which every screen, file and Pepper call: columns in order, a separator, headings,{' '}
+        every cell harmless to a spreadsheet whatever it splits on; checked by <Mono>quickLayoutProblem()</Mono>, edited in{' '}
+        <Mono>items/QuickLayout.jsx</Mono> on <Mono>GET /suppliers/:id/quick-order-sample</Mono> (their latest order, no prices).{' '}
         <Mono>quickOrderCsv(lines)</Mono> is the same as <Mono>code,name,qty</Mono> rows with CRLF, cells quoted
         when needed and a leading <Mono>= + - @</Mono> made harmless with an apostrophe.{' '}
         <Mono>GET /pos/:id/file?format=csv</Mono> (<Mono>poFile()</Mono>) is that CSV of the PO's lines (not{' '}
@@ -547,16 +556,25 @@ export function Section() {
         off. <Mono>BASKET_MAX_ROWS</Mono> is 2000.
       </P>
       <P>
+        <strong>By name, and from a saved email</strong> (26 Dec 2026). A row may have a name in place of a code, or an unknown code:{' '}
+        <Mono>basketDiff()</Mono> fills in only the one live price with exactly that name (<Mono>by: &apos;name&apos;</Mono>), and puts
+        anything less sure in <Mono>unknown</Mono> with a <Mono>key</Mono> and <Mono>near</Mono>, the prices it may be. The person&apos;s
+        choice goes back as <Mono>{'picks: [{ key, quote_id }]'}</Mono> with the same basket (<Mono>by: &apos;pick&apos;</Mono>;{' '}
+        <Mono>picked</Mono> when it changes nothing). An order&apos;s line such a row may mean is <Mono>kept</Mono>, not taken off. A dry
+        run&apos;s <Mono>stamp</Mono> sent when applying answers 409 <Mono>changed_meanwhile</Mono> if the changes are others by then.{' '}
+        <Mono>services/basketFile.js</Mono> reads a file: CSV, text, Excel, or a saved email (.eml) or page (.html), by those of its tables
+        whose headings name a quantity and a code or product. Nothing is fetched from a website. Tests:{' '}
+        <Mono>api/test/purchasing-basket-names.test.mjs</Mono>.
+      </P>
+      <P>
         <strong>Routes</strong> (<Mono>routes/purchasing.js</Mono>). <Mono>GET /venues/:venueId/suppliers</Mono>{' '}
         (read): the suppliers switched on with a live price, and <Mono>codes</Mono> (how many of those prices have
         a product code). <Mono>POST /orders/:id/reconcile</Mono> (Supplier orders Use or Order approval Manage, then{' '}
         <Mono>assertEditable()</Mono>; body limit 6 MB):{' '}
         <Mono>{'{ supplier_id, text | file | rows, remove_missing (default true), dry_run }'}</Mono>, exactly one
-        source (400): pasted text, a file (base64, up to 4 MB: <Mono>fileText()</Mono> reads a CSV or text file
-        like pasted text, an Excel file goes through <Mono>readSheet()</Mono> and{' '}
-        <Mono>basketFromSheet()</Mono>) or rows (<Mono>{'[{ code, qty }]'}</Mono>, Pepper). 422 for nothing read, a
+        source (400): pasted text, a file (base64, up to 4 MB, <Mono>basketFromFile()</Mono>) or rows (<Mono>{'[{ code?, name?, pack?, qty }]'}</Mono>, Pepper). 422 for nothing read, a
         layout without code and quantity columns, more than 2000 lines or a supplier switched off; 404 for
-        another group's supplier or order. The quotes are the supplier's with a code, live = quote and item
+        another group's supplier or order. The quotes are the supplier's, live = quote and item
         switched on; the order's lines with a quantity come with the quote they are pinned to (else the venue's
         usual one). A dry run returns the diff; applying upserts added and changed lines pinned to the basket's
         quote at the fitted quantity, sets removed lines to 0 and returns the diff with <Mono>order</Mono> (as{' '}
@@ -566,7 +584,7 @@ export function Section() {
         <strong>Admin.</strong> <Mono>components/purchasing/basket.jsx</Mono>: <Mono>BasketModal</Mono>, opened by
         Bring in a supplier&apos;s basket (<Mono>order-basket</Mono>, behind More) on <Mono>OrderForm</Mono> when the order is
         editable (after the autosave is flushed). The supplier is picked when the order's lines are all one supplier's
-        (<Mono>likelySupplier()</Mono>); suppliers without codes can't be picked; a file (up to 2.9 MB) or pasted
+        (<Mono>likelySupplier()</Mono>); a file (up to 2.9 MB) or pasted
         text; the Take off toggle; See what would change (dry run, <Mono>basket-result</Mono> scrolled into view), Make n changes,
         Change the basket. A code not found offers Add it to people with Supplier orders setup
         (<Mono>meta.can_setup</Mono>): <Mono>AddCodeModal</Mono> picks the item

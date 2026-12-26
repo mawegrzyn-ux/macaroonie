@@ -36,7 +36,7 @@ export const order = 170
  */
 export const decisions = {
   settings: [
-    'tenant_modules',
+    'tenant_modules', 'practice_venues',
     'tenants', // the group's own name
     'user_venues', // which venues a login has (migration 416): on Logins
   ],

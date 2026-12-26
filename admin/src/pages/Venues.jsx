@@ -15,6 +15,7 @@ import { useOfficeVenue } from '@/components/layout/venue'
 import {
   Ask, Btn, Chip, EmptyPage, ErrorNote, Field, Modal, Note, PageHeader, Pick, Segmented, Switch, ViewOnly, btnCls, inputCls,
 } from '@/components/kit'
+import { PracticePlace } from '@/components/venues/PracticePlace'
 import { venueLine, venueProblem, venuesSentence, zoneName } from '@/components/venues/venueWords'
 
 const TIMEZONES = [
@@ -121,6 +122,7 @@ function Venues() {
               </div>
             </section>
           ))}
+          {q.data && <PracticePlace tenantId={office?.tenantId} />}
         </div>
       </div>
       {open && <VenueWindow venue={open} onClose={() => setOpen(null)} />}

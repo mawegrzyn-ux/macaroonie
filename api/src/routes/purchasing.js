@@ -54,17 +54,17 @@
 import { createHash } from 'node:crypto'
 import { z }          from 'zod'
 import { stampOf } from '../services/stamp.js'
+import { basketFromFile } from '../services/basketFile.js'
 import { withTenant } from '../config/db.js'
 import { permissionAtLeast } from '../config/modules.js'
 import { requireAuth, requirePermission, requireAnyPermission, permissionLevel, permissionLevels } from '../middleware/auth.js'
 import { askingDevice, nobodySwitchedIn } from '../middleware/sharedDevice.js'
 import { httpError }  from '../middleware/error.js'
-import { readSheet, fileText } from '../services/sheetRead.js'
 import { fireRulesLater } from '../ai/ruleRunner.js'
 import {
   fitQty, packsToPar, packLabel, quotePrice, outOfStock, dayText as stockDay, orderTotals, receiveStatusFor, arrivedQty, asShown, deliveryTempOk, orderNo, orderNoIn, fmtNum,
   DELIVERY_TEMP_MAX, RECEIVE_STATUSES, deliveryDateChoices, packBaseQty, UNITS, splitProblem, deliveryDayProblem, deadlinePassed, orderDay, orderDue, chooseQuote, convertQty, leftProblem,
-  basketFromText, basketFromSheet, mergeBasket, basketDiff, BASKET_MAX_ROWS, nowAt, addDays,
+  basketFromText, mergeBasket, basketDiff, nearCodes, BASKET_MAX_ROWS, nowAt, addDays,
   PRICES_MODULE, seesPurchasingPrices, parModeOf, parStock, noOrderWho,
 } from '../../../shared/procurement.js'
 import { loadStockOnHand, stockPerson } from '../services/stockSvc.js'
@@ -329,10 +329,30 @@ const ReconcileBody = z.object({
   supplier_id:    uuid,
   text:           z.string().max(200_000).optional(),
   file:           z.string().max(4_000_000).optional(),
-  rows:           z.array(z.object({ code: z.string().trim().min(1).max(100), qty: qtyNum })).max(BASKET_MAX_ROWS).optional(),
+  // Each by its code, its product's name, or both.
+  rows:           z.array(z.object({ code: z.string().trim().max(100).optional(), name: z.string().trim().max(300).optional(), pack: z.string().trim().max(100).optional(), qty: qtyNum })
+    .refine(r => r.code || r.name, { message: 'Give a code or a product name', path: ['code'] })).max(BASKET_MAX_ROWS).optional(),
+  // Which price a person said an asked-about line is (basketDiff()'s key).
+  picks:          z.array(z.object({ key: z.string().min(1).max(600), quote_id: uuid })).max(BASKET_MAX_ROWS).optional(),
+  // The look's stamp: 409 when what would change isn't what was shown any more.
+  stamp:          z.string().max(64).optional(),
   remove_missing: z.boolean().optional(),
   dry_run:        z.boolean().optional(),
 })
+
+/** The live prices whose supplier code is a slip or two from what was typed, one an item. */
+async function nearInCatalogue(tx, tenantId, search, supplierId) {
+  if (search.length < 3) return []
+  const quotes = await tx`
+    SELECT q.id, q.item_id, q.supplier_code, true AS live
+      FROM inv_quotes q
+      JOIN inv_items i ON i.id = q.item_id AND i.tenant_id = ${tenantId} AND i.is_active AND i.prep_recipe_id IS NULL
+      JOIN suppliers s ON s.id = q.supplier_id AND s.tenant_id = ${tenantId} AND s.is_active
+     WHERE q.tenant_id = ${tenantId} AND q.is_active AND btrim(COALESCE(q.supplier_code, '')) <> ''
+       ${supplierId ? tx`AND q.supplier_id = ${supplierId}` : tx``}
+     ORDER BY q.id`
+  return nearCodes(search, quotes).filter((q, i, l) => l.findIndex(x => x.item_id === q.item_id) === i)
+}
 
 /**
  * An order's lines with a quantity, each with the price it is on (the one
@@ -904,6 +924,7 @@ async function poDetail(tx, tenantId, id, prices) {
     cutoff_time: s?.cutoff_time ?? null,
     lead_days: s?.lead_days ?? 1,
     next_delivery: s?.next_delivery ?? null,
+    quick_order: s?.quick_order ?? null,
     delivery_choices: s ? deliveryDateChoices(s, 8) : [],
     // The same supplier reference on another of its orders: typed twice, or one order made two times.
     ref_also_on: po.supplier_ref ? await tx`
@@ -1753,7 +1774,10 @@ export default async function purchasingRoutes(app) {
   // Items to add to an order (items someone sells); with ?all=1 also items
   // without a supplier price (booking in what arrived but wasn't ordered);
   // with ?supplier_id= only items that supplier sells (adding to one of its
-  // purchase orders).
+  // purchase orders). ?near=1 is asked for when a search found nothing: the
+  // items whose supplier code the search may be a slip of (nearCodes()), the
+  // likeliest first, each with that price (near_quote_id) for the person to
+  // pick. A search never gives one unasked.
   app.get('/venues/:venueId/catalog', { preHandler: canRead }, async req => {
     const search = String(req.query.search || '').trim().slice(0, 100)
     const supplierId = req.query.supplier_id ? uuid.parse(req.query.supplier_id) : null
@@ -1761,6 +1785,7 @@ export default async function purchasingRoutes(app) {
     const prices = await showPrices(req)
     return withTenant(req.tenantId, async tx => {
       const venue = await loadVenue(tx, req.tenantId, req.params.venueId)
+      const near = req.query.near === '1' ? await nearInCatalogue(tx, req.tenantId, search, supplierId) : null
       // The search finds names, our item code (from its start) and the
       // suppliers' product codes and names; an exact code comes first
       // (never NULL: DESC would put NULLs before it). A barcode (migration
@@ -1776,7 +1801,7 @@ export default async function purchasingRoutes(app) {
                     ${supplierId ? tx`AND q2.supplier_id = ${supplierId}` : tx``}))` : tx`false`} AS exact
           FROM inv_items i LEFT JOIN inv_categories c ON c.id = i.category_id AND c.tenant_id = ${req.tenantId}
          WHERE i.tenant_id = ${req.tenantId} AND i.is_active AND i.prep_recipe_id IS NULL
-           ${search ? tx`AND (i.name ILIKE ${like} OR i.code ILIKE ${search + '%'} OR i.barcode = ${scan} OR EXISTS (
+           ${near ? tx`AND i.id = ANY(${near.map(q => q.item_id)}::uuid[])` : search ? tx`AND (i.name ILIKE ${like} OR i.code ILIKE ${search + '%'} OR i.barcode = ${scan} OR EXISTS (
                SELECT 1 FROM inv_quotes q3 WHERE q3.item_id = i.id AND q3.tenant_id = ${req.tenantId} AND q3.is_active
                   AND (q3.supplier_code ILIKE ${like} OR q3.product_name ILIKE ${like} OR q3.barcode = ${scan})
                   ${supplierId ? tx`AND q3.supplier_id = ${supplierId}` : tx``}))` : tx``}
@@ -1798,8 +1823,9 @@ export default async function purchasingRoutes(app) {
           quote: quoteView(picks.get(i.id)?.quote, venue.id, prices),
           quotes: qs.map(q => quoteView(q, venue.id, prices)),
           ...(named ? { matched_quote_id: named.id } : {}),
+          ...(near ? { near_quote_id: near.find(q => q.item_id === i.id)?.id } : {}),
         }
-      })
+      }).sort((a, b) => (near ? near.findIndex(q => q.item_id === a.id) - near.findIndex(q => q.item_id === b.id) : 0))
     })
   })
 
@@ -2139,7 +2165,10 @@ export default async function purchasingRoutes(app) {
 
   // A supplier's basket brought into the order: pasted text (CODE:QTY,
   // one a line, or a CSV), a CSV or Excel file (base64) or rows (Pepper).
-  // Codes are matched to the supplier's live prices (one code, one product)
+  // Codes are matched to the supplier's live prices (one code, one product); a
+  // line without one of their codes to the one product with exactly its name
+  // (marked by: 'name'), else listed with the prices it may mean for a person
+  // to say (`picks`, sent back with the same basket).
   // and the order changed to match: lines added, quantities changed (also
   // moved onto this supplier's price from another), and with
   // remove_missing (the default) this supplier's lines the basket doesn't
@@ -2150,13 +2179,12 @@ export default async function purchasingRoutes(app) {
     const b = ReconcileBody.parse(req.body || {})
     const given = [b.file, b.text, b.rows].filter(v => v != null).length
     if (given !== 1) throw httpError(400, 'Send the basket as a file, pasted lines or rows')
-    // A CSV or text file is read like pasted text; an Excel file as a sheet.
-    const fromFile = b.file != null ? fileText(b.file) : null
-    const read = b.file != null ? (fromFile != null ? basketFromText(fromFile) : basketFromSheet(readSheet(b.file)))
+    // A CSV or text file is read like pasted text, an Excel file as a sheet, a saved email or page by its tables.
+    const read = b.file != null ? basketFromFile(b.file)
       : b.text != null ? basketFromText(b.text)
-      : { rows: b.rows.map((r, i) => ({ row: i + 1, code: r.code, qty: r.qty })) }
+      : { rows: b.rows.map((r, i) => ({ row: i + 1, code: r.code || undefined, qty: r.qty, name: r.name || undefined, pack: r.pack || undefined })) }
     if (read.error) throw httpError(422, read.error)
-    if (!read.rows.length) throw httpError(422, 'No codes found in the basket')
+    if (!read.rows.length) throw httpError(422, 'No codes or products found in the basket')
     if (read.rows.length > BASKET_MAX_ROWS) throw httpError(422, `Bring in up to ${BASKET_MAX_ROWS} lines at a time`)
     const who = await accessOf(req)
     const apply = !b.dry_run
@@ -2171,15 +2199,19 @@ export default async function purchasingRoutes(app) {
                q.pack_qty::float8 AS pack_qty, q.pack_unit, q.min_qty::float8 AS min_qty,
                q.order_multiple::float8 AS order_multiple, (q.is_active AND i.is_active) AS live, i.name AS item_name
           FROM inv_quotes q JOIN inv_items i ON i.id = q.item_id AND i.tenant_id = ${req.tenantId}
-         WHERE q.tenant_id = ${req.tenantId} AND q.supplier_id = ${supplier.id} AND btrim(COALESCE(q.supplier_code, '')) <> ''
+         WHERE q.tenant_id = ${req.tenantId} AND q.supplier_id = ${supplier.id}
          ORDER BY lower(i.name), q.id
       `
       const lines = await orderBasketLines(tx, req.tenantId, o)
       const basket = mergeBasket(read.rows)
-      const diff = basketDiff({ basket: basket.lines, quotes, lines, supplierId: supplier.id, removeMissing: b.remove_missing !== false })
+      const diff = basketDiff({ basket: basket.lines, quotes, lines, supplierId: supplier.id, removeMissing: b.remove_missing !== false,
+        picks: Object.fromEntries((b.picks || []).map(p => [p.key, p.quote_id])) })
+      const stamp = stampOf([o.id, ...[diff.added, diff.changed, diff.removed].map(l => l.map(x => [x.item_id, x.quote_id, x.qty, x.from_qty ?? null]).sort((x, y) => (x[0] < y[0] ? -1 : 1)))])
+      if (apply && b.stamp && b.stamp !== stamp) throw httpError(409, 'The order or their prices changed since this was shown: look at what would change again', { code: 'changed_meanwhile' })
       const out = {
         supplier: { id: supplier.id, name: supplier.name }, rows: read.rows.length, remove_missing: b.remove_missing !== false,
-        ...diff, errors: [...basket.errors, ...diff.errors], dry_run: !apply,
+        ...(read.tables ? { tables: read.tables } : {}),
+        ...diff, errors: [...basket.errors, ...diff.errors], dry_run: !apply, stamp,
       }
       if (!apply) return out
       for (const l of [...diff.added, ...diff.changed]) {

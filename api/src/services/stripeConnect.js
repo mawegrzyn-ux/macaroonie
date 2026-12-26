@@ -50,6 +50,7 @@
 
 import { createHmac, createHash, timingSafeEqual, randomUUID, randomBytes } from 'node:crypto'
 import { sql, systemSql as systemPool, withSystem } from '../config/db.js'
+import { atPracticeLocation } from './practice.js'
 import { asSystem } from '../config/venueLimit.js'
 import { env } from '../config/env.js'
 import { seal, unseal } from './vault.js'
@@ -246,6 +247,8 @@ const ACCOUNT_COLS = sql`id, name, stripe_account_id, stripe_charges_enabled, st
 /** The group's Stripe row, secrets still sealed (system mode). Never sent anywhere as it is: stripeView() is what a route returns. */
 export async function tenantStripe(tenantId) {
   const [t] = await systemSql`SELECT ${ACCOUNT_COLS} FROM tenants WHERE id = ${tenantId}`
+  // Asked for at the practice location: test payments only, as in a practice group.
+  if (t && !t.is_practice && await atPracticeLocation(tenantId)) t.is_practice = true
   return t || null
 }
 

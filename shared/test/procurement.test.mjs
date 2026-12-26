@@ -16,7 +16,7 @@ import assert from 'node:assert/strict'
 import {
   qtyProblem, fitQty, splitProblem, convertQty, nextDeliveryDate, orderDeadline, deadlineText, deliveryDayProblem, bankHolidayNote, orderDay, deliveryDateChoices,
   dayText, nowAt, addDays, supplierForVenue, slotText, checkoutText, deadlinePassed, quickOrder, quickOrderCsv,
-  basketFromText, basketFromSheet, mergeBasket, basketDiff, outOfStock, outOfStockText, packsToPar, parModeOf, parStock, orderDue, similarOrders, leftProblem,
+  basketFromText, basketFromSheet, mergeBasket, basketDiff, supplierQuickOrder, quickLayoutProblem, nearCodes, nearNames, quotesNamed, outOfStock, outOfStockText, packsToPar, parModeOf, parStock, orderDue, similarOrders, leftProblem,
   arrivedQty, withArrived, asShown,
 } from '../procurement.js'
 
@@ -305,7 +305,7 @@ test('basketFromText and basketFromSheet: CSV with headings, in any order, quote
   assert.equal(rows[2].row, 5)
   assert.equal(rows[2].error, 'Quantity missing or not a number')
   assert.equal(rows[2].code, 'RICE1')
-  assert.equal(rows[3].error, 'No code')
+  assert.deepEqual(rows[3], { row: 6, qty: 3, name: 'Napkins' }, 'a product with no code is known by its name')
   // Semicolons and tabs as the separator.
   assert.deepEqual(basketFromText('Code;Quantity\nA1;2').rows, [{ row: 2, code: 'A1', qty: 2 }])
   assert.deepEqual(basketFromText('SKU\tUnits\nA1\t2').rows, [{ row: 2, code: 'A1', qty: 2 }])
@@ -389,7 +389,7 @@ test('basketDiff: added, changed, taken off, unknown, switched off, on two produ
     lines: [{ item_id: 'i2', item_name: 'Pork belly', qty: 2, quote: ours('q2') }] })
   assert.equal(same.unchanged, 1)
   assert.equal(same.changed.length, 0)
-  assert.deepEqual(d.unknown, [{ rows: [6], code: 'NEW1', qty: 4, name: 'Mystery' }])
+  assert.deepEqual(d.unknown, [{ rows: [6], code: 'NEW1', qty: 4, name: 'Mystery', key: 'code:new1|mystery', near: [] }])
   assert.deepEqual(d.switched_off, [{ rows: [4], code: 'OIL9', item_name: 'Old oil' }])
   assert.deepEqual(d.ambiguous, [{ rows: [5], code: 'DUP1', items: ['Salt', 'Sea salt'] }])
   assert.equal(d.errors.length, 1, 'a second code for the same item')
@@ -518,4 +518,162 @@ test('asShown: an order is what its review showed only with the same items, quan
   assert.equal(asShown([now[0]], now), false)
   assert.equal(asShown([...now, { item_id: 'rice', qty: 1 }], now), false)
   assert.equal(asShown([], now), false)
+})
+
+// ── Quick order layouts, mistyped codes, baskets by name (26 Dec 2026) ──
+
+const pack5 = { pack_name: 'Case', pack_count: 1, pack_qty: 5, pack_unit: 'kg' }
+const price = (id, item, code, more = {}) => ({ id, item_id: 'i-' + item, item_name: item, supplier_code: code, live: true, ...pack5, ...more })
+const byText = (text, quotes, more = {}) => basketDiff({ basket: mergeBasket(basketFromText(text).rows).lines, quotes, lines: [], supplierId: 'S', ...more })
+
+test('supplierQuickOrder: the usual layout until a supplier has its own', () => {
+  const lines = [{ code: 'MEA161', name: 'Thigh; boneless', pack: 'Case \u00b7 5 kg', qty: 20 }, { code: 'mea161', name: 'x', qty: 1 }, { name: 'Napkins', qty: 2 }, { code: 'POR106', name: 'Belly', qty: 0.5 }]
+  const usual = supplierQuickOrder(lines, null)
+  assert.equal(usual.text, 'MEA161:21,POR106:0.5')
+  assert.equal(usual.text, quickOrder(lines).text)
+  assert.equal(usual.file.content, quickOrderCsv(lines))
+  assert.equal(usual.own, false)
+  const own = supplierQuickOrder(lines, { as: 'file', separator: 'semicolon', heading: true, columns: [{ key: 'qty', title: 'Menge' }, { key: 'code' }, { key: 'name' }, { key: 'pack' }] })
+  assert.equal(own.text, 'Menge;code;name;pack\n21;MEA161;"Thigh; boneless";Case 5 kg\n0.5;POR106;Belly;')
+  assert.equal(own.file.content, own.text.replace(/\n/g, '\r\n') + '\r\n')
+  assert.equal(own.file.ext, 'csv')
+  assert.deepEqual(own.noCode, [{ name: 'Napkins', qty: 2 }], 'what has no code is still said')
+  const tab = supplierQuickOrder(lines, { as: 'text', separator: 'tab', heading: false, columns: [{ key: 'code' }, { key: 'qty' }] })
+  assert.equal(tab.text, 'MEA161\t21\nPOR106\t0.5')
+  assert.equal(tab.file.ext, 'txt')
+  assert.equal(supplierQuickOrder([], { as: 'text', separator: 'tab', heading: true, columns: [{ key: 'code' }, { key: 'qty' }] }).text, '', 'no headings over nothing')
+})
+
+test('a layout never gives a spreadsheet a formula, however it is split', () => {
+  const bad = ['=1+1', '+44', '-2', '@SUM(A1)', 'x;=1+1', 'x,=1+1', 'x\t=1+1', 'x\r\n=1+1', ' =1', 'a, +b', 'x,"=1+1,y', 'x;\'=1+1']
+  for (const separator of ['comma', 'semicolon', 'tab', 'colon', 'space']) {
+    const columns = ['colon', 'space'].includes(separator) ? [{ key: 'code', title: '=T' }, { key: 'qty' }] : [{ key: 'name', title: '=N' }, { key: 'code' }, { key: 'qty' }]
+    const { file } = supplierQuickOrder(bad.map((b, i) => ({ code: b + i, name: b, qty: 1 })), { as: 'file', separator, heading: true, columns })
+    for (const cell of file.content.split(/[,;\t\r\n]/)) assert.doesNotMatch(cell.replace(/^"+/, ''), /^\s*[=+\-@]/, separator + ': ' + JSON.stringify(cell))
+  }
+})
+
+test('quickLayoutProblem: a code and a quantity, each once, and only those two in a quick order box', () => {
+  const of = (separator, ...keys) => quickLayoutProblem({ as: 'text', separator, heading: false, columns: keys.map(key => ({ key })) })
+  assert.equal(of('comma', 'qty', 'code'), null)
+  assert.match(of('comma', 'code', 'name'), /needs/)
+  assert.match(of('comma', 'code', 'qty', 'code'), /once/)
+  assert.match(of('colon', 'code', 'qty', 'name'), /only works/)
+  assert.match(of('pipe', 'code', 'qty'), /between/)
+  assert.equal(quickLayoutProblem(null), null)
+})
+
+test('nearCodes: a slip or two, the marks and look-alikes, likeliest first; never a price switched off', () => {
+  const quotes = [price('a', 'Thigh', 'MEA161'), price('b', 'Belly', 'MEA116'), price('c', 'Rice', '00451-20'), price('d', 'Old', 'MEA162', { live: false }), price('e', 'Oil', 'OIL5'), price('f', 'No code', null)]
+  const near = c => nearCodes(c, quotes).map(q => q.id)
+  assert.deepEqual(near('MEA-161'), ['a', 'b'], 'the same but for a mark, then two figures swapped')
+  assert.deepEqual(near('MEA16'), ['b', 'a'], 'a figure left out of either')
+  assert.deepEqual(near('MEAI61'), ['a'], 'an I for a 1')
+  assert.deepEqual(near('45120'), ['c'], 'the zeros in front left out')
+  assert.deepEqual(near('OIL6'), ['e'])
+  assert.deepEqual(near('XYZ999'), [])
+  assert.deepEqual(near('OI'), [], 'too short to say')
+  assert.deepEqual(near(''), [])
+})
+
+test('basketFromText and basketFromSheet: a product in place of a code, words above the table, the right number column', () => {
+  assert.deepEqual(basketFromText('Product,Pack size,Qty\nChicken thigh,5kg,3').rows, [{ row: 2, qty: 3, name: 'Chicken thigh', pack: '5kg' }])
+  const mail = 'Hello,\n\nThank you for your order 12345\n\nItem\tAmount\tQty\nChicken thigh\t12\t3\nTotal\t12\t'
+  const { rows } = basketFromText(mail)
+  assert.deepEqual(rows[0], { row: 6, qty: 3, name: 'Chicken thigh' }, 'Qty, not the Amount before it')
+  assert.match(rows[1].error, /Quantity missing/)
+  assert.ok(basketFromSheet([['Order number', 12345]], { headings: true }).error, 'a page needs headings')
+  assert.ok(basketFromSheet([['Description', 'Amount'], ['Delivery', 3]], { headings: true }).error, 'a table of sums is not a basket')
+})
+
+test('basketDiff: a name is filled in only when it is exactly one product, and says so', () => {
+  const quotes = [price('q1', 'Chicken thigh', null), price('q2', 'Pork belly', 'POR1', { product_name: 'Belly rind on' }),
+    price('q3', 'Rice', 'R1'), price('q4', 'Rice', 'R2', { item_id: 'i-Rice', pack_qty: 10 }), price('q5', 'Lard', 'L1', { live: false }), price('q6', 'Cola', 'C1')]
+  const one = byText('Product,Qty\nchicken  THIGH,3', quotes)
+  assert.deepEqual(one.added.map(a => [a.quote_id, a.qty, a.by, a.said]), [['q1', 3, 'name', 'chicken  THIGH']])
+  assert.equal(one.unknown.length, 0)
+  assert.equal(byText('Product,Qty\nBelly rind on,1', quotes).added[0].by, 'name', 'the supplier\'s own name')
+  const asked = (text, more) => { const d = byText(text, quotes, more); assert.equal(d.added.length, 0, text); return d.unknown[0].near.map(n => n.quote_id) }
+  assert.deepEqual(asked('Product,Qty\nPork belly,1'), ['q2'], 'our name for something they call otherwise')
+  assert.deepEqual(asked('Product,Qty\nRice,1'), ['q3', 'q4'], 'one name in two packs')
+  assert.deepEqual(asked('Product,Qty\nChicken thighs boneless,1'), ['q1'], 'like it, but not it')
+  assert.deepEqual(asked('Product,Pack,Qty\nChicken thigh,10 kg,1'), ['q1'], 'another pack')
+  assert.deepEqual(asked('Code,Product,Qty\nZZ99,Cola,1'), ['q6'], 'another code than the one saved')
+  assert.deepEqual(asked('Cola 330'), ['q6'], 'a number that may be part of the name')
+  assert.equal(byText('Cola: 330', quotes).added[0].qty, 330)
+  assert.equal(byText('Product,Pack,Qty\nChicken thigh,5kg,1', quotes).added.length, 1, 'the same pack in other words')
+  assert.equal(byText('Product,Pack,Qty\nRice,Case \u00b7 10 kg,1', quotes).added[0].quote_id, 'q4', 'two packs told apart')
+  assert.deepEqual(byText('Product,Qty\nLard,1', quotes).switched_off.map(x => x.item_name), ['Lard'])
+  assert.equal(byText('Product,Qty\nR1,2', quotes).added[0].by, undefined, 'codes in a column headed Product')
+  assert.deepEqual(asked('Product,Qty\nCI,2'), [], 'too short to say')
+  assert.deepEqual(byText('Product,Qty\nMEA116,2', [price('z', 'Thigh', 'MEA161')]).unknown[0].near.map(n => n.code), ['MEA161'], 'a slip in a code there')
+  assert.deepEqual(byText('Product,Qty\nMystery,2', quotes).unknown[0].near, [])
+})
+
+test('basketDiff: what a person picks, what is kept until they do, and a code before a name', () => {
+  const quotes = [price('q1', 'Chicken thigh', 'MEA161'), price('q2', 'Rice', 'R1'), price('q3', 'Oil', 'OIL5', { live: false })]
+  const ours = q => ({ ...q, supplier_id: 'S', supplier_name: 'Bidfood' })
+  const lines = [{ item_id: 'i-Chicken thigh', item_name: 'Chicken thigh', qty: 2, quote: ours(quotes[0]) }, { item_id: 'i-Rice', item_name: 'Rice', qty: 4, quote: ours(quotes[1]) }]
+  const d = byText('MEA116:5', quotes, { lines })
+  assert.equal(d.changed.length, 0, 'a slip is never taken by itself')
+  assert.deepEqual(d.unknown[0].near.map(n => n.code), ['MEA161'])
+  assert.deepEqual(d.kept.map(k => k.item_id), ['i-Chicken thigh'], 'it may well be in the basket: not taken off')
+  assert.deepEqual(d.removed.map(k => k.item_id), ['i-Rice'])
+  const said = byText('MEA116:5', quotes, { lines, picks: { [d.unknown[0].key]: 'q1' } })
+  assert.deepEqual(said.changed.map(c => [c.quote_id, c.from_qty, c.qty, c.by, c.said]), [['q1', 2, 5, 'pick', 'MEA116']])
+  assert.equal(said.kept.length, 0)
+  for (const pick of ['q3', 'nobody']) assert.equal(byText('MEA116:5', quotes, { picks: { 'code:mea116': pick } }).unknown.length, 1, 'only a live price of theirs')
+  assert.equal(byText('MEA161:5', quotes, { picks: { 'code:mea161': 'q2' } }).added[0].quote_id, 'q1', 'a pick never overrides a code')
+  const both = byText('Code,Product,Qty\n,Chicken thigh,9\nMEA161,,5', quotes)
+  assert.deepEqual(both.added.map(a => a.qty), [5])
+  assert.match(both.errors[0].error, /MEA161 is Chicken thigh too/)
+})
+
+test('basketDiff: what the review found', () => {
+  const quotes = [price('a', 'Chips', null, { pack_qty: 10 }), price('b', 'Peas', null), price('c', 'Sweet Chilli', 'SC1')]
+  for (const none of ['N/A', '-', 'n.a', 'none']) {
+    assert.deepEqual(byText(`Code,Product,Qty\n${none},Chips,2\n${none},Peas,3`, quotes).added.map(x => [x.quote_id, x.qty]), [['a', 2], ['b', 3]], none)
+  }
+  const shared = byText('Code,Product,Qty\nX99,Chips,2\nX99,Peas,3', quotes)
+  assert.deepEqual(shared.added.map(x => [x.quote_id, x.qty]), [['a', 2], ['b', 3]], 'one unknown code over two products')
+  assert.deepEqual(byText('Code,Product,Qty\nSC1,Chilli,2\nSC1,Sauce,3', quotes).added.map(x => x.qty), [5], 'a code of theirs is one product, whatever it is called')
+  for (const p of ['10kg x 4', '6x2x5kg', 'pack of 4, 10 kg', '4 packs, 10kg', '4 x 10kg', '10 kg 4']) {
+    assert.equal(byText('x', [quotes[0]]).added.length, 0)
+    const d = basketDiff({ basket: mergeBasket([{ row: 1, name: 'Chips', pack: p, qty: 2 }]).lines, quotes, lines: [], supplierId: 'S' })
+    assert.deepEqual([d.added.length, d.unknown.length], [0, 1], p)
+  }
+  for (const p of ['10kg', 'Case 10 kg', '1 x 10kg', '10kg bag', 'case', 'Case \u00b7 10 kg']) {
+    assert.equal(basketDiff({ basket: mergeBasket([{ row: 1, name: 'Chips', pack: p, qty: 2 }]).lines, quotes, lines: [], supplierId: 'S' }).added.length, 1, p)
+  }
+  const wings = ['Hot', 'Mild', 'BBQ', 'Plain'].map((w, i) => price('w' + i, 'Chicken Wings ' + w, 'W' + i))
+  const plain = { item_id: wings[3].item_id, item_name: 'Plain', qty: 1, quote: { ...wings[3], supplier_id: 'S' } }
+  const d = byText('Chicken Wings, 2', wings, { lines: [plain] })
+  assert.deepEqual([d.unknown[0].near.length, d.kept.length, d.removed.length], [3, 1, 0], 'kept though it is the fourth')
+  const alike = [price('f', 'Fries', 'F', { product_name: 'Chips' }), price('g', 'Chips', 'G')]
+  assert.equal(basketDiff({ basket: mergeBasket([{ row: 1, name: 'Chips', pack: 'Case \u00b7 5 kg', qty: 2 }]).lines, quotes: alike, lines: [], supplierId: 'S' }).unknown[0].near.length, 2)
+  assert.equal(byText('Sauce, Sweet Chilli: 4', quotes).added.length, 0, 'half a name')
+  // Picks that change nothing, or clash, can still be taken back.
+  const two = byText('SC1:1,ZZ:1', quotes, { picks: { 'code:zz': 'c' } })
+  assert.deepEqual([two.errors[0].by, two.errors[0].key], ['pick', 'code:zz'])
+  const same = byText('ZZ:1', quotes, { picks: { 'code:zz': 'c' }, lines: [{ item_id: quotes[2].item_id, item_name: 'x', qty: 1, quote: { ...quotes[2], supplier_id: 'S' } }] })
+  assert.deepEqual([same.unchanged, same.picked[0].key], [1, 'code:zz'])
+})
+
+test('basketDiff: a big file for something else is looked at quickly, and takes nothing off by itself', () => {
+  const quotes = Array.from({ length: 2000 }, (_, i) => price('q' + i, 'Product number ' + i, 'AB' + (10000 + i)))
+  const rows = Array.from({ length: 2000 }, (_, i) => ({ row: i, code: 'XY' + i, name: 'Another thing ' + 'word '.repeat(9) + i, qty: 1 }))
+  const line = { item_id: quotes[0].item_id, item_name: 'x', qty: 1, quote: { ...quotes[0], supplier_id: 'S' } }
+  const t0 = Date.now()
+  const d = basketDiff({ basket: mergeBasket(rows).lines, quotes, lines: [line], supplierId: 'S' })
+  mergeBasket([{ row: 1, name: 'x '.repeat(500_000), pack: '1'.repeat(500_000), qty: 1 }])
+  assert.ok(Date.now() - t0 < 4000, 'took ' + (Date.now() - t0))
+  assert.deepEqual([d.unknown.length, d.removed.length, d.kept.length], [2000, 0, 1])
+})
+
+test('nearNames and quotesNamed', () => {
+  const quotes = [price('a', 'Tomatoes plum tinned', 'T1'), price('b', 'Tomato', 'T2'), price('c', 'Rice', 'R')]
+  assert.deepEqual(nearNames('Plum tomatoes', quotes).map(q => q.id), ['a'])
+  assert.deepEqual(nearNames('  ', quotes), [])
+  const row = (id, item_active) => ({ ...quotes[2], id, live: undefined, is_active: true, item_active })
+  assert.deepEqual(quotesNamed([row('off', false), row('on', true)], { item: 'rice' }).map(q => q.id), ['on'], 'the one switched on is meant')
 })

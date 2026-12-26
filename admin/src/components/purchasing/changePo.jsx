@@ -13,6 +13,7 @@ import { fmtNum, addDays, splitProblem, deliveryDayProblem, nowAt, outOfStock } 
 import { StockBadge, StockNote } from '@/components/purchasing/stock'
 import { DayCheck, agreedBody, dayBlocked } from './orderReview'
 import { ChangedMeanwhile, FindBox, RowBtn, Rows, Spinner, changedMeanwhile } from './deliveryParts'
+import { NearNote, useNearCodes } from './nearCodes'
 import { count, orderNoIn, packWords } from './deliveryWords'
 
 /**
@@ -27,20 +28,23 @@ export function AddPoItemsModal({ po, added, onToggle, onClose }) {
   const [search, setSearch] = useState('')
   const [debounced, setDebounced] = useState('')
   useEffect(() => { const t = setTimeout(() => setDebounced(search.trim()), 250); return () => clearTimeout(t) }, [search])
-  const { data = [], isFetching, isLoading, error } = useQuery({
+  const found = useQuery({
     queryKey: ['purchasing-catalog', po.venue_id, po.supplier_id, debounced],
     queryFn: () => api.get(`/purchasing/venues/${po.venue_id}/catalog?supplier_id=${po.supplier_id}&search=${encodeURIComponent(debounced)}`),
   })
+  const { data = [], isFetching, isLoading, error } = found
+  const near = useNearCodes(po.venue_id, po.supplier_id, debounced, found)
   const prices = !!po.show_prices
   const onOrder = new Set(po.lines.filter(l => !l.added_on_receipt).map(l => l.quote_id))
   const picked = new Set(added.map(x => x.quote.id))
-  const rows = data.flatMap(i => i.quotes.filter(q => q.supplier_id === po.supplier_id).map(q => ({ item: i, quote: q })))
+  const rows = (near.length ? near : data).flatMap(i => i.quotes.filter(q => (near.length ? q.id === i.near_quote_id : q.supplier_id === po.supplier_id)).map(q => ({ item: i, quote: q })))
   return (
     <Modal title={`Add from ${po.supplier_name}`} onClose={onClose} dirty={false}
       footer={<Btn kind="main" onClick={onClose} data-testid="po-add-done"><Check className="w-4 h-4" />{added.length ? `Done, ${added.length} to add` : 'Done'}</Btn>}>
       <FindBox value={search} onChange={setSearch} placeholder={`Find one of ${po.supplier_name}'s products`} label="Find a product by its name or code" autoFocus={!IS_TOUCH} />
       <p className="text-sm">Tap what to add, then say how many on the order.</p>
       <ErrorNote error={error} />
+      {near.length > 0 && <NearNote typed={debounced} />}
       {isLoading ? <Spinner /> : rows.length > 0 && (
         <Rows>
           {rows.map(({ item, quote }) => {

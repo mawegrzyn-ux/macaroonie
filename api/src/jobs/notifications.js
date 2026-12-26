@@ -7,6 +7,7 @@
 
 import { Queue, Worker } from 'bullmq'
 import { connection, prefix } from './connection.js'
+import { atPractice, practiceNow } from '../config/venueLimit.js'
 import { kinds as bookingKinds } from '../../../shared/emails/bookings.js'
 
 export const name  = 'notifications'
@@ -16,6 +17,10 @@ export const every = null
 // Its place on the Status (lowest first).
 export const order = 80
 export const queue = new Queue(name, { connection, prefix })
+// An email asked for at the practice location is worked on there: its booking or
+// order isn't anywhere else, and sendEmail() then sends nothing.
+const add = queue.add.bind(queue)
+queue.add = (job, data, opts) => add(job, practiceNow() ? { ...data, practice: practiceNow() } : data, opts)
 
 // ── Notification worker ───────────────────────────────────────
 // Routes booking emails through the email system (emailWorker.processEmailJob:
@@ -47,7 +52,12 @@ export function unsendableJob(job) {
 }
 
 /** One job of the queue: what the worker runs (exported for the tests). */
-export async function processNotification(job, log) {
+export function processNotification(job, log) {
+  const at = job?.data?.practice
+  return at ? atPractice(at, 'the email was asked for at the practice location', () => work(job, log)) : work(job, log)
+}
+
+async function work(job, log) {
   const why = unsendableJob(job)
   if (why) {
     log.warn({ jobId: job?.id, jobName: job?.name, reason: why }, 'Notification job dropped: it can never be sent')

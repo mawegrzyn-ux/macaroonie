@@ -99,7 +99,7 @@ test('nothing goes out of a practice group', async () => {
   const [reader] = await sql`
     INSERT INTO pos_card_readers (tenant_id, venue_id, account_id, provider, provider_reader_id, name) VALUES (${ids.a}, ${V}, ${account.id}, 'dojo', 'x', 'Counter') RETURNING id`
   const device = { id: crypto.randomUUID(), tenant_id: ids.a, venue_id: V, kind: 'kiosk', settings: { card_reader: reader.id } }
-  await assert.rejects(startSale(device, { payment_id: 'p1', amount: 100 }), e => /practice group/.test(e.message))
+  await assert.rejects(startSale(device, { payment_id: 'p1', amount: 100 }), e => e.code === 'practice')
   // Live Stripe keys never take a payment; the group's own test ones do.
   const own = live => sql`UPDATE tenants SET stripe_mode = 'own', stripe_own_livemode = ${live} WHERE id = ${ids.a}`
   await own(true)

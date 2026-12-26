@@ -231,7 +231,7 @@ function Restaurant({ venueId, venue }) {
         </div>
         {live?.crew && <Crew venueId={venueId} crew={live.crew} can={perm.canManage} onStart={() => top.current?.scrollTo({ top: 0 })} />}
         {canSwitch && (
-          <Section title="Devices you can switch on" hint="This is a practice group. Tap a till, a kiosk or a kitchen screen, here or in the picture, to switch it on and use it. It is a real device: what it sells counts in this group." testid="scene-switch">
+          <Section title="Devices you can switch on" hint="This is for practice. Tap a till, a kiosk or a kitchen screen, here or in the picture, to switch it on and use it. It works like a real one, and nothing it sells is in a real venue's figures." testid="scene-switch">
             <div className="flex flex-wrap gap-2">
               {places.filter(p => p.takes !== 'screen').map(p => <Btn key={p.place} onClick={() => { setPicked({ screen: p.place }); top.current?.scrollTo({ top: 0 }) }} aria-pressed={picked?.screen === p.place}>{p.name} <Doing seat={seats.urls[p.place]} device={at[p.place]} works={works} /></Btn>)}
             </div>

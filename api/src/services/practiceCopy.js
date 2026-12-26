@@ -25,12 +25,12 @@ import crypto from 'node:crypto'
 import { systemSql, withTenant } from '../config/db.js'
 import { httpError } from '../middleware/error.js'
 import { announceMenus, contentHash } from './menuReleases.js'
-import { isPractice } from './practice.js'
+import { isPracticeGroup } from './practice.js'
 import { ensureSettings } from './posSvc.js'
 import { hashPin, weakPin } from '../../../shared/pos/pin.js'
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi
-const LEFT_OUT = new Set(['tenant_id', 'created_by', 'updated_by', 'updated_at'])
+export const LEFT_OUT = new Set(['tenant_id', 'created_by', 'updated_by', 'updated_at'])
 
 const name = r => String(r.name).trim().toLowerCase()
 
@@ -45,7 +45,7 @@ const name = r => String(r.name).trim().toLowerCase()
  *   not    columns left as they are, or empty
  *   only   which rows to leave
  */
-const TABLES = [
+export const TABLES = [
   { t: 'venues', from: 'venue', same: r => r.slug, not: ['google_place_id'] },
   { t: 'tax_rates', from: 'group', same: name, oneDefault: true },
   { t: 'tax_rate_values', from: 'venue', pk: ['tax_rate_id', 'venue_id'], whole: true },
@@ -117,14 +117,14 @@ export async function practiceSources() {
      GROUP BY t.id ORDER BY t.name`
 }
 
-/** The group's rows, by table, as they are. */
-async function readAll(tx, tenantId, venueId) {
+/** The group's rows, by table, as they are. `own`: only the venue's own, for a copy inside the group (practicePlace.js). */
+export async function readAll(tx, tenantId, venueId, { own = false } = {}) {
   const out = {}
   for (const { t, from, only = () => true } of TABLES) {
     const table = tx(t)
     const where = t === 'venues' ? tx`x.id = ${venueId}`
-      : from === 'group' ? tx`true`
-        : from === 'venue' ? tx`x.venue_id = ${venueId}`
+      : from === 'group' ? (own ? tx`false` : tx`true`)
+        : from === 'venue' || (own && from === 'both') ? tx`x.venue_id = ${venueId}`
           : from === 'both' ? tx`(x.venue_id = ${venueId} OR x.venue_id IS NULL)`
             : tx`x.${tx(from[0])} = ANY(${out[from[1]].map(r => r.id)}::uuid[])`
     const rows = await tx`SELECT to_jsonb(x) AS r FROM ${table} x WHERE x.tenant_id = ${tenantId} AND ${where}`
@@ -142,7 +142,7 @@ async function readAll(tx, tenantId, venueId) {
 
 const quoted = (tx, columns) => tx.unsafe(columns.map(c => '"' + c + '"').join(', '))
 
-async function write(tx, to, { t, pk = ['id'], whole, from, oneDefault }, rows, parents) {
+export async function write(tx, to, { t, pk = ['id'], whole, from, oneDefault }, rows, parents) {
   const table = tx(t)
   if (whole) {
     const [column, ids] = Array.isArray(from) ? [from[0], parents[from[1]]] : ['venue_id', parents.venues]
@@ -164,7 +164,7 @@ async function write(tx, to, { t, pk = ['id'], whole, from, oneDefault }, rows, 
 }
 
 /** Someone to sign in to the tills with, when nobody at the practice venue has a PIN: { name, pin }, the PIN told once. */
-async function someoneToSignIn(tx, to, venueId, roleId) {
+export async function someoneToSignIn(tx, to, venueId, roleId) {
   const settings = await ensureSettings(tx, to, venueId)
   const [has] = await tx`SELECT 1 FROM cash_staff WHERE tenant_id = ${to} AND venue_id = ${venueId} AND is_active AND pos_pin_hash IS NOT NULL LIMIT 1`
   if (has) return null
@@ -182,7 +182,7 @@ async function someoneToSignIn(tx, to, venueId, roleId) {
  * another, real group's: written over a real group this would replace its menus.
  */
 export async function copyToPractice({ to, venueId, by = null, log = null }) {
-  if (!await isPractice(to)) throw httpError(422, 'Only a practice group can be copied into')
+  if (!await isPracticeGroup(to)) throw httpError(422, 'Only a practice group can be copied into')
   const [source] = await systemSql`
     SELECT v.tenant_id, t.is_practice FROM venues v JOIN tenants t ON t.id = v.tenant_id WHERE v.id = ${venueId}`
   if (!source) throw httpError(404, 'Venue not found')

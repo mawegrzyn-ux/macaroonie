@@ -34,6 +34,7 @@ export const forms = {
       is_active: 'A new supplier is switched on',
       ref_required: 'Whether sending needs their order reference: set on the supplier\'s page',
       no_bank_holidays: 'Whether they stop for bank holidays: set on the supplier\'s page',
+      quick_order: 'How their website wants a quick order: set on the supplier\'s page',
       credit_days: 'How long their credit notes may take: set on the supplier\'s page',
     },
   },

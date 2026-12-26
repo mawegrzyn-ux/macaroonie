@@ -20,6 +20,7 @@
 import { WebSocketServer } from 'ws'
 import IORedis from 'ioredis'
 import { sql, systemSql, withTenant } from './db.js'
+import { findAnywhere } from '../services/practice.js'
 import { env } from './env.js'
 import { permissionAtLeast } from './modules.js'
 import { verifyAccessToken, levelsForUser } from '../middleware/auth.js'
@@ -163,7 +164,7 @@ export function attachWss(httpServer) {
     const live = url.searchParams.get('kitchen_live')
     if (live) {
       const p = await readLink('kitchen_live', live).catch(() => null)
-      const [venue] = p ? await systemSql`SELECT id FROM venues WHERE id = ${p.v} AND tenant_id = ${p.t} LIMIT 1`.catch(() => []) : []
+      const [venue] = p ? await findAnywhere('the venue or screen its signed link names', tx => tx`SELECT id FROM venues WHERE id = ${p.v} AND tenant_id = ${p.t} LIMIT 1`).catch(() => []) : []
       if (!venue) { ws.close(4003, 'Forbidden'); return }
       joinRoom(ws, 'pos:' + venue.id)
       ws.on('message', raw => {
@@ -183,12 +184,12 @@ export function attachWss(httpServer) {
     const boardLive = url.searchParams.get('board_live')
     if (boardLive) {
       const p = await readLink('kitchen_live', boardLive).catch(() => null)
-      const [venue] = p ? await systemSql`SELECT id FROM venues WHERE id = ${p.v} AND tenant_id = ${p.t} LIMIT 1`.catch(() => []) : []
+      const [venue] = p ? await findAnywhere('the venue or screen its signed link names', tx => tx`SELECT id FROM venues WHERE id = ${p.v} AND tenant_id = ${p.t} LIMIT 1`).catch(() => []) : []
       if (!venue) { ws.close(4003, 'Forbidden'); return }
       const screenId = url.searchParams.get('screen')
       if (screenId) {
         const [screen] = /^[0-9a-f-]{36}$/i.test(screenId)
-          ? await systemSql`SELECT id FROM screens WHERE id = ${screenId} AND venue_id = ${venue.id} AND tenant_id = ${p.t} LIMIT 1`.catch(() => [])
+          ? await findAnywhere('the venue or screen its signed link names', tx => tx`SELECT id FROM screens WHERE id = ${screenId} AND venue_id = ${venue.id} AND tenant_id = ${p.t} LIMIT 1`).catch(() => [])
           : []
         if (!screen) { ws.close(4003, 'Forbidden'); return }
         joinRooms(ws, ['screen:' + screen.id, 'screens:' + venue.id, 'screens-t:' + p.t, 'menus:' + p.t])
@@ -287,12 +288,12 @@ export function closeWss(graceMs = 1000) {
 async function staffMayListen(sub, venueId, moduleKey) {
   if (typeof sub !== 'string' || !sub || !UUID_RE.test(venueId)) return false
   // System mode: the venue is what says which group this is.
-  const [venue] = await systemSql`
+  const [venue] = await findAnywhere('the venue asked for says which group this is', tx => tx`
     SELECT v.id, v.tenant_id FROM venues v
       JOIN tenants t ON t.id = v.tenant_id AND t.is_active = true
      WHERE v.id = ${venueId}
      LIMIT 1
-  `
+  `)
   if (!venue) return false
   const [platformAdmin] = await sql`
     SELECT id FROM platform_admins

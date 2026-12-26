@@ -67,7 +67,7 @@ import { requireAuth, requirePermission, permissionLevel } from '../middleware/a
 import { permissionAtLeast } from '../config/modules.js'
 import { httpError }  from '../middleware/error.js'
 import { readSheet }  from '../services/sheetRead.js'
-import { UNITS, packBaseQty, packLabel, csvCell } from '../../../shared/procurement.js'
+import { UNITS, packBaseQty, packLabel, csvCell, quotesNamed } from '../../../shared/procurement.js'
 import {
   openOrderVenues, keepOpenAmounts, openOrderItems, lockSupplierCodes, codeTaken, codeTakenError,
   itemCodeConflicts, itemCodesError,
@@ -829,23 +829,6 @@ function priceRowsFromText(text) {
 }
 
 const norm = v => String(v ?? '').trim().replace(/\s+/g, ' ').toLowerCase()
-
-/**
- * A supplier's prices a row with no code means: by the supplier's own name for the product, else the
- * item's; whole names only, never a likeness. More than one is told apart by its pack, as the file of
- * their prices now gives it.
- */
-function quotesNamed(quotes, r) {
-  const first = [r.product && (q => norm(q.product_name) === norm(r.product)), r.item && (q => norm(q.item_name) === norm(r.item)), r.product && (q => norm(q.item_name) === norm(r.product))]
-    .filter(Boolean).map(t => quotes.filter(t)).find(l => l.length) || []
-  // What the row says besides must agree: another product name or another pack is another product.
-  const agrees = q => !(r.product && q.product_name && norm(q.product_name) !== norm(r.product) && norm(q.item_name) !== norm(r.product))
-    && !(r.item && norm(q.item_name) !== norm(r.item)) && !(r.pack && norm(packLabel(q)) !== norm(r.pack))
-  const found = first.filter(agrees)
-  // One switched on among some switched off is the one meant.
-  const live = found.filter(q => q.is_active && q.item_active)
-  return live.length ? live : found
-}
 
 async function runPriceUpdate(tx, tenantId, supplier, rows, by, { apply }) {
   const quotes = await tx`
