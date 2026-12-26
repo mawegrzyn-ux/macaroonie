@@ -233,8 +233,10 @@ export const STOCK_WORKS = {
       const itemIds = [...new Set(lines.map(l => l.item_id))]
       const venues = [...new Set(kept.map(c => c.venue_id))]
       const latest = new Date(Math.max(...kept.map(c => new Date(c.counted_at).getTime())))
+      // A count waiting for approval is no move, so sales added up would run past its moment: day by day from the first of them.
+      const waiting = kept.filter(c => c.status !== 'approved').map(c => new Date(c.counted_at).getTime())
       const [moves, { itemOf }] = await Promise.all([
-        loadStockMoves(tx, tenantId, { venueIds: venues, itemIds, to: latest, fold: true }),
+        loadStockMoves(tx, tenantId, { venueIds: venues, itemIds, to: latest, fold: waiting.length ? new Date(Math.min(...waiting)) : true }),
         itemsAndZones(tx, tenantId, itemIds),
       ])
       const costOf = await costLookup(tx, tenantId, venues, itemIds, latest, { moves })

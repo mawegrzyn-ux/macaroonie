@@ -10,6 +10,8 @@ const { resetAndSeed } = await import('./support/seed.mjs')
 const { withTenant } = await import('../src/config/db.js')
 const { runAs } = await import('../src/config/venueLimit.js')
 const { loadStockMoves, costLookup } = await import('../src/services/stockSvc.js')
+const { weekFigures } = await import('../src/services/stockFoodCostSvc.js')
+const { STOCK_WORKS } = await import('../src/reports/work/stock.js')
 const { loadCosting } = await import('../src/services/costingSvc.js')
 const { itemCost } = await import('../../shared/costing.js')
 const { stockOnHand, paidLedgers } = await import('../../shared/stock.js')
@@ -122,6 +124,49 @@ test('someone limited to the venue reads the same ledger, someone limited to ano
     INSERT INTO purchase_order_lines (tenant_id, po_id, item_id, item_name, base_unit, pack_label, pack_base_qty, price, vat_rate, qty)
     VALUES (${T}, ${po.id}, ${items[0]}, 'x', 'g', 'Case', 1000, 1, 0, 1)`)), /row-level security/)
 })
+
+// Both found by the step's review: sales folded over a moment, or out of a day, somebody asks about.
+test('a count waiting for approval is held against the sales up to its own moment', () => withTenant(T, async tx => {
+  const i = items[1]                            // (a merged item's sales are read day by day anyway)
+  const when = at(73, 23)                       // between two days' sales: no move of the item's is at it, nor for days after
+  let c
+  for (const [t, status] of [[at(60, 23), 'approved'], [when, 'submitted'], [at(80, 23), 'approved']]) {
+    const [made] = await tx`INSERT INTO stock_counts (tenant_id, venue_id, counted_at, created_at, kind, status, counted_by) VALUES (${T}, ${venue}, ${t}, ${t}, 'key', ${status}, 'x') RETURNING id`
+    await tx`INSERT INTO stock_count_lines (tenant_id, count_id, item_id, qty_base, updated_at) VALUES (${T}, ${made.id}, ${i}, 1234.5, ${t})`
+    if (status === 'submitted') c = made
+  }
+  const rows = await STOCK_WORKS.stock_count_lines.fill(tx, { tenantId: T, venueIds: [venue], ranges: null })
+  const slow = await loadStockMoves(tx, T, { venueIds: [venue], itemIds: [i] })
+  for (const r of rows.filter(r => r.item_id === i)) {
+    const own = slow.filter(m => !(m.kind === 'count' && m.source.id === r.count_id))
+    assert.equal(r.expected, stockOnHand({ moves: own, at: r.counted_at }).on_hand, `${r.status} count at ${new Date(r.counted_at).toISOString()}`)
+  }
+  assert.ok(rows.some(r => r.count_id === c.id) && rows.some(r => r.status === 'approved' && r.counted_at > when), 'an approved one after it')
+}))
+
+test('a week holds its own days\' sales when one of them was placed before the week began', () => withTenant(T, async tx => {
+  // The Monday some weeks in; its sales are of drinks, the part before a count at Sunday 20:00; everything before was food.
+  const monday = new Date(at(60, 0)); while (monday.getUTCDay() !== 1) monday.setUTCDate(monday.getUTCDate() + 1)
+  const d = n => new Date(monday.getTime() + n * 864e5).toISOString().slice(0, 10)
+  const [i] = await tx`INSERT INTO inv_items (tenant_id, name, base_unit) VALUES (${T}, 'Fold lime', 'g') RETURNING id`
+  const [{ id: v }] = await tx`INSERT INTO venues (tenant_id, name, slug) VALUES (${T}, 'Fold week', 'fold-w') RETURNING id`
+  const sun = h => new Date(monday.getTime() - 864e5 + h * 36e5)
+  for (let n = -20; n < 0; n++) await tx`INSERT INTO stock_usage_days (tenant_id, venue_id, day, item_id, qty_base, at, kinds, cost_per_base) VALUES (${T}, ${v}, ${d(n)}, ${i.id}, 100, ${new Date(monday.getTime() + n * 864e5 + 72e6 - 36e5)}, ${tx.json({ food: 100 })}, 0.01)`
+  await tx`INSERT INTO stock_usage_days (tenant_id, venue_id, day, item_id, qty_base, at, before_qty, before_at, kinds, cost_per_base) VALUES (${T}, ${v}, ${d(0)}, ${i.id}, 2000, ${sun(20)}, NULL, NULL, ${tx.json({ drink: 2000 })}, 0.01)`
+  for (const [when, q] of [[sun(-120), 9000], [sun(22), 5000], [new Date(monday.getTime() + 7 * 864e5 + 36e5), 3000]]) {
+    const [c] = await tx`INSERT INTO stock_counts (tenant_id, venue_id, counted_at, created_at, kind, status, counted_by) VALUES (${T}, ${v}, ${when}, ${when}, 'full', 'approved', 'x') RETURNING id`
+    await tx`INSERT INTO stock_count_lines (tenant_id, count_id, item_id, qty_base, updated_at) VALUES (${T}, ${c.id}, ${i.id}, ${q}, ${when})`
+  }
+  const [sup] = await tx`SELECT id FROM suppliers WHERE tenant_id = ${T} LIMIT 1`
+  await tx`INSERT INTO inv_quotes (tenant_id, item_id, supplier_id, pack_name, pack_count, pack_qty, pack_unit, pack_base_qty, price) VALUES (${T}, ${i.id}, ${sup.id}, 'Case', 1, 1, 'kg', 1000, 10)`
+  for (const [type, drink] of [['food', false], ['food', true]]) await tx`
+    INSERT INTO dish_cost_days (tenant_id, venue_id, day, channel, dish_id, name, qty, sales_pence, net_pence, cost, uncosted_qty, item_type, drink)
+    VALUES (${T}, ${v}, ${d(0)}, 'till', gen_random_uuid(), 'x', 10, 12000, 10000, 20, 0, ${type}, ${drink})`
+  const w = await weekFigures(tx, T, v, d(0), { now: new Date(monday.getTime() + 9 * 864e5) })
+  // The 2 kg the counts found missing is the drinks': none of it is food.
+  assert.ok(w.drink.estimate.value > w.drink.theoretical.theoretical_value + 1, JSON.stringify(w.drink))
+  assert.equal(w.estimate, null, 'nothing was found missing of the food')
+}))
 
 test('costs read for the standard price alone are the same, and refuse to say what was paid', () => withTenant(T, async tx => {
   const [all, only] = [await loadCosting(tx, T, venue, { itemIds: items }), await loadCosting(tx, T, venue, { itemIds: items, only: true })]

@@ -106,9 +106,14 @@ async function periodCosts(tx, tenantId, p) {
 async function weekEstimates(tx, tenantId, venueId, { start, end, from, to, now, week, drink }) {
   const until = new Date(Math.min(new Date(to).getTime(), now.getTime()))
   if (!(until > new Date(from))) return { food: null, drink: null }
+  // Between two counts only what sales came to matters (keyIntervals()), the days themselves from the week on (itemWeek(), by
+  // trading day): from the first sale of the week's days, which can be before the week began (an order placed on Sunday for Monday).
+  const [first] = await tx`
+    SELECT min(LEAST(at, COALESCE(before_at, at))) AS at FROM stock_usage_days
+     WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND day >= ${start}::date`
+  const fold = new Date(Math.min(new Date(from).getTime(), first?.at ? new Date(first.at).getTime() - 1 : Infinity))
   const [moves, closed, [full]] = await Promise.all([
-    // Between two counts only what sales came to matters (keyIntervals()), the days themselves from the week on (itemWeek()).
-    loadStockMoves(tx, tenantId, { venueIds: [venueId], to: now, fold: from }),
+    loadStockMoves(tx, tenantId, { venueIds: [venueId], to: now, fold }),
     tx`SELECT id, from_at, to_at, figures->'rows' AS rows FROM stock_periods
         WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND status = 'closed'
           AND to_at > ${from}::timestamptz - interval '62 days' AND from_at < ${to} ORDER BY from_at`,
