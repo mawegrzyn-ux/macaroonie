@@ -1,7 +1,7 @@
 // src/middleware/stockLevel.js
 //
 // A person's Stock level at each of their venues (docs/VENUE_ACCESS.md 5,
-// migration 417): Manage at one, Use at another. Their role is the ceiling
+// migration 418): Manage at one, Use at another. Their role is the ceiling
 // (requirePermission('stock', ...) has asked that already); this lowers it at
 // the venue the change is at, found from the address or from the record it
 // names, never from the page. enforceVenueLimit() calls it on every

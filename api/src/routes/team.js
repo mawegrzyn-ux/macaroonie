@@ -58,7 +58,7 @@ const UpdateBody = z.object({
 // Which venues a login has: null for every venue, else the ones ticked
 // (docs/VENUE_ACCESS.md). None ticked is refused: stop the login instead.
 const Venues = z.array(z.string().uuid()).min(1, 'Tick at least one venue').max(500).nullable()
-// The most they have on Stock at a venue, below what their role gives (migration 417); none: as the role.
+// The most they have on Stock at a venue, below what their role gives (migration 418); none: as the role.
 const StockLevels = z.record(z.string().uuid(), z.enum(['view', 'use', 'manage']).nullable())
 const VenuesBody = z.object({ venue_ids: Venues, stock: StockLevels.optional() })
   // Left out, every level would go and the person be back up at their role's: say so instead.

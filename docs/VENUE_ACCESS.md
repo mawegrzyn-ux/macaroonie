@@ -71,7 +71,7 @@ Staff on the rota and in Cash-up belong to a venue, so only the person's venues'
 
 ## 5. Stock levels per venue
 
-*Built 26 Dec 2026, migration 417: `api/src/middleware/stockLevel.js`. It governs the Stock pages, routes and tools. A delivery
+*Built 26 Dec 2026, migration 418: `api/src/middleware/stockLevel.js`. It governs the Stock pages, routes and tools. A delivery
 booked in follows Supplier orders, and reports follow the role.*
 
 `user_venues.stock_level`: empty (as the role), `view`, `use` or `manage`. The role stays the
