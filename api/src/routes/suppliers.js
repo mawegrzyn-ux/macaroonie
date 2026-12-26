@@ -14,9 +14,9 @@ import { z }          from 'zod'
 import { withTenant } from '../config/db.js'
 import { requireAuth, requirePermission } from '../middleware/auth.js'
 import { httpError }  from '../middleware/error.js'
-import { openOrderVenues } from '../services/purchasingSvc.js'
+import { openOrderVenues, loadPoLines } from '../services/purchasingSvc.js'
 import { stockPerson } from '../services/stockSvc.js'
-import { addDays } from '../../../shared/procurement.js'
+import { addDays, packLabel, QUICK_COLUMNS, QUICK_SEPARATORS, quickLayoutProblem } from '../../../shared/procurement.js'
 import { allergensChanged, firesRuleEvents } from '../services/allergenCheckSvc.js'
 import { CustomInput, customValues, writeCustom } from '../services/customFields.js'
 
@@ -48,6 +48,13 @@ export const SupplierBody = z.object({
   no_bank_holidays: z.boolean().optional(),
   // Days its credit notes may take before they are chased; null: the usual 14 (shared/returns.js creditDays()).
   credit_days:      z.number().int().min(1).max(180).nullable().optional(),
+  // How its website wants a quick order (supplierQuickOrder()); null: the usual layout.
+  quick_order:      z.object({
+    as:        z.enum(['text', 'file']),
+    separator: z.enum(QUICK_SEPARATORS.map(s => s.key)),
+    heading:   z.boolean(),
+    columns:   z.array(z.object({ key: z.enum(QUICK_COLUMNS.map(c => c.key)), title: z.string().trim().max(60).optional() }).strict()).min(2).max(QUICK_COLUMNS.length),
+  }).strict().superRefine((l, ctx) => { const p = quickLayoutProblem(l); if (p) ctx.addIssue({ code: 'custom', message: p }) }).nullable().optional(),
   // The group's own fields (migration 285): checked against their definitions, never stored as sent.
   custom:           CustomInput.optional(),
 })
@@ -87,7 +94,7 @@ const SUPPLIER_COLS = tx => tx`
   s.id, s.name, s.contact_name, s.phone, s.email, s.cc_emails, s.website, s.account_ref,
   s.send_method, s.email_attachment, s.cutoff_time::text AS cutoff_time, s.lead_days, s.delivery_days,
   s.min_order::float8 AS min_order, s.delivery_charge::float8 AS delivery_charge, s.notes, s.is_active,
-  s.ref_required, s.no_bank_holidays, s.credit_days, s.custom, s.created_at, s.updated_at`
+  s.ref_required, s.no_bank_holidays, s.credit_days, s.quick_order, s.custom, s.created_at, s.updated_at`
 
 async function loadSupplier(tx, tenantId, id) {
   const [s] = await tx`
@@ -125,6 +132,9 @@ function clean(b) {
   return out
 }
 
+/** The fields as the columns take them (jsonb). */
+const stored = (tx, b) => (b.quick_order ? { ...b, quick_order: tx.json(b.quick_order) } : b)
+
 export default async function supplierRoutes(app) {
   app.addHook('preHandler', requireAuth)
   // An allergen check this route's change opens again tells the group's rules once answered.
@@ -148,9 +158,31 @@ export default async function supplierRoutes(app) {
   app.get('/:id', { preHandler: canView }, async req =>
     withTenant(req.tenantId, tx => loadSupplier(tx, req.tenantId, req.params.id)))
 
+  // An order of theirs to see a quick order layout on: the latest one with their codes at a venue the caller
+  // has, else a few of their products at one pack each (order null). No prices.
+  app.get('/:id/quick-order-sample', { preHandler: canView }, async req => withTenant(req.tenantId, async tx => {
+    const [s] = await tx`SELECT id FROM suppliers WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}`
+    if (!s) throw httpError(404, 'Supplier not found')
+    const [po] = await tx`
+      SELECT po.id, po.number, v.name AS venue_name, po.delivery_date::text AS delivery_date
+        FROM purchase_orders po JOIN venues v ON v.id = po.venue_id AND v.tenant_id = ${req.tenantId}
+       WHERE po.supplier_id = ${s.id} AND po.tenant_id = ${req.tenantId} AND NOT po.no_order AND po.status <> 'cancelled'
+         AND EXISTS (SELECT 1 FROM purchase_order_lines l WHERE l.po_id = po.id AND l.tenant_id = ${req.tenantId}
+                       AND l.qty > 0 AND btrim(COALESCE(l.supplier_code, '')) <> '')
+       ORDER BY po.created_at DESC, po.id LIMIT 1`
+    const lines = po ? (await loadPoLines(tx, req.tenantId, po.id)).filter(l => !l.added_on_receipt)
+      .map(l => ({ code: l.supplier_code, name: l.product_name || l.item_name, pack: l.pack_label, qty: l.qty })) : (await tx`
+      SELECT q.supplier_code, q.product_name, i.name, q.pack_name, q.pack_count::float8 AS pack_count, q.pack_qty::float8 AS pack_qty, q.pack_unit
+        FROM inv_quotes q JOIN inv_items i ON i.id = q.item_id AND i.tenant_id = ${req.tenantId} AND i.is_active
+       WHERE q.supplier_id = ${s.id} AND q.tenant_id = ${req.tenantId} AND q.is_active AND btrim(COALESCE(q.supplier_code, '')) <> ''
+       ORDER BY lower(i.name), q.id LIMIT 5`).map(q => ({ code: q.supplier_code, name: q.product_name || q.name, pack: packLabel(q), qty: 1 }))
+    return { order: po ? { number: po.number, venue_name: po.venue_name, delivery_date: po.delivery_date } : null, lines }
+  }))
+
   app.post('/', { preHandler: canManage }, async req => {
-    const { custom, ...b } = clean(SupplierBody.parse(req.body || {}))
+    const { custom, ...given } = clean(SupplierBody.parse(req.body || {}))
     return withTenant(req.tenantId, async tx => {
+      const b = stored(tx, given)
       const values = await customValues(tx, req.tenantId, 'purchasing.suppliers', custom, { create: true })
       const [s] = await tx`INSERT INTO suppliers ${tx({ ...b, tenant_id: req.tenantId })} RETURNING id`
       await writeCustom(tx, req.tenantId, 'purchasing.suppliers', s.id, values)
@@ -159,8 +191,9 @@ export default async function supplierRoutes(app) {
   })
 
   app.patch('/:id', { preHandler: canManage }, async req => {
-    const { custom, ...b } = clean(SupplierBody.partial().parse(req.body || {}))
+    const { custom, ...given } = clean(SupplierBody.partial().parse(req.body || {}))
     return withTenant(req.tenantId, async tx => {
+      const b = stored(tx, given)
       const [s] = await tx`SELECT id, name, is_active FROM suppliers WHERE id = ${req.params.id} AND tenant_id = ${req.tenantId}`
       if (!s) throw httpError(404, 'Supplier not found')
       await writeCustom(tx, req.tenantId, 'purchasing.suppliers', s.id, await customValues(tx, req.tenantId, 'purchasing.suppliers', custom))

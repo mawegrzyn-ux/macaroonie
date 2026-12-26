@@ -770,3 +770,10 @@ next edit). Cost is estimated from each message's tokens at list prices; cached 
 | Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Spec rounds | Notes |
 |---|---|---|---|---|---|---|---|---|
 | Making two items one needs Recipes at Manage as well (item 541, the owner's answer) (purchasing) | none written: a one-route fix after the last wave | about 7 min (13:29Z to 13:36Z: the guard, the two screens, a test, Help, Docs, notes, the browser check) | not recorded: no handoff follows it | | XS: 12 files, no migration | claude-opus-5-6 / xhigh | None | A group with Recipes switched off had to be left out of the rule: there nobody has the level, not even the owner |
+
+### Inventory: the three put-off pieces (IF19 and IF20, 26 Dec 2026)
+
+| Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Spec rounds | Notes |
+|---|---|---|---|---|---|---|---|---|
+| IF19. Quick order in each supplier's own layout, codes found when mistyped, baskets matched by product name and read from a saved order email or page (inventory.quick-order-layouts, inventory.basket-more) (purchasing; pepper, shared/procurement.js) | wave plan 2 h 15 to 4 h 15 (S 45 to 75 min, M 90 to 150 min); own figure before the first line of code (2026-12-26T14:18Z): 45 to 70 min of agent time, waits for CI and other deploys apart. Start 14:16Z | | | | | | | |
+| IF20. Faster stock and costing reads for big groups (inventory.speed-at-scale) (stock, recipes, purchasing) | wave plan 90 to 150 min; own figure (the same moment): 60 to 90 min of agent time, the big group's seeding and timing runs in it. Starts when IF19's pull request is open | | | | | | | |
