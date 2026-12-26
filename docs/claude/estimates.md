@@ -750,3 +750,9 @@ next edit). Cost is estimated from each message's tokens at list prices; cached 
 | Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Rounds | Notes |
 |---|---|---|---|---|---|---|---|---|
 | The API tests can run on a spare PC in place of GitHub's machines: free ports and folders per job, a setup script, a guide (`docs/CHECKS_PC.md`) | none made before starting | 9 min (11:05 to 11:14) | | | 12 files | claude-opus-5-6 / xhigh | no spec round, no review round | Two jobs run side by side here showed each leaves a database's volume behind, so the tidy-up is hourly and not nightly. No real runner tried yet |
+
+### Inventory: recipe packs between groups (IF18, 26 Dec 2026)
+
+| Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Spec rounds | Notes |
+|---|---|---|---|---|---|---|---|---|
+| IF18. Recipe packs a franchisor passes to its franchisees (inventory.franchisor-recipes; `docs/INVENTORY.md` 5.7): publish a numbered, frozen pack, link two groups by consent, match its items, take recipes, take or leave each change (recipes; core, purchasing and shared files) | wave plan 4 to 6 h; own figure before the first line of code (2026-12-26T11:26Z): 2 to 2 h 45 of agent time in one pull request, waits for other deploys apart. Start 11:22Z | | | | | claude-opus-5-6 / not shown by the session | | |

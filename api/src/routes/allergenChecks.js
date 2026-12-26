@@ -258,7 +258,7 @@ export default async function allergenCheckRoutes(app) {
       const { bundle, row } = await oneCheck(tx, req, dishId)
       sameAsSeen(row, body.fingerprint)
       // A difference, or (phase 8b) a substitute whose allergens aren't known (the label was checked by hand).
-      if (!row.id || !hasReview(row.check)) throw httpError(409, 'Nothing differs: there is nothing to dismiss', { code: 'nothing' })
+      if (!row.id || !(hasReview(row.check) || (row.ask_again && row.status === 'open'))) throw httpError(409, 'Nothing differs: there is nothing to dismiss', { code: 'nothing' })
       const [saved] = await tx`
         UPDATE allergen_checks SET status = 'dismissed', decided_by = ${who(req)}, decided_at = now(), note = ${body.note},
                changed_at = NULL, change = NULL, updated_at = now()

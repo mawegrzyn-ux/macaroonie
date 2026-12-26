@@ -5,7 +5,7 @@
 // stock periods and variance; phase 6b: food cost beyond the period; phase 9a: the forecast and suggested
 // orders; wave 6: counts, waste and transfers). Docs.jsx gathers every file in this
 // folder (except parts.jsx) and shows them by order, then id.
-import { H2, H3, P, Mono, InfoBox } from './parts.jsx'
+import { H2, H3, P, Mono, InfoBox, DataTable } from './parts.jsx'
 
 export const id = 'stock'
 export const label = 'Stock'
