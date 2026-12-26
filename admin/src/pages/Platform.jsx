@@ -212,6 +212,7 @@ function GroupDrawer({ group, onClose }) {
   return (
     <Drawer wide title={group.name} subtitle={groupLine(group) + ', since ' + dayWords(group.created_at)} onClose={onClose} dirty={details || payments}>
       <GroupDetails group={group} onDirty={setDetails} />
+      {group.is_practice && <CopyVenue group={group} />}
       <CardPayments group={group} onDirty={setPayments} />
     </Drawer>
   )
@@ -263,6 +264,49 @@ function GroupDetails({ group: g, onDirty }) {
       ) : (
         <SaveRow dirty={dirty} mutation={save} mine={!(save.isSuccess && dirty)} label="Save changes" disabled={!body.name || !body.slug || fee == null} onSave={() => (asks.length ? setAsking(true) : save.mutate())} />
       )}
+    </Section>
+  )
+}
+
+/** A real restaurant copied into a practice group (POST /api/platform/tenants/:id/copy-venue). */
+function CopyVenue({ group: g }) {
+  const api = useApi()
+  const qc = useQueryClient()
+  const [from, setFrom] = useState('')
+  const [venueId, setVenueId] = useState('')
+  const [asking, setAsking] = useState(false)
+  const sources = useQuery({ queryKey: ['practice-sources'], queryFn: () => api.get('/platform/practice-sources') })
+  const groups = sources.data?.groups || []
+  const venues = groups.find(x => x.id === from)?.venues || []
+  const venue = venues.find(v => v.id === venueId)
+  const copy = useMutation({
+    mutationFn: () => api.post('/platform/tenants/' + g.id + '/copy-venue', { copy: venueId }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['platform-tenants'] }),
+    onSettled: () => setAsking(false),
+  })
+  const done = copy.data
+  const pick = id => { setVenueId(id); setAsking(false); copy.reset() }
+  return (
+    <Section title="Copy a restaurant into it" testid="copy-venue"
+      hint="Its menus, till and kiosk screens, kitchen, floor plan and its devices' settings. Nobody's name, no sales and no keys are copied. The real restaurant is only read.">
+      <ErrorNote error={sources.error || copy.error} />
+      <div className="grid sm:grid-cols-2 gap-4">
+        <Field label="Restaurant group"><Pick value={from} onChange={v => { setFrom(v); const only = groups.find(x => x.id === v)?.venues; pick(only?.length === 1 ? only[0].id : '') }} className="w-full" data-testid="copy-group"
+          options={[{ value: '', label: 'Pick a group' }, ...groups.map(x => ({ value: x.id, label: x.name }))]} /></Field>
+        <Field label="Venue"><Pick value={venueId} onChange={pick} disabled={!from} className="w-full" data-testid="copy-from"
+          options={[{ value: '', label: 'Pick a venue' }, ...venues.map(v => ({ value: v.id, label: v.name }))]} /></Field>
+      </div>
+      {done && (
+        <Note tone="done" testid="copy-done">
+          <p className="font-semibold">{done.venue_name} is copied: {done.menus === 1 ? '1 menu' : done.menus + ' menus'}, {done.dishes === 1 ? '1 dish' : done.dishes + ' dishes'}, {done.devices === 1 ? '1 device' : done.devices + ' devices'}{done.plan ? ' and its floor plan' : ''}.</p>
+          {!done.plan && <p className="mt-1">It has no floor plan saved: open one in the practice group&apos;s Live restaurant.</p>}
+          {done.staff && <p className="mt-1">Sign in to its tills as <strong>{done.staff.name}</strong> with PIN <strong className="tabular-nums">{done.staff.pin}</strong>. Note it now: it isn&apos;t shown again.</p>}
+        </Note>
+      )}
+      {asking ? (
+        <Ask title={'Copy ' + venue?.name + ' into ' + g.name + '?'} text="If it was copied before, its menus and settings there are put back to what the real restaurant has now. What was sold there stays."
+          yes="Yes, copy it" busy={copy.isPending} onYes={() => copy.mutate()} onNo={() => setAsking(false)} testid="copy-ask" />
+      ) : <Btn disabled={!venue || copy.isPending} onClick={() => { copy.reset(); setAsking(true) }}>Copy it</Btn>}
     </Section>
   )
 }

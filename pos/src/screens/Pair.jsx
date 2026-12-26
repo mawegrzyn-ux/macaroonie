@@ -16,6 +16,7 @@ import { Download, QrCode, RefreshCw, Repeat } from 'lucide-react'
 import { qrSvg } from '@shared/qr.js'
 import { pair, requestLinkCode, checkLinkCode, useTill } from '../lib/store.js'
 import { HOST_APP, APP_NAMES, addressFor, shortAddress } from '../lib/appHost.js'
+import { tellCode } from '../lib/seat.js'
 import { IN_APP, tellApp } from '../lib/nativeApp.js'
 
 const TITLES = { terminal: 'Set up this till', kds: 'Set up this kitchen screen', kiosk: 'Set up this kiosk' }
@@ -36,6 +37,7 @@ function useLinkCode() {
   useEffect(() => {
     let stop = false
     let timer = null
+    tellCode(true)
     const later = (fn, ms) => { clearTimeout(timer); timer = setTimeout(fn, ms) }
     const fresh = async () => {
       try {
@@ -63,7 +65,7 @@ function useLinkCode() {
       later(() => check(p), POLL_MS)
     }
     fresh()
-    return () => { stop = true; clearTimeout(timer) }
+    return () => { stop = true; clearTimeout(timer); tellCode(false) }
   }, [])
   return { link, problem }
 }

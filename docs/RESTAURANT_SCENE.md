@@ -147,8 +147,8 @@ The owner's ask (25 Dec 2026): pick a device in the picture, say what it is, hav
 with a code as a real one does, and type that code into the office to link it.
 
 **Built 25 Dec 2026** (migration 414), for tills, kiosks and kitchen screens, in a practice group: the owner's
-"Go live, then devices". Left: copying a group's menus and floor plan into the practice group, and menu
-screens (outstanding 782). One thing differs from the scope below: the code is typed in beside the device, in the picture, as
+"Go live, then devices". A venue is copied into a practice group from the Platform page (26 Dec 2026,
+`api/src/services/practiceCopy.js`), its devices too. Left: menu screens (outstanding 782). One thing differs from the scope below: the code is typed in beside the device, in the picture, as
 leaving the page for Store tech would switch the device off.
 
 **How it goes for the person**

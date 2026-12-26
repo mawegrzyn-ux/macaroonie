@@ -32,9 +32,9 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - The Arena plan's heights are mostly estimates, and its tables and kiosks stand where they were placed by eye. A venue that saved the first, half plan keeps it until Use the Arena plan is saved again; its links hold.
 
 **782. What switching devices on left** *(25 Dec 2026)*
-- A practice group starts empty: its menus, till staff and PINs, and kitchen set-up are made by hand, and its floor plan opened there. Copying a group's menus, device settings and floor plan into it is the next step of the design (section 8, a).
+- What a copy into a practice group leaves out (`practiceCopy.js`): recipes and stock, promotions, loyalty and vouchers, the website and brand, uploaded fonts (a kiosk design with one shows another), receipt and ticket designs, printers, menu screens. A menu removed in the real group stays in the practice one. Pictures are shown from the real group's files.
 - Menu screens can't be switched on: the player (`screen/`) has a store of its own (section 8, d).
-- A kitchen screen linked here has no stations picked: set them in Store tech, Kitchen screens.
+- A kitchen screen that wasn't copied has no stations picked when it is linked: set them in Store tech, Kitchen screens.
 - The link to a device lasts 12 hours. One left on longer goes on working, but shows nothing if its page loads again: switch it off and on.
 - A practice group's emails say they were sent (provider `practice` in the email log). Its report schedules, tasks and platform figures run as any group's (`sim.md` 223).
 - Up to a whole floor of apps can run at once in one browser; how many a tablet takes was not measured.

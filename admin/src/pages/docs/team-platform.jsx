@@ -85,6 +85,8 @@ export function Section() {
           ['GET',   '/api/platform/tenants/stats',            'Aggregate counts (tenants, venues, users, plans)'],
           ['POST',  '/api/platform/tenants',                  'Create a tenant. is_practice: true makes it a practice group (below).'],
           ['PATCH', '/api/platform/tenants/:id',              'Update name/slug/plan/auth0_org_id/is_active/ordering_fee_percent/is_practice'],
+          ['GET',   '/api/platform/practice-sources',         'The real groups and their venues, to copy one from: { groups: [{ id, name, venues }] }'],
+          ['POST',  '/api/platform/tenants/:id/copy-venue',   '{ copy: venue id }: that venue copied into the practice group :id (below). 422 for any other group, or a venue of a practice group. Answers what was copied and, the first time, staff: { name, pin }.'],
           ['PUT',   '/api/platform/tenants/:id/stripe-mode',  '{ mode: connect | own } (migration 332): how the group takes card payments, Stripe Connect or its own Stripe account (setStripeMode() in services/stripeConnect.js; back to connect clears its own keys and removes their webhook endpoint). Answers stripeView(), hints only.'],
         ]}
       />
@@ -204,6 +206,13 @@ export function Section() {
         provider <Mono>practice</Mono> (it refuses a call that doesn&apos;t say whose email it is), a report isn&apos;t posted
         to its web address, <Mono>stripeFor()</Mono> is ready with test keys only, and <Mono>startSale()</Mono> takes the
         test card machine only. Devices can be switched on in the live restaurant&apos;s picture there (Docs, Live restaurant).
+      </P>
+      <P>
+        <Mono>copyToPractice()</Mono> in <Mono>services/practiceCopy.js</Mono> copies a real venue into one. <Mono>TABLES</Mono> names
+        each table and which rows. A row&apos;s new id is worked out from its old one and the practice group&apos;s, so copying
+        again updates the same rows, and every id inside a row (jsonb too) goes the same way: no id of the real group is
+        written. Rows every new group starts with (order types, tax rates, tags) are matched by name. The live release of each menu is copied as it
+        is, so guests there see what guests see now. Devices come without a secret, at their places on the plan.
       </P>
     </section>
   )
