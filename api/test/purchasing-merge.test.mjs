@@ -11,6 +11,8 @@
 //     closes with every item known; many merges are read once; a count from before it is refused;
 //   - a merged item stays off and can't be changed, and an import row by its name goes to the one it became;
 //   - a supplier's new prices for products without a code, by name and pack.
+//   - it changes recipes, so it needs Recipes at Manage too (26 Dec 2026), the preview as well, unless
+//     the group has Recipes switched off;
 //   inventory.substitutes
 //   - what stands in for an item, a line swapped to it in one tap with the same amount, never
 //     twice, and put back; people with an order it catches told once when a price runs out.
@@ -290,6 +292,35 @@ test('what stands in the way of a merge', async () => {
   await ok(owner.patch(`/api/inventory/items/${y.id}`, { is_active: false }))
   assert.equal((await merge(x, y)).moves.prices_off, true)
   assert.deepEqual((await itemNow(x.id)).quotes.map(q => q.is_active).sort(), [false, true])
+})
+
+test('it needs Recipes at Manage as well as Supplier orders setup, unless the group has Recipes switched off', async () => {
+  const BUYER = 'auth0|merge-buyer'
+  const role = await ok(owner.post('/api/access/roles', { key: 'buyer', label: 'Buyer', permissions: { purchasing: 'use', purchasing_setup: 'manage', recipes: 'view' } }))
+  await sql`INSERT INTO users (tenant_id, email, role, auth0_user_id, custom_role_id) VALUES (${ids.a}, 'merge-buyer@test.local', 'operator', ${BUYER}, ${role.id})`
+  const buyer = as(BUYER, ids.a)
+  const [salt, salts] = [await newItem('Salt'), await newItem('Salts')]
+  const dish = await dishOf('Chips', salts)
+  const { stamp } = await look(salt, salts)
+  const go = body => buyer.post(`/api/inventory/items/${salt.id}/merge`, { from_item_id: salts.id, ...body })
+  await ok(buyer.patch('/api/inventory/items/' + salt.id, { notes: 'Fine' }), 'their own work goes on')
+  for (const body of [{ dry_run: true }, { stamp }]) assert.match((await failed(go(body), 403, 'needs_recipes')).error, /needs Recipes at Manage too/)
+  assert.equal((await itemNow(salts.id)).merged_into, null)
+  // Recipes alone isn't enough either.
+  await ok(owner.patch('/api/access/roles/' + role.id, { permissions: { purchasing: 'use', purchasing_setup: 'view', recipes: 'manage' } }))
+  await failed(go({ dry_run: true }), 403)
+  // Switched off for the group, nobody has it, not even the owner: it isn't asked.
+  await ok(owner.patch('/api/access/roles/' + role.id, { permissions: { purchasing: 'use', purchasing_setup: 'manage' } }))
+  await ok(owner.patch('/api/access/module-groups/recipes', { is_enabled: false }))
+  try {
+    await ok(go({ dry_run: true }), 'the group has Recipes switched off')
+    await look(salt, salts)
+  } finally { await ok(owner.patch('/api/access/module-groups/recipes', { is_enabled: true })) }
+  // Both: it goes through, and the recipe follows.
+  await failed(go({ dry_run: true }), 403, 'needs_recipes')
+  await ok(owner.patch('/api/access/roles/' + role.id, { permissions: { purchasing: 'use', purchasing_setup: 'manage', recipes: 'manage' } }))
+  await ok(go({ stamp: (await ok(go({ dry_run: true }))).stamp }))
+  assert.equal((await ok(owner.get('/api/recipes/' + dish.recipe.id))).lines[0].item_id, salt.id)
 })
 
 test('new prices for products without a code: by their name, by the pack when two share it, never by a likeness', async () => {

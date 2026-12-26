@@ -544,7 +544,7 @@ export function Section() {
         both had a usual amount on one list (the kept item&apos;s stays). What each venue has of the two is added up, and what you
         paid on average with it. Past orders, deliveries, counts, waste and sales stay under the old name, which is switched off
         for good, and nothing about it can be changed. It can&apos;t be undone. A stock count can&apos;t be dated before it: count
-        what is there now.
+        what is there now. As it changes recipes, it needs <strong>Recipes</strong> at Manage as well as Supplier orders setup.
       </P>
       <P>
         It waits when something is in the way, and says what: a stock count not finished, both items on one order not placed yet, a unit

@@ -177,6 +177,19 @@ const ImportBody = z.object({
 const canView   = requirePermission('purchasing_setup', 'view')
 const canManage = requirePermission('purchasing_setup', 'manage')
 
+/**
+ * Making two items one rewrites every recipe that uses the one that goes, so it needs Recipes at
+ * Manage as well (the owner's choice, 26 Dec 2026). A group with Recipes switched off has nobody
+ * with it, so it isn't asked there. The office hides the button by the same rule (useCanMerge()).
+ */
+async function canChangeRecipes(req, reply) {
+  if (permissionAtLeast(await permissionLevel(req, 'recipes'), 'manage')) return
+  const [off] = await withTenant(req.tenantId, tx => tx`
+    SELECT 1 FROM tenant_modules WHERE tenant_id = ${req.tenantId} AND module_key = 'recipes' AND NOT is_enabled`)
+  if (off) return
+  return reply.code(403).send({ error: 'Making two items one changes the recipes that use them, so it needs Recipes at Manage too.', code: 'needs_recipes' })
+}
+
 const QUOTE_COLS = (tx, tenantId) => tx`
   q.id, q.item_id, q.supplier_id, q.supplier_code, q.barcode, q.product_name, q.pack_name, q.pack_unit, q.is_active, q.notes,
   q.pack_count::float8 AS pack_count, q.pack_qty::float8 AS pack_qty, q.pack_base_qty::float8 AS pack_base_qty,
@@ -1116,8 +1129,8 @@ export default async function inventoryRoutes(app) {
 
   // Two items that are the same thing made one: :id is kept (mergeItems()). dry_run does all of it and
   // takes it back, so what it says is what would happen; the real one sends the preview's stamp and is
-  // refused (409 changed_meanwhile) when it would now do something else.
-  app.post('/items/:id/merge', { preHandler: canManage }, async req => {
+  // refused (409 changed_meanwhile) when it would now do something else. Both need Recipes too.
+  app.post('/items/:id/merge', { preHandler: [canManage, canChangeRecipes] }, async req => {
     const b = z.object({ from_item_id: uuid, dry_run: z.boolean().optional(), stamp: z.string().max(100).optional() }).parse(req.body || {})
     if (!b.dry_run && !b.stamp) throw httpError(400, 'Look at what the merge would do first')
     const sees_stock = permissionAtLeast(await permissionLevel(req, 'stock'), 'view')

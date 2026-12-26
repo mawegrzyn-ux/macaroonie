@@ -499,7 +499,8 @@ export function Section() {
       <H3>Two items made one (inventory wave 9, migration 410)</H3>
       <P>
         <Mono>POST /inventory/items/:id/merge</Mono> <Mono>{'{ from_item_id, dry_run, stamp }'}</Mono> keeps <Mono>:id</Mono>{' '}
-        (<Mono>services/itemMergeSvc.js</Mono>). The dry run is the real run rolled back; the real one needs its{' '}
+        (<Mono>services/itemMergeSvc.js</Mono>). It needs <Mono>purchasing_setup</Mono> and <Mono>recipes</Mono> at Manage, the dry run too
+        (403 <Mono>needs_recipes</Mono>), but doesn&apos;t ask for <Mono>recipes</Mono> in a group that has it switched off. The dry run is the real run rolled back; the real one needs its{' '}
         <Mono>stamp</Mono> (409 <Mono>changed_meanwhile</Mono> when it would now do something else) and is refused with{' '}
         <Mono>merge_refused</Mono> and <Mono>problems</Mono> while something stands in the way. Prices (with history, venue prices and
         allergens), usual suppliers, own units, recipe lines and <Mono>recipe_versions</Mono>, option rules, order lists and pars, storage
