@@ -8,6 +8,7 @@ import assert from 'node:assert/strict'
 const { closeApp } = await import('./support/app.mjs')
 const { resetAndSeed } = await import('./support/seed.mjs')
 const { withTenant } = await import('../src/config/db.js')
+const { runAs } = await import('../src/config/venueLimit.js')
 const { loadStockMoves, costLookup } = await import('../src/services/stockSvc.js')
 const { loadCosting } = await import('../src/services/costingSvc.js')
 const { itemCost } = await import('../../shared/costing.js')
@@ -103,6 +104,24 @@ test('a ledger already read gives the costs a read of its own does', () => withT
   for (const i of items) for (let d = 0; d < DAYS; d += 4) assert.deepEqual(shared(venue, i, at(d, 23)), own(venue, i, at(d, 23)))
   assert.ok(own(venue, items[0], null).per_base > 0)
 }))
+
+// Migration 426: the rows a table knows the venue of by its parent, seen through the parent's own rule.
+test('someone limited to the venue reads the same ledger, someone limited to another reads none of it', async () => {
+  const read = limit => runAs(limit, () => withTenant(T, tx => loadStockMoves(tx, T, { venueIds: [venue], costs: true, fold: at(30, 0) })))
+  const all = await read(null)
+  assert.ok(all.some(m => m.kind === 'delivery') && all.some(m => m.kind === 'count'))
+  assert.deepEqual(await read([venue]), all)
+  const [{ id: other }] = await withTenant(T, tx => tx`INSERT INTO venues (tenant_id, name, slug) VALUES (${T}, 'Not theirs', 'fold-o') RETURNING id`)
+  assert.deepEqual(await read([other]), [])
+  const lines = limit => runAs(limit, () => withTenant(T, async tx => [(await tx`SELECT count(*)::int AS n FROM purchase_order_lines`)[0].n, (await tx`SELECT count(*)::int AS n FROM stock_count_lines`)[0].n]))
+  assert.ok((await lines([venue])).every(n => n > 0))
+  assert.deepEqual(await lines([other]), [0, 0])
+  // Nor written: a line on a delivery of a venue that isn't theirs is refused.
+  const [po] = await withTenant(T, tx => tx`SELECT id FROM purchase_orders WHERE venue_id = ${venue} LIMIT 1`)
+  await assert.rejects(runAs([other], () => withTenant(T, tx => tx`
+    INSERT INTO purchase_order_lines (tenant_id, po_id, item_id, item_name, base_unit, pack_label, pack_base_qty, price, vat_rate, qty)
+    VALUES (${T}, ${po.id}, ${items[0]}, 'x', 'g', 'Case', 1000, 1, 0, 1)`)), /row-level security/)
+})
 
 test('costs read for the standard price alone are the same, and refuse to say what was paid', () => withTenant(T, async tx => {
   const [all, only] = [await loadCosting(tx, T, venue, { itemIds: items }), await loadCosting(tx, T, venue, { itemIds: items, only: true })]

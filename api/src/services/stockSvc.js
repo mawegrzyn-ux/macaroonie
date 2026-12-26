@@ -328,7 +328,8 @@ async function usageMoves(tx, tenantId, cut) {
        ${cut.after ? tx`AND GREATEST(u.at, COALESCE(u.before_at, u.at)) > ${ts(cut.after)}` : tx``}
        ${cut.to ? tx`AND LEAST(u.at, COALESCE(u.before_at, u.at)) <= ${ts(cut.to)}` : tx``}
        ${cut.from ? tx`AND u.at >= ${ts(cut.from)}` : tx``}
-     ORDER BY u.at`
+     -- Two items' sales of one day share a moment: one merged into the other reads the same every time.
+     ORDER BY u.at, u.item_id`
   const from = cut.from ? ts(cut.from).getTime() : null
   const to = cut.to ? ts(cut.to).getTime() : null
   const after = cut.after ? ts(cut.after).getTime() : null
