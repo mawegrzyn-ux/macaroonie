@@ -42,7 +42,8 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - Up to a whole floor of apps can run at once in one browser; how many a tablet takes was not measured.
 
 **783. What staff and customers that run by themselves left** *(26 Dec 2026)*
-- A till someone has on gets no customers but those a kiosk sends to pay: a guest who walks up and says what they want would give that person someone to serve (design section 6).
+- At a till someone has, only the dishes are checked, not the order type or how it was paid; an order sent in two goes is judged as it was when first seen; and there is no score over a shift.
+- Customers line up at a till as soon as it is on, before anyone has signed in to it.
 - Counter orders only: no tables, bookings, online orders or drivers, and nobody voids, refunds, complains, gives up waiting or closes the day.
 - Cooks take 20 to 45 seconds at a prep station and 5 to 10 at the pass, whatever the dish; the design wants the dish's own prep time, at a chosen speed. The simulator's plan (`sim/lib/plan.mjs`) isn't used.
 - They run only while a page with Manage on Store tech is open and in front, and stop after 12 hours with none.

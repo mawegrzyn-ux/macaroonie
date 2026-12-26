@@ -30,6 +30,7 @@
 //                          kiosk or a kitchen screen on at its place on the
 //                          saved plan, in a practice group only
 //                          (services/deviceSeats.js); it is a real device
+//   POST /venues/:venueId/seat/off   { place }: switched off again there
 //   PUT  /venues/:venueId/crew   { running, pace }: staff and customers that run
 //                          by themselves, in a practice group only
 //   POST /venues/:venueId/crew/beat   their next step, asked for by the page
@@ -46,7 +47,7 @@ import { screenConfig } from '../services/screenSvc.js'
 import { lockPlaces, saveLinks } from '../services/sceneSvc.js'
 import { deviceOrigin } from '../services/platformHost.js'
 import { makeSeat } from '../services/deviceSeats.js'
-import { PACES, beat, crewView, setCrew } from '../services/practiceCrew.js'
+import { PACES, beat, crewView, seenNow, setCrew } from '../services/practiceCrew.js'
 import { isPractice } from '../services/practice.js'
 import { checkPlan } from '../../../shared/scene/plan.js'
 import { lostPlaces, placesOf } from '../../../shared/scene/places.js'
@@ -283,7 +284,16 @@ export default async function sceneRoutes(app) {
     const at = placesOf(row.plan).find(p => p.place === place)
     if (!at) throw httpError(422, 'The floor plan has changed: open the page again')
     if (at.takes === 'screen') throw httpError(422, 'Menu screens can\'t be switched on here yet')
+    await seenNow(req.tenantId, venueId, place, true)
     const { token, expires_at } = await makeSeat({ tenantId: req.tenantId, venueId, place, app: at.takes })
     return { url: deviceOrigin(at.takes) + '/?seat=' + encodeURIComponent(token), expires_at }
+  })
+
+  app.post('/venues/:venueId/seat/off', { preHandler: canSetup }, async req => {
+    const venueId = UUID.parse(req.params.venueId)
+    const { place } = z.object({ place: z.string().min(1).max(100) }).parse(req.body)
+    if (!await isPractice(req.tenantId)) throw httpError(422, 'Devices can be switched on here in a practice group only')
+    await seenNow(req.tenantId, venueId, place, false)
+    return { ok: true }
   })
 }

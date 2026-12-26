@@ -75,7 +75,22 @@ export function makeCast(plan, walk, { accent = 0x1f7a4c } = {}) {
     return tills.length ? standAt(tills[hash(o.id) % Math.min(tills.length, spots.tillStaff ?? 1)], -1, 0.75) : { at: collect, look: [0, -1] }
   }
 
+  // Those at a till a person has, waiting to say what they want: one line a till.
+  const lineAt = (place, n) => {
+    const it = items.find(i => i.id === place && i.kind === 'till')
+    return it && standAt(it, -1, 0.75 + n * 0.75)
+  }
+
   function arrive(o, there) {
+    const asked = o.guest && people.find(p => p.id === 'ask:' + o.guest && !p.leaving)
+    if (asked) {
+      // Served: the same person, who goes on to wait for it.
+      const place = placeToWait()
+      Object.assign(asked, { id: o.id, name: 'Order ' + o.number, number: o.number, asks: false, waits: null, place })
+      asked.todo.push(() => { asked.pause = 1 }, () => { asked.paid = true; go(asked, wait[place] || collect, [0.9, -0.3]) })
+      guests.set(o.id, asked)
+      return asked
+    }
     const till = orderAt(o)
     const place = placeToWait()
     const spot = wait[place] || collect
@@ -107,7 +122,24 @@ export function makeCast(plan, walk, { accent = 0x1f7a4c } = {}) {
         else if (!away.has(id) && n < 0) people.push(p)
       }
     },
-    /** The kitchen's orders as they are now: [{ id, number, counter, status, place }]. place: the till or kiosk it was ordered at. */
+    /** The customers waiting at people's tills, first come first: [{ id, place }]. Told after orders(), which takes over those served. */
+    asking(list) {
+      const lines = new Map()
+      const here = new Set()
+      for (const g of list) {
+        const n = lines.get(g.place) || 0
+        const spot = lineAt(g.place, n)
+        if (!spot) continue
+        lines.set(g.place, n + 1)
+        const id = 'ask:' + g.id
+        here.add(id)
+        const p = people.find(x => x.id === id) || add({ id, role: 'guest', asks: true, name: 'Waiting to order', ...lookOf(g.id), pos: walk.near(door), look: [0.4, -0.9] })
+        const waits = g.place + ':' + n
+        if (p.waits !== waits) { p.waits = waits; p.pause = 0; go(p, spot.at, spot.look) }
+      }
+      for (const p of people) if (p.asks && !here.has(p.id) && !p.leaving) { p.leaving = true; p.todo = [() => go(p, door), () => { p.gone = true }]; p.path = [] }
+    },
+    /** The kitchen's orders as they are now: [{ id, number, counter, status, place, guest }]. place: the till or kiosk it was ordered at; guest: who asked for it at a person's till. */
     orders(list) {
       active = list.filter(o => o.status === 'active').length
       const seen = new Set()
