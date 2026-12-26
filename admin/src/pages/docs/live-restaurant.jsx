@@ -82,7 +82,7 @@ export function Section() {
         the money for one kiosk order left to a till, and brings a customer when one is due (<Mono>services/liveOrders.js</Mono>, with the dishes picked
         as for test till sales). All of it goes through <Mono>takeEvents()</Mono> and the venue&apos;s sequencer, as from a device. A device seen
         lately (<Mono>deviceOnline()</Mono>) is a person&apos;s, and so are the stations its kitchen screen shows: the crew leaves them alone.
-        Customers do come to a till a person has: they are in <Mono>scene_crews.asking</Mono> (migration 420) with what they want
+        Customers do come to a till a person has: they are in <Mono>scene_crews.asking</Mono> (migration 421) with what they want
         (<Mono>customerWish()</Mono>), and <Mono>shared/scene/asking.js</Mono> gives each order sent there since, in the order the server had
         them, to the first in line, and says what is missing or wasn&apos;t asked for.
       </P>

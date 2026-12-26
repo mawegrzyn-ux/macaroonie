@@ -139,11 +139,15 @@ export const decisions = {
     'stock_count_rota',
     // Migration 414: which prep recipes are kept as stock, and since when.
     'stock_batches',
+    // Migration 420: which venues are central kitchens, what they supply and to whom.
+    'central_kitchens', 'central_kitchen_items', 'central_kitchen_venues',
     // (waste_reasons is read by Waste: a till void counts under the group's reason of its name.)
   ],
   out: {
     // Usage from sales (phase 5): each worked-out day's fingerprint, and each venue's run (its lease, the days marked).
     'how the usage job keeps track of what it has worked out, not figures': ['stock_usage_marks', 'stock_usage_venues'],
+    // Migration 420: a list of work. What was sent for it, and what of it arrived, is Transfers.
+    'what venues asked a central kitchen for: what was sent and arrived is on Transfers': ['kitchen_asks', 'kitchen_ask_lines'],
     // Phase 6b (migration 313): the dishes the cost targets sweep last found over target, so a rule fires once per crossing.
     'what the cost targets sweep last found, so a rule fires once a crossing: Dish margins has the figures': ['cost_target_states'],
   },

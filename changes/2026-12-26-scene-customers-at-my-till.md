@@ -4,4 +4,4 @@
 - A card by the till says what the first one wants and how they pay. Put the order through, and it says whether it was right.
 - A customer nobody serves leaves after about four minutes.
 
-Migration 420 (`scene_crews.asking`).
+Migration 421 (`scene_crews.asking`).

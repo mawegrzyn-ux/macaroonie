@@ -25,6 +25,7 @@ import { recipeUnit, recipeUnitChoices, recipeMakes, inRecipeUnit, recipeUsage }
 import { venueDay, wasteCtx, loadStockOnHand, itemCostsAt, saveMark, savedBefore, changedSince } from '../services/stockSvc.js'
 import { pricesAt } from '../services/stockVarianceSvc.js'
 import { keepBatch, stopBatch, keepProblem, perUnit } from '../services/stockBatchSvc.js'
+import { kitchenHolds } from '../services/stockKitchenSvc.js'
 import { stockAccess, stockPerson, venueProblem } from './stock.js'
 
 const canView = requirePermission('stock', 'view')
@@ -245,6 +246,9 @@ export default async function stockProductionRoutes(app) {
         const item_id = await keepBatch(tx, req.tenantId, recipe, by)
         return { recipe_id: recipe.id, name: recipe.name, kept: true, item_id }
       }
+      const [item] = await tx`SELECT id FROM inv_items WHERE prep_recipe_id = ${recipe.id} AND tenant_id = ${req.tenantId}`
+      const held = item && await kitchenHolds(tx, req.tenantId, [item.id])
+      if (held) throw httpError(422, held, { code: 'supplied' })
       await stopBatch(tx, req.tenantId, recipe.id, by)
       return { recipe_id: recipe.id, name: recipe.name, kept: false }
     })

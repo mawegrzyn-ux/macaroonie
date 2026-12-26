@@ -33,7 +33,7 @@ const PHONE_PAGES = {
 
 // A tab of an office page with a phone page of its own, or (null) none: the office opens it.
 // Stock's waste and (wave 6) transfers have phone pages; variance is reviewed on the Stock page (phase 6a).
-const PHONE_TABS = { '/stock': { waste: '/mobile/stock-waste', transfers: '/mobile/stock-transfers', variance: null } }
+const PHONE_TABS = { '/stock': { waste: '/mobile/stock-waste', transfers: '/mobile/stock-transfers', kitchen: '/mobile/stock-kitchen', variance: null } }
 
 /** Where a task's page opens on the phone: { to } in this app, or { href } on the office site. */
 export function opsLink(path) {

@@ -171,3 +171,15 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - **A label printed isn't kept as a record** beyond its print job (`pos_print_jobs`, kind `label`).
 - **A meal deal** is labelled dish by dish; an option that adds more of the same can be picked once.
 
+
+**553. Stock: what the central kitchen left for later** *(26 Dec 2026, inventory.central-kitchen, migration 420)*
+- **For the owner: money.** Food goes to a venue at what it cost the kitchen. No charge or mark-up between venues, and the kitchen's labour is in nobody's food cost. Say if either is wanted.
+- **A kept prep recipe is kept at every venue** (item 550): a venue that isn't supplied and logs no batches goes below zero. The set-up names them; there is still no choice by venue.
+- **The kitchen's own ordering doesn't look at open requests**: Suggest there works from what it used and sent, so a first big request can leave it short of ingredients. The list says what to make, not which ingredients are missing.
+- **No planning from the forecast**: only what was asked for, plus what is kept back.
+- **No delivery rounds or vans, no lots or use-by per batch, no printed pick list.**
+- **A batch has no usual amount**: order lists hold only what is bought, so before a venue has sold some, Suggest gives what was asked for last time.
+- **One request for a venue, a kitchen and a day.** No standing orders and no copying last week's.
+- **Pepper** has no tool for asking, the list or sending from a request; what it reads (on its way, suggested orders) counts requests. A transfer it sends isn't tied to one.
+- **Reports** have no subject for requests: what was sent and arrived is on Stock transfers.
+- **A practice group copied from a real one** has no central kitchen.
