@@ -249,6 +249,7 @@
     "api/test/practice-sweep.test.mjs",
     "docs/PRACTICE_LOCATION.md",
     "api/src/services/practiceCopy.js",
+    "api/src/services/practicePlace.js",
     "api/test/core-practice-copy.test.mjs",
     "admin/src/components/platform/feedbackWords.js",
     "admin/src/components/platform/parts.jsx",
