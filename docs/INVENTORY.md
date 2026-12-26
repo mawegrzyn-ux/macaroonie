@@ -403,6 +403,81 @@ three kinds: spoilage, preparation, plate.
   The stock goes out when the return is made (a `return` move), and variance's returns term reads the same moves. A
   damaged line can start a return filled in.*
 
+### 6.5 The central kitchen
+
+*Story `inventory.central-kitchen`. Written 26 Dec 2026 before the code; what attacking it changed is at the end.*
+
+One venue makes food and supplies the others. Everything that moves stock exists: a batch is made with
+`stock_production`, food travels as a `stock_transfers` transfer. What is missing is the asking. So this adds the
+set-up, what a venue asked for, and the kitchen's list. **No new kind of stock move, no stored figure of what was
+sent or arrived**: both are read from the transfers.
+
+**Set-up** (Stock, Settings, Central kitchen; Stock Manage and every venue). None to begin with.
+- `central_kitchens`: the venue, on or off, the weekdays it delivers, days' notice and the time to ask by. These have
+  a supplier's names (`delivery_days`, `lead_days`, `cutoff_time`), so `deliveryDayProblem()`, `nextDeliveryDate()` and
+  `deliveryAfter()` work on them as they are. The clock is the kitchen's.
+- `central_kitchen_items`: what it supplies (kept prep batches and items), each with what it keeps back for itself
+  (`keep_base`; a kitchen that also sells needs some left).
+- `central_kitchen_venues`: whom it supplies. Never itself. A venue may have more than one kitchen, and a kitchen may
+  be supplied by another, but one item comes to a venue from one kitchen only: the save refuses a second.
+
+**The venue asks** (Supplier orders, Order: "Ask <kitchen>", above the order lists; Supplier orders Use). A request
+of its own, `kitchen_asks` and `kitchen_ask_lines`, not a restaurant order: batches have no supplier price, by a
+database rule, and a purchase order has a number, a price, an email and an invoice this must not have. No approval:
+nothing is bought. The form shows each item's on hand, what is on its way, the usual amount from the order lists and
+what was asked for last time. Suggest is `suggestFor()` with the kitchen as the supplier. Saved with one button.
+- One open request for a venue, kitchen and day: a second person is shown the one there is (409 `already_asked`). The
+  window's `save_key` answers a save sent twice.
+- It can be changed or cancelled until the time to ask by has passed or something was sent, whichever is first. A
+  change carries the version it was opened at (409 `changed_meanwhile`). After that the venue rings the kitchen, which
+  sends what they agree.
+
+**The kitchen's list** (Stock, Kitchen: a tab only a central kitchen has, on the phone too; Stock View to see, Use
+to act). A day at a time, up to and including that day:
+- *To make*: asked for and not sent yet, plus what is kept back, less what is on hand (below zero or never counted
+  counts as none, and says so). Log a batch opens the Prep window filled in with it.
+- *To send*, by venue: each line asked for, sent so far and still to send. Send opens the transfer window filled with
+  what is still to send, no more than there is, changed freely. The transfer keeps `ask_id`.
+- Sending asks one thing when a line is short: is the rest coming later, or is this all. "This is all" closes the
+  request (`done_at`). Nothing more is coming closes one with no transfer.
+
+**Closing by itself.** `askState()` in `shared/centralKitchen.js`, from the request and its transfers: asked, part
+sent, on its way, arrived, cancelled, not coming. A line's sent and arrived are the sums over its transfers that
+weren't cancelled. Everything sent sets `done_at`. A transfer cancelled opens the request again. The venue sees "asked
+5 kg, 4 kg sent, 3 kg arrived" and which lines came short.
+
+**On its way.** `loadIncoming()` counts what was asked for and not sent yet, on its day, beside purchase orders and
+transfers, so Suggest and up to par never order it twice.
+
+**Who supplies an item at a venue.** With a kitchen supplying it, the kitchen does: the supplier order form marks it
+"From <kitchen>", and Fill, Suggest and Pepper's suggested order leave it out. It can still be typed in.
+
+**Money.** Food goes at what it cost the kitchen: the transfer's own cost (`itemCostsAt()`). A charge or mark-up
+between venues, and the kitchen's labour, are the owner's question.
+
+**Kept for the whole group.** A kept prep recipe takes the batch off at every venue that sells it (item 550). At a
+venue that makes its own, batches are logged there as now, and what it made and what it was sent are one average. A
+venue that does neither goes below zero. Choosing it by venue isn't needed for this to work, and it would change what
+every past sale took off, so it is left out: the set-up names the open venues that aren't supplied and have logged no
+batch in 28 days.
+
+**The forecast.** At the kitchen, what batches and transfers used is history already. At the venue, a batch has
+history only since it was first kept: marked days before that are no history for it (they would read as days of no use).
+
+**Changes after the fact.** An item no longer supplied, a venue no longer supplied, a kitchen switched off: nothing new
+can be asked for; what was asked for stays on the list until it is sent or closed. Two items made one: supplied items
+and open requests follow. A transfer with a request can't be sent to another venue by a change.
+
+**Venues per person.** `kitchen_asks` has both ends (`from_venue_id` the kitchen, `to_venue_id` who asked), class
+`ends`, its lines `parent`. The kitchen sees the other venue's name and what it asked for, never its stock. Asking and
+changing need the asking venue, everything else the kitchen (`venueProblem()`). The set-up tables are `shared`; a
+limited person is told the kitchen's name, not whom else it supplies.
+
+**Told.** Home, at the kitchen: requests to send, today or late. At the venue: a request that is closed short or not
+coming, for two days; what is on its way is the transfer's own card.
+
+**Not in this version**: delivery rounds, planning from the forecast, lots, Pepper tools, a printed pick list.
+
 ## 7. Usage from sales
 
 `usageOf()` turns one sold dish with its options into quantities of items. A job
