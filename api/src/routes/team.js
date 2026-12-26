@@ -59,8 +59,10 @@ const UpdateBody = z.object({
 // (docs/VENUE_ACCESS.md). None ticked is refused: stop the login instead.
 const Venues = z.array(z.string().uuid()).min(1, 'Tick at least one venue').max(500).nullable()
 // The most they have on Stock at a venue, below what their role gives (migration 417); none: as the role.
-const StockLevels = z.record(z.string().uuid(), z.enum(['view', 'use', 'manage']).nullable()).default({})
-const VenuesBody = z.object({ venue_ids: Venues, stock: StockLevels })
+const StockLevels = z.record(z.string().uuid(), z.enum(['view', 'use', 'manage']).nullable())
+const VenuesBody = z.object({ venue_ids: Venues, stock: StockLevels.optional() })
+  // Left out, every level would go and the person be back up at their role's: say so instead.
+  .refine(b => b.venue_ids === null || b.stock, { path: ['stock'], message: 'Send the Stock level of each venue too ({} for none)' })
 
 /** Saves the list whole. Every id is one of the group's venues, or nothing is saved. */
 async function saveVenues(tx, tenantId, userId, venueIds, stock = {}) {

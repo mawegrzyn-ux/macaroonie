@@ -19,7 +19,7 @@ import { wants } from '../src/services/notices.js'
 const SAM = 'a-sam'
 let t, tb, owner, sam, samId, North, South, East, role
 const names = rows => rows.map(r => r.name).sort()
-const setVenues = (ids, who = samId) => owner.put(`/api/team/${who}/venues`, { venue_ids: ids })
+const setVenues = (ids, who = samId) => owner.put(`/api/team/${who}/venues`, { venue_ids: ids, stock: {} })
 
 before(async () => {
   const ids = await resetAndSeed()
@@ -42,7 +42,7 @@ test('nobody is limited to begin with, and only an owner sets a list, never thei
   assert.deepEqual(names((await sam.get('/api/venues')).json), ['East', 'North', 'South'])
   assert.equal((await sam.get('/api/me')).json.venues_limited, false)
   assert.equal((await sam.put(`/api/team/${samId}/venues`, { venue_ids: null })).status, 403, 'not an owner')
-  assert.equal((await as(A.admin, t).put(`/api/team/${samId}/venues`, { venue_ids: [North] })).status, 403)
+  assert.equal((await as(A.admin, t).put(`/api/team/${samId}/venues`, { venue_ids: [North], stock: {} })).status, 403)
   const team = (await owner.get('/api/team')).json
   const me = team.find(m => m.auth0_user_id === A.owner), admin = team.find(m => m.auth0_user_id === A.admin)
   assert.equal((await setVenues([North], me.id)).status, 422)
@@ -54,7 +54,7 @@ test('nobody is limited to begin with, and only an owner sets a list, never thei
 test('another group\'s owner can\'t set it, nor tick another group\'s venue', async () => {
   assert.equal((await as(B.owner, tb).put(`/api/team/${samId}/venues`, { venue_ids: null })).status, 404)
   const [other] = await sql`INSERT INTO users (tenant_id, email, role) VALUES (${tb}, 'o@test.local', 'operator') RETURNING id`
-  assert.equal((await as(B.owner, tb).put(`/api/team/${other.id}/venues`, { venue_ids: [North] })).status, 404)
+  assert.equal((await as(B.owner, tb).put(`/api/team/${other.id}/venues`, { venue_ids: [North], stock: {} })).status, 404)
   assert.equal((await sql`SELECT count(*)::int AS n FROM user_venues`)[0].n, 0)
 })
 
@@ -182,6 +182,10 @@ test('Stock at each venue is the lower of the role and the venue\'s own level, j
   // By the record's own id: an area made at South by the owner.
   const theirs = await ok(owner.post(`/api/stock/venues/${South}/areas`, { name: 'Fridge' }))
   assert.equal((await sam.patch('/api/stock/areas/' + theirs.id, { name: 'x' })).json.code, 'stock_level')
+  assert.equal((await sam.patch('/api/stock/areas/' + theirs.id + '?venue_id=' + North, { name: 'x' })).json.code, 'stock_level', 'a venue in the address isn\'t the record\'s')
+  assert.equal((await area(South.toUpperCase())).json.code, 'stock_level', 'an id in capitals is the same venue')
+  assert.equal((await sam.get('/api/stock/meta?venue_id=' + South.toUpperCase())).json.can_manage, false)
+  assert.equal((await owner.put(`/api/team/${samId}/venues`, { venue_ids: [North, South] })).status, 400, 'levels left out are not wiped')
   assert.equal((await sam.post('/api/stock/key-lists', { name: 'South list', venue_id: South, item_ids: [] })).status, 403)
   // What the page is told.
   assert.equal((await sam.get('/api/stock/meta?venue_id=' + South)).json.can_manage, false)

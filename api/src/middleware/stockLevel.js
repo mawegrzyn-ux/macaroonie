@@ -26,7 +26,7 @@ const HAS = { view: 'can see stock', use: 'can count and log stock' }
 export const stockWords = level => 'At this venue your login ' + (HAS[level] || HAS.view) + ', but not do this. An owner can change it on Logins.'
 
 /** The most the person has on Stock at a venue: null when only their role says. */
-export const stockAt = (req, venueId) => req.venueStock?.[venueId] ?? null
+export const stockAt = (req, venueId) => req.venueStock?.[String(venueId).toLowerCase()] ?? null   // Postgres takes an id in capitals too
 
 async function venueOfRecord(req) {
   const [, , , kind, name] = req.routeOptions.url.split('/')   // /api/stock/<kind>/:id
@@ -41,12 +41,14 @@ async function venueOfRecord(req) {
 export async function enforceStockLevel(req) {
   if (!req.routeOptions.url.startsWith('/api/stock/') || !Object.keys(req.venueStock || {}).length) return
   const need = req.routeOptions.config?.stockLevel || 'view'
-  let venueId = req.params?.venueId ?? req.query?.venue_id ?? null
+  let venueId = req.params?.venueId ?? null
   if (!venueId) {
     if (req.routeOptions.url.startsWith('/api/stock/transfers/')) return
     const r = await venueOfRecord(req)
     if (r.unknown && need !== 'view') throw httpError(403, LATER_WORDS, { code: 'venue_limit' })
-    venueId = r.venueId
+    // The record's own venue, whatever venue the address adds; that only counts
+    // on a read that names no record (what the page may show, /meta).
+    venueId = r.none ? (need === 'view' ? req.query?.venue_id ?? null : null) : r.venueId
   }
   // stockAccess() shows and allows no more than this.
   const at = [venueId, need !== 'view' ? req.body?.venue_id : null].filter(Boolean).map(v => stockAt(req, v)).filter(Boolean)

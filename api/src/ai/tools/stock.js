@@ -923,7 +923,7 @@ async function countPlan(ctx, input) {
   const venue = await venueFor(ctx, input.venue)
   const [st, meta, areas] = await Promise.all([
     stockList(ctx, venue),
-    callApi(ctx, 'GET', '/api/stock/meta'),
+    callApi(ctx, 'GET', '/api/stock/meta?venue_id=' + venue.id),
     input.counts.some(c => c.area) ? callApi(ctx, 'GET', `/api/stock/venues/${venue.id}/areas`) : [],
   ])
   const seen = new Set()
