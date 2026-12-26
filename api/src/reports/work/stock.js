@@ -72,10 +72,10 @@ const dayIn = (at, tz) => {
 }
 const inRanges = (day, ranges) => !ranges?.length || ranges.some(r => (!r.from || day >= r.from) && (!r.to || day <= r.to))
 const lastDay = ranges => (ranges?.length && ranges.every(r => r.to) ? ranges.map(r => r.to).sort().at(-1) : null)
-// The end of the period's last day anywhere (a day ends by 14:00 UTC the next day in every time zone).
 const firstDay = ranges => (ranges?.length && ranges.every(r => r.from) ? ranges.map(r => r.from).sort()[0] : null)
 // Before the period's first day began anywhere.
 const startOf = day => (day ? new Date(new Date(day + 'T00:00:00Z').getTime() - DAY) : null)
+// The end of the period's last day anywhere (a day ends by 14:00 UTC the next day in every time zone).
 const endOf = day => (day ? new Date(new Date(day + 'T00:00:00Z').getTime() + DAY + 14 * 3600000) : null)
 
 async function itemsAndZones(tx, tenantId, itemIds) {
@@ -233,11 +233,11 @@ export const STOCK_WORKS = {
       const itemIds = [...new Set(lines.map(l => l.item_id))]
       const venues = [...new Set(kept.map(c => c.venue_id))]
       const latest = new Date(Math.max(...kept.map(c => new Date(c.counted_at).getTime())))
-      const [moves, costOf, { itemOf }] = await Promise.all([
+      const [moves, { itemOf }] = await Promise.all([
         loadStockMoves(tx, tenantId, { venueIds: venues, itemIds, to: latest, fold: true }),
-        costLookup(tx, tenantId, venues, itemIds, latest),
         itemsAndZones(tx, tenantId, itemIds),
       ])
+      const costOf = await costLookup(tx, tenantId, venues, itemIds, latest, { moves })
       const byPair = new Map()
       for (const m of moves) {
         const k = m.venue_id + '|' + m.item_id

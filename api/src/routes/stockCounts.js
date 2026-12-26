@@ -201,10 +201,14 @@ async function countView(tx, req, c, access, mine) {
   if (!blind && c.status !== 'cancelled') {
     const counted = [...new Set(lines.map(l => l.item_id))]
     // Expected for every item on the sheet (shown beside each line while counting), the review for those counted.
-    const exp = ids.length ? await loadStockOnHand(tx, tenantId, { venueIds: [c.venue_id], itemIds: ids, at: c.counted_at, exceptCountId: c.id }) : []
+    // One read of the ledger for what is expected and what it cost. Not once the count is approved: its costs are worked
+    // out with the count itself among the moves, what was expected without it.
+    let moves = null
+    const read = c.status === 'approved' ? null : m => { moves = m }
+    const exp = ids.length ? await loadStockOnHand(tx, tenantId, { venueIds: [c.venue_id], itemIds: ids, at: c.counted_at, exceptCountId: c.id, read }) : []
     const onHandOf = new Map(exp.map(r => [r.item_id, r.on_hand]))
     expected = Object.fromEntries(ids.map(id => [id, onHandOf.get(id) ?? null]))
-    const cost = access.sees_values && counted.length ? Object.fromEntries(await itemCostsAt(tx, tenantId, c.venue_id, counted, c.counted_at)) : {}
+    const cost = access.sees_values && counted.length ? Object.fromEntries(await itemCostsAt(tx, tenantId, c.venue_id, counted, c.counted_at, { moves })) : {}
     const r = countReview(lines, { expected, cost })
     review = {
       rows: r.rows.map(x => ({ ...x, name: items.get(x.item_id)?.name ?? null, base_unit: items.get(x.item_id)?.base_unit ?? null, ...(access.sees_values ? {} : { value: undefined }) }))

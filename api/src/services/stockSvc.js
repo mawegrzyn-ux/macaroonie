@@ -838,7 +838,10 @@ export async function countScope(tx, tenantId, count) {
         UNION
         SELECT p.item_id FROM stock_production p WHERE p.tenant_id = ${tenantId} AND p.venue_id = ${count.venue_id} AND p.undone_at IS NULL
         UNION
-        SELECT u.item_id FROM stock_usage_days u WHERE u.tenant_id = ${tenantId} AND u.venue_id = ${count.venue_id}
+        -- Asked item by item (an index has them): two years of sales days are never read through for it.
+        SELECT n.id FROM inv_items n CROSS JOIN LATERAL (
+          SELECT 1 FROM stock_usage_days u WHERE u.tenant_id = ${tenantId} AND u.venue_id = ${count.venue_id} AND u.item_id = n.id LIMIT 1) u
+         WHERE n.tenant_id = ${tenantId}
       ) x JOIN inv_items i ON i.id = x.item_id AND i.tenant_id = ${tenantId}
        AND (i.is_active OR (i.prep_recipe_id IS NOT NULL AND (
          -- A prep batch nobody keeps any more is counted until a full count since then finds none of it:
@@ -850,7 +853,8 @@ export async function countScope(tx, tenantId, count) {
               WHERE l.tenant_id = i.tenant_id AND l.item_id = i.id AND l.count_id = (
                     SELECT c.id FROM stock_counts c
                      WHERE c.tenant_id = i.tenant_id AND c.venue_id = ${count.venue_id} AND c.kind = 'full' AND c.status = 'approved' AND c.id IS DISTINCT FROM ${count.id ?? null}::uuid
-                     ORDER BY c.counted_at DESC LIMIT 1)) > 0)))`
+                     ORDER BY c.counted_at DESC LIMIT 1)) > 0)))
+       ORDER BY x.item_id`
     // An item merged into one brings its places along: the kept item is on the shelf where the other was.
     const merges = await itemMerges(tx, tenantId)
     const kept = merges.length ? (await tx`SELECT id FROM inv_items WHERE tenant_id = ${tenantId} AND is_active AND id = ANY(${[...new Set(merges.map(m => nowItem(merges, m.from)))]}::uuid[])`).map(r => r.id) : []
