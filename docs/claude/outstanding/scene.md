@@ -18,8 +18,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 
 **780. The 3D picture's limits** *(25 Dec 2026)*
 - Not tried on a real tablet or phone: speed, pinch and drag there are for the owner to look at. The levels it steps down by are in `LEVELS` (`three/world.js`).
-- The people are plain figures made in code. Ready-made models with their own movements would look better, and need a licence and files to load.
-- Cooks on the same round can stand in one another.
+- The people are made in code (section 10): their hands have no separate fingers, faces don't move, and nobody sits down at a table. Cooks who meet in a narrow kitchen can brush through each other for a moment.
 - A till or kiosk that is on shows plain buttons, not its own screen (step 2).
 - Lamps, food and boxes on shelves are dressing: they stand for nothing at the venue.
 - The room is built with a sun and at most 3 lamps, whatever the plan has.

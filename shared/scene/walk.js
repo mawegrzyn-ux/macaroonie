@@ -58,8 +58,10 @@ export function makeWalk(plan) {
     return best
   }
 
-  /** The way from one place to another as corners to walk by; [to] alone when there is none. */
-  function path(from, to) {
+  /** The way from one place to another as corners to walk by; [to] alone when there is none. Round the people standing at `round`, where there is another way. */
+  function path(from, to, round = []) {
+    const beside = (x, y) => round.some(([a, b]) => Math.hypot(a - x, b - y) < 0.5)
+    const dear = round.length ? Uint8Array.from(free, (f, i) => (f && beside(...middle(i)) ? 1 : 0)) : null
     const [a, b] = [nearest(from), nearest(to)]
     if (a < 0 || b < 0) return [to]
     const cost = new Float32Array(free.length).fill(Infinity)
@@ -80,7 +82,7 @@ export function makeWalk(plan) {
           if (nc < 0 || nr < 0 || nc >= cols || nr >= rows) continue
           const n = nr * cols + nc
           if (!free[n] || (dr && dc && !(free[r * cols + nc] && free[nr * cols + c]))) continue
-          const g = cost[at] + (dr && dc ? 1.414 : 1)
+          const g = cost[at] + (dr && dc ? 1.414 : 1) + (dear?.[n] ? 15 : 0)
           if (g >= cost[n] - 1e-6) continue
           cost[n] = g
           back[n] = at
@@ -99,15 +101,18 @@ export function makeWalk(plan) {
     let i = 0
     while (i < points.length - 1) {
       let j = points.length - 1
-      while (j > i + 1 && !clear(points[i], points[j])) j -= 1
+      while (j > i + 1 && !clear(points[i], points[j], round.length ? beside : null)) j -= 1
       out.push(points[j])
       i = j
     }
     return out.slice(1).length ? out.slice(1) : [middle(b)]
   }
-  function clear([ax, ay], [bx, by]) {
+  function clear([ax, ay], [bx, by], beside) {
     const n = Math.ceil(Math.hypot(bx - ax, by - ay) / (CELL / 2))
-    for (let i = 0; i <= n; i += 1) if (!isFree(ax + (bx - ax) * i / n, ay + (by - ay) * i / n)) return false
+    for (let i = 0; i <= n; i += 1) {
+      const [x, y] = [ax + (bx - ax) * i / n, ay + (by - ay) * i / n]
+      if (!isFree(x, y) || beside?.(x, y)) return false
+    }
     return true
   }
   function isFree(x, y) {

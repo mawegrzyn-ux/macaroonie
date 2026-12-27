@@ -21,6 +21,8 @@ Key files and mistakes to avoid for this area: read it before changing code here
 - Staff and customers that run by themselves (migration 419, table `scene_crews`): `api/src/services/practiceCrew.js` (`beat()` one step, `crewRoles()` who does what, `kitchenTaps()`, `setCrew()`, `crewView()`), `api/src/services/liveOrders.js` (the till area's: `tillOrder()`, `guestKioskOrder()`, `takePaymentEvents()`), `admin/src/components/scene/Crew.jsx` (the panel, and the page asking for beats). `people.js`: a guest stands where they ordered (`order.place`), `cast.taken()` is who steps aside. Tests: `api/test/scene-crew.test.mjs`.
 - Customers at a till a person has (migration 421, `scene_crews.asking`): `shared/scene/asking.js` (`asked()` a line as a customer says it, `compared()`, `served()` who has which order), `customerWish()` in `liveOrders.js`, `guestsNow()` in `practiceCrew.js`, `admin/src/components/scene/Guest.jsx` (the card by the till), `cast.asking()` in `people.js` (the line).
 
+- The people (section 10 of the design): `shared/scene/people.js` (`lookOf()`, who does what: `doing`, `carry`, lines), `shared/scene/crowd.js` (`makeCrowd()`: walking among each other), `admin/src/components/scene/three/body.js` (the shape and its bones), `three/person.js` (`DOING`: the poses).
+
 ## Mistakes to avoid
 
 - **Never commit a real restaurant's floor plan without the owner's own yes for that plan.** The repository is public on GitHub, and what is pushed stays seen after it goes private. A venue's plan is saved in the database from the page. In the code are `plans/sample.js`, a made-up one, and `plans/arena.js`, a real one the owner may publish (25 Dec 2026, with its cash machine; that yes is for this plan only). Name it "Arena" and nothing more: no brand, no town, no drawings.
@@ -56,3 +58,7 @@ Key files and mistakes to avoid for this area: read it before changing code here
 - **When an order was put through is the server's time** (`pos_events.created_at`), never the check's own: a till's clock may be wrong, and a customer would get an order from before they came, or none.
 - **`cast.orders()` before `cast.asking()`**: a customer who has been served is taken over by their order there. The other way round they walk out and a stranger waits for the food.
 - **A device counts as on for 5 minutes after it was last heard from, and says so only once a minute** (`deviceOnline()`, `requireDevice()`): switching on or off in the picture says it at once (`seenNow()`), or a till given back would stand idle.
+- **`cast.people` holds those still outside the door too** (`hidden`): leave them out of anything drawn, tapped or counted.
+- **A new thing to do needs its pose in `DOING`** (`three/person.js`), or they just stand. A cook's comes from the kind of thing (`WORK` in `people.js`).
+- **`pose()` runs for everyone on every frame**: nothing in it may make geometry or materials, but for a thing held the first time.
+- **What moves people belongs in `crowd.js` and is tried without a browser**: the test runs a full restaurant for four minutes on every ready made plan.
