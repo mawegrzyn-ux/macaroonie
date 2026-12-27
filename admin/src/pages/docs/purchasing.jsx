@@ -608,9 +608,9 @@ export function Section() {
         ("Out of stock at Brakes until Fri 6 Nov").
       </P>
       <P>
-        <Mono>PUT /purchasing/quotes/:id/stock</Mono> (<Mono>{'{ until: "YYYY-MM-DD" | null, note }'}</Mono>; Manage
-        on any of <Mono>purchasing</Mono>, <Mono>purchasing_approve</Mono>, <Mono>purchasing_setup</Mono>, also on
-        orders the person can't change): <Mono>until</Mono> must be after today in London and at most{' '}
+        <Mono>PUT /purchasing/quotes/:id/stock</Mono> (<Mono>{'{ until: "YYYY-MM-DD" | null, note }'}</Mono>; Use or
+        more on <Mono>purchasing</Mono> since 26 Dec 2026, or Manage on <Mono>purchasing_approve</Mono> or{' '}
+        <Mono>purchasing_setup</Mono>, also on orders the person can't change): <Mono>until</Mono> must be after today in London and at most{' '}
         <Mono>STOCK_DAYS_MAX</Mono> (366) days ahead (422, code <Mono>stock_until</Mono>; a day that doesn't exist
         is 400); null clears all four columns; <Mono>updated_at</Mono> is left alone (it isn't a price change).{' '}
         <Mono>GET /purchasing/meta</Mono> has <Mono>can_mark_stock</Mono>. The date reaches the screens through{' '}

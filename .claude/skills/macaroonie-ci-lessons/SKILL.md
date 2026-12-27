@@ -107,6 +107,9 @@ then add a line here.
     night's sales and waste are last week's (the food cost week route with no `start` and the
     Overview's stock tile, CI at 03:52 on 30 Nov 2026; `stock.md`, "This week is the trading
     day's week");
+  - midnight to the trading day's start (00:00 to 04:00 London), for a test that sets a row's day from
+    `venueToday()` (the trading day) and reads it back where the calendar's day counts, as Home's cards
+    and delivery days do: `stock-kitchen.test.mjs`, CI on PR #772 at 00:50 on 27 Dec 2026 (`stock.md`);
   - the other weekdays, never the pinned one, for a test that reads today's answer from rows
     another test in the file made for a pinned weekday: `home-suggestions.test.mjs` opens
     `/rota` on the last Wednesday (`lastWednesday()`), and the pin and dismiss tests asked for

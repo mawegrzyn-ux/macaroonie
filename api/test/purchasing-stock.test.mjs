@@ -7,8 +7,9 @@
 //   - nothing moves: a line on the price stays on it, the usual price
 //     stays the usual one, and placing still makes the purchase order on
 //     it;
-//   - who may: ordering staff (no catalogue access) yes, viewers no,
-//     another group's price 404; meta.can_mark_stock says so;
+//   - who may: ordering staff (no catalogue access) yes, also with Use only, on the
+//     order and through Pepper; viewers no (nor View on all three modules), another
+//     group's price 404; meta.can_mark_stock says so;
 //   - refusals: today or earlier, more than a year ahead, a day that
 //     doesn't exist, a long note;
 //   - Pepper: set_out_of_stock by the supplier's code and by name with the
@@ -22,7 +23,7 @@ import { resetAndSeed, A, B } from './support/seed.mjs'
 import { fillTenant } from './support/fixtures.mjs'
 import { addDays, nowAt } from '../../shared/procurement.js'
 import { makeContext } from '../src/ai/context.js'
-import { audienceTools, parseInput } from '../src/ai/tools/index.js'
+import { audienceTools, parseInput, toolAllowed } from '../src/ai/tools/index.js'
 
 let ids, owner, operator, viewer, otherOwner, V
 let brakes, bidfood, thigh, thighBrakes, thighBid, rice, riceBrakes, list
@@ -178,6 +179,29 @@ async function pepper(sub, name, input, { run = true } = {}) {
   const card = tool.describe ? await tool.describe(ctx, parsed) : null
   return { card, out: run ? await tool.run(ctx, parsed) : null }
 }
+
+test('Use on Supplier orders is enough, for the route and for Pepper; View on all three is not', async () => {
+  const people = {}
+  for (const [key, permissions] of Object.entries({
+    's-use': { purchasing: 'use', purchasing_approve: 'none', purchasing_setup: 'none' },
+    's-look': { purchasing: 'view', purchasing_approve: 'view', purchasing_setup: 'view' },
+  })) {
+    const role = await ok(owner.post('/api/access/roles', { key: key.replace('-', '_'), label: key, permissions }))
+    await sql`INSERT INTO users (tenant_id, email, role, auth0_user_id, custom_role_id) VALUES (${ids.a}, ${key + '@test.local'}, 'viewer', ${key}, ${role.id})`
+    people[key] = as(key, ids.a)
+  }
+  assert.equal((await ok(people['s-use'].get('/api/purchasing/meta'))).can_mark_stock, true)
+  assert.equal((await ok(people['s-look'].get('/api/purchasing/meta'))).can_mark_stock, false)
+  assert.equal((await ok(stock(people['s-use'], riceBrakes.id, { until: day(3) }))).out_of_stock_by, 's-use@test.local')
+  await failed(stock(people['s-look'], riceBrakes.id, { until: null }), 403)
+
+  const tool = audienceTools('staff').find(t => t.name === 'set_out_of_stock')
+  assert.equal(toolAllowed(tool, { purchasing: 'use' }), true, 'offered with Use')
+  assert.equal(toolAllowed(tool, { purchasing: 'view', purchasing_approve: 'view', purchasing_setup: 'view' }), false)
+  assert.equal((await pepper('s-use', 'set_out_of_stock', { item: 'RICE1', back_in_stock: true })).out.back_in_stock, true)
+  await assert.rejects(pepper('s-look', 'set_out_of_stock', { item: 'RICE1', until: day(3) }), /don't have permission to mark/)
+  assert.equal((await sql`SELECT out_of_stock_until FROM inv_quotes WHERE id = ${riceBrakes.id}`)[0].out_of_stock_until, null)
+})
 
 test('Pepper marks a price out of stock and warns on orders for a day before it', async () => {
   // By the supplier's code: that price, whoever else sells the item.
