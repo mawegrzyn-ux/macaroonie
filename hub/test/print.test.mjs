@@ -10,8 +10,13 @@ import { kitchenTicket, receipt, toText, pairLines, billSubtotal } from '../../s
 
 const includes = (buf, bytes) => buf.indexOf(Buffer.from(bytes)) >= 0
 
+// A printer that is off is a port nobody listens on. The other hub test files run at the same
+// time and take free ports on 127.0.0.1, so one let go there can be somebody else's a moment
+// later. This address is this file's alone: the same port number on it is another port.
+const OFF = '127.0.0.2'
+
 /** A fake printer: records what each connection sent; optional status reply. */
-function fakePrinter({ reply } = {}) {
+function fakePrinter({ reply, host = '127.0.0.1' } = {}) {
   const jobs = []
   const server = net.createServer(socket => {
     const chunks = []
@@ -22,7 +27,7 @@ function fakePrinter({ reply } = {}) {
     socket.on('end', () => { jobs.push(Buffer.concat(chunks)); socket.end() })
     socket.on('error', () => {})
   })
-  return new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve({ server, jobs, port: server.address().port })))
+  return new Promise(resolve => server.listen(0, host, () => resolve({ server, jobs, port: server.address().port })))
 }
 
 test('a food label: bold goes on and off inside the line, in both languages, and off at its end', () => {
@@ -99,7 +104,7 @@ test('print: the printer receives the exact bytes, jobs in order', async () => {
 
 test('print: retries until the printer comes back', async () => {
   // Find a free port, then start listening on it only after the first try failed.
-  const probe = await fakePrinter()
+  const probe = await fakePrinter({ host: OFF })
   const port = probe.port
   await new Promise(r => probe.server.close(r))
   const data = render([{ t: 'text', text: 'retry' }, { t: 'cut' }])
@@ -110,9 +115,9 @@ test('print: retries until the printer comes back', async () => {
       const chunks = []
       s.on('data', c => chunks.push(c))
       s.on('end', () => { late.jobs.push(Buffer.concat(chunks)); s.end() })
-    }).listen(port, '127.0.0.1')
+    }).listen(port, OFF)
   }, 300)
-  const result = await print({ host: '127.0.0.1', port, data, attempts: 3, timeoutMs: 1000 })
+  const result = await print({ host: OFF, port, data, attempts: 3, timeoutMs: 1000 })
   assert.equal(result.attempts, 2)
   await new Promise(r => setTimeout(r, 50))
   assert.ok(late.jobs[0].equals(data))
@@ -120,12 +125,12 @@ test('print: retries until the printer comes back', async () => {
 })
 
 test('print: gives up with a clear message when nothing answers', async () => {
-  const probe = await fakePrinter()
+  const probe = await fakePrinter({ host: OFF })
   const port = probe.port
   await new Promise(r => probe.server.close(r))
   await assert.rejects(
-    print({ host: '127.0.0.1', port, data: Buffer.from('x'), attempts: 1, timeoutMs: 500 }),
-    /Printer 127\.0\.0\.1:\d+: ECONNREFUSED/,
+    print({ host: OFF, port, data: Buffer.from('x'), attempts: 1, timeoutMs: 500 }),
+    /Printer 127\.0\.0\.2:\d+: ECONNREFUSED/,
   )
 })
 
