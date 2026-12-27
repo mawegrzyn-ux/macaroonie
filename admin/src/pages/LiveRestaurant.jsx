@@ -17,6 +17,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { MonitorOff, Store, X } from 'lucide-react'
 import { useApi } from '@/lib/api'
+import { usePracticePlace } from '@/components/layout/venue'
 import { Btn, Chip, EmptyPage, ErrorNote, IconBtn, Note, PageHeader, Section, Segmented, ViewOnly } from '@/components/kit'
 import { usePosVenue } from '@/components/pos/shared'
 import { usePermission } from '@/hooks/usePermission'
@@ -72,6 +73,7 @@ function Doing({ seat, device, works }) {
   if (seat) return <Chip tone="done">Yours</Chip>
   if (!device) return <Chip tone="plain">Not set up</Chip>
   if (works.has(device.id)) return <Chip tone="done">Runs by itself</Chip>
+  if (device.taken_by) return <Chip tone="info">{device.taken_by} has it</Chip>
   return <State online={device.online} />
 }
 const State = ({ online }) => <Chip tone={online ? 'done' : 'plain'}>{online ? 'On' : 'Off'}</Chip>
@@ -124,7 +126,7 @@ function Opened({ works, venueId, picked, at, linked, shown, plan, live, kitchen
       {on?.board && <OpenBoard data={on.board} />}
       {place && !on && <p className="px-4 pb-4 text-sm text-muted-foreground">{place.takes === 'screen' && live && !live.can_screens ? 'You need Menu screens access to see this screen.' : 'None of this venue\'s devices is here yet.'}</p>}
       {on && !on.online && !canSwitch && on.takes !== 'screen' && <p className="px-4 pb-4 text-sm text-muted-foreground">{live?.practice ? 'Save a floor plan first, then it can be switched on here.' : 'It shows On when the device itself is running.'}</p>}
-      {canSwitch && place && place.takes !== 'screen' && <SwitchOn onClick={() => seats.turnOn(key)} />}
+      {canSwitch && place && place.takes !== 'screen' && <SwitchOn takenBy={on?.taken_by} onClick={() => seats.turnOn(key)} />}
       {guest && !guest.served && <div className="px-4 pb-4 space-y-2"><Wish guest={guest} /><p className="text-sm">Put it through on {at[Object.keys(at).find(p => at[p].id === guest.device_id)]?.name || 'your till'}.</p></div>}
       {picked.asks && (!guest || guest.served) && <p className="px-4 pb-4 text-sm">{guest ? 'Served.' : 'Gone.'}</p>}
       {order && <p className="px-4 pb-4 text-sm">{order.status === 'active' ? `${order.made} of ${count(order.dishes, 'dish', 'dishes')} made.` : 'Ready to collect.'}{order.type ? ' ' + order.type + '.' : ''}</p>}
@@ -143,6 +145,8 @@ export default function LiveRestaurant() {
 function Restaurant({ venueId, venue }) {
   const api = useApi()
   const perm = usePermission('pos_setup')
+  const { here, pin: anyPin } = usePracticePlace()
+  const pin = here ? anyPin : null
   const [draft, setDraft] = useState(null)   // a plan opened here and not saved yet
   const [picked, setPicked] = useState(null)
   const [near, setNear] = useState('all')
@@ -181,7 +185,7 @@ function Restaurant({ venueId, venue }) {
   const devices = useMemo(() => devicesOf(live, boards), [live?.screens, live?.devices, boards]) // eslint-disable-line react-hooks/exhaustive-deps
   const { at, linked, rest } = useMemo(() => (plan ? placeDevices(plan, devices, links) : { at: {}, linked: new Set(), rest: [] }), [plan, devices, links])
   // In a practice group the tills, kiosks and kitchen screens can be switched on here.
-  const canSwitch = !!(live?.practice && version && !draft && perm.canManage)
+  const canSwitch = !!(live?.can_play && version && !draft)
   const places = useMemo(() => (plan ? placesOf(plan) : []), [plan])
   const seats = useSeats(venueId, places, canSwitch)
   // What hangs in the picture, then those the plan has no place for: they are in the list below it.
@@ -229,9 +233,9 @@ function Restaurant({ venueId, venue }) {
           {plan && <Stage plan={plan} orders={orders} taken={takenTills} asking={asking} shown={shown} on={on} kitchenLink={kitchen?.url} look={looks.find(l => l.name === near) || null} using={using} onPick={setPicked} />}
           {picked && plan && <Opened works={works} venueId={venueId} canSwitch={canSwitch} seats={seats} onTall={setTaken} linked={linked} picked={picked} at={at} shown={shown} plan={plan} live={live} kitchenLink={kitchen?.url} onClose={() => setPicked(null)} />}
         </div>
-        {live?.crew && <Crew venueId={venueId} crew={live.crew} can={perm.canManage} onStart={() => top.current?.scrollTo({ top: 0 })} />}
+        {live?.crew && <Crew venueId={venueId} crew={live.crew} can={!!live.can_play} onStart={() => top.current?.scrollTo({ top: 0 })} />}
         {canSwitch && (
-          <Section title="Devices you can switch on" hint="This is for practice. Tap a till, a kiosk or a kitchen screen, here or in the picture, to switch it on and use it. It works like a real one, and nothing it sells is in a real venue's figures." testid="scene-switch">
+          <Section title="Devices you can switch on" hint={'This is for practice. Tap a till, a kiosk or a kitchen screen, here or in the picture, to switch it on and use it. ' + (pin ? 'Sign in to a till with PIN ' + pin + ', or with your own. ' : '') + 'Others can open this page too and each take a device: you all work in the same restaurant.'} testid="scene-switch">
             <div className="flex flex-wrap gap-2">
               {places.filter(p => p.takes !== 'screen').map(p => <Btn key={p.place} onClick={() => { setPicked({ screen: p.place }); top.current?.scrollTo({ top: 0 }) }} aria-pressed={picked?.screen === p.place}>{p.name} <Doing seat={seats.urls[p.place]} device={at[p.place]} works={works} /></Btn>)}
             </div>

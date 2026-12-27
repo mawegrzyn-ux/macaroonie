@@ -25,7 +25,12 @@ export async function saveLinks(tx, tenantId, venueId, links) {
 }
 
 /** A device linked with a code shown at a place on the plan stands there, if the plan still has the place. */
-export async function standAt(tx, { tenantId, venueId, place, deviceId, kind }) {
+export async function standAt(tx, { tenantId, venueId, place, deviceId, kind, by = null }) {
   const places = await lockPlaces(tx, tenantId, venueId)
-  if (places?.get(place)?.takes === kind) await saveLinks(tx, tenantId, venueId, [{ place, device_id: deviceId }])
+  if (places?.get(place)?.takes !== kind) return
+  await saveLinks(tx, tenantId, venueId, [{ place, device_id: deviceId }])
+  await tx`UPDATE scene_links SET taken_by = ${by} WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND place = ${place}`
 }
+
+/** What the others in a live restaurant are told of who has a device. */
+export const whoPlays = req => String(req.user?.email || 'Someone').split('@')[0].slice(0, 60)

@@ -71,6 +71,6 @@ export async function refuseOtherTenantsVenues(req) {
       SELECT v.id, v.tenant_id = ${req.tenantId} AS own, p.venue_id IS NOT NULL AS practice,
              EXISTS (SELECT 1 FROM practice_venues h WHERE h.tenant_id = ${req.tenantId} AND h.venue_id::text = ${here}) AS at_practice
         FROM venues v LEFT JOIN practice_venues p ON p.venue_id = v.id WHERE v.id = ANY(${[...ids]}::uuid[])`)))
-  // The one world never names the other's: a real location's row would point at the practice one.
-  if (venues.some(v => !v.own || v.practice !== v.at_practice)) throw httpError(404, 'Venue not found')
+  // The one world never names the other's: a real venue's row would point at a practice copy, or one copy's at another.
+  if (venues.some(v => !v.own || (v.at_practice ? v.id !== here : v.practice))) throw httpError(404, 'Venue not found')
 }

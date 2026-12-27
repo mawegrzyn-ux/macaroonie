@@ -6,7 +6,7 @@
 // words, and refuses any route nobody has given an answer.
 
 import { sql, withTenant } from '../config/db.js'
-import { runAs, VENUE_WORDS, GROUP_WORDS, LATER_WORDS } from '../config/venueLimit.js'
+import { atPractice, runAs, VENUE_WORDS, GROUP_WORDS, LATER_WORDS } from '../config/venueLimit.js'
 import { answerFor } from '../venueAccess/index.js'
 import { headerOf, DEVICE_HEADER, findDevice } from './sharedDevice.js'
 import { enforceStockLevel } from './stockLevel.js'
@@ -27,14 +27,18 @@ export async function personLimit(tenantId, who) {
 
 /** personLimit(), and the person's Stock level at the venues that have one: { limit, stock: { [venueId]: level } }. */
 export async function personVenues(tenantId, { sub = null, userId = null }) {
-  const [u] = await runAs(null, () => withTenant(tenantId, tx => tx`
+  // In both worlds: at a practice copy the venues it is worked out from aren't there.
+  const [u] = await atPractice('both', 'whose venues, wherever they are now', () => runAs(null, () => withTenant(tenantId, tx => tx`
     SELECT u.venues_limited AND u.role NOT IN ('owner', 'admin') AS limited,
-           ARRAY(SELECT uv.venue_id::text FROM user_venues uv WHERE uv.user_id = u.id AND uv.tenant_id = u.tenant_id) AS venues,
+           ARRAY(SELECT uv.venue_id::text FROM user_venues uv WHERE uv.user_id = u.id AND uv.tenant_id = u.tenant_id
+                 UNION -- and their practice copies, seen only from there (docs/PRACTICE_LOCATION.md)
+                 SELECT p.venue_id::text FROM user_venues uv JOIN practice_venues p ON p.copied_from = uv.venue_id AND p.tenant_id = uv.tenant_id
+                  WHERE uv.user_id = u.id AND uv.tenant_id = u.tenant_id) AS venues,
            (SELECT COALESCE(jsonb_object_agg(uv.venue_id, uv.stock_level) FILTER (WHERE uv.stock_level IS NOT NULL), '{}'::jsonb)
               FROM user_venues uv WHERE uv.user_id = u.id AND uv.tenant_id = u.tenant_id) AS stock
       FROM users u
      WHERE u.tenant_id = ${tenantId} AND ${userId ? tx`u.id = ${userId}` : tx`u.auth0_user_id = ${sub}`}
-     LIMIT 1`))
+     LIMIT 1`)))
   if (!u) {
     // A platform admin works in groups they have no login in.
     const [pa] = sub ? await sql`SELECT 1 FROM platform_admins WHERE auth0_user_id = ${sub} AND is_active = true LIMIT 1` : []

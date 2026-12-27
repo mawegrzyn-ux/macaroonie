@@ -1,10 +1,14 @@
 // src/services/practicePlace.js
 //
-// A group's practice location (docs/PRACTICE_LOCATION.md), made by copying one
-// of its real ones and brought up to date the same way:
+// A venue's practice copy (docs/PRACTICE_LOCATION.md), one for each venue that
+// wants it, made and brought up to date the same way:
 //
-//   copyPlace({ tenantId, venueId, name, by })   makes it when there is none
-//   removePlace(tenantId)
+//   copyPlace({ tenantId, venueId, by })   makes the venue's copy when it has none
+//   removePlace(tenantId, id)
+//
+// The venue's staff are at its copy with their names, till roles and own PINs
+// (its PIN salt is the venue's), and nothing of their pay. One PIN more, the
+// same at every copy of the group, is for whoever has none.
 //
 // What the group shares (menus, items, designs, roles) is the same row in both
 // and isn't copied. The venue's own rows are, by the list practiceCopy.js has
@@ -19,7 +23,9 @@ import { httpError } from '../middleware/error.js'
 import { announceMenus, contentHash } from './menuReleases.js'
 import { ensureSettings } from './posSvc.js'
 import { broadcast } from '../config/ws.js'
-import { LEFT_OUT, TABLES, copiedId, readAll, someoneToSignIn, withIds, write } from './practiceCopy.js'
+import { hashPin, weakPin } from '../../../shared/pos/pin.js'
+import { SAMPLE_PLAN } from '../../../shared/scene/plans/sample.js'
+import { LEFT_OUT, TABLES, copiedId, readAll, withIds, write } from './practiceCopy.js'
 
 const inBoth = (tenantId, reason, fn) => atPractice('both', reason, () => withTenant(tenantId, async tx => {
   // One at a time, or two asked for at once would both be made.
@@ -27,21 +33,67 @@ const inBoth = (tenantId, reason, fn) => atPractice('both', reason, () => withTe
   return fn(tx)
 }))
 
-export async function copyPlace({ tenantId, venueId = null, name = 'Practice', by = null, log = null }) {
+const nameOf = real => real.name + ' (practice)'
+
+/** A PIN nobody at the group's venues has. */
+async function freePin(tx, tenantId) {
+  const salts = await tx`
+    SELECT p.pin_salt AS salt, array_agg(s.pos_pin_hash) AS taken FROM pos_settings p JOIN cash_staff s ON s.venue_id = p.venue_id AND s.tenant_id = p.tenant_id
+     WHERE p.tenant_id = ${tenantId} AND s.pos_pin_hash IS NOT NULL GROUP BY p.venue_id, p.pin_salt`
+  for (;;) {
+    const pin = String(crypto.randomInt(1000, 10_000))
+    if (weakPin(pin)) continue
+    const same = await Promise.all(salts.map(async x => x.taken.includes(await hashPin(pin, x.salt))))
+    if (!same.some(Boolean)) return pin
+  }
+}
+
+/** The venue's people at its copy, and the one who signs in with the group's practice PIN. */
+async function copyStaff(tx, { tenantId, from, at, salt, pin }) {
+  const now = await ensureSettings(tx, tenantId, at)
+  const people = await tx`
+    SELECT id, name, is_active, sort_order, left_on::text AS left_on, pos_role_id, pos_pin_hash FROM cash_staff WHERE tenant_id = ${tenantId} AND venue_id = ${from}`
+  // A PIN is found by its hash with the venue's salt: one set here with another salt opens nothing any more.
+  const use = salt || now.pin_salt
+  await tx`UPDATE cash_staff SET pos_pin_hash = NULL WHERE tenant_id = ${tenantId} AND venue_id = ${at} AND (${use !== now.pin_salt} OR id = ANY(${people.map(p => copiedId(at, p.id))}::uuid[]) OR name = 'Practice')`
+  // The one an earlier version made with a PIN of its own.
+  await tx`UPDATE cash_staff SET is_active = false WHERE tenant_id = ${tenantId} AND venue_id = ${at} AND name = 'Practice' AND id <> ${copiedId(at, 'Practice')}`
+  if (use !== now.pin_salt) await tx`UPDATE pos_settings SET pin_salt = ${use} WHERE tenant_id = ${tenantId} AND venue_id = ${at}`
+  const mine = await hashPin(pin, use)
+  for (const p of people) {
+    // Someone whose own PIN is the practice one signs in as Practice.
+    const own = p.pos_pin_hash === mine ? null : p.pos_pin_hash
+    await tx`
+      INSERT INTO cash_staff (id, tenant_id, venue_id, name, is_active, sort_order, left_on, pos_role_id, pos_pin_hash)
+      VALUES (${copiedId(at, p.id)}, ${tenantId}, ${at}, ${p.name}, ${p.is_active}, ${p.sort_order}, ${p.left_on}, ${p.pos_role_id}, ${own})
+      ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, is_active = EXCLUDED.is_active, sort_order = EXCLUDED.sort_order, left_on = EXCLUDED.left_on,
+        pos_role_id = EXCLUDED.pos_role_id, pos_pin_hash = EXCLUDED.pos_pin_hash WHERE cash_staff.tenant_id = ${tenantId}`
+  }
+  const [role] = await tx`SELECT id FROM pos_roles WHERE tenant_id = ${tenantId} ORDER BY (SELECT count(*) FROM jsonb_each_text(permissions) p WHERE p.value = 'true') DESC, sort_order LIMIT 1`
+  await tx`
+    INSERT INTO cash_staff (id, tenant_id, venue_id, name, pos_pin_hash, pos_role_id) VALUES (${copiedId(at, 'Practice')}, ${tenantId}, ${at}, 'Practice', ${mine}, ${role?.id ?? null})
+    ON CONFLICT (id) DO UPDATE SET is_active = true, left_on = NULL, pos_pin_hash = EXCLUDED.pos_pin_hash, pos_role_id = EXCLUDED.pos_role_id WHERE cash_staff.tenant_id = ${tenantId}`
+  return people.filter(p => p.is_active && !p.left_on).length
+}
+
+export async function copyPlace({ tenantId, venueId, by = null, log = null }) {
   const { menuIds, ...told } = await inBoth(tenantId, 'a real location is read and the practice one written', async tx => {
-    const [has] = await tx`SELECT venue_id, copied_from FROM practice_venues WHERE tenant_id = ${tenantId}`
-    const from = venueId ?? has?.copied_from
-    const [real] = await tx`SELECT id, name, timezone, currency, zero_cap_display FROM venues WHERE id = ${from} AND tenant_id = ${tenantId}`
-    if (!real || real.id === has?.venue_id) throw httpError(404, 'Pick one of your real locations to copy')
-    if (has?.copied_from && has.copied_from !== real.id) throw httpError(422, 'It is a copy of another location. Remove it first, then copy this one.')
+    const [real] = await tx`
+      SELECT id, name, timezone, currency, zero_cap_display FROM venues v WHERE id = ${venueId} AND tenant_id = ${tenantId}
+         AND NOT EXISTS (SELECT 1 FROM practice_venues p WHERE p.venue_id = v.id)`
+    if (!real) throw httpError(404, 'Pick one of your real venues to copy')
+    const copies = await tx`SELECT venue_id, copied_from, pin FROM practice_venues WHERE tenant_id = ${tenantId}`
+    const has = copies.find(c => c.copied_from === real.id)
+    const pin = copies.find(c => c.pin)?.pin ?? await freePin(tx, tenantId)
     let at = has?.venue_id
-    if (at) await tx`UPDATE venues SET timezone = ${real.timezone}, currency = ${real.currency}, zero_cap_display = ${real.zero_cap_display} WHERE id = ${at} AND tenant_id = ${tenantId}`
+    if (at) await tx`UPDATE venues SET name = ${nameOf(real)}, timezone = ${real.timezone}, currency = ${real.currency}, zero_cap_display = ${real.zero_cap_display} WHERE id = ${at} AND tenant_id = ${tenantId}`
     else {
       [{ id: at }] = await tx`
         INSERT INTO venues (tenant_id, name, slug, timezone, currency, zero_cap_display)
-        VALUES (${tenantId}, ${name}, ${'practice-' + crypto.randomUUID().slice(0, 8)}, ${real.timezone}, ${real.currency}, ${real.zero_cap_display}) RETURNING id`
-      await tx`INSERT INTO practice_venues (tenant_id, venue_id, created_by) VALUES (${tenantId}, ${at}, ${by})`
+        VALUES (${tenantId}, ${nameOf(real)}, ${'practice-' + crypto.randomUUID().slice(0, 8)}, ${real.timezone}, ${real.currency}, ${real.zero_cap_display}) RETURNING id`
+      await tx`INSERT INTO practice_venues (tenant_id, venue_id, copied_from, created_by) VALUES (${tenantId}, ${at}, ${real.id}, ${by})`
     }
+    await tx`UPDATE practice_venues SET pin = ${pin} WHERE tenant_id = ${tenantId}`
     const rows = await readAll(tx, tenantId, real.id, { own: true })
     const known = new Map([[real.id, at]])
     const reader = copiedId(at, real.id + ' card')
@@ -101,12 +153,13 @@ export async function copyPlace({ tenantId, venueId = null, name = 'Practice', b
       live.push(menuId)
     }
     if (parents.menus.length) await tx`UPDATE menus SET needs_first_release = false WHERE tenant_id = ${tenantId} AND id = ANY(${parents.menus}::uuid[])`
-    await ensureSettings(tx, tenantId, at)
-    await tx`UPDATE practice_venues SET copied_from = ${real.id}, copied_at = now() WHERE tenant_id = ${tenantId}`
-    const [role] = await tx`SELECT id FROM pos_roles WHERE tenant_id = ${tenantId} ORDER BY (SELECT count(*) FROM jsonb_each_text(permissions) p WHERE p.value = 'true') DESC, sort_order LIMIT 1`
+    // With none of its own there is still a floor to stand the devices on.
+    if (!rows.scene_plans.length) await tx`INSERT INTO scene_plans (venue_id, tenant_id, plan, updated_by) VALUES (${at}, ${tenantId}, ${tx.json(SAMPLE_PLAN)}, ${by}) ON CONFLICT (venue_id) DO NOTHING`
+    const staff = await copyStaff(tx, { tenantId, from: real.id, at, salt: rows.pos_settings[0]?.pin_salt, pin })
+    await tx`UPDATE practice_venues SET copied_at = now() WHERE venue_id = ${at} AND tenant_id = ${tenantId}`
     return {
       id: at, made: !has, copied: real.name, devices: rows.pos_devices.length, tables: rows.tables.length, plan: rows.scene_plans.length > 0,
-      staff: await someoneToSignIn(tx, tenantId, at, role?.id), menuIds: live,
+      staff, pin, menuIds: live,
     }
   })
   announceMenus(tenantId, menuIds, log)
@@ -115,9 +168,9 @@ export async function copyPlace({ tenantId, venueId = null, name = 'Practice', b
 }
 
 /** Takes it away with everything sold and counted there. Nothing real is touched. */
-export const removePlace = tenantId => inBoth(tenantId, 'the practice location is removed', async tx => {
-  const [has] = await tx`SELECT venue_id AS id FROM practice_venues WHERE tenant_id = ${tenantId}`
-  if (!has) throw httpError(404, 'There is no practice location')
+export const removePlace = (tenantId, id) => inBoth(tenantId, 'the practice location is removed', async tx => {
+  const [has] = await tx`SELECT venue_id AS id FROM practice_venues WHERE tenant_id = ${tenantId} AND venue_id = ${id}`
+  if (!has) throw httpError(404, 'That practice copy is gone already')
   // What holds a venue back from being deleted, in order.
   await tx`DELETE FROM payments WHERE tenant_id = ${tenantId} AND booking_id IN (SELECT id FROM bookings WHERE venue_id = ${has.id})`
   await tx`DELETE FROM email_log WHERE tenant_id = ${tenantId} AND booking_id IN (SELECT id FROM bookings WHERE venue_id = ${has.id})`

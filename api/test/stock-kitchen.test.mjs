@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto'
 const { as, ok, sql, closeApp } = await import('./support/app.mjs')
 const { resetAndSeed, A, B } = await import('./support/seed.mjs')
 const usage = await import('../src/services/stockUsageSvc.js')
-const { addDays, nowAt } = await import('../../shared/procurement.js')
+const { addDays } = await import('../../shared/procurement.js')
 
 let ids, owner, operator, bOwner, hq, soho, leeds, sup, chicken, tomato, sauce, base, sauceItem, baseItem, kitchenId, today, day
 const setup = (body = {}, who = owner, venue = hq) => who.put(`/api/stock/venues/${venue}/kitchen/setup`, {
@@ -270,8 +270,8 @@ test('limited to a venue: asks and receives there, sees no other; to the kitchen
   assert.equal((await list('', operator)).can_act, false)
   assert.equal((await operator.post(`/api/stock/venues/${hq}/kitchen/asks/${theirs.id}/close`, { version: 1 })).status, 403)
   await sql`UPDATE users SET venues_limited = false WHERE id = ${me.id}`
-  // Asked for by the calendar's day, as Home reads it: `today` is the trading day, still yesterday before 04:00.
-  await sql`UPDATE kitchen_asks SET day = ${nowAt('Europe/London').date}::date WHERE id = ${theirs.id}`
+  // The task speaks of the calendar's day: between midnight and the day start the trading day is still yesterday's.
+  await sql`UPDATE kitchen_asks SET day = (now() AT TIME ZONE 'Europe/London')::date WHERE id = ${theirs.id}`
   const t = (await ok(owner.get('/api/ops/today?venue_id=' + hq))).tasks.find(x => x.kind === 'kitchen_to_send')
   assert.match(t.title, /Send today's food to Leeds/)
 })

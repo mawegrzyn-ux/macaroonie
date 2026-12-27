@@ -90,4 +90,10 @@ export function LinkCode({ venueId, place, device }) {
 }
 
 export const SwitchOff = ({ onClick }) => <Btn onClick={onClick}><Power className="w-4 h-4" /> Switch it off</Btn>
-export const SwitchOn = ({ onClick }) => <div className="px-4 pb-4"><Btn kind="main" onClick={onClick}><Power className="w-4 h-4" /> Switch it on here</Btn></div>
+/** takenBy: who has it on now, on another computer. */
+export const SwitchOn = ({ onClick, takenBy }) => (
+  <div className="px-4 pb-4 space-y-2">
+    {takenBy && <p className="text-sm">{takenBy} has this one. Take it over and it stops for them.</p>}
+    <Btn kind={takenBy ? undefined : 'main'} onClick={onClick}><Power className="w-4 h-4" /> {takenBy ? 'Take it over' : 'Switch it on here'}</Btn>
+  </div>
+)
