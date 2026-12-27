@@ -20,12 +20,12 @@ function Where() {
   const place = usePracticePlace()
   // Another venue closes what is open for this one: asked about when it holds work not saved.
   const leave = useLeaveQuestion()
-  const moves = id => place.here || id === place.practice?.id
+  const moves = id => place.here || place.practices.some(p => p.id === id)
   const choose = id => (moves(id) ? leave(() => place.go(id, tenantId)) : dropsWork() ? leave(() => pick(id)) : pick(id))
   // Someone limited to certain venues (Logins): "every venue" is only theirs.
   const { data: me } = useQuery({ queryKey: ['me'], queryFn: () => api.get('/me'), staleTime: 120_000 })
   if (!venues.length) return me?.venues_limited ? <span className="px-2 text-sm font-semibold text-muted-foreground" data-testid="where-none">Your login has no venue. Ask an owner to add one.</span> : null
-  // At the practice location the way back is on every page.
+  // At a practice copy the way back is on every page.
   if (!inUse && !place.here) {
     return (
       <span className="h-12 px-2 flex items-center gap-2.5 font-semibold text-muted-foreground min-w-0" data-testid="where-group">
@@ -33,7 +33,7 @@ function Where() {
       </span>
     )
   }
-  if (venues.length === 1 && !place.practice) {
+  if (venues.length === 1 && !place.here && !place.practices.length) {
     return (
       <span className="h-12 px-2 flex items-center gap-2.5 font-bold min-w-0" data-testid="where-venue">
         <Store className="w-5 h-5 shrink-0" /><span className="truncate">{venue?.name}</span>
@@ -48,13 +48,13 @@ function Where() {
       <select value={venueId} onChange={e => choose(e.target.value)} aria-label="Venue" data-testid="where-venue"
         className="absolute inset-0 w-full h-full opacity-0 cursor-pointer rounded-full">
         {(place.here ? place.venues : venues).map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
-        {place.practice && <option value={place.practice.id}>{/practice/i.test(place.practice.name) ? place.practice.name : place.practice.name + ' (practice)'}</option>}
+        {place.practices.map(p => <option key={p.id} value={p.id}>{/practice/i.test(p.name) ? p.name : p.name + ' (practice)'}</option>)}
       </select>
     </label>
   )
 }
 
-// On every page while the office is at the practice location.
+// On every page while the office is at a practice copy.
 function Practising() {
   const { here } = usePracticePlace()
   if (!here) return null

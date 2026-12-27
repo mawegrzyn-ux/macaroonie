@@ -93,7 +93,7 @@ import { PULL_TIMES } from '../../../shared/pos/pullTimes.js'
 import { cleanOrderRange, rangesOverlap, freeOrderRange, ORDER_NO_MAX } from '../../../shared/pos/numbers.js'
 import { deviceOrigin, installerOrigin } from '../services/platformHost.js'
 import { linkCodeHash } from '../services/linkCodes.js'
-import { standAt } from '../services/sceneSvc.js'
+import { standAt, whoPlays } from '../services/sceneSvc.js'
 import { hubRelease } from '../services/hubRelease.js'
 import { hubFirstWait } from '../services/hubFirstSvc.js'
 import { forgetDevice } from './posApi.js'
@@ -123,6 +123,8 @@ const by = req => req.user?.email ?? null
 
 const canSetupView = requirePermission('pos_setup', 'view')
 const canSetup = requirePermission('pos_setup', 'manage')
+// At a practice copy, the device someone switched on in its picture (the route asks for its code).
+const canLink = async (req, reply) => (await atPracticeLocation(req.tenantId) ? canSetupView : canSetup)(req, reply)
 const canReports = requirePermission('pos_reports', 'view')
 const canReportsManage = requirePermission('pos_reports', 'manage')
 
@@ -1289,7 +1291,7 @@ export default async function posSetupRoutes(app) {
   // this venue, or a new device for one already here (the old device stops
   // working), or one removed earlier, brought back with its name and
   // settings. The address the code was shown on decides the kind.
-  app.post('/venues/:venueId/link', { preHandler: canSetup, config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (req, reply) => {
+  app.post('/venues/:venueId/link', { preHandler: canLink, config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (req, reply) => {
     const venueId = UUID.parse(req.params.venueId)
     const body = z.object({
       code:      z.string().min(4).max(20),
@@ -1307,6 +1309,7 @@ export default async function posSetupRoutes(app) {
       if (!p || p.device_id || new Date(p.expires_at) <= new Date()) {
         throw httpError(422, 'That code isn\'t right or has run out: check the device shows the same code')
       }
+      if (!p.seat_venue_id && !permissionAtLeast(await permissionLevel(req, 'pos_setup'), 'manage')) throw httpError(403, 'You need Manage on Store tech to link this device')
       if (p.seat_venue_id && p.seat_venue_id !== venueId) {
         throw httpError(422, 'That code is on a device in the live restaurant of another venue: link it at that venue')
       }
@@ -1345,7 +1348,7 @@ export default async function posSetupRoutes(app) {
         id = d.id
       }
       await tx`UPDATE pos_pairings SET claimed_at = now(), device_id = ${id}, tenant_id = ${req.tenantId} WHERE id = ${p.id}`
-      if (p.seat_place) await standAt(tx, { tenantId: req.tenantId, venueId, place: p.seat_place, deviceId: id, kind })
+      if (p.seat_place) await standAt(tx, { tenantId: req.tenantId, venueId, place: p.seat_place, deviceId: id, kind, by: whoPlays(req) })
       const [fresh] = await tx`SELECT * FROM pos_devices WHERE id = ${id} AND tenant_id = ${req.tenantId}`
       return { device: deviceView(fresh), replaced: !!body.device_id }
     })
