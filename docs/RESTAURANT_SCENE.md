@@ -242,3 +242,16 @@ day, in code, with no models or licences to look after.
 - Someone who gets nowhere looks for another way after 1.2 seconds and slips past after 4, so an order's guest is never stuck.
 - With nobody walking the picture goes on at about 12 frames a second for two minutes, for those who stand and breathe, then
   rests. Not on a device that was slow.
+
+## 11. Moving the view
+
+The owner, 27 Dec 2026: "can you give more freedom to camera pls, need zoom, fly rotate, etc." Built the same day.
+
+- `shared/scene/camera.js` (`makeCamera()`) is where the picture is seen from: **from above**, round a spot on the floor (turn,
+  tilt from 7 to 88 degrees, up to 16 times closer, slid along), and **inside**, from the height of eyes with a wider lens,
+  walking or flying at 0.25 to 14 m. It glides from one to the other. The view never leaves the floor behind.
+- Closer keeps what is pointed at where it is, and what is held goes with the finger.
+- `View.jsx` is the hand: fingers, mouse, wheel, keys, the buttons and the stick. The wheel scrolls the page until the picture
+  is clicked, and on a touch page one finger up and down is still the page's.
+- Full screen takes the picture with its card, not the page. Where a browser has none (an iPhone) it fills the window.
+- You walk through things and people: nothing stops the camera.

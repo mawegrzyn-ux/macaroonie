@@ -142,6 +142,28 @@ export default function LiveRestaurant() {
   return venueId ? <Restaurant key={venueId} venueId={venueId} venue={venue} /> : null
 }
 
+/** The picture over everything: [ref, whether it is, on and off]. Where the browser has no full screen it fills the window. */
+function useFull() {
+  const ref = useRef(null)
+  const [full, setFull] = useState(false)
+  useEffect(() => {
+    const left = () => { if (!(document.fullscreenElement || document.webkitFullscreenElement)) setFull(false) }
+    for (const e of ['fullscreenchange', 'webkitfullscreenchange']) document.addEventListener(e, left)
+    return () => { for (const e of ['fullscreenchange', 'webkitfullscreenchange']) document.removeEventListener(e, left) }
+  }, [])
+  function toggle() {
+    const el = ref.current
+    if (full) {
+      if (document.fullscreenElement || document.webkitFullscreenElement) (document.exitFullscreen ?? document.webkitExitFullscreen)?.call(document)
+      setFull(false)
+      return
+    }
+    setFull(true)
+    Promise.resolve((el.requestFullscreen ?? el.webkitRequestFullscreen)?.call(el)).catch(() => { /* the window it is */ })
+  }
+  return [ref, full, toggle]
+}
+
 function Restaurant({ venueId, venue }) {
   const api = useApi()
   const perm = usePermission('pos_setup')
@@ -152,6 +174,7 @@ function Restaurant({ venueId, venue }) {
   const [near, setNear] = useState('all')
   const [taken, setTaken] = useState({ above: 64, beside: 0 })     // what the card of a device in use takes of the picture
   const top = useRef(null)
+  const [frame, full, onFull] = useFull()
 
   const { data: live, error } = useQuery({
     queryKey: ['scene', venueId], queryFn: () => api.get('/scene/venues/' + venueId), refetchInterval: PULL_MS,
@@ -229,8 +252,9 @@ function Restaurant({ venueId, venue }) {
       <div className="px-4 pb-6 space-y-4 office:px-6">
         <ErrorNote error={error || planError || seats.error} />
         {draft && <DraftPlan venueId={venueId} venue={venue} draft={draft} live={live} onDone={() => look(null)} />}
-        <div className="relative min-h-[440px]">
-          {plan && <Stage plan={plan} orders={orders} taken={takenTills} asking={asking} shown={shown} on={on} kitchenLink={kitchen?.url} look={looks.find(l => l.name === near) || null} using={using} onPick={setPicked} />}
+        {/* kit-ok: the picture itself, full screen; it can't be moved into a window without its devices starting again */}
+        <div ref={frame} className={full ? 'fixed inset-0 z-50 bg-black' : 'relative min-h-[440px]'}>
+          {plan && <Stage plan={plan} orders={orders} taken={takenTills} asking={asking} shown={shown} on={on} kitchenLink={kitchen?.url} look={looks.find(l => l.name === near) || null} using={using} full={full} onFull={onFull} onPick={setPicked} />}
           {picked && plan && <Opened works={works} venueId={venueId} canSwitch={canSwitch} seats={seats} onTall={setTaken} linked={linked} picked={picked} at={at} shown={shown} plan={plan} live={live} kitchenLink={kitchen?.url} onClose={() => setPicked(null)} />}
         </div>
         {live?.crew && <Crew venueId={venueId} crew={live.crew} can={!!live.can_play} onStart={() => top.current?.scrollTo({ top: 0 })} />}

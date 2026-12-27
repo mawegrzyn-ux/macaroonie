@@ -25,8 +25,17 @@ export function Section() {
         <li>A <strong>till</strong> or <strong>kiosk</strong> that is on has a lit screen. One that is off is dark, and so is one
           with no device of yours linked. A <strong>two sided kiosk</strong> is two kiosks: its front and its back each take a device.</li>
         <li><strong>Whole floor</strong>, <strong>Counter</strong> and <strong>Kitchen</strong> bring the picture closer.</li>
-        <li>Drag the picture sideways to <strong>turn</strong> it, or use the two round arrows. Pinch with two fingers, or tap plus and minus, to come closer or go back.</li>
         <li>Tap a screen, in the picture or in the list below it, to see it large. Tap a guest to see how much of their order is made.</li>
+      </ul>
+
+      <H3>Move the view</H3>
+      <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li><strong>Turn and tilt</strong>: drag the picture, or use the round arrows and the double arrows. You can look from straight above down to almost level.</li>
+        <li><strong>Closer</strong>: click the picture, then roll the mouse wheel over what you want to see. On a tablet, pinch. Tap a spot twice to go straight to it.</li>
+        <li><strong>Slide along</strong>: hold the right mouse button and drag, or drag with two fingers.</li>
+        <li><strong>Walk inside</strong>: tap the footprints. You come in through the door and look round by dragging. Walk with the stick, or with W, A, S and D; hold Shift to go faster. Q and E take you down and up, so you can fly over the counter. Tap the footprints again to see it from above.</li>
+        <li><strong>Full screen</strong>: the last button. On a tablet one finger then tilts the picture too; on the page it scrolls.</li>
+        <li><strong>Put the view back</strong>: the house.</li>
       </ul>
 
       <H3>Use your own floor</H3>

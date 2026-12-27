@@ -57,16 +57,17 @@ export default function Room3d({ plan, onPick }) {
     return () => clearTimeout(t)
   }, [plan])
 
-  const turn = by => { world.current?.turnBy(by); wake.current() }
+  const turn = (by, down = 0) => { world.current?.turnBy(by, down); wake.current() }
   const closer = by => { world.current?.closer(by); wake.current() }
   const finger = useRef(null)
-  const down = e => { finger.current = { x: e.clientX, far: 0 }; e.currentTarget.setPointerCapture?.(e.pointerId) }
+  const down = e => { finger.current = { x: e.clientX, y: e.clientY, far: 0 }; e.currentTarget.setPointerCapture?.(e.pointerId) }
   const drag = e => {
     const f = finger.current
     if (!f) return
-    f.far += Math.abs(e.clientX - f.x)
-    if (f.far > 8) turn((f.x - e.clientX) * 0.007)
-    f.x = e.clientX
+    f.far += Math.abs(e.clientX - f.x) + Math.abs(e.clientY - f.y)
+    // On a touch screen up and down scrolls the page.
+    if (f.far > 8) turn((f.x - e.clientX) * 0.007, e.pointerType === 'mouse' ? (e.clientY - f.y) * 0.006 : 0)
+    Object.assign(f, { x: e.clientX, y: e.clientY })
   }
   const up = e => {
     const f = finger.current

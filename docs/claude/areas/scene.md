@@ -22,6 +22,7 @@ Key files and mistakes to avoid for this area: read it before changing code here
 - Customers at a till a person has (migration 421, `scene_crews.asking`): `shared/scene/asking.js` (`asked()` a line as a customer says it, `compared()`, `served()` who has which order), `customerWish()` in `liveOrders.js`, `guestsNow()` in `practiceCrew.js`, `admin/src/components/scene/Guest.jsx` (the card by the till), `cast.asking()` in `people.js` (the line).
 
 - The people (section 10 of the design): `shared/scene/people.js` (`lookOf()`, who does what: `doing`, `carry`, lines), `shared/scene/crowd.js` (`makeCrowd()`: walking among each other), `admin/src/components/scene/three/body.js` (the shape and its bones), `three/person.js` (`DOING`: the poses).
+- Moving the view (section 11): `shared/scene/camera.js` (`makeCamera()`, pure), `admin/src/components/scene/View.jsx` (`useView()`, `ViewButtons`, `Stick`); the store designer's room uses the same camera.
 
 ## Mistakes to avoid
 
@@ -62,3 +63,5 @@ Key files and mistakes to avoid for this area: read it before changing code here
 - **A new thing to do needs its pose in `DOING`** (`three/person.js`), or they just stand. A cook's comes from the kind of thing (`WORK` in `people.js`).
 - **`pose()` runs for everyone on every frame**: nothing in it may make geometry or materials, but for a thing held the first time.
 - **What moves people belongs in `crowd.js` and is tried without a browser**: the test runs a full restaurant for four minutes on every ready made plan.
+- **What is behind the camera has no place in the picture**: `world.project()` gives null for it, and a screen partly behind is dark (`s.seen`), as a page can't be laid on it.
+- **The element that goes full screen holds the devices' frames**: it only changes its class. Moved in the page, every device in it would start again.

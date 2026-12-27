@@ -7,24 +7,21 @@
 // screen is, so whatever is in front of a screen hides it, from any side.
 // A device switched on here (Seat.jsx) is laid the same way, and brought to the
 // front of everything, large, to be used: the same frame, only moved.
-// Drag sideways to turn, pinch to come closer; the buttons do the same. Up and
-// down still scrolls the page. It draws only while something moves.
+// How the view is moved by hand is View.jsx. It draws only while something moves.
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Minus, Plus, RotateCcw, RotateCw } from 'lucide-react'
-import { IconBtn, Note } from '@/components/kit'
+import { Note } from '@/components/kit'
 import { makeWalk } from '@shared/scene/walk.js'
 import { makeCast } from '@shared/scene/people.js'
 import { Board, KITCHEN_SIZE, KitchenScreen, useBoardNow } from './live'
 import { SEAT_WIDE, SeatFrame } from './Seat'
+import { Stick, ViewButtons, useView } from './View'
 import { makeWorld } from './three/world.js'
 
 const REST_MS = 80 // between two frames while nobody walks
 const RESTS_MS = 120_000 // and for how long
 const FRAME_MS = 32
 const REACH = 26 // how far from a screen, in page pixels, a tap still finds it
-const DRAG = 8 // a finger that moved less than this tapped
-const EIGHTH = Math.PI / 4
 // Pages are stacked by how near they are, up to 1000; then the picture, the order numbers, and the device in use.
 const [GLASS, TAGS, FRONT] = [2000, 2001, 2002]
 const EDGE = 12
@@ -57,7 +54,7 @@ function LaidBoard({ data, ...at }) {
 
 const middle = s => s.o.map((v, i) => v + (s.u[i] + s.v[i]) / 2)
 
-export default function Stage({ plan, orders, taken, asking, shown, on, kitchenLink, look, using, onPick }) {
+export default function Stage({ plan, orders, taken, asking, shown, on, kitchenLink, look, using, full = false, onFull, onPick }) {
   const host = useRef(null)
   const glass = useRef(null)
   const tags = useRef(null)
@@ -68,19 +65,21 @@ export default function Stage({ plan, orders, taken, asking, shown, on, kitchenL
   const [slots, setSlots] = useState([])
   const [failed, setFailed] = useState(false)
   const [again, setAgain] = useState(0)
+  const view = useView({ host, world, wake, full, onFull, onTap: e => tap(e) })
+  const { fresh } = view
 
   useEffect(() => {
     const measure = () => setSize(old => {
       const w = Math.floor(host.current.clientWidth)
       // What the window has left under the page's opening, and never a strip.
-      const h = Math.max(440, Math.min(w, Math.floor(window.innerHeight - 190)))
+      const h = full ? Math.floor(window.innerHeight) : Math.max(440, Math.min(w, Math.floor(window.innerHeight - 190)))
       return old?.w === w && old?.h === h ? old : { w, h }
     })
     const ro = new ResizeObserver(measure)
     ro.observe(host.current)
     window.addEventListener('resize', measure)
     return () => { ro.disconnect(); window.removeEventListener('resize', measure) }
-  }, [])
+  }, [full])
 
   const cast = useMemo(() => makeCast(plan, makeWalk(plan), { accent: plan.accent }), [plan])
   // The orders first: whoever has been served goes on as their order's guest.
@@ -98,6 +97,7 @@ export default function Stage({ plan, orders, taken, asking, shown, on, kitchenL
     glass.current.appendChild(canvas)
     world.current = w
     setSlots(w.slots)
+    fresh()
     const holder = tags.current
     const labels = new Map()
     let [frame, last, drawn, ready, ahead, rest, until] = [0, 0, false, false, 0, 0, 0]
@@ -143,7 +143,10 @@ export default function Stage({ plan, orders, taken, asking, shown, on, kitchenL
           labels.set(p.id, el)
         }
         el.dataset.ready = p.ready ? 'yes' : p.asks ? 'asks' : ''
-        const [x, y] = w.project([p.pos[0], p.pos[1], 1.92])
+        const spot = w.project([p.pos[0], p.pos[1], 1.92])
+        el.style.display = spot ? '' : 'none'
+        if (!spot) continue
+        const [x, y] = spot
         el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`
       }
       for (const [id, el] of labels) if (!here.has(id)) { el.remove(); labels.delete(id) }
@@ -190,7 +193,7 @@ export default function Stage({ plan, orders, taken, asking, shown, on, kitchenL
       w.dispose()
       canvas.remove()
     }
-  }, [plan, cast, again])
+  }, [plan, cast, again, fresh])
 
   useEffect(() => { if (size?.w && world.current) world.current.start(size.w, size.h) }, [size, slots])
   useEffect(() => {
@@ -220,40 +223,6 @@ export default function Stage({ plan, orders, taken, asking, shown, on, kitchenL
     const fit = Math.min((wide - 2 * EDGE) / w, (tall - 2 * EDGE) / h)
     return { left: Math.round((wide - w * fit) / 2), top: using.above + EDGE, size: fit }
   }, [using, size, slots, shown])
-  const turn = by => { world.current?.turnBy(by); wake.current() }
-  const closer = by => { world.current?.closer(by); wake.current() }
-
-  // One finger sideways turns, two bring it closer, a tap picks.
-  const fingers = useRef(new Map())
-  const moved = useRef(0)
-  function down(e) {
-    if (e.pointerType === 'mouse' && e.button) return
-    if (!fingers.current.size) moved.current = 0
-    fingers.current.set(e.pointerId, [e.clientX, e.clientY])
-    e.currentTarget.setPointerCapture?.(e.pointerId)
-  }
-  const spread = () => { const [a, b] = [...fingers.current.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]) }
-  function drag(e) {
-    const was = fingers.current.get(e.pointerId)
-    if (!was) return
-    const two = fingers.current.size === 2
-    const before = two ? spread() : 0
-    fingers.current.set(e.pointerId, [e.clientX, e.clientY])
-    moved.current += Math.abs(e.clientX - was[0]) + Math.abs(e.clientY - was[1])
-    if (two) { if (before) closer(spread() / before) } else if (moved.current > DRAG) turn((was[0] - e.clientX) * 0.007)
-  }
-  function up(e) {
-    const tapped = fingers.current.delete(e.pointerId) && !fingers.current.size && moved.current <= DRAG
-    if (tapped && e.type === 'pointerup') tap(e)
-  }
-  // Ctrl and the wheel is a pinch on a trackpad; the wheel alone scrolls the page.
-  useEffect(() => {
-    const el = host.current
-    const wheel = e => { if (e.ctrlKey) { e.preventDefault(); closer(Math.exp(-e.deltaY * 0.01)) } }
-    el.addEventListener('wheel', wheel, { passive: false })
-    return () => el.removeEventListener('wheel', wheel)
-  }, [])
-
   function tap(e) {
     const w = world.current
     if (!w) return
@@ -262,15 +231,17 @@ export default function Stage({ plan, orders, taken, asking, shown, on, kitchenL
     const hit = w.pick(x, y)
     const person = cast.people.find(p => {
       if (p.hidden || p.role !== 'guest') return false
-      const [[px, foot], [, head]] = [w.project([...p.pos, 0]), w.project([...p.pos, 1.8])]
-      return Math.abs(x - px) < 24 && y < foot + 8 && y > head - 30
+      const [low, high] = [w.project([...p.pos, 0]), w.project([...p.pos, 1.8])]
+      if (!low || !high) return false
+      const [[px, foot], [, head]] = [low, high]
+      return Math.abs(x - px) < Math.max(24, (foot - head) / 5) && y < foot + 8 && y > head - 30
     })
     if (person && !hit?.screen) return onPick(person.asks ? { asks: person.id.slice(4) } : { order: person.id })
     if (hit?.screen) return onPick({ screen: hit.screen })
     // A tap close to a screen means the screen: they are small in the picture.
     let best = null
     for (const s of w.slots.filter(v => v.seen)) {
-      const [cx, cy] = w.project(middle(s))
+      const [cx, cy] = w.project(middle(s)) || [Infinity, 0]
       const d = Math.hypot(cx - x, cy - y)
       if (d < REACH && (!best || d < best.d)) best = { d, key: s.key }
     }
@@ -280,7 +251,7 @@ export default function Stage({ plan, orders, taken, asking, shown, on, kitchenL
 
   return (
     <div>
-      <div ref={host} className="own-look scene-stage" data-testid="scene-stage" style={{ height: failed ? 440 : size?.h || 440 }}>
+      <div ref={host} className="own-look scene-stage" data-testid="scene-stage" {...view.keys} aria-label="The restaurant. Move the view with the arrow keys, W, A, S and D. F walks inside, Home puts it back." role="application" data-full={full || undefined} style={{ height: failed ? 440 : size?.h || 440 }}>
         {failed && <Note testid="scene-no-3d" className="absolute left-3 bottom-3 z-[5]">This browser can&apos;t draw the restaurant in 3D. Its screens are in the list below.</Note>}
         <div style={{ position: 'absolute', inset: 0 }}>
           {slots.map(slot => {
@@ -296,25 +267,21 @@ export default function Stage({ plan, orders, taken, asking, shown, on, kitchenL
           })}
         </div>
         <div ref={glass} data-testid="scene-picture" role="img" aria-label="The restaurant seen from above, with its screens and the people in it. Every screen is also in the list below."
-          onPointerDown={down} onPointerMove={drag} onPointerUp={up} onPointerCancel={up}
-          style={{ position: 'absolute', inset: 0, zIndex: GLASS, touchAction: 'pan-y', cursor: 'grab' }} />
+          {...view.picture}
+          style={{ position: 'absolute', inset: 0, zIndex: GLASS, touchAction: full || view.inside ? 'none' : 'pan-y', cursor: 'grab' }} />
         <div ref={tags} aria-hidden style={{ position: 'absolute', inset: 0, zIndex: TAGS, pointerEvents: 'none', background: front ? 'rgba(0, 0, 0, .55)' : undefined }} />
         <style>{`
-          .scene-stage { position: relative; background: #15131a; border-radius: 14px; overflow: hidden; isolation: isolate; }
+          .scene-stage { position: relative; background: #15131a; border-radius: 14px; overflow: hidden; isolation: isolate; outline: none; }
+          .scene-stage[data-full] { border-radius: 0; }
+          .scene-stage:focus-visible { box-shadow: 0 0 0 3px hsl(var(--ring)); }
           .scene-ticket { position: absolute; left: 0; top: 0; background: #fffaf0; color: #23242f; font: 800 14px/1 ui-sans-serif, system-ui, sans-serif; padding: 5px 8px;
             border-radius: 8px; box-shadow: 0 2px 6px rgba(0, 0, 0, .5); white-space: nowrap; }
           .scene-ticket[data-ready="yes"] { background: #7ddb9a; }
           .scene-ticket[data-ready="asks"] { background: #ffd36b; font-size: 13px; }
         `}</style>
       </div>
-      {!failed && !front && (
-        <div className="absolute left-3 bottom-3 z-[5] flex gap-1 rounded-xl border bg-background shadow-lg p-1" role="group" aria-label="Move the view" data-testid="scene-view">
-          <IconBtn icon={RotateCw} label="Turn left" onClick={() => turn(-EIGHTH)} />
-          <IconBtn icon={RotateCcw} label="Turn right" onClick={() => turn(EIGHTH)} />
-          <IconBtn icon={Plus} label="Closer" onClick={() => closer(1.35)} />
-          <IconBtn icon={Minus} label="Further away" onClick={() => closer(1 / 1.35)} />
-        </div>
-      )}
+      {!failed && !front && <ViewButtons view={view} full={full} onFull={onFull} />}
+      {!failed && !front && view.inside && <Stick cam={view.cam} />}
     </div>
   )
 }

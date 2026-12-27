@@ -7,6 +7,7 @@ import { fitView, footprintOf, frameOf, screenMatrix, slotsOf } from '../scene/f
 import { makeWalk } from '../scene/walk.js'
 import { lookOf, makeCast, standAt } from '../scene/people.js'
 import { APART, makeCrowd } from '../scene/crowd.js'
+import { FLATTEST, HOME, STEEPEST, makeCamera } from '../scene/camera.js'
 import { asked, compared, served, together } from '../scene/asking.js'
 import { checkPlan } from '../scene/plan.js'
 import { lostPlaces, placeDevices, placesOf } from '../scene/places.js'
@@ -313,4 +314,52 @@ test('people look different, and each always the same', () => {
   const looks = Array.from({ length: 60 }, (_, i) => lookOf('order-' + i))
   assert.deepEqual(lookOf('order-7'), looks[7])
   for (const k of ['skin', 'cut', 'top', 'wears', 'legs', 'shoes', 'idles']) assert.ok(new Set(looks.map(l => l[k])).size >= 4, k)
+})
+
+const floorOf = plan => { const [x1, y1, x2, y2] = plan.view.map(v => v / 1000); return { box: [x1, y1, x2, y2], corners: [[x1, y1], [x2, y1], [x2, y2], [x1, y2]].flatMap(([x, y]) => [[x, y, 0], [x, y, 3]]) } }
+const settle = cam => { for (let i = 0; i < 400; i += 1) cam.move(1 / 30); return cam }
+
+test('from above: all of the floor to begin with; closer keeps what is pointed at where it is, and sliding what is held', () => {
+  const cam = makeCamera(floorOf(SAMPLE_PLAN))
+  cam.shape(1.6)
+  const seen = p => { const { eye, axes: { forward, right, up }, tan } = cam.pose; const d = p.map((v, i) => v - eye[i]); const dot = a => a.reduce((s, v, i) => s + v * d[i], 0); return [dot(right) / dot(forward) / tan / 1.6, dot(up) / dot(forward) / tan] }
+  for (const p of floorOf(SAMPLE_PLAN).corners) for (const v of seen(p)) assert.ok(Math.abs(v) <= 1, 'outside the picture: ' + v)
+  const spot = cam.floorAt(0.4, -0.2)
+  cam.closer(4, 0.4, -0.2); settle(cam)
+  near(seen([...spot, 0])[0], 0.4, 0.01); near(seen([...spot, 0])[1], -0.2, 0.01)
+  const held = cam.floorAt(0, 0)
+  cam.slide([0, 0], [0.3, 0.1]); settle(cam)
+  near(seen([...held, 0])[0], 0.3, 0.01); near(seen([...held, 0])[1], 0.1, 0.01)
+  cam.turnBy(0, 9); settle(cam)
+  near(cam.view.tilt, STEEPEST, 1e-2)
+  cam.turnBy(0, -9); settle(cam)
+  near(cam.view.tilt, FLATTEST, 1e-2)
+  assert.ok(cam.pose.eye[2] > 0, 'never under the floor')
+  // However far it is slid, the floor stays in reach.
+  for (let i = 0; i < 40; i += 1) cam.slide([0, 0], [0.9, 0])
+  settle(cam)
+  assert.ok(Math.abs(cam.view.slide[0]) < 12 && Math.abs(cam.view.slide[1]) < 12)
+  cam.reset(); settle(cam)
+  near(cam.view.tilt, HOME.tilt, 1e-2); near(cam.view.near, 1, 1e-2)
+  for (const p of floorOf(SAMPLE_PLAN).corners) for (const v of seen(p)) assert.ok(Math.abs(v) <= 1)
+})
+
+test('inside: in at the door at the height of eyes, looking in; forward is where you look, and never far from the room', () => {
+  const door = SAMPLE_PLAN.spots.door.map(v => v / 1000)
+  const cam = makeCamera(floorOf(SAMPLE_PLAN), door)
+  cam.shape(1.6)
+  cam.walkIn(true); settle(cam)
+  const { eye, axes } = cam.pose
+  near(eye[0], door[0], 0.02); near(eye[1], door[1], 0.02); near(eye[2], 1.62, 0.02)
+  const [x1, y1, x2, y2] = floorOf(SAMPLE_PLAN).box
+  assert.ok(axes.forward[0] * ((x1 + x2) / 2 - door[0]) + axes.forward[1] * ((y1 + y2) / 2 - door[1]) > 0, 'looks into the room')
+  cam.go({ on: 1 }); for (let i = 0; i < 30; i += 1) cam.move(1 / 30)
+  cam.go({ on: 0 }); settle(cam)
+  const went = cam.pose.eye.map((v, i) => v - eye[i])
+  near(Math.hypot(went[0], went[1]), 2.4, 0.15); near(went[2], 0, 0.01)
+  assert.ok(went[0] * axes.forward[0] + went[1] * axes.forward[1] > 2)
+  cam.go({ on: 1, fast: true }); for (let i = 0; i < 900; i += 1) cam.move(1 / 30)
+  assert.ok(cam.pose.eye[1] > y1 - 6.1 && cam.pose.eye[1] < y2 + 6.1)
+  cam.walkIn(false); settle(cam)
+  near(cam.view.inside, 0); near(cam.view.tilt, HOME.tilt, 1e-2)
 })
