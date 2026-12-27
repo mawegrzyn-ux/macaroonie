@@ -224,3 +224,21 @@ change. A list of things to add on the left, what is chosen on the right.
 drawing with Pepper.
 
 **Kept in mind**: the last ten plans that were replaced are kept, to go back to. A plan has at most 400 things. On a tablet a finger must do everything a mouse does.
+
+## 10. The people
+
+The owner, 27 Dec 2026: "can we improve quality of characters and animations, and a bit of collision logic?" Built the same
+day, in code, with no models or licences to look after.
+
+- **How they look** (`lookOf()` in `shared/scene/people.js`, `three/body.js`): a skin over 17 bones with a face, eight cuts of
+  hair, tee, shirt, hoodie, coat or dress, shorts, glasses, beard, backpack, and a build and height of their own, always the
+  same for the same order. One mesh a person, about 8,000 triangles, 3 ms to make.
+- **How they move** (`three/person.js`): hands and feet are given places and the limbs bend to reach them, so a foot on the
+  floor stays put while the body passes over it. `doing` says what: ordering, tapping a kiosk, paying, taking the food, on
+  the phone, looking round, at the till, frying, chopping, packing, washing, carrying. Each pose is eased into.
+- **Not into each other** (`shared/scene/crowd.js`): everyone has their own pace, starts and stops gently, keeps right of who
+  comes towards them, slows down behind who walks ahead and stands at least 0.46 m from the next. Guests wait in line at a
+  till, a kiosk and the collection point, and come through the door one at a time. Cooks never take the same station.
+- Someone who gets nowhere looks for another way after 1.2 seconds and slips past after 4, so an order's guest is never stuck.
+- With nobody walking the picture goes on at about 12 frames a second for two minutes, for those who stand and breathe, then
+  rests. Not on a device that was slow.

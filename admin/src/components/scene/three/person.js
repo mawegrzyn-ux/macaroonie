@@ -1,109 +1,205 @@
-// A person in the live restaurant: a figure in cloth with moving arms and legs,
-// in the colours makeCast() gives them (shared/scene/people.js). Nine shapes
-// each, all of one material, so a full queue stays quick to draw.
+// How a person in the live restaurant moves (docs/RESTAURANT_SCENE.md 10): what
+// makeCast() says they are doing (p.doing, p.path, p.walked) turned into a pose
+// of the bones in body.js. Hands and feet are given places and the limbs bend to
+// reach them, so a foot on the floor stays where it is while the body passes over
+// it. Every pose is eased into from the last one.
 
 import * as THREE from 'three'
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { ANKLE, FORE, SHIN, THIGH, UPPER, makeBody } from './body.js'
 
-const SHOES = 0x1c1512
-const EYES = 0x17171b
-const BAG = 0xcaa06a
-const HIP = 0.92
-const KNEE = 0.44
-const SHOULDER = 1.38
-const UPPER = 0.27
-const TURN = 9 // radians a second
+const TURN = 7 // radians a second
+const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z)
+const [TAU, FLAT] = [Math.PI * 2, new THREE.Quaternion()]
+const SIDES = [['L', 1], ['R', -1]]
 
-function part(list) {
-  const out = list.map(([g, colour, x = 0, y = 0, z = 0]) => {
-    const flat = g.index ? g.toNonIndexed() : g
-    if (flat !== g) g.dispose()
-    flat.deleteAttribute('uv')
-    flat.translate(x, y, z)
-    const c = new THREE.Color(colour)
-    const n = flat.attributes.position.count
-    const colours = new Float32Array(n * 3)
-    for (let i = 0; i < n; i += 1) c.toArray(colours, i * 3)
-    flat.setAttribute('color', new THREE.BufferAttribute(colours, 3))
-    return flat
-  })
-  const joined = mergeGeometries(out)
-  for (const g of out) g.dispose()
-  return joined
+// Kept, not made each frame.
+const [dir, bend, mid, axis, a1, a2, a3] = Array.from({ length: 7 }, () => V())
+const [m, inv] = [new THREE.Matrix4(), new THREE.Matrix4()]
+const [q1, q2] = [new THREE.Quaternion(), new THREE.Quaternion()]
+const e = new THREE.Euler()
+
+/** Turns a limb of two bones so that it ends at `to` (both in its parent's space), bending towards `pole`. */
+function reach(upper, lower, to, long1, long2, pole, knee) {
+  dir.copy(to).sub(upper.position)
+  const far = Math.min(dir.length(), (long1 + long2) * 0.999)
+  dir.normalize()
+  bend.copy(pole).addScaledVector(dir, -pole.dot(dir)).normalize()
+  const along = (long1 * long1 - long2 * long2 + far * far) / (2 * far)
+  const out = Math.sqrt(Math.max(0, long1 * long1 - along * along))
+  mid.copy(dir).multiplyScalar(along).addScaledVector(bend, out)
+  axis.crossVectors(dir, bend).multiplyScalar(knee ? -1 : 1).normalize()
+  a2.copy(mid).normalize().negate()
+  a3.crossVectors(axis, a2)
+  upper.quaternion.setFromRotationMatrix(m.makeBasis(axis, a2, a3))
+  a2.copy(dir).multiplyScalar(far).sub(mid).normalize().negate()
+  a3.crossVectors(axis, a2)
+  lower.quaternion.setFromRotationMatrix(m.makeBasis(axis, a2, a3)).premultiply(q1.copy(upper.quaternion).invert())
 }
-const ball = (r, sx = 1, sy = 1, sz = 1, n = 16) => new THREE.SphereGeometry(r, n, Math.round(n * 0.75)).scale(sx, sy, sz)
-/** A limb hanging down from where it joins. */
-const limb = (r1, r2, long) => [new THREE.CylinderGeometry(r1, r2, long, 10).translate(0, -long / 2, 0), ball(r1, 1, 1, 1, 10), ball(r2, 1, 1, 1, 10).translate(0, -long, 0)]
 
-const TRUNK = new THREE.SplineCurve([[0, 0.85], [0.15, 0.87], [0.165, 0.97], [0.142, 1.1], [0.165, 1.26], [0.182, 1.37], [0.13, 1.45], [0.055, 1.5], [0, 1.5]].map(p => new THREE.Vector2(...p)))
-const shade = (colour, by) => new THREE.Color(colour).multiplyScalar(by)
+// Things held, each drawn only while it is.
+const THINGS = {
+  bag: { hand: 'R', at: [0, -0.24, 0.0], parts: [[[0.2, 0.25, 0.12], 0xc39a63], [[0.07, 0.05, 0.008], 0xa67f4c, 0, 0.145, 0]] },
+  phone: { hand: 'R', at: [0.026, -0.085, 0.03], parts: [[[0.01, 0.15, 0.074], 0x15161a], [[0.004, 0.13, 0.064], 0x7fb2d8, 0.006, 0, 0]] },
+  card: { hand: 'R', at: [0, -0.15, 0.01], parts: [[[0.004, 0.056, 0.086], 0x3a6fb5]] },
+  box: { hand: null, at: [0, 1.1, 0.33], parts: [[[0.2, 0.07, 0.15], 0xd9b27a], [[0.205, 0.012, 0.155], 0xb88f58, 0, 0.038, 0]] },
+  knife: { hand: 'R', at: [0, -0.1, 0.006], parts: [[[0.022, 0.1, 0.026], 0x1c1c20], [[0.004, 0.17, 0.04], 0xcfd3d8, 0, -0.13, -0.004]] },
+  basket: { hand: 'R', at: [0, -0.1, 0.004], parts: [[[0.018, 0.24, 0.018], 0x2a2a2e, 0, -0.06, 0], [[0.13, 0.17, 0.07], 0xb9bcc0, 0, -0.26, -0.02], [[0.11, 0.15, 0.03], 0xe0b04c, 0, -0.26, 0.022]] },
+}
+function makeThing({ at, parts }, material) {
+  const group = new THREE.Group()
+  group.position.set(...at)
+  for (const [size, colour, x = 0, y = 0, z = 0] of parts) {
+    const g = new THREE.BoxGeometry(...size).translate(x, y, z)
+    const c = new THREE.Color(colour)
+    g.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: g.attributes.position.count }, () => [c.r, c.g, c.b]).flat(), 3))
+    const mesh = new THREE.Mesh(g, material)
+    mesh.castShadow = true
+    group.add(mesh)
+  }
+  return group
+}
+
+const wave = (t, speed, off = 0) => Math.sin(t * speed + off)
+
+/** What each thing to do looks like at a moment: hands [x, y, z] from between the feet, the body's lean and turn, the head's, what is held. x is their left. */
+const DOING = {
+  counter: t => ({ L: [0.2, 1.03, 0.3], R: [-0.2, 1.03, 0.3], lean: 0.06, head: [0.05 + 0.03 * wave(t, 0.7), 0.35 * wave(t, 0.33)] }),
+  till: t => ({ L: [0.2, 1.03, 0.32], R: [-0.05 + 0.07 * wave(t, 2.1), 1.17 + 0.05 * wave(t, 3.3), 0.43 + 0.025 * wave(t, 7)], lean: 0.1, head: [0.2 + 0.12 * wave(t, 0.9), 0.12 * wave(t, 0.8)] }),
+  order: t => ({ L: [0.2, 0.86, 0.06], R: [-0.2 + 0.04 * wave(t, 2.4), 1.16 + 0.05 * wave(t, 3.1), 0.27 + 0.05 * wave(t, 2.4)], lean: 0.02, head: [-0.12 + 0.1 * wave(t, 1.6), 0.12 * wave(t, 0.9)] }),
+  tap: t => { const n = Math.floor(t * 1.5); const k = (t * 1.5) % 1; const [x, y] = [[-0.12, 1.3], [0.05, 1.2], [-0.04, 1.1], [0.08, 1.33], [-0.1, 1.17]][n % 5]; return { L: [0.19, 0.85, 0.04], R: [x, y, 0.36 + 0.07 * Math.max(0, Math.sin(k * Math.PI)) ** 2], lean: 0.05, head: [0.12, -x * 0.5] } },
+  pay: t => ({ L: [0.19, 0.85, 0.04], R: [-0.1, 1.08, 0.42 + 0.02 * wave(t, 5)], lean: 0.08, head: [0.3, 0.1], holds: 'card' }),
+  take: t => ({ L: [0.14, 1.08, 0.36], R: [-0.14, 1.08, 0.36 + 0.02 * wave(t, 3)], lean: 0.1, head: [0.25, 0], holds: 'box' }),
+  carry: () => ({ L: [0.13, 1.08, 0.3], R: [-0.13, 1.08, 0.3], lean: -0.02, head: [0.08, 0], holds: 'box' }),
+  phone: t => ({ L: [0.19, 0.87, 0.05], R: [-0.1, 1.2 + 0.006 * wave(t, 6), 0.26], lean: 0.02, head: [0.42 + 0.04 * wave(t, 0.8), 0.1 + 0.04 * wave(t, 0.5)], holds: 'phone' }),
+  hips: t => ({ L: [0.215, 1.03, 0.02], R: [-0.19, 0.86, 0.04], elbows: 1, lean: -0.02, head: [0, 0.5 * wave(t, 0.45)] }),
+  look: t => ({ L: [0.19, 0.86, 0.03], R: [-0.19, 0.86, 0.03], lean: 0, head: [-0.16 + 0.12 * wave(t, 0.5), 0.55 * wave(t, 0.37)], turn: 0.1 * wave(t, 0.37) }),
+  arms: t => ({ L: [-0.1, 1.17, 0.2], R: [0.1, 1.13, 0.215], elbows: 0.6, lean: -0.03, head: [0.02, 0.35 * wave(t, 0.4)] }),
+  rest: t => ({ L: [0.05, 0.93, 0.2], R: [-0.05, 0.95, 0.2], lean: 0, head: [0, 0.4 * wave(t, 0.4)] }),
+  fry: t => { const up = 0.5 + 0.5 * wave(t, 0.9); return { L: [0.2, 1.02, 0.28], R: [-0.12 + 0.02 * wave(t, 11) * up, 1.03 + 0.1 * up + 0.015 * wave(t, 11) * up, 0.34], lean: 0.12, head: [0.42, -0.1], holds: 'basket' } },
+  chop: t => ({ L: [0.13, 1.0, 0.36 + 0.03 * wave(t, 0.8)], R: [-0.05, 1.05 + 0.035 * Math.abs(wave(t, 7)), 0.33 + 0.03 * wave(t, 0.8)], lean: 0.17, head: [0.5, 0], holds: 'knife' }),
+  pack: t => ({ L: [0.15 + 0.05 * wave(t, 1.7), 1.04 + 0.05 * Math.abs(wave(t, 1.7)), 0.36], R: [-0.13 + 0.08 * wave(t, 2.3, 1), 1.05 + 0.07 * Math.abs(wave(t, 2.3, 1)), 0.36 + 0.05 * wave(t, 1.3)], lean: 0.13, head: [0.42, 0.15 * wave(t, 1.1)], turn: 0.12 * wave(t, 0.85) }),
+  wash: t => ({ L: [0.09 + 0.04 * wave(t, 4), 0.95, 0.36], R: [-0.09 + 0.04 * wave(t, 4, 2), 0.95, 0.36 + 0.03 * wave(t, 4)], lean: 0.18, head: [0.48, 0] }),
+  stand: t => ({ L: [0.2, 0.86, 0.03], R: [-0.2, 0.86, 0.03], lean: 0, head: [0, 0.25 * wave(t, 0.5)] }),
+}
 
 export function makePerson(p, material) {
-  const body = []
-  body.push([new THREE.LatheGeometry(TRUNK.getPoints(18), 18).scale(1.12, 1, 0.72), p.top])
-  if (p.apron) body.push([new THREE.CylinderGeometry(0.163, 0.2, 0.72, 14, 1, true, -0.95, 1.9).scale(1.12, 1, 0.82), shade(p.apron, 0.62), 0, 0.93, 0.005])
-  body.push([new THREE.CylinderGeometry(0.046, 0.05, 0.12, 10), p.skin, 0, 1.52, 0.004])
-  // The head: face, ears, eyes, hair and a cap.
-  const y = 1.665
-  body.push([ball(0.1, 0.88, 1.18, 1), p.skin, 0, y, 0.015], [new THREE.ConeGeometry(0.015, 0.036, 6).rotateX(1.2), p.skin, 0, y - 0.005, 0.118])
-  for (const s of [-1, 1]) body.push([ball(0.0115, 1, 1, 1, 6), EYES, s * 0.034, y + 0.018, 0.106], [ball(0.02, 0.5, 1, 0.8, 6), p.skin, s * 0.088, y, 0.015])
-  body.push([new THREE.SphereGeometry(0.108, 16, 10, 0, Math.PI * 2, 0, 1.75).rotateX(-0.42).scale(0.93, 1.15, 1.02), p.hair, 0, y + 0.018, 0.001])
-  if (p.long) body.push([ball(0.1, 0.95, 1.7, 0.55), p.hair, 0, y - 0.08, -0.055])
-  if (p.cap) {
-    body.push([new THREE.SphereGeometry(0.124, 16, 8, 0, Math.PI * 2, 0, 1.55).scale(0.96, 1, 1.03), shade(p.cap, 0.62), 0, y + 0.034, 0.004])
-    body.push([new THREE.CylinderGeometry(0.085, 0.085, 0.012, 14, 1, false, -Math.PI / 2, Math.PI), shade(p.cap, 0.45), 0, y + 0.045, 0.1])
-  }
+  const { mesh, bones, joints } = makeBody(p, material)
   const group = new THREE.Group()
-  const add = (parent, geometry, x = 0, yy = 0, z = 0) => {
-    const m = new THREE.Mesh(geometry, material)
-    m.position.set(x, yy, z)
-    m.castShadow = true
-    m.receiveShadow = true
-    parent.add(m)
-    return m
+  group.add(mesh)
+  group.scale.setScalar(p.tall)
+  const held = new Map()
+  const beat = p.beat || 0
+  // As they are now: eased towards what they are doing.
+  const now = {
+    hands: { L: V(0.2, 0.86, 0.03), R: V(-0.2, 0.86, 0.03) }, feet: { L: V(LEGX(1), ANKLE, 0), R: V(LEGX(-1), ANKLE, 0) }, toes: { L: 0, R: 0 },
+    hip: V(0, 0, 0), lean: 0, twist: 0, turn: 0, roll: 0, nod: 0, look: 0, elbows: 0, walk: 0,
   }
-  const of = (list, colour) => list.map(g => [g, colour])
-  add(group, part(body))
-  const legs = [-1, 1].map(s => {
-    const thigh = add(group, part(of(limb(0.085, 0.06, HIP - KNEE - 0.04), p.legs)), s * 0.085, HIP, 0)
-    const shin = add(thigh, part([...of(limb(0.058, 0.044, KNEE - 0.06), p.legs), [new THREE.BoxGeometry(0.09, 0.08, 0.24), SHOES, 0, -KNEE, 0.045]]), 0, -(HIP - KNEE - 0.04), 0)
-    return { thigh, shin }
-  })
-  const arms = [-1, 1].map(s => {
-    const upper = add(group, part(of(limb(0.056, 0.044, UPPER), p.top)), s * 0.2, SHOULDER, 0)
-    const lower = add(upper, part([...of(limb(0.04, 0.031, 0.23), p.apron ? p.skin : p.top), [ball(0.04, 0.8, 1.2, 0.9, 10), p.skin, 0, -0.27, 0]]), 0, -UPPER, 0)
-    return { upper, lower, s }
-  })
-  // Not everyone is as tall.
-  group.scale.setScalar(p.long ? 0.96 : 1.01)
-  let bag = null
+  function LEGX(s) { return s * Math.abs(joints.thighL[0]) }
+
+  function hold(name) {
+    for (const [k, thing] of held) thing.visible = k === name
+    if (!name || held.has(name)) return
+    const thing = makeThing(THINGS[name], material)
+    const { hand } = THINGS[name]
+    ;(hand ? bones['hand' + hand] : bones.root).add(thing)
+    held.set(name, thing)
+  }
 
   return {
     group,
-    /** Puts them where makeCast() has them; `dt` seconds since the last time. */
+    /** Puts them where makeCast() has them; `dt` seconds since the last time, 0 to be there at once. */
     pose(q, clock, dt) {
+      group.visible = !q.hidden
+      if (q.hidden) return
+      const t = clock + beat
+      const ease = by => (dt ? 1 - Math.exp(-by * dt) : 1)
       group.position.set(q.pos[0], 0, q.pos[1])
       const want = Math.atan2(q.look[0], q.look[1])
       const off = Math.atan2(Math.sin(want - group.rotation.y), Math.cos(want - group.rotation.y))
-      group.rotation.y += Math.abs(off) < TURN * dt || !dt ? off : Math.sign(off) * TURN * dt
-      const walking = q.path.length > 0
-      const swing = walking ? Math.sin(q.step * 8) : 0
-      const working = q.role === 'cook' && !walking && q.pause > 0
-      const serving = q.role === 'till'
-      group.position.y = walking ? Math.abs(Math.cos(q.step * 8)) * 0.025 : 0
-      legs.forEach(({ thigh, shin }, i) => {
-        const s = (i ? 1 : -1) * swing
-        thigh.rotation.x = -s * 0.5
-        shin.rotation.x = walking ? 0.1 + Math.max(0, -s) * 0.75 : 0
-      })
-      arms.forEach(({ upper, lower, s }, i) => {
-        const w = (i ? 1 : -1) * swing
-        const stir = working ? Math.sin(clock * 5 + i * 2.2) * 0.14 : 0
-        upper.rotation.set(working || serving ? -0.62 + stir : w * 0.5, 0, s * 0.12)
-        lower.rotation.x = working ? -0.95 - stir : serving ? -0.9 : walking ? -0.35 : -0.16
-      })
-      if (q.bag && !bag) bag = add(arms[1].lower, part([[new THREE.BoxGeometry(0.22, 0.26, 0.13), BAG, 0, -0.42, 0]]))
+      const spin = Math.abs(off) < TURN * dt || !dt ? off : Math.sign(off) * TURN * dt
+      group.rotation.y += Math.abs(off) < 0.6 && dt ? off * ease(8) : spin
+      const speed = q.path.length ? q.speed : 0
+      const walking = speed > 0.06
+      now.walk += ((walking ? 1 : 0) - now.walk) * ease(walking ? 9 : 7)
+      const as = q.carry ? 'carry' : walking ? null : q.doing
+      const pose = (DOING[as] || DOING.stand)(t)
+      hold(pose.holds || (q.bag ? 'bag' : null))
+
+      // One stride is two steps, longer when they are quicker. While a foot is down it goes back as fast as the body goes on.
+      const stride = (0.5 + 0.62 * Math.min(1.7, Math.max(speed, 0.35))) / p.tall
+      const phase = ((q.walked || 0) / p.tall / stride + beat) % 1
+      const DOWN = 0.6
+      const w = now.walk
+      const step = {}
+      for (const [k, s] of SIDES) {
+        const f = (phase + (s > 0 ? 0 : 0.5)) % 1
+        const half = stride * DOWN / 2
+        let [z, y, toe] = [0, 0, 0]
+        if (f < DOWN) {
+          z = half - (f / DOWN) * 2 * half
+          // The heel comes down first, and lifts before the foot leaves.
+          toe = f < 0.08 ? -0.32 * (1 - f / 0.08) : f > 0.42 ? ((f - 0.42) / 0.18) ** 1.5 * 0.55 : 0
+        } else {
+          const g = (f - DOWN) / (1 - DOWN)
+          z = -half + 2 * half * (g * g * (3 - 2 * g))
+          y = 0.1 * Math.sin(Math.PI * g) * (1 - 0.35 * g) * Math.min(1, speed + 0.3)
+          toe = 0.55 * (1 - g) ** 1.6 - 0.32 * g ** 3
+        }
+        step[k] = { z, y: y + (toe > 0 ? Math.sin(toe) * 0.1 : -Math.sin(toe) * 0.045), toe }
+        // Standing still the feet are a little apart, never quite level.
+        const rest = s > 0 ? 0.035 : -0.015
+        const foot = now.feet[k]
+        const x = LEGX(s) * (1 + 0.16 * (1 - w)) - s * 0.022 * w
+        a1.set(x, ANKLE + step[k].y * w, step[k].z * w + rest * (1 - w))
+        foot.lerp(a1, w > 0.5 ? 1 : ease(12))
+        now.toes[k] += (step[k].toe * w - now.toes[k]) * (w > 0.5 ? 1 : ease(12))
+      }
+
+      // Hips and trunk: up and down twice a stride, over the foot that is down, and turned against the shoulders.
+      const round = phase * TAU
+      const shift = Math.sin(t * 0.55) > 0 ? 1 : -1
+      const [h, l] = [now.hip, ease(3)]
+      const swayed = w * 0.02 * Math.sin(round - 0.6) + (1 - w) * 0.02 * shift
+      h.x += (swayed - h.x) * (w > 0.5 ? 1 : l)
+      h.y = -0.012 - 0.022 * w - 0.018 * w * Math.cos(round * 2 - 0.5) - (1 - w) * 0.004
+      const to = (key, value, by = 6) => { now[key] += (value - now[key]) * ease(by) }
+      to('lean', (pose.lean || 0) + (walking ? 0.05 + speed * 0.02 : 0))
+      to('turn', pose.turn || 0)
+      to('nod', walking && as !== 'carry' ? 0.02 : pose.head[0], 5)
+      // Turning, the head goes first.
+      to('look', (walking && as !== 'carry' ? 0 : pose.head[1]) + Math.max(-0.6, Math.min(0.6, off * 0.5)), 5)
+      to('elbows', pose.elbows || 0)
+      const swing = w * Math.min(1, speed / 1.2)
+      bones.pelvis.position.set(h.x, joints.pelvis[1] + h.y, now.lean * -0.12)
+      bones.pelvis.quaternion.setFromEuler(e.set(now.lean * 0.25, 0.1 * swing * Math.sin(round), -0.035 * w * Math.sin(round - 0.6) - (1 - w) * h.x * 1.6))
+      const breath = 0.008 * Math.sin(t * 1.7)
+      bones.spine.quaternion.setFromEuler(e.set(now.lean * 0.4 + breath, now.turn * 0.5 - 0.1 * swing * Math.sin(round), (1 - w) * h.x * 1.3))
+      bones.chest.quaternion.setFromEuler(e.set(now.lean * 0.45 - breath, now.turn * 0.5 - 0.11 * swing * Math.sin(round), 0.03 * w * Math.sin(round - 0.6)))
+      bones.head.quaternion.setFromEuler(e.set(now.nod - now.lean * 0.9, now.look - now.turn + 0.1 * swing * Math.sin(round), 0))
+
+      mesh.updateMatrixWorld(true)
+      inv.copy(mesh.matrixWorld).invert()
+      const within = (bone, v) => v.applyMatrix4(m.multiplyMatrices(inv, bone.matrixWorld).invert())
+
+      for (const [k, s] of SIDES) {
+        const foot = now.feet[k]
+        reach(bones['thigh' + k], bones['shin' + k], within(bones.pelvis, a1.copy(foot)).clone(), THIGH, SHIN, a3.set(s * 0.1, 0, 1).clone(), true)
+        // The foot is flat on the floor however the leg stands.
+        bones['foot' + k].quaternion.copy(q2.copy(bones.pelvis.quaternion).multiply(bones['thigh' + k].quaternion).multiply(bones['shin' + k].quaternion).invert())
+          .multiply(q1.setFromEuler(e.set(now.toes[k], s * 0.12, 0)))
+
+        const hand = now.hands[k]
+        const f = Math.sin(round + (s > 0 ? Math.PI : 0) + 0.35)
+        if (walking && as !== 'carry') a1.set(s * 0.215, 0.885 + 0.05 * Math.abs(f) + (q.bag && k === 'R' ? 0.04 : 0), 0.05 + 0.23 * f * Math.min(1, speed / 1.2) * (q.bag && k === 'R' ? 0.4 : 1))
+        else a1.set(...pose[k])
+        a1.x *= p.wide > 1 ? 0.6 + 0.4 * p.wide : 1
+        a1.y += h.y
+        hand.lerp(a1, ease(walking ? 14 : 9))
+        const pole = a3.set(s * (0.35 + now.elbows), -0.25, -1).normalize().clone()
+        reach(bones['upper' + k], bones['fore' + k], within(bones.chest, a1.copy(hand)).clone(), UPPER, FORE, pole, false)
+        bones['hand' + k].quaternion.copy(FLAT)
+      }
     },
-    dispose() { group.traverse(m => m.geometry?.dispose()) },
+    dispose() { group.traverse(o => o.geometry?.dispose()); mesh.skeleton.dispose() },
   }
 }
