@@ -132,6 +132,8 @@ export function makeWorld(canvas, first) {
   const onScreen = v => [(v.x + 1) / 2 * W, (1 - v.y) / 2 * H]
   const world = {
     view, want, get slots() { return room.slots },
+    /** This device couldn't keep up. */
+    get slow() { return level > 0 },
     /** Another plan in the same picture, seen from where it was (the store designer). */
     setPlan(next) {
       plan = next

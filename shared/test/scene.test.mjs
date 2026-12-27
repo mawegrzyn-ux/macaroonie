@@ -5,7 +5,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { fitView, footprintOf, frameOf, screenMatrix, slotsOf } from '../scene/frame.js'
 import { makeWalk } from '../scene/walk.js'
-import { makeCast, standAt } from '../scene/people.js'
+import { lookOf, makeCast, standAt } from '../scene/people.js'
+import { APART, makeCrowd } from '../scene/crowd.js'
 import { asked, compared, served, together } from '../scene/asking.js'
 import { checkPlan } from '../scene/plan.js'
 import { lostPlaces, placeDevices, placesOf } from '../scene/places.js'
@@ -262,4 +263,54 @@ test('an order is right when the same dishes with the same choices are on it', (
   assert.deepEqual(got([check('1')]), [['a', '1'], ['b', null]], 'first come, first served')
   assert.deepEqual(got([check('1', { opened_device_id: 'other' }), check('2', { cancelled: {} }), check('3', { put_at: null })]), [['a', null], ['b', null]])
   assert.deepEqual(got([check('1', { put_at: '2026-01-01T12:00:30Z' })]), [['a', null], ['b', null]], 'put through before they came')
+})
+
+test('in a full restaurant nobody walks through a thing or stands in another, and everyone gets their food', () => {
+  for (const plan of READY_PLANS.length ? [SAMPLE_PLAN, ...READY_PLANS] : [SAMPLE_PLAN]) {
+    const walk = makeWalk(plan)
+    const cast = makeCast(plan, walk)
+    const places = plan.items.filter(i => ['till', 'kiosk'].includes(i.kind)).map(i => i.id)
+    cast.orders([])
+    let [list, made, close, seen] = [[], 0, 0, 0]
+    for (let k = 0; k < 30 * 240; k += 1) {
+      const t = k / 30
+      if (t < 130 && k % 240 === 0) { list.push({ id: 'o' + made, number: String(made), counter: true, status: 'active', place: places[made % places.length], born: t }); made += 1 }
+      list = list.map(o => (t - o.born > 60 ? { ...o, status: 'ready' } : o)).filter(o => t - o.born < 90)
+      if (k % 90 === 0) cast.orders(list)
+      cast.tick(1 / 30)
+      const here = cast.people.filter(p => !p.hidden)
+      seen = Math.max(seen, here.length)
+      for (const p of here) assert.ok(walk.isFree(...p.pos), plan.name + ': ' + p.id + ' in a thing at ' + p.pos)
+      for (let i = 0; i < here.length; i += 1) for (let j = i + 1; j < here.length; j += 1) if (Math.hypot(here[i].pos[0] - here[j].pos[0], here[i].pos[1] - here[j].pos[1]) < 0.3) close += 1
+    }
+    assert.ok(seen > 9, 'a full restaurant: ' + seen)
+    // Past each other in a narrow kitchen now and then, a second or two in four minutes.
+    assert.ok(close < 150, plan.name + ': ' + close + ' times in one another')
+    assert.equal(cast.people.filter(p => p.role === 'guest').length, 0, plan.name + ': still there')
+  }
+})
+
+test('two who meet step round each other; one who is in the way of another\'s only path is passed', () => {
+  const plan = { view: [0, 0, 10000, 3000], rooms: [{ id: 'r', outline: [[0, 0], [10000, 0], [10000, 3000], [0, 3000]] }], items: [], walls: [] }
+  const walk = makeWalk(plan)
+  const crowd = makeCrowd(walk)
+  const person = (from, to) => ({ pos: from, look: [1, 0], path: to ? walk.path(from, to) : [], pace: 1.4, speed: 0, walked: 0 })
+  const [a, b] = [person([1, 1.5], [9, 1.5]), person([9, 1.5], [1, 1.5])]
+  let nearest = 9
+  for (let i = 0; i < 300; i += 1) { crowd.step([a, b], 1 / 30); nearest = Math.min(nearest, Math.hypot(a.pos[0] - b.pos[0], a.pos[1] - b.pos[1])) }
+  assert.ok(nearest >= APART - 0.02, 'as near as ' + nearest)
+  assert.ok(!a.path.length && !b.path.length && a.pos[0] > 8.7 && b.pos[0] < 1.3)
+  assert.ok(a.walked > 7.5 && a.walked < 9, 'how far they walked: ' + a.walked)
+  // A corridor as wide as one person, with someone standing in it.
+  const thin = makeWalk({ ...plan, view: [0, 0, 6000, 700], rooms: [{ id: 'r', outline: [[0, 0], [6000, 0], [6000, 700], [0, 700]] }] })
+  const c = { ...person([0.5, 0.3]), path: thin.path([0.5, 0.3], [5.5, 0.3]) }
+  const tight = makeCrowd(thin)
+  for (let i = 0; i < 600; i += 1) tight.step([c, person([3, 0.3])], 1 / 30)
+  assert.ok(c.pos[0] > 5, 'stuck at ' + c.pos)
+})
+
+test('people look different, and each always the same', () => {
+  const looks = Array.from({ length: 60 }, (_, i) => lookOf('order-' + i))
+  assert.deepEqual(lookOf('order-7'), looks[7])
+  for (const k of ['skin', 'cut', 'top', 'wears', 'legs', 'shoes', 'idles']) assert.ok(new Set(looks.map(l => l[k])).size >= 4, k)
 })

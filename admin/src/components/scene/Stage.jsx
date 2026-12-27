@@ -19,6 +19,8 @@ import { Board, KITCHEN_SIZE, KitchenScreen, useBoardNow } from './live'
 import { SEAT_WIDE, SeatFrame } from './Seat'
 import { makeWorld } from './three/world.js'
 
+const REST_MS = 80 // between two frames while nobody walks
+const RESTS_MS = 120_000 // and for how long
 const FRAME_MS = 32
 const REACH = 26 // how far from a screen, in page pixels, a tap still finds it
 const DRAG = 8 // a finger that moved less than this tapped
@@ -98,7 +100,7 @@ export default function Stage({ plan, orders, taken, asking, shown, on, kitchenL
     setSlots(w.slots)
     const holder = tags.current
     const labels = new Map()
-    let [frame, last, drawn, ready, ahead] = [0, 0, false, false, 0]
+    let [frame, last, drawn, ready, ahead, rest, until] = [0, 0, false, false, 0, 0, 0]
 
     function place() {
       const sharp = window.devicePixelRatio || 1
@@ -129,7 +131,7 @@ export default function Stage({ plan, orders, taken, asking, shown, on, kitchenL
     function numbers() {
       const here = new Set()
       for (const p of cast.people) {
-        if (p.role !== 'guest' || (p.asks ? p.leaving : !p.paid || !p.number)) continue
+        if (p.hidden || p.role !== 'guest' || (p.asks ? p.leaving : !p.paid || !p.number)) continue
         here.add(p.id)
         let el = labels.get(p.id)
         if (!el) {
@@ -164,11 +166,13 @@ export default function Stage({ plan, orders, taken, asking, shown, on, kitchenL
       numbers()
       drawn = true
       ahead = Math.max(0, ahead - 1)
-      if (!calm && (moving || cast.busy || ahead)) frame = requestAnimationFrame(step)
+      if (!calm && (moving || cast.busy || ahead)) { until = t + RESTS_MS; frame = requestAnimationFrame(step) }
+      // Nobody goes anywhere: those standing still breathe and look round, on fewer frames, and after a while not at all.
+      else if (!calm && t < until && !w.slow) { drawn = false; rest = setTimeout(() => { if (!frame) frame = requestAnimationFrame(step) }, REST_MS) }
       else { last = 0; drawn = false }
     }
     // A few frames more than asked: a page laid just now has its size in the next one.
-    const start = () => { ahead = 3; if (!frame) frame = requestAnimationFrame(step) }
+    const start = () => { ahead = 3; clearTimeout(rest); if (!frame) frame = requestAnimationFrame(step) }
     wake.current = start
     w.start = (wide, tall) => { ready = true; w.resize(wide, tall); start() }
     const lost = e => { e.preventDefault(); ready = false }
@@ -177,6 +181,7 @@ export default function Stage({ plan, orders, taken, asking, shown, on, kitchenL
     canvas.addEventListener('webglcontextrestored', back)
     return () => {
       cancelAnimationFrame(frame)
+      clearTimeout(rest)
       canvas.removeEventListener('webglcontextlost', lost)
       canvas.removeEventListener('webglcontextrestored', back)
       wake.current = () => {}
@@ -256,7 +261,7 @@ export default function Stage({ plan, orders, taken, asking, shown, on, kitchenL
     const [x, y] = [e.clientX - r.left, e.clientY - r.top]
     const hit = w.pick(x, y)
     const person = cast.people.find(p => {
-      if (p.role !== 'guest') return false
+      if (p.hidden || p.role !== 'guest') return false
       const [[px, foot], [, head]] = [w.project([...p.pos, 0]), w.project([...p.pos, 1.8])]
       return Math.abs(x - px) < 24 && y < foot + 8 && y > head - 30
     })
