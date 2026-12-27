@@ -8,16 +8,15 @@ Each section is replaced, not added to; git keeps the earlier ones. Check a clai
 code before acting on it, as with a compacted summary. Names and where things live only, never a
 credential or secret value.
 
-Last written: 26 Dec 2026 at about 18:00Z. Merged since the file before this one, on the owner's word and with every
+Last written: 27 Dec 2026 at about 02:20Z. Merged since the file before this one, on the owner's word and with every
 check green on the merged head:
-- Making two inventory items one needs Recipes at Manage too (#766, no migration).
-- Quick order in each supplier's own layout, mistyped codes suggested, baskets by product name and from a saved order
-  email (#767, migration 425), and faster stock and costing reads for big groups (#769, migration 427; the timings run
-  again from `api/test/support/scale/`): the last three inventory stories a session could build.
-- A practice location in each group (#765, migrations 423 and 424, `docs/PRACTICE_LOCATION.md`) and petty cash receipts on one
-  page (#768, migration 426), other sessions'.
+- A practice copy of any venue, its staff's own PINs, several people at once (#771, migration 428, `docs/PRACTICE_LOCATION.md` 7),
+  and better people in the live restaurant who walk round each other (#773, no migration).
+- Use on Supplier orders marks a product out of stock, and a shared device records the person (#772, no migration).
+- With this file: `hub/test/print.test.mjs` no longer shares a port with the other hub test files, which failed other
+  pull requests' checks now and then.
 
-Main's highest migration is 427 (two each of 406, 407, 408, 410 and 414; the runner tracks names).
+Main's highest migration is 428 (two each of 406, 407, 408, 410 and 414; the runner tracks names).
 The next session starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be started
 without them.
 
@@ -168,9 +167,11 @@ Questions put to the owner with no answer yet, and the work that stops until the
 - **The test platform** (`docs/claude/outstanding/testing.md`): the items marked as questions for the
   owner, among them 473 (an October clock-change moment), 474 (a missed Monday mail), 493 (the parked
   till and hub trials) and 494 ("ordering on 8 real devices").
-- **The live restaurant, for the owner to try** (`docs/claude/outstanding/scene.md` item 780): the 3D page on a real
-  tablet and phone (speed, dragging, pinching). Before step 3: whether an existing test venue becomes the practice
-  venue or each group gets one of its own.
+- **The live restaurant and the practice copies, for the owner to try** (`docs/claude/outstanding/scene.md` items 780 to
+  783, core 786): the 3D page, the store designer and staff that run by themselves on a real tablet and phone (speed,
+  dragging, pinching), and a practice copy made from a venue's row on Venues. Its menus are the group's real ones.
+- **Petty cash receipts, for the owner to try** (`docs/claude/outstanding/cash.md` item 787): a few real receipts read by
+  Pepper, as only a stand-in has read one with items.
 - **Vouchers**: the owner questions in `docs/claude/outstanding/vouchers.md` (item 455, one rule
   for spending vouchers while they are switched off), and the Connect webhook's dispute events to
   switch on at Stripe (until then Today's dispute card shows only vouchers already put on hold for
@@ -298,11 +299,19 @@ Branches, worktrees, pull requests and background runs still open when the sessi
   e16df49c) and #769 (merged 17:53Z as 43680e55). Rows IF19 and IF20; outstanding purchasing 556 and stock 557.
   **Every story a session can build is built. No inventory work is running.** `purchasing-use-scope` and `shared-device-person` were the last
   (26 Dec, purchasing item 90). What is left is the owner's own checks (Questions waiting). Free outstanding numbers: 558 and 559.
-- **The live restaurant** (session_01N2DW32JW4uXgWpt7KgMwZf, 25 Dec): done, nothing open. #743 (floor plans saved for
-  a venue, each device linked to its place, migration 412; merged 20:23Z as 705725c1), #746 (drawn in 3D in place of
-  the pixel art, at the owner's wish; merged 21:28Z as 8219e110) and #747 (the Arena floor plan ready to use; merged
-  21:48Z as b98f0786). Outstanding 776, 779 and 780. Next in `docs/RESTAURANT_SCENE.md` section 7 are step 2 (kiosk and
-  till screens, table and online orders) and step 3 (a practice venue, the riskiest), each on the owner's word.
+- **The repository goes private, then the API tests move to a PC of the owner's** (26 Dec; `docs/CHECKS_PC.md`,
+  `docs/claude/outstanding/infra.md` items 778 and 784). In this order: the owner sets up billing on GitHub and makes the
+  repository private; the deploy is run again and its log read to the end, to see that the server can still fetch the code;
+  the owner puts Ubuntu 24.04 on the PC, runs `scripts/checks-pc/setup.sh` there and connects it; the repository variable
+  `CHECKS_RUNNER` is set to `checks-pc`; the first check on it is timed. Until `gh api repos/mawegrzyn-ux/macaroonie`
+  answers `"private": true` and a deploy after that has ended well, look before each merge. The PC is never connected while
+  the repository is public.
+- **The live restaurant and the practice copies** (session_01N2DW32JW4uXgWpt7KgMwZf): #743, #746 and #747 on 25 Dec; on
+  26 Dec #755 (store designer), #758 (staff and customers that run by themselves), #762 (customers at a till a person has)
+  and #765 (the practice location); on 27 Dec #771 (a copy of any venue; merged 01:31Z as ab7e38cd) and #773 (better people;
+  merged 01:35Z as 3cda65b2). A freer camera is on `claude/scene-camera`, with no pull request when this was written. What is
+  left: scene items 776 to 783, core 785 and 786.
+- **Petty cash receipts** (session_01N2DW32qfKdmArsVtX9WrRv): done, #768 merged 17:15Z as 130c7f74.
 - **Table bookings** (session_01N2DW31DF3ULXMWWLv6EoE2): done. All five waves merged on 23 Dec
   (#670, #672 to #675), with their estimate rows complete; its branches and worktrees are removed.
 - Nothing else in flight once this file's pull request is merged; it has no estimate row of its own.
