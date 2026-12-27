@@ -270,7 +270,8 @@ test('limited to a venue: asks and receives there, sees no other; to the kitchen
   assert.equal((await list('', operator)).can_act, false)
   assert.equal((await operator.post(`/api/stock/venues/${hq}/kitchen/asks/${theirs.id}/close`, { version: 1 })).status, 403)
   await sql`UPDATE users SET venues_limited = false WHERE id = ${me.id}`
-  await sql`UPDATE kitchen_asks SET day = ${today}::date WHERE id = ${theirs.id}`
+  // The task speaks of the calendar's day: between midnight and the day start the trading day is still yesterday's.
+  await sql`UPDATE kitchen_asks SET day = (now() AT TIME ZONE 'Europe/London')::date WHERE id = ${theirs.id}`
   const t = (await ok(owner.get('/api/ops/today?venue_id=' + hq))).tasks.find(x => x.kind === 'kitchen_to_send')
   assert.match(t.title, /Send today's food to Leeds/)
 })
