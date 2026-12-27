@@ -8,23 +8,18 @@
 
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
-import { fitView, screenMatrix } from '@shared/scene/frame.js'
+import { makeCamera } from '@shared/scene/camera.js'
+import { screenMatrix } from '@shared/scene/frame.js'
 import { BACK, makeMaterials } from './materials.js'
 import { buildRoom } from './room.js'
 import { makePerson } from './person.js'
 
-const FOV = 30
-const TILT = 34 * Math.PI / 180 // how far down the camera looks
-const START = -Math.PI / 4 // from the plan's bottom left corner
-const CLOSEST = 6
-const LOOK = 2.1 // how much closer a named place is seen, at the least
-const LOOK_FROM = 11 // and from no further than this, in metres, on a big floor
 const MAX_LIGHTS = 3 // beside the sun: each one costs on every spot of the picture
 // What is left out, step by step, on a device that can't keep up.
 const LEVELS = [{ sharp: 2, shadow: 2048 }, { sharp: 1, shadow: 1024 }, { sharp: 1, shadow: 0 }]
 const SLOW_MS = 70
 
-const ease = (now, want, dt, speed = 7) => { const next = now + (want - now) * (1 - Math.exp(-speed * dt)); return Math.abs(want - next) < 1e-3 ? want : next }
+const NEAREST = 0.12 // metres from the camera: nothing closer is drawn
 
 /** Throws when this browser can't draw 3D. */
 export function makeWorld(canvas, first) {
@@ -82,11 +77,11 @@ export function makeWorld(canvas, first) {
   }
   dark()
 
-  const camera = new THREE.PerspectiveCamera(FOV, 1, 0.5, 200)
+  const camera = new THREE.PerspectiveCamera(30, 1, NEAREST, 200)
   const cloth = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, side: THREE.DoubleSide })
   const people = new Map()
-  const view = { turn: START, near: 1, look: 0, at: mid }
-  const want = { turn: START, near: 1, look: 0, at: mid }
+  const door = plan.spots?.door?.map(v => v / 1000)
+  const cam = makeCamera(room, door)
   const combined = new THREE.Matrix4()
   const ray = new THREE.Raycaster()
   let [W, H] = [1, 1]
@@ -106,32 +101,26 @@ export function makeWorld(canvas, first) {
   }
 
   function aim() {
-    const { turn } = view
-    // Where the camera looks, and its right and up, as the plan's x, y, z.
-    const back = [Math.sin(turn) * Math.cos(TILT), Math.cos(turn) * Math.cos(TILT), Math.sin(TILT)]
-    const forward = back.map(v => -v)
-    const right = [Math.cos(turn), -Math.sin(turn), 0]
-    const up = [-Math.sin(turn) * Math.sin(TILT), -Math.cos(turn) * Math.sin(TILT), Math.cos(TILT)]
-    const tan = Math.tan(FOV / 2 * Math.PI / 180)
-    const fit = fitView(room.corners, mid, { right, up, forward }, [tan * W / H * 0.97, tan * 0.97])
-    const dist = fit.dist / (view.near * (1 + (Math.max(LOOK, fit.dist / LOOK_FROM) - 1) * view.look))
-    const about = mid.map((v, i) => (v + right[i] * fit.side + up[i] * fit.rise) * (1 - view.look) + view.at[i] * view.look)
-    const eye = about.map((v, i) => v + back[i] * dist)
+    cam.shape(W / H)
+    const { eye, axes: { forward, up }, tan } = cam.pose
     camera.aspect = W / H
+    camera.fov = Math.atan(tan) * 360 / Math.PI
     camera.position.set(eye[0], eye[2], eye[1])
-    camera.up.set(0, 1, 0)
-    camera.lookAt(about[0], about[2], about[1])
+    camera.up.set(up[0], up[2], up[1])
+    camera.lookAt(eye[0] + forward[0], eye[2] + forward[2], eye[1] + forward[1])
     camera.updateProjectionMatrix()
     camera.updateMatrixWorld(true)
     combined.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
     const faces = (n, at) => n[0] * (eye[0] - at[0]) + n[1] * (eye[1] - at[1]) + (n[2] ? n[2] * (eye[2] - at[2]) : 0) > 0
     for (const w of room.walls) w.group.visible = faces(w.n, w.mid)
-    for (const s of room.slots) s.seen = faces(s.n, s.o)
+    // A screen partly behind the camera can't be laid as a page: it is dark until all of it is ahead.
+    const ahead = p => p.reduce((d, v, i) => d + (v - eye[i]) * forward[i], 0) > NEAREST
+    for (const s of room.slots) s.seen = faces(s.n, s.o) && [s.o, s.o.map((v, i) => v + s.u[i]), s.o.map((v, i) => v + s.v[i]), s.o.map((v, i) => v + s.u[i] + s.v[i])].every(ahead)
   }
 
   const onScreen = v => [(v.x + 1) / 2 * W, (1 - v.y) / 2 * H]
   const world = {
-    view, want, get slots() { return room.slots },
+    cam, get slots() { return room.slots },
     /** This device couldn't keep up. */
     get slow() { return level > 0 },
     /** Another plan in the same picture, seen from where it was (the store designer). */
@@ -141,6 +130,7 @@ export function makeWorld(canvas, first) {
       room.dispose()
       room = buildRoom(plan, mats)
       scene.add(room.group)
+      cam.setRoom(room)
       light()
       dark()
       aim()
@@ -151,23 +141,13 @@ export function makeWorld(canvas, first) {
       for (const s of room.slots) s.face.material = live.has(s.key) ? hole : on.has(s.key) ? lit : off
       for (const [id, faces] of room.devices) for (const face of faces) face.material = on.has(id) || live.has(id) ? lit : off
     },
-    turnBy(angle) { want.turn += angle },
-    closer(times) { want.near = Math.max(1, Math.min(CLOSEST, want.near * times)) },
+    turnBy: cam.turnBy,
+    closer: cam.closer,
     /** A named place on the plan (millimetres), or null for the whole floor. */
-    lookAt(at) {
-      if (at) want.at = [at[0] / 1000, at[1] / 1000, 0.9]
-      if (at && !view.look) view.at = want.at
-      want.look = at ? 1 : 0
-      want.near = 1
-    },
+    lookAt: at => cam.lookAt(at && at.map(v => v / 1000)),
     /** Moves the camera towards where it should be; true while it is on its way. */
     move(dt) {
-      const before = JSON.stringify([view.turn, view.near, view.look, view.at])
-      view.turn = ease(view.turn, want.turn, dt, 10)
-      view.near = ease(view.near, want.near, dt)
-      view.look = ease(view.look, want.look, dt)
-      view.at = view.at.map((v, i) => ease(v, want.at[i], dt))
-      const moved = before !== JSON.stringify([view.turn, view.near, view.look, view.at])
+      const moved = cam.move(dt)
       if (moved) aim()
       return moved
     },
@@ -197,11 +177,17 @@ export function makeWorld(canvas, first) {
     /** How many pixels of the picture run along a slot's top edge. */
     lengthOf(slot) {
       const [a, b] = [world.project(slot.o), world.project(slot.o.map((v, i) => v + slot.u[i]))]
+      if (!a || !b) return 1
       return Math.hypot(a[0] - b[0], a[1] - b[1])
     },
     distanceTo: slot => camera.position.distanceTo(new THREE.Vector3(slot.o[0], slot.o[2], slot.o[1])),
-    /** A place over the floor ([x, y, z] in metres) in the picture. */
-    project: ([x, y, z]) => onScreen(new THREE.Vector3(x, z, y).project(camera)),
+    /** A place over the floor ([x, y, z] in metres) in the picture; null behind the camera. */
+    project([x, y, z]) {
+      const v = new THREE.Vector3(x, z, y).applyMatrix4(camera.matrixWorldInverse)
+      return v.z > -NEAREST ? null : onScreen(v.applyMatrix4(camera.projectionMatrix))
+    },
+    /** A spot of the picture (pixels) as the camera counts it: each -1 to 1, up being 1. */
+    spot: (x, y) => [x / W * 2 - 1, 1 - y / H * 2],
     /** The thing at a spot of the picture: { item, screen } or null. */
     pick(x, y) {
       ray.setFromCamera(new THREE.Vector2(x / W * 2 - 1, 1 - y / H * 2), camera)
