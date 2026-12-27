@@ -61,22 +61,22 @@ export function OfficeVenueProvider({ tenantId, children }) {
 }
 
 /**
- * The practice location (docs/PRACTICE_LOCATION.md): { here, practice, venues,
- * ready, go(id) }. `here`: the office is at it. go() moves between it and a real
- * venue, loading the page again.
+ * The venues' practice copies (docs/PRACTICE_LOCATION.md): { here, practices, pin,
+ * venues, ready, go(id) }. `here`: the office is at one. go() moves between them
+ * and the real venues, loading the page again. `pin` opens the tills of every copy.
  */
 export function usePracticePlace() {
   const api = useApi()
   const { data } = useQuery({ queryKey: ['practice-location'], queryFn: () => api.get('/practice-location'), staleTime: 300_000, retry: false })
-  const here = !!getPracticeVenue()
-  const practice = data?.practice ?? null
+  const at = getPracticeVenue()
+  const practices = data?.practices ?? []
   // It was taken away, or is another group's: back to the real ones.
-  const gone = here && !!data && practice?.id !== getPracticeVenue()
+  const gone = !!at && !!data && !practices.some(p => p.id === at)
   useEffect(() => { if (gone) { setPracticeVenue(null); window.location.reload() } }, [gone])
   return {
-    here, practice, ready: !!data, venues: data?.venues ?? [],
+    here: !!at, practices, pin: data?.pin ?? null, ready: !!data, venues: data?.venues ?? [],
     go(id, tenantId) {
-      if (id === practice?.id) setPracticeVenue(id)
+      if (practices.some(p => p.id === id)) setPracticeVenue(id)
       else { setPracticeVenue(null); keep(keyOf(tenantId), id) }
       window.location.reload()
     },

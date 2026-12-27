@@ -92,9 +92,9 @@ const rows = await sql\`SELECT * FROM venues WHERE id = \${venueId}\``}</Code>
         176 refuses to run, listing them, when some tenant tables belong to another role (fix: as
         postgres, <Mono>ALTER TABLE ... OWNER TO macaroonie_user</Mono>).
       </P>
-      <H3>The practice location (migration 423)</H3>
+      <H3>Practice copies of venues (migrations 423, 424 and 428)</H3>
       <P>
-        One of the group&apos;s own venues can be its practice location (<Mono>practice_venues</Mono>, one a group). Its rows aren&apos;t
+        Each venue can have one practice copy, a venue row of its own (<Mono>practice_venues</Mono>, <Mono>copied_from</Mono>). Its rows aren&apos;t
         there for anything that hasn&apos;t asked for them: a second restrictive policy, <Mono>practice_limit</Mono>, on every table that
         holds a venue&apos;s rows, in system mode too. The office sends <Mono>X-Practice-Venue</Mono> while it is at it
         (<Mono>lib/api.js</Mono>); <Mono>practiceNow()</Mono> in <Mono>config/venueLimit.js</Mono> puts it on each transaction, and only the
@@ -112,13 +112,15 @@ const rows = await sql\`SELECT * FROM venues WHERE id = \${venueId}\``}</Code>
       <P>
         <Mono>copyPlace()</Mono> in <Mono>services/practicePlace.js</Mono> makes it from a real venue: that venue&apos;s own rows, by the table list of{' '}
         <Mono>practiceCopy.js</Mono>, with ids worked out from the real ones so copying again updates the same rows. Shared rows aren&apos;t copied.
+        Its staff keep their PINs (the copy has the venue&apos;s PIN salt), without their pay. <Mono>scene_links.taken_by</Mono> says who has a device in
+        its live restaurant, where View on Store tech may play.
       </P>
       <DataTable
         head={['Route', 'Who', 'What']}
         rows={[
-          ['GET /api/practice-location', 'signed in', '{ practice: { id, name, copied_from, copied, copied_at }, venues }: it, and the real venues, whichever the office is at.'],
-          ['POST /api/practice-location', 'owner, admin', '{ copy: venue id, name }: makes it from that venue. {}: brings it up to date. { id, made, copied, devices, tables, plan, staff: { name, pin } }.'],
-          ['DELETE /api/practice-location', 'owner, admin', 'Takes it away with everything done there.'],
+          ['GET /api/practice-location', 'signed in', '{ practices: [{ id, name, copied_from, copied, copied_at }], pin, venues }: the copies, their PIN and the real venues, whichever the office is at. A limited login gets its venues and their copies.'],
+          ['POST /api/practice-location', 'owner, admin', '{ copy: venue id }: makes the venue\'s copy or brings it up to date. { id, made, copied, devices, tables, plan, staff, pin }.'],
+          ['DELETE /api/practice-location/:practiceId', 'owner, admin', 'Takes a copy away with everything done there.'],
         ]}
       />
       <H3>Still filter tenant_id yourself</H3>

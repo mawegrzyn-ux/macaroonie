@@ -24,6 +24,8 @@ import { nextPoNumber } from '../src/services/purchasingSvc.js'
 import { linkCustomer } from '../src/routes/customers.js'
 import { tillOrder, guestKioskOrder } from '../src/services/liveOrders.js'
 import { placesOf } from '../../shared/scene/places.js'
+import { hashPin } from '../../shared/pos/pin.js'
+import { tillConfig } from '../src/services/posSvc.js'
 import { ulid } from '../../shared/pos/ids.js'
 
 const DATE = /^(date|week|week_start|weekStart|day)$/
@@ -91,25 +93,28 @@ before(async () => {
     SELECT DISTINCT c.table_name AS n FROM information_schema.columns c JOIN information_schema.tables t USING (table_schema, table_name)
      WHERE c.table_schema = 'public' AND c.column_name = 'tenant_id' AND t.table_type = 'BASE TABLE' ORDER BY 1`).map(r => r.n)
   const owner = as(A.owner, ids.a)
+  // Someone at the venue with a PIN of their own.
+  const [sam] = await sql`SELECT id FROM cash_staff WHERE venue_id = ${filled.ids.venue} AND is_active AND left_on IS NULL ORDER BY id LIMIT 1`
+  await ok(owner.put(`/api/pos/venues/${filled.ids.venue}/staff/${sam.id}/pos`, { pin: '482915' }))
   const first = await rowsNow(ids.a, tables)
-  const made = await ok(owner.post('/api/practice-location', { copy: filled.ids.venue, name: 'Zpractice place' }))
+  const made = await ok(owner.post('/api/practice-location', { copy: filled.ids.venue }))
   const P = made.id
   ctx = { first, made, t: ids.a, b: ids.b, V: filled.ids.venue, P, tables, owner, filled, app: await getApp(), at: { [PRACTICE_HEADER]: P } }
 })
 after(closeApp)
 
-test('one a group, made by an owner or admin, and offered beside the real ones', async () => {
-  assert.equal((await as(A.operator, ctx.t).post('/api/practice-location', {})).status, 403)
-  const { practice, venues } = await ok(ctx.owner.get('/api/practice-location'))
-  assert.deepEqual([practice.id, venues.some(v => v.id === ctx.P), venues.length >= 2], [ctx.P, false, true])
-  assert.equal((await ok(as(B.owner, ctx.b).get('/api/practice-location'))).practice, null)
+test('made by an owner or admin, and offered beside the real ones', async () => {
+  assert.equal((await as(A.operator, ctx.t).post('/api/practice-location', { copy: ctx.V })).status, 403)
+  const { practices, venues, pin } = await ok(ctx.owner.get('/api/practice-location'))
+  assert.deepEqual([practices.map(p => p.id), venues.some(v => v.id === ctx.P), venues.length >= 2, pin], [[ctx.P], false, true, ctx.made.pin])
+  assert.deepEqual((await ok(as(B.owner, ctx.b).get('/api/practice-location'))).practices, [])
 })
 
 test('it is a copy of a real one, on its menus, and copying again brings it up to date', async () => {
   const again = body => ctx.owner.post('/api/practice-location', body)
   const setup = async (v, h) => ok(ctx.owner.get(`/api/pos/venues/${v}/setup`, undefined, h))
   const names = l => (l || []).map(x => x.name).sort()
-  assert.ok(ctx.made.devices > 0 && ctx.made.plan && /^\d{4}$/.test(ctx.made.staff.pin), JSON.stringify(ctx.made))
+  assert.ok(ctx.made.devices > 0 && ctx.made.plan && /^\d{4}$/.test(ctx.made.pin) && ctx.made.staff > 0, JSON.stringify(ctx.made))
   // Making it wrote nothing that a real location sees, but a menu's words in other languages.
   const now = await rowsOf('')
   assert.deepEqual(ctx.tables.filter(x => !['menu_translations', 'practice_venues'].includes(x) && print(ctx.first[x]) !== print(now[x])), [])
@@ -126,18 +131,16 @@ test('it is a copy of a real one, on its menus, and copying again brings it up t
   // Renamed at the real one, and copied again: the same rows.
   const st = a.kds_stations[0]
   await withTenant(ctx.t, tx => tx`UPDATE kds_stations SET name = 'Zqx renamed' WHERE id = ${st.id}`)
-  const more = await ok(again({}))
-  assert.deepEqual([more.id, more.made, more.staff], [ctx.P, false, null], 'its PIN is told once')
+  const more = await ok(again({ copy: ctx.V }))
+  assert.deepEqual([more.id, more.made, more.pin], [ctx.P, false, ctx.made.pin])
   const c = await setup(ctx.P, ctx.at)
   assert.deepEqual(c.kds_stations.map(s => s.id).sort(), b.kds_stations.map(s => s.id).sort())
   assert.ok(names(c.kds_stations).includes('Zqx renamed'))
   await withTenant(ctx.t, tx => tx`UPDATE kds_stations SET name = ${st.name} WHERE id = ${st.id}`)
-  await ok(again({}))
-  const other = (await ok(ctx.owner.get('/api/practice-location'))).venues.find(v => v.id !== ctx.V)
-  assert.equal((await again({ copy: other.id })).status, 422, 'taken away first')
+  await ok(again({ copy: ctx.V }))
   assert.equal((await again({ copy: ctx.P })).status, 404)
-  assert.equal((await as(A.operator, ctx.t).delete('/api/practice-location')).status, 403)
-  assert.equal((await ctx.owner.delete('/api/practice-location', undefined, { 'x-tenant-id': ctx.b })).status >= 400, true)
+  assert.equal((await as(A.operator, ctx.t).delete('/api/practice-location/' + ctx.P)).status, 403)
+  assert.equal((await as(B.owner, ctx.b).delete('/api/practice-location/' + ctx.P)).status, 404)
 })
 
 test('its live restaurant: devices switched on in the picture, staff and customers', async () => {
@@ -167,6 +170,78 @@ test('its live restaurant: devices switched on in the picture, staff and custome
   await ok(ctx.owner.put(url + '/crew', { running: false, pace: 'busy' }, ctx.at))
   const now = await rowsOf('')
   assert.deepEqual(ctx.tables.filter(x => print(before[x]) !== print(now[x])), [])
+})
+
+test('its people sign in with their own PINs, or one PIN at every copy; none of their pay is there', async () => {
+  const who = async (v, where, pin) => atPractice(where, 'a till\'s config', () => withTenant(ctx.t, async tx => {
+    const c = await tillConfig(tx, ctx.t, v)
+    const hash = await hashPin(pin, c.pin_salt)
+    return c.staff.find(x => x.pin_hash === hash)?.name ?? null
+  }))
+  const sam = await who(ctx.V, '', '482915')
+  assert.ok(sam)
+  assert.equal(await who(ctx.P, ctx.P, '482915'), sam)
+  assert.equal(await who(ctx.P, ctx.P, ctx.made.pin), 'Practice')
+  assert.equal(await who(ctx.V, '', ctx.made.pin), null, 'it opens no real till')
+  const pay = (await rowsOf(ctx.P)).cash_staff
+  assert.ok(pay.length > 1 && pay.every(r => r.default_rate === null && r.bank_amount === null && !r.left_note))
+})
+
+test('another venue has a copy of its own: the same PIN, a ready made floor, and neither copy sees the other', async () => {
+  const other = await ok(ctx.owner.post('/api/venues', { name: 'Zqx plain', slug: 'zqx-plain', timezone: 'Europe/London', currency: 'GBP' }))
+  const two = await ok(ctx.owner.post('/api/practice-location', { copy: other.id }))
+  assert.deepEqual([two.made, two.pin, two.plan], [true, ctx.made.pin, false])
+  const at2 = { [PRACTICE_HEADER]: two.id }
+  assert.deepEqual((await ok(ctx.owner.get('/api/venues', undefined, at2))).map(v => v.name), ['Zqx plain (practice)'])
+  assert.deepEqual((await ok(ctx.owner.get('/api/venues', undefined, ctx.at))).map(v => v.id), [ctx.P])
+  assert.equal((await ctx.owner.get('/api/scene/venues/' + ctx.P, undefined, at2)).status, 404)
+  assert.equal((await ctx.owner.post('/api/bookings', { venue_id: ctx.P }, at2)).status, 404)
+  const live = await ok(ctx.owner.get('/api/scene/venues/' + two.id, undefined, at2))
+  assert.ok(live.plan_version && live.can_play)
+  const [one, second] = [await rowsOf(ctx.P), await rowsOf(two.id)]
+  const mine = new Set(Object.values(one).flat().map(r => r.id))
+  const shared = new Set(Object.values(await rowsOf('')).flat().map(r => r.id))
+  assert.deepEqual(Object.entries(second).filter(([t, rows]) => t !== 'practice_venues' && rows.some(r => r.id && mine.has(r.id) && !shared.has(r.id))).map(([t]) => t), [])
+  assert.equal((await ok(ctx.owner.get('/api/practice-location'))).practices.length, 2)
+  await ok(ctx.owner.delete('/api/practice-location/' + two.id))
+  assert.deepEqual((await ok(ctx.owner.get('/api/practice-location'))).practices.map(p => p.id), [ctx.P])
+})
+
+test('several people play at once: with View, limited to the venue, each told who has what', async () => {
+  const url = '/api/scene/venues/' + ctx.P
+  const role = await ok(ctx.owner.post('/api/access/roles', { key: 'zq_player', label: 'Player', permissions: { pos_setup: 'view' } }))
+  const [u] = await sql`INSERT INTO users (tenant_id, email, role, auth0_user_id, custom_role_id) VALUES (${ctx.t}, 'zq-player@test.local', 'operator', 'a-zq-player', ${role.id}) RETURNING id`
+  await ok(ctx.owner.put(`/api/team/${u.id}/venues`, { venue_ids: [ctx.V], stock: {} }))
+  const op = as('a-zq-player', ctx.t)
+  const its = await ok(op.get('/api/practice-location'))
+  assert.deepEqual([its.practices.map(p => p.id), its.venues.map(v => v.id)], [[ctx.P], [ctx.V]])
+  assert.deepEqual((await ok(op.get('/api/venues'))).map(v => v.id), [ctx.V])
+  const live = await ok(op.get(url, undefined, ctx.at))
+  assert.equal(live.can_play, true)
+  assert.equal((await ok(op.get('/api/scene/venues/' + ctx.V))).can_play, false)
+  assert.equal((await op.post('/api/scene/venues/' + ctx.V + '/seat', { place: 'x' })).status, 403)
+  const place = placesOf((await ok(there.get(url + '/plan'))).plan).find(p => p.takes === 'terminal').place
+  const show = async (c, seated = true) => {
+    const seat = seated ? new URL((await ok(c.post(url + '/seat', { place }, ctx.at))).url).searchParams.get('seat') : undefined
+    return (await ctx.app.inject({ method: 'POST', url: '/pos-api/pairings', payload: { app: 'terminal', seat }, headers: { [INTERNAL_CALL_HEADER]: INTERNAL_CALL_SECRET } })).json()
+  }
+  const link = (c, code, device_id) => c.post(`/api/pos/venues/${ctx.P}/link`, device_id ? { code, device_id } : { code, name: 'Zpractice shared' }, ctx.at)
+  assert.equal((await link(op, (await show(op, false)).code)).status, 403, 'a real tablet is linked by a manager')
+  const { device } = await ok(link(op, (await show(op)).code))
+  const has = async () => (await ok(there.get(url))).devices.find(d => d.id === device.id)
+  await ok(op.post(url + '/seat', { place }, ctx.at))
+  const name = (await has()).taken_by
+  assert.equal(name, 'zq-player')
+  // The owner opens the same till: the other's stays theirs until its code is linked here.
+  const mine = await show(ctx.owner)
+  assert.equal((await has()).taken_by, name)
+  await ok(ctx.owner.post(url + '/seat/off', { place }, ctx.at))
+  assert.deepEqual([(await has()).taken_by, (await has()).online], [name, true])
+  await ok(link(ctx.owner, mine.code, device.id))
+  await ok(ctx.owner.post(url + '/seat', { place }, ctx.at))
+  assert.notEqual((await has()).taken_by, name)
+  await ok(ctx.owner.post(url + '/seat/off', { place }, ctx.at))
+  assert.equal((await has()).taken_by, null)
 })
 
 test('every table that holds a venue\'s rows has the rule', async () => {
@@ -398,12 +473,12 @@ test('taken away, it goes with everything done there, and nothing real does', as
   const [design] = await sql`UPDATE kiosk_designs SET share_venue_id = ${ctx.P} WHERE id = (SELECT id FROM kiosk_designs WHERE tenant_id = ${ctx.t} LIMIT 1) RETURNING id`
   const before = await rowsOf('')
   assert.ok((await itsRows()).ids.size > 100)
-  await ok(ctx.owner.delete('/api/practice-location'))
+  await ok(ctx.owner.delete('/api/practice-location/' + ctx.P))
   const [all, now] = [await rowsOf('both'), await rowsOf('')]
   assert.equal((await sql`SELECT share_venue_id FROM kiosk_designs WHERE id = ${design.id}`)[0].share_venue_id, null)
   assert.deepEqual(ctx.tables.filter(x => !['practice_venues', 'pos_pairings', 'screen_pairings', 'kiosk_designs'].includes(x) && print(before[x]) !== print(now[x])), [])
   assert.deepEqual(ctx.tables.filter(x => all[x].length !== now[x].length), [], 'left behind')
-  assert.equal((await ok(ctx.owner.get('/api/practice-location'))).practice, null)
+  assert.equal((await ok(ctx.owner.get('/api/practice-location'))).practices.length, 0)
   const again = await ok(ctx.owner.post('/api/practice-location', { copy: ctx.V }))
   assert.ok(again.made && again.id !== ctx.P)
 })

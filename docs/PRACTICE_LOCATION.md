@@ -79,14 +79,30 @@ date and removes it. Only the venue's own rows are copied; what the group shares
 restaurant's devices, staff and customers work there.
 
 **Left**:
-- menu screens, printers and staff aren't copied, and a promotion only for the real venue isn't there;
+- menu screens and printers aren't copied, and a promotion only for the real venue isn't there;
 - its tills and kiosks don't say Practice themselves: they show the location's name;
 - what the group shares can be changed from it: order lists, purchasing settings, designs, a shared kitchen flow, items
   (`FOR_EVERYONE` in the sweep). On purpose for now, as the menu is;
-- a login limited to certain venues has it only when it is one of theirs, and Logins can't offer it yet;
 - the phone app and the installer don't offer it.
 
 **Cost**, on 120,000 order lines and 200,000 till lines: a table with its own venue, nothing; one that knows it by its
 parent, about 0.15 s more on a sum of every row, nothing for one row; an ordinary page, under a millisecond a query.
 `venue_sees()`, which venues per person (416) uses for those same tables, took 12 s on that sum
 (`docs/claude/outstanding/core.md` 785).
+
+## 7. A copy for every venue, and practising together
+
+The owner, 27 Dec 2026: "i need to be able to have any restaurant as practice restaurant", "one pin, but also use actual
+staff", and several people taking different roles at once. Built the same day (migration 428):
+
+- One copy a venue (`practice_venues.copied_from` is unique), named after it, in the list of venues beside the real ones.
+  A copy is a world of its own: it sees neither the real venues nor the other copies.
+- Turning a trading venue itself into practice was offered and not chosen: its past sales would leave the real figures.
+- **PINs**: the venue's staff are at its copy with their till roles and own PINs, as the copy has the venue's PIN salt.
+  Nothing of their pay is copied. One more PIN, the same at every copy of the group, signs in as Practice. It is kept
+  readable (`practice_venues.pin`) and shown, as it opens nothing but practice tills.
+- **Who may play**: whoever has the venue has its copy (`personVenues()` adds it to a limited login's venues). There, View on
+  Store tech switches devices on, links the code they show and starts the simulated staff. A real tablet still takes Manage.
+- **Together**: each device has one person (`scene_links.taken_by`, shown on the page). Someone else's stays theirs until
+  its code is linked by another. The simulated staff do what nobody has taken.
+- A venue with no floor plan saved gives its copy the sample one, so devices can be switched on at once.

@@ -95,12 +95,18 @@ async function guestsNow(tx, tenantId, venueId, asking, roles) {
 }
 
 /** A device switched on in the picture is its person's from this moment, and switched off nobody's: not only once it is heard from, or no longer is. */
-export async function seenNow(tenantId, venueId, place, on) {
-  await withTenant(tenantId, tx => tx`
-    UPDATE pos_devices d SET last_seen_at = CASE WHEN ${on} THEN now() ELSE now() - interval '1 hour' END
-      FROM scene_links l
-     WHERE l.tenant_id = ${tenantId} AND l.venue_id = ${venueId} AND l.place = ${place} AND l.device_id = d.id
-       AND d.tenant_id = ${tenantId} AND d.venue_id = ${venueId} AND d.revoked_at IS NULL AND d.secret_hash IS NOT NULL`)
+export async function seenNow(tenantId, venueId, place, who, on = true) {
+  await withTenant(tenantId, async tx => {
+    const [link] = await tx`
+      SELECT l.device_id, l.taken_by, d.last_seen_at > now() - interval '5 minutes' AS on_now FROM scene_links l JOIN pos_devices d ON d.id = l.device_id AND d.tenant_id = l.tenant_id
+       WHERE l.tenant_id = ${tenantId} AND l.venue_id = ${venueId} AND l.place = ${place} FOR UPDATE OF l`
+    // Someone else has it: theirs stays on until its code is linked here (standAt()).
+    if (!link || (link.taken_by && link.taken_by !== who && link.on_now)) return
+    await tx`UPDATE scene_links SET taken_by = ${on ? who : null} WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND place = ${place}`
+    await tx`
+      UPDATE pos_devices SET last_seen_at = CASE WHEN ${on} THEN now() ELSE now() - interval '1 hour' END
+       WHERE id = ${link.device_id} AND tenant_id = ${tenantId} AND venue_id = ${venueId} AND revoked_at IS NULL AND secret_hash IS NOT NULL`
+  })
 }
 
 /** What the page is told: { running, pace, tills, kiosks, stations, works, yours, asking, why }. works: the ids of the devices that run by themselves. asking: the customers at people's tills. why: the reason nobody comes or nothing is cooked, or null. */

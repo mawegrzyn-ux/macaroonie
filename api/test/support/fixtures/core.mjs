@@ -4,7 +4,7 @@ import { ok } from '../app.mjs'
 
 export const order = 10
 
-export const kinds = { venueId: ['venues'], tenantId: ['tenants'], userId: ['users'], roleId: ['tenant_roles'] }
+export const kinds = { venueId: ['venues'], tenantId: ['tenants'], userId: ['users'], roleId: ['tenant_roles'], practiceId: ['venues'] }
 
 export async function fill(ctx) {
   const { mark, slug, ids, step, post } = ctx
