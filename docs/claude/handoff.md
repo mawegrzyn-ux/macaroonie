@@ -237,9 +237,9 @@ Questions put to the owner with no answer yet, and the work that stops until the
     schedule it. A stored stock level would be the proper answer, once a real group is slow;
   - the checks and decisions that are the owner's: `inventory.spec-reader-live-check` and
     `invoice-live-check` (real spec sheets and invoices with the live model),
-    `purchasing-device-check` (a real tablet and phone), `calorie-law-confirm` (which labelling
-    rules apply) and `purchasing-use-scope` (what Purchasing Use covers; `shared-device-person`
-    waits on it).
+    `purchasing-device-check` (a real tablet and phone), and `calorie-law-confirm` (which labelling
+    rules apply). `purchasing-use-scope` was answered on 26 Dec ("Yes, include it"): Use on Supplier orders marks a product
+    out of stock too.
 - **Table bookings, left for the owner** (`docs/claude/outstanding/bookings.md`):
   - the Stripe test-mode run of the deposits (`bookings.deposit-test-mode`): the 10 steps are in
     #675's description; first add `setup_intent.succeeded` to the platform's Connect webhook;
@@ -296,8 +296,8 @@ Branches, worktrees, pull requests and background runs still open when the sessi
   Merging needs Recipes (session _01N2DW32chTN2oP1ujTexdSh, on the owner's "Require Recipes access"): #766 (merged 14:00Z as 508be8cd).
   Wave 15 (session_01N2DW2zNVsmcn14t4tYtk7m, on the owner's "start the three put-off pieces, merge when green"): #767 (merged 15:54Z as
   e16df49c) and #769 (merged 17:53Z as 43680e55). Rows IF19 and IF20; outstanding purchasing 556 and stock 557.
-  **Every story a session can build is built. No inventory work is running.** What is left: `inventory.shared-device-person`, which waits on
-  `purchasing-use-scope`, and the owner's own checks (Questions waiting). Free outstanding numbers: 558 and 559.
+  **Every story a session can build is built. No inventory work is running.** `purchasing-use-scope` and `shared-device-person` were the last
+  (26 Dec, purchasing item 90). What is left is the owner's own checks (Questions waiting). Free outstanding numbers: 558 and 559.
 - **The live restaurant** (session_01N2DW32JW4uXgWpt7KgMwZf, 25 Dec): done, nothing open. #743 (floor plans saved for
   a venue, each device linked to its place, migration 412; merged 20:23Z as 705725c1), #746 (drawn in 3D in place of
   the pixel art, at the owner's wish; merged 21:28Z as 8219e110) and #747 (the Arena floor plan ready to use; merged

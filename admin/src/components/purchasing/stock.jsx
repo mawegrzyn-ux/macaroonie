@@ -10,8 +10,8 @@
 //   StockNote     the lines of one delivery that can't come that day (Place
 //                 order, splits).
 //   StockControl  what the supplier said about one price, with Out of
-//                 stock? / Back in stock / Change for anyone who orders,
-//                 approves or keeps the catalogue (meta.can_mark_stock;
+//                 stock? / Back in stock / Change for anyone who orders
+//                 (Use too), approves or keeps the catalogue (meta.can_mark_stock;
 //                 PUT /api/purchasing/quotes/:id/stock). Its button is never the
 //                 window's filled one: it sits in other windows.
 //

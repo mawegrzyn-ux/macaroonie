@@ -381,7 +381,7 @@ export function Section() {
         signed in on the device could order, and the request is recorded as theirs. Once the device
         locks, <strong>Take it back to change</strong> stays on the order there: the supervisor taps it and
         types their PIN. With nobody switched in, only the device the request was sent from offers it.
-        A supervisor can&apos;t mark a price out of stock (section 13).
+        A supervisor can also say when a supplier is out of a product (section 13).
       </P>
       <P>
         <strong>Orders placed without approval, up to</strong> (the Deliveries tab, Settings) lets people with
@@ -631,9 +631,10 @@ export function Section() {
       </P>
       <P>
         Nothing moves to another supplier by itself and nothing is stopped: staff pick another price (the
-        amount is kept), another day, or order anyway. Marking it needs Manage on Supplier orders, Order
-        approval or Supplier orders setup, even on an order they can&apos;t change. People with View, and a supervisor
-        with Use who fills in orders, see it but can&apos;t mark it: they tell a manager.
+        amount is kept), another day, or order anyway. Marking it needs Use on Supplier orders, or Manage on
+        Order approval or Supplier orders setup, also on an order they can&apos;t change. It shows at every venue, not only theirs.
+        People with View see it but can&apos;t mark it, and neither can someone limited to certain venues. On a shared device it says
+        the person who typed their PIN marked it.
       </P>
 
       <H3>14. Booking in a delivery without an order</H3>
