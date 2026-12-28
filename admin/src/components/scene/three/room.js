@@ -288,8 +288,9 @@ function wallShadow() {
  * `slots` are the real screens' faces by place, `devices` the tills' (each its list of faces) by item id;
  * `picks` are plain shapes for finding what was tapped, never drawn, in `found`. `moves` are told how the lifts
  * and escalators are; `peeks` is what is seen through a hole while this level is shown alone.
+ * `skip` is a thing left out of it, as it is drawn on its own (house.js, `loose`): a hole it makes in a wall stays.
  */
-export function buildRoom(plan, mats) {
+export function buildRoom(plan, mats, skip = null) {
   const group = new THREE.Group()
   const fixed = new THREE.Group()
   const accent = plan.accent ?? 0x9a3222
@@ -307,7 +308,8 @@ export function buildRoom(plan, mats) {
   const outlines = plan.rooms.map(r => metres(r.outline))
   const walls = (plan.walls || []).map(w => wallOf(w, mats, outlines, foot, plan.items)).filter(Boolean)
 
-  for (const item of plan.items || []) {
+  const things = skip ? { ...plan, items: plan.items.filter(i => i.id !== skip) } : plan
+  for (const item of things.items || []) {
     const f = frameOf(item)
     const [z1, z2] = heightsOf(item)
     const own = new THREE.Group()
@@ -374,7 +376,7 @@ export function buildRoom(plan, mats) {
   for (const w of walls) { w.finish(); group.add(w.group) }
 
   // Each real screen's face: dark, or a hole in the picture the page behind shows through (world.js).
-  const slots = slotsOf(plan).map(slot => {
+  const slots = slotsOf(things).map(slot => {
     const g = new THREE.BufferGeometry()
     const at = (a, b) => slot.o.map((v, i) => v + slot.u[i] * a + slot.v[i] * b)
     g.setAttribute('position', new THREE.Float32BufferAttribute([at(0, 1), at(1, 1), at(1, 0), at(0, 0)].flatMap(([x, y, z]) => [x, z, y]), 3))

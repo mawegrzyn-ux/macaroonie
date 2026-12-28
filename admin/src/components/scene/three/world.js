@@ -66,7 +66,7 @@ export function makeWorld(canvas, first) {
     Object.assign(sun.shadow.camera, { left: -wide, right: wide, top: wide, bottom: -wide, near: 1, far: wide * 4 + 12 })
     sun.shadow.camera.updateProjectionMatrix()
     lamps.clear()
-    for (const l of house.shown.flatMap(f => f.room.lights.map(o => ({ ...o, up: f.y }))).sort((a, b) => b.power - a.power).slice(0, MAX_LIGHTS)) {
+    for (const l of [...house.shown.flatMap(f => f.room.lights.map(o => ({ ...o, up: f.y }))), ...(house.loose?.room.lights || []).map(o => ({ ...o, up: 0, at: o.at.clone().applyMatrix4(house.loose.room.group.matrix) }))].sort((a, b) => b.power - a.power).slice(0, MAX_LIGHTS)) {
       const lamp = new THREE.PointLight(l.colour, l.power, l.reach)
       lamp.position.copy(l.at)
       lamp.position.y += l.up
@@ -79,9 +79,12 @@ export function makeWorld(canvas, first) {
   const hole = new THREE.MeshBasicMaterial({ color: 0, opacity: 0, blending: THREE.NoBlending })
   const off = new THREE.MeshStandardMaterial({ color: 0x101117, roughness: 0.2 })
   const lit = new THREE.MeshBasicMaterial({ map: litScreen() })
+  /** Every room there is, the thing drawn apart with them. */
+  const rooms = () => [...house.floors.map(f => f.room), ...(house.loose ? [house.loose.room] : [])]
+  const slots = () => rooms().flatMap(r => r.slots)
   const dark = () => {
-    for (const s of house.slots) s.face.material = off
-    for (const f of house.floors) for (const face of [...f.room.devices.values()].flat()) face.material = off
+    for (const s of slots()) s.face.material = off
+    for (const room of rooms()) for (const face of [...room.devices.values()].flat()) face.material = off
   }
   dark()
 
@@ -117,7 +120,7 @@ export function makeWorld(canvas, first) {
     renderer.setPixelRatio(ratio)
     renderer.setSize(W, H, false)
     lens.fit(W, H, ratio, shade)
-    for (const f of house.floors) f.room.air.group.visible = air
+    for (const room of rooms()) room.air.group.visible = air
     stale = 2
     sun.castShadow = shadow > 0
     if (shadow && sun.shadow.mapSize.x !== shadow) {
@@ -158,6 +161,12 @@ export function makeWorld(canvas, first) {
     aim()
   }
 
+  const aimRay = (x, y) => ray.setFromCamera(new THREE.Vector2(x / W * 2 - 1, 1 - y / H * 2), camera)
+  function found(x, y) {
+    aimRay(x, y)
+    const apart = house.loose?.room.group.visible ? house.loose.room.picks : []
+    return ray.intersectObjects([...house.shown.flatMap(f => f.room.picks), ...apart].filter(({ userData: { wall } }) => !wall || (wall.group.visible && wall.whole)), false)[0]
+  }
   const onScreen = v => [(v.x + 1) / 2 * W, (1 - v.y) / 2 * H]
   const world = {
     cam, get slots() { return house.slots },
@@ -167,12 +176,12 @@ export function makeWorld(canvas, first) {
     onLevel: null,
     /** This device couldn't keep up. */
     get slow() { return level > 0 },
-    /** Another plan in the same picture, seen from where it was (the store designer). */
-    setPlan(next) {
+    /** Another plan in the same picture, seen from where it was (the store designer). `apart`: a thing to draw on its own, so that moving it is quick (house.js). */
+    setPlan(next, apart = null) {
       plan = next
-      house.setPlan(plan)
+      house.setPlan(plan, apart)
       cam.setRoom(house.frame, house.door(house.show === 'all' ? groundOf(plan) : house.show))
-      for (const f of house.floors) f.room.air.group.visible = LEVELS[level].air
+      for (const room of rooms()) room.air.group.visible = LEVELS[level].air
       light()
       dark()
       stale = 2
@@ -181,8 +190,8 @@ export function makeWorld(canvas, first) {
     resize(w, h) { [W, H] = [Math.max(1, w), Math.max(1, h)]; apply(); aim() },
     /** Which places show a real page, and which tills and kiosks are on. */
     show(live, on) {
-      for (const s of house.slots) s.face.material = live.has(s.key) ? hole : on.has(s.key) ? lit : off
-      for (const { room } of house.floors) {
+      for (const s of slots()) s.face.material = live.has(s.key) ? hole : on.has(s.key) ? lit : off
+      for (const room of rooms()) {
         for (const [id, faces] of room.devices) for (const face of faces) face.material = on.has(id) || live.has(id) ? lit : off
         room.air.show(new Set([...live, ...on]))
       }
@@ -245,6 +254,7 @@ export function makeWorld(canvas, first) {
       if (stale > 1) { renderer.shadowMap.needsUpdate = true; stale = 0 }
       renderer.getDrawingBufferSize(spots)
       for (const f of house.shown) f.room.air.at(clock, spots, lens)
+      house.loose?.room.air.at(clock, spots, lens)
       renderer.render(scene, camera)
       if (!gap) return
       late = Math.max(0, late + (gap > SLOW_MS ? 1 : -0.5))
@@ -268,10 +278,22 @@ export function makeWorld(canvas, first) {
     /** A spot of the picture (pixels) as the camera counts it: each -1 to 1, up being 1. */
     spot: (x, y) => [x / W * 2 - 1, 1 - y / H * 2],
     /** The thing at a spot of the picture: { item, screen } or null. */
-    pick(x, y) {
-      ray.setFromCamera(new THREE.Vector2(x / W * 2 - 1, 1 - y / H * 2), camera)
-      return ray.intersectObjects(house.shown.flatMap(f => f.room.picks).filter(({ userData: { wall } }) => !wall || (wall.group.visible && wall.whole)), false)[0]?.object.userData || null
+    pick(x, y) { return found(x, y)?.object.userData || null },
+    // For the store designer, in the plan's metres with z as high as it is in the picture:
+    /** The thing at a spot of the picture and where it was touched: { item, at: [x, y, z] } or null. */
+    grab(x, y) { const hit = found(x, y); return hit ? { item: hit.object.userData.item, at: [hit.point.x, hit.point.z, hit.point.y] } : null },
+    /** Where the wall seen at a spot of the picture is, and the way it looks: { at, n } or null. */
+    wallAt(x, y) {
+      aimRay(x, y)
+      let best = null
+      for (const w of house.walls) if (w.group.visible) { const hit = ray.intersectObject(w.group, true)[0]; if (hit && (!best || hit.distance < best.far)) best = { far: hit.distance, at: [hit.point.x, hit.point.z, hit.point.y], n: w.n } }
+      return best
     },
+    /** The spot at height z seen at a spot of the picture: [x, y], or null in the sky. */
+    planeAt: (x, y, z) => cam.floorAt(...world.spot(x, y), z),
+    yOf: id => house.yOf(id),
+    /** The thing drawn apart as it would be: false when none is, or another. */
+    try(item, off) { const did = house.try(item, off); if (did) stale = 2; return did },
     dispose() {
       gone = true
       crowd?.all.pictures.dispose()
