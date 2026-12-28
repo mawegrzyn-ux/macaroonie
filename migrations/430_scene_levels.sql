@@ -6,6 +6,8 @@
 -- view says its level, rooms and walls have an id, a wall is one line of two
 -- points (all that was ever drawn of a longer one), and the places where people
 -- stand are [x, y, level]. checkPlan() (shared/scene/plan.js) takes nothing else.
+-- A thing of a kind that means something new now (stairs, a lift, a window...) and was
+-- drawn as a plain box stays one.
 -- A plan keeps its version: what is on it hasn't changed.
 
 CREATE FUNCTION pg_temp.scene_ided(list jsonb, stem text) RETURNS jsonb LANGUAGE sql AS $$
@@ -15,7 +17,7 @@ CREATE FUNCTION pg_temp.scene_ided(list jsonb, stem text) RETURNS jsonb LANGUAGE
             FROM jsonb_array_elements(CASE WHEN jsonb_typeof(list) = 'array' THEN list ELSE '[]'::jsonb END) WITH ORDINALITY AS t(e, n)) s
 $$;
 CREATE FUNCTION pg_temp.scene_levelled(list jsonb) RETURNS jsonb LANGUAGE sql AS $$
-  SELECT COALESCE(jsonb_agg(e || '{"level":"ground"}'::jsonb ORDER BY n), '[]'::jsonb)
+  SELECT COALESCE(jsonb_agg(e || '{"level":"ground"}'::jsonb || CASE WHEN e->>'kind' IN ('stairs', 'escalator', 'lift', 'void', 'doorway', 'window', 'hatch', 'roundColumn') THEN '{"kind":"box"}'::jsonb ELSE '{}'::jsonb END ORDER BY n), '[]'::jsonb)
     FROM jsonb_array_elements(CASE WHEN jsonb_typeof(list) = 'array' THEN list ELSE '[]'::jsonb END) WITH ORDINALITY AS t(e, n)
 $$;
 CREATE FUNCTION pg_temp.scene_spot(p jsonb) RETURNS jsonb LANGUAGE sql AS $$

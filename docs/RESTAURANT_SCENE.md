@@ -302,7 +302,7 @@ migration 430 turned the saved plans over.
   zone name a floor. A wall that lies on a side of a room goes with that side when its corners move, and so does what
   hangs on it (`shared/scene/rooms.js`).
 - **Rounded and bowed walls** are short straight pieces, made once from a radius or a bow.
-- **Doors, doorways, hatches and windows are things on a wall.** Where one is, the wall has a hole (`wallPieces()`, `walls.js`): the
+- **Doors, doorways, hatches and windows are things on a wall.** Where one is, the wall has a hole (`wallPieces()`, `floor.js`): the
   drawing and the walking read the same pieces.
 - **An opening in a floor** is a thing too (`void`). It has a rail round it, and nobody walks over it.
 - **Levels are kept by how high they are.** Changing their order stacks them again, a floor's thickness (300 mm) between

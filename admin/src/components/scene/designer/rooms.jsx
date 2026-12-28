@@ -15,6 +15,8 @@ import { areaOf, far, sidesOf } from '@shared/scene/shape.js'
 
 export const FLOORS = [['stone', 'Stone tiles'], ['kitchen', 'Kitchen tiles'], ['green', 'Green tiles'], ['dark', 'Dark tiles'], ['wood', 'Wood']].map(([value, label]) => ({ value, label }))
 export const WALLS = [['cream', 'Cream plaster'], ['dark', 'Dark plaster'], ['tile', 'White tiles'], ['green', 'Green tiles'], ['brick', 'Brick'], ['panel', 'Panels'], ['glass', 'Glass']].map(([value, label]) => ({ value, label }))
+/** Said when a change to the rooms can't be made. */
+export const ROOM_FULL = 'That doesn\'t fit. A floor can be 40 metres across at most, with 60 rooms, 400 walls and 400 things, and a side or a wall needs room for what you asked. Nothing was changed.'
 const known = (list, value) => (list.some(o => o.value === value) ? list : [...list, { value, label: 'As the plan has it' }])
 
 /** A number taken when it is finished: `per` is how many millimetres one of it is. */
@@ -41,9 +43,9 @@ const Nudge = ({ onMove }) => (
 )
 
 /** Rooms and walls to add to a level. onDraw(): corner by corner on the plan. */
-export function AddRooms({ plan, level, onAdded, onDraw }) {
+export function AddRooms({ plan, level, busy, onAdded, onDraw, onFull }) {
   const sizes = { wide: 5000, deep: 4000 }
-  const room = shape => { const { plan: next, id } = addRoom(plan, level, outlineOf(shape, shape === 'round' || shape === 'many' ? { wide: 5000, deep: 5000 } : sizes)); if (id) onAdded(next, { kind: 'room', room: id }) }
+  const room = shape => { const { plan: next, id } = addRoom(plan, level, outlineOf(shape, shape === 'round' || shape === 'many' ? { wide: 5000, deep: 5000 } : sizes)); if (id) onAdded(next, { kind: 'room', room: id }); else onFull() }
   function wall() {
     const first = plan.rooms.find(r => r.level === level)
     if (!first) return
@@ -51,12 +53,13 @@ export function AddRooms({ plan, level, onAdded, onDraw }) {
     const mid = [0, 1].map(k => first.outline.reduce((n, p) => n + p[k], 0) / first.outline.length)
     const { plan: next, id } = addWall(plan, level, [[mid[0] - 1000, mid[1]], [mid[0] + 1000, mid[1]]])
     if (id) onAdded(next, { kind: 'wall', wall: id })
+    else onFull()
   }
   return (
     <div className="flex flex-wrap gap-2 min-[960px]:flex-col min-[960px]:flex-nowrap overflow-y-auto min-h-0" data-testid="designer-add-rooms">
-      <Btn kind="next" onClick={onDraw} className="justify-start text-left">Draw a room</Btn>
-      {ROOM_SHAPES.map(s => <Btn key={s.value} onClick={() => room(s.value)} className="justify-start text-left"><Plus className="w-4 h-4" /> {s.label}</Btn>)}
-      <Btn onClick={wall} disabled={!plan.rooms.some(r => r.level === level)} className="justify-start text-left"><Plus className="w-4 h-4" /> A wall in a room</Btn>
+      <Btn kind="next" disabled={busy} onClick={onDraw} className="justify-start text-left">Draw a room</Btn>
+      {ROOM_SHAPES.map(s => <Btn key={s.value} disabled={busy} onClick={() => room(s.value)} className="justify-start text-left"><Plus className="w-4 h-4" /> {s.label}</Btn>)}
+      <Btn onClick={wall} disabled={busy || !plan.rooms.some(r => r.level === level)} className="justify-start text-left"><Plus className="w-4 h-4" /> A wall in a room</Btn>
     </div>
   )
 }
@@ -77,8 +80,9 @@ function Look({ wall, plan, onPlan }) {
 }
 
 /** What of the rooms is picked. onPart(part): another. */
-export function PickedPart({ plan, part, onPlan, onPart }) {
-  if (part.kind === 'wall') return <PickedWall key={part.wall} plan={plan} wall={wallById(plan, part.wall)} onPlan={onPlan} onPart={onPart} />
+export function PickedPart({ plan, part, onPlan, onPart, onDone }) {
+  const done = <Btn onClick={onDone}>Done</Btn>
+  if (part.kind === 'wall') return <PickedWall key={part.wall} plan={plan} wall={wallById(plan, part.wall)} onPlan={onPlan} onPart={onPart} done={done} />
   const room = roomOf(plan, part.room)
   const { outline } = room
   const n = outline.length
@@ -86,9 +90,9 @@ export function PickedPart({ plan, part, onPlan, onPart }) {
   if (part.kind === 'corner') {
     const p = outline[part.i]
     return (
-      <Section title="Corner" testid="designer-corner" hint={`${insideAngle(outline, part.i)} degrees inside. Drag it on the plan, or move it here.`} actions={<Btn onClick={whole}>The whole room</Btn>}>
+      <Section title="Corner" testid="designer-corner" hint={`${insideAngle(outline, part.i)} degrees inside. Drag it on the plan, or move it here.`} actions={<><Btn onClick={whole}>The whole room</Btn>{done}</>}>
         <Nudge onMove={([x, y]) => onPlan(moveCorner(plan, room.id, part.i, [p[0] + x, p[1] + y]))} />
-        <Typed label="Round it off, radius in cm" hint="Made of short straight walls." value={1000} min={10} act="Round it" onSet={v => { const next = roundCorner(plan, room.id, part.i, v); if (next !== plan) { onPlan(next); whole() } }} />
+        <Typed label="Round it off, radius in cm" hint="Made of short straight walls." value={1000} min={10} act="Round it" onSet={v => { const next = roundCorner(plan, room.id, part.i, v); onPlan(next); if (next !== plan) whole() }} />
         <Btn disabled={n <= 3} onClick={() => { onPlan(removeCorner(plan, room.id, part.i)); whole() }}><Trash2 className="w-4 h-4" /> Take this corner out</Btn>
       </Section>
     )
@@ -98,14 +102,14 @@ export function PickedPart({ plan, part, onPlan, onPart }) {
     const walls = wallsAlong(plan, room.id, part.i)
     return (
       <>
-        <Section title="Side of the room" testid="designer-side" hint="Drag it on the plan to push the wall in or out." actions={<Btn onClick={whole}>The whole room</Btn>}>
+        <Section title="Side of the room" testid="designer-side" hint="Drag it on the plan to push the wall in or out." actions={<><Btn onClick={whole}>The whole room</Btn>{done}</>}>
           <div className="grid grid-cols-2 gap-3">
             <Typed label="Length, metres" value={far(...side)} per={1000} decimals={2} min={0.1} max={39} onSet={v => onPlan(longSide(plan, room.id, part.i, v))} />
             <Typed label="Angle, degrees" hint="Inside the room, at its first corner." value={insideAngle(outline, part.i)} per={1} decimals={1} min={5} max={355} onSet={v => onPlan(turnSide(plan, room.id, part.i, v))} />
           </div>
-          <Typed label="Push it out, cm" hint="Under 0 pushes it in." value={0} min={-2000} act="Push" onSet={v => onPlan(moveSide(plan, room.id, part.i, v))} />
-          <Typed label="Curve it, cm at the middle" hint="How far it bows out; under 0, in. Made of short straight walls." value={500} min={-1500} act="Curve" onSet={v => { const next = bowSide(plan, room.id, part.i, v); if (next !== plan) { onPlan(next); whole() } }} />
-          <Btn onClick={() => { onPlan(addCorner(plan, room.id, part.i)); onPart({ kind: 'corner', room: room.id, i: part.i + 1 }) }}><Plus className="w-4 h-4" /> Add a corner in it</Btn>
+          <Typed label="Push it out, cm" hint="Under 0 pushes it in." value={0} min={-2000} act="Push" onSet={v => v && onPlan(moveSide(plan, room.id, part.i, v))} />
+          <Typed label="Curve it, cm at the middle" hint="How far it bows out; under 0, in. Made of short straight walls." value={500} min={-1500} act="Curve" onSet={v => { const next = bowSide(plan, room.id, part.i, v); onPlan(next); if (next !== plan) whole() }} />
+          <Btn onClick={() => { const next = addCorner(plan, room.id, part.i); onPlan(next); if (next !== plan) onPart({ kind: 'corner', room: room.id, i: part.i + 1 }) }}><Plus className="w-4 h-4" /> Add a corner in it</Btn>
         </Section>
         <Section title={walls.length > 1 ? 'Its walls' : 'Its wall'} hint={walls.length ? null : 'This side is open.'}>
           {!walls.length && <Btn onClick={() => onPlan(wallOff(plan, room.id, part.i).plan)}><Plus className="w-4 h-4" /> Put a wall there</Btn>}
@@ -124,22 +128,25 @@ export function PickedPart({ plan, part, onPlan, onPart }) {
   const looks = new Set(own.map(w => w.finish || 'cream'))
   const things = thingsIn(plan, room).length
   return (
-    <Section title={room.name || 'Room'} testid="designer-room" hint={`${(areaOf(outline) / 1e6).toFixed(1)} square metres, ${n} corners.`}>
+    <Section title={room.name || 'Room'} testid="designer-room" hint={`${(areaOf(outline) / 1e6).toFixed(1)} square metres, ${n} corners.`} actions={done}>
       <Field label="Name"><input value={room.name || ''} maxLength={60} placeholder="Kitchen, terrace..." onChange={e => onPlan(changeRoom(plan, room.id, { name: e.target.value }))} className={inputCls} /></Field>
       <Field label="Floor"><Pick className="w-full" value={room.floor || 'stone'} onChange={floor => onPlan(changeRoom(plan, room.id, { floor }))} options={known(FLOORS, room.floor || 'stone')} /></Field>
       {own.length > 0 && <Field label="All its walls"><Pick className="w-full" value={looks.size === 1 ? [...looks][0] : ''} onChange={finish => finish && onPlan(own.reduce((p, w) => changeWall(p, w.id, { finish }), plan))} options={[...(looks.size === 1 ? [] : [{ value: '', label: 'Not all the same' }]), ...known(WALLS, looks.size === 1 ? [...looks][0] : 'cream')]} /></Field>}
-      <p className="text-sm">Tap a corner or a side on the plan to change it. The + in a side adds a corner.</p>
+      <Field label="A corner or a side of it" hint="Or tap it on the plan. The + in a side adds a corner.">
+        <Pick className="w-full" value="" onChange={v => { const [kind, i] = v.split(':'); if (kind) onPart({ kind, room: room.id, i: +i }) }}
+          options={[{ value: '', label: 'Pick one' }, ...sidesOf(outline).map((s, i) => ({ value: 'side:' + i, label: `Side ${i + 1}, ${(far(...s) / 1000).toFixed(2)} m` })), ...outline.map((_, i) => ({ value: 'corner:' + i, label: `Corner ${i + 1}, ${insideAngle(outline, i)} degrees` }))]} />
+      </Field>
       <Nudge onMove={by => onPlan(moveRoom(plan, room.id, by))} />
       {plan.rooms.length > 1 && <ConfirmDelete text="Remove this room" label="Remove this room" confirmLabel="Yes, remove it" message={things ? `Its walls and the ${things === 1 ? 'thing' : things + ' things'} in it go too.` : 'Its walls go too.'} onConfirm={() => { onPlan(removeRoom(plan, room.id)); onPart(null) }} />}
     </Section>
   )
 }
 
-function PickedWall({ plan, wall, onPlan, onPart }) {
+function PickedWall({ plan, wall, onPlan, onPart, done }) {
   const [a, b] = wall.line
   const set = (long, slant) => { const r = -slant * Math.PI / 180; onPlan(moveWallEnd(plan, wall.id, 1, [a[0] + Math.cos(r) * long, a[1] + Math.sin(r) * long])) }
   return (
-    <Section title="Wall in a room" testid="designer-wall" hint="Drag it, or either end of it, on the plan.">
+    <Section title="Wall in a room" testid="designer-wall" hint="Drag it, or either end of it, on the plan." actions={done}>
       <div className="grid grid-cols-2 gap-3">
         <Typed label="Length, metres" value={far(a, b)} per={1000} decimals={2} min={0.1} max={39} onSet={v => set(v, slantOf(wall.line))} />
         <Typed label="Angle, degrees" hint="0 runs to the right." value={slantOf(wall.line)} per={1} decimals={1} max={360} onSet={v => set(far(a, b), v)} />
@@ -154,7 +161,7 @@ function PickedWall({ plan, wall, onPlan, onPart }) {
 export function Levels({ plan, level, onPlan, onLevel, locked }) {
   const now = levelOf(plan, level)
   const full = plan.levels.length >= MAX_LEVELS
-  const add = (where, more) => { const { plan: next, id } = addLevel(plan, where, more); if (id) { onPlan(next); onLevel(id) } }
+  const add = (where, more) => { const { plan: next, id } = addLevel(plan, where, more); onPlan(next); if (id) onLevel(id) }
   const on = whatIsOn(plan, level)
   const rest = plan.rooms.some(r => r.level !== level)
   const goes = [on.rooms && (on.rooms === 1 ? 'its room' : on.rooms + ' rooms'), on.things && (on.things === 1 ? '1 thing' : on.things + ' things'), on.ways && (on.ways === 1 ? 'the way to it' : on.ways + ' ways to it')].filter(Boolean)
@@ -174,10 +181,11 @@ export function Levels({ plan, level, onPlan, onLevel, locked }) {
           {level !== groundOf(plan) && <Typed label="Floor over the street, cm" value={now.up} min={-10000} max={10000} onSet={v => onPlan(changeLevel(plan, level, { up: v }))} />}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Btn disabled={full} onClick={() => { const { plan: next, id } = copyLevel(plan, level); if (id) { onPlan(next); onLevel(id) } }}><Copy className="w-4 h-4" /> Copy this level</Btn>
+          <Btn disabled={full} onClick={() => { const { plan: next, id } = copyLevel(plan, level); onPlan(next); if (id) onLevel(id) }}><Copy className="w-4 h-4" /> Copy this level</Btn>
           {plan.levels.length > 1 && rest && <ConfirmDelete text="Remove this level" label={'Remove ' + now.name} confirmLabel="Yes, remove it" message={goes.length ? `${now.name} goes, with ${goes.join(' and ')}.` : `${now.name} is empty.`}
             onConfirm={() => { const next = removeLevel(plan, level); onLevel(groundOf(next)); onPlan(next) }} />}
         </div>
+        <p className="text-sm">A copy goes on top, with its things but not its stairs or lifts.</p>
       </>}
     </Section>
   )

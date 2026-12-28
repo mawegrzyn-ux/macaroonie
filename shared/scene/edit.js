@@ -23,7 +23,7 @@ import { CUTS, onLevel } from './floor.js'
 import { GROUND, groundOf, levelOf, nextTo } from './levels.js'
 import { MAX_IN_A_ROW } from './plan.js'
 import { addRoom, outlineOf, roomProblems } from './rooms.js'
-import { inside, linesCross as sidesCross, toLine } from './shape.js'
+import { inside, linesCross as sidesCross, sidesOf as cornersSides, toLine } from './shape.js'
 import { gatesOf, isWay, settleWays, trouble } from './ways.js'
 import { standAt } from './people.js'
 import { standsOn, thingOf } from './things.js'
@@ -414,7 +414,10 @@ export function peopleOn(plan) {
   const tills = plan.items.filter(i => i.kind === 'till')
   const spots = { auto: true, door, tillStaff: Math.min(tills.length, 3) }
   if (tills.length) {
-    const last = tills[tills.length - 1]
+    // Where the guests are: the tills by the door, then those they can get to.
+    const from = [door[0] / MM, door[1] / MM, door[2]]
+    const near = tills.filter(t => t.level === ground)
+    const last = (near.length ? near : tills.filter(t => walk.reaches(from, walk.near(standAt(t, -1, 0.8).at)))).at(-1) || tills.at(-1)
     const { at, look } = standAt(last, -1, 0.8)
     const right = frameOf(last).right
     const collect = walk.near([at[0] - right[0] * 1.2, at[1] - right[1] * 1.2, at[2]])
@@ -437,8 +440,7 @@ export function peopleOn(plan) {
 
 /** Two outlines over one another, more than by touching. */
 function onTop(a, b) {
-  const sides = pts => pts.map((p, i) => [p, pts[(i + 1) % pts.length]])
-  if (sides(a).some(s => sides(b).some(t => sidesCross(s, t)))) return true
+  if (cornersSides(a).some(s => cornersSides(b).some(t => sidesCross(s, t)))) return true
   // Side along side no line crosses: look at spots all over the piece they could share.
   const reach = (pts, k) => [Math.min(...pts.map(p => p[k])), Math.max(...pts.map(p => p[k]))]
   const [[x1, x2], [y1, y2]] = [0, 1].map(k => { const [p, q] = [reach(a, k), reach(b, k)]; return [Math.max(p[0], q[0]), Math.min(p[1], q[1])] })
@@ -477,7 +479,7 @@ function waysWrong(plan, walk) {
       const { rooms } = onLevel(plan, level)
       const say = text => out.push({ id: i.id, level, text })
       if (!rooms.some(r => inside(r.outline, at))) say(`${nameOf(i)} comes out where ${name} has no floor.`)
-      else if (!walk.isFree(at[0] / MM, at[1] / MM, level)) say(`Nobody can step on or off ${nameOf(i)} on ${name}: something is in front of it.`)
+      else if (!walk.isFree(at[0] / MM, at[1] / MM, level)) say(`There is no room to step on or off ${nameOf(i)} on ${name}. Move it, turn it, or clear the floor in front of it.`)
       else if (level !== i.level && !pts.every(p => rooms.some(r => inside(r.outline, p) || r.outline.some((c, k) => toLine(p, [c, r.outline[(k + 1) % r.outline.length]]).far < 250)))) say(`${nameOf(i)} comes up partly outside the rooms of ${name}.`)
     }
   }

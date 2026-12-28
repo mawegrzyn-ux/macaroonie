@@ -84,11 +84,11 @@ export function Section() {
       </ul>
 
       <H3>Add an upstairs, a basement or a mezzanine</H3>
-      <P>With nothing picked, <strong>Levels</strong> is on the right. You work on one level at a time, and the one under it shows faintly.</P>
+      <P><strong>Levels</strong> is on the right while nothing is picked: tap <strong>Done</strong> on what is picked to see it. You work on one level at a time, and the one under it shows faintly.</P>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
         <li><strong>Add one</strong>: <strong>Level above</strong>, <strong>Level below</strong> or <strong>Mezzanine</strong>. It starts with the same rooms and nothing in them.</li>
         <li><strong>Change it</strong>: its name, how high its ceiling is, and how far its floor is over the street. Drag the levels to put them in another order.</li>
-        <li><strong>Copy this level</strong> makes the same again on top, with its things. <strong>Remove this level</strong> says what goes with it and asks first.</li>
+        <li><strong>Copy this level</strong> makes the same again on top, with its things but not its stairs or lifts. <strong>Remove this level</strong> says what goes with it and asks first.</li>
         <li><strong>Look down from one level to the next</strong>: add an <strong>Opening in the floor</strong>, under <strong>Between levels</strong>. It has a rail round it.</li>
       </ul>
 

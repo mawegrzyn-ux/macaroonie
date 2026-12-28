@@ -4,6 +4,7 @@
 // it, below the street) so that no two are in each other.
 
 import { GROUND, MAX_LEVELS, SLAB, groundOf, levelOf } from './levels.js'
+import { holds } from './sizes.js'
 import { isWay, settleWays } from './ways.js'
 
 const idFor = plan => { const ids = new Set(plan.levels.map(l => l.id)); let n = 1; while (ids.has('level-' + n)) n += 1; return 'level-' + n }
@@ -14,6 +15,7 @@ function nameFor(plan, up) {
   const wants = up ? ORDINALS.slice(Math.max(1, over)) : ['Basement', 'Lower basement']
   return wants.find(n => !names.has(n.toLowerCase())) || Array.from({ length: 40 }, (_, i) => 'Level ' + (i + 1)).find(n => !names.has(n.toLowerCase()))
 }
+const MEZZANINE = 2700 // over the floor it is in the room of
 const byHeight = levels => [...levels].sort((a, b) => a.up - b.up)
 const freshIds = (plan, list, all) => { const ids = new Set(all.map(i => i.id)); return new Map(list.map(i => { const stem = i.id.replace(/-\d+$/, ''); let n = 1; while (ids.has(stem + '-' + n)) n += 1; ids.add(stem + '-' + n); return [i.id, stem + '-' + n] })) }
 
@@ -32,16 +34,20 @@ export function addLevel(plan, where, { beside = groundOf(plan), empty = false }
   let { levels } = plan
   if (where === 'mezzanine') {
     const under = levelOf(plan, beside)
-    const up = under.up + 2700
+    const up = under.up + MEZZANINE
     level = { ...level, name: plan.levels.some(l => l.name === 'Mezzanine') ? nameFor(plan, true) : 'Mezzanine', up, high: 2400 }
     // What is over it makes room for it, and the room it is in is high enough to hold it.
     const by = Math.max(0, up + level.high + SLAB - (levels[levels.indexOf(under) + 1]?.up ?? Infinity))
-    levels = levels.map(l => (l === under ? { ...l, high: Math.max(l.high, 2700 + level.high) } : l.up > under.up ? { ...l, up: l.up + by } : l))
+    // Below the street it is the room that goes deeper: the ground floor stays where it is.
+    const deep = under.up < 0
+    if (deep) level.up -= by
+    levels = levels.map(l => ({ ...l, ...(l === under ? { high: Math.max(l.high, MEZZANINE + level.high) } : {}), up: deep ? (l.up <= under.up ? l.up - by : l.up) : l.up > under.up ? l.up + by : l.up }))
   } else if (where === 'under') level = { ...level, name: nameFor(plan, false), up: Math.min(low.up, 0) - GROUND.high - SLAB }
   else level = { ...level, name: nameFor(plan, true), up: top.up + top.high + SLAB }
   const next = { ...plan, levels: byHeight([...levels, level]) }
   const from = where === 'under' ? low.id : where === 'mezzanine' ? beside : top.id
-  return { plan: settleWays(empty ? next : copied(next, from, id, false)), id }
+  const made = settleWays(empty ? next : copied(next, from, id, false))
+  return holds(made) ? { plan: made, id } : { plan, id: null }
 }
 
 /** The same again over all of them, with its things but not the stairs and lifts. */
@@ -51,8 +57,8 @@ export function copyLevel(plan, id) {
   const was = levelOf(plan, id)
   const names = new Set(plan.levels.map(l => l.name))
   const name = ['', ' 2', ' 3', ' 4', ' 5'].map(n => (was.name + ' copy').slice(0, 38) + n).find(n => !names.has(n)) || levelOf(next, to).name
-  const plan2 = copied({ ...next, levels: next.levels.map(l => (l.id === to ? { ...l, name, high: was.high } : l)) }, id, to, true)
-  return { plan: plan2, id: to }
+  const again = copied({ ...next, levels: next.levels.map(l => (l.id === to ? { ...l, name, high: was.high } : l)) }, id, to, true)
+  return holds(again) ? { plan: again, id: to } : { plan, id: null }
 }
 
 /** Its name, how high its rooms are, or how high its floor is (`up`). A floor stays 30 cm or more over the one below. */
@@ -105,5 +111,9 @@ export function removeLevel(plan, id) {
   const s = plan.spots || {}
   // Where people stood on it is worked out again, all of it: half of it would be a queue with no till.
   const lost = [s.door, s.collect, ...(s.wait || [])].some(p => p?.[2] === id) || (s.cooks || []).flat().some(c => !kept.has(c))
-  return settleWays({ ...plan, levels: plan.levels.filter(l => l.id !== id), rooms: left(plan.rooms), walls: left(plan.walls), looks: left(plan.looks || []), items, spots: lost ? { auto: true } : s })
+  // With the ground floor gone, the one nearest to the street is it.
+  const stay = plan.levels.filter(l => l.id !== id)
+  const down = groundOf(plan) === id ? stay.find(l => l.id === groundOf({ levels: stay })).up : 0
+  const levels = down ? stay.map(l => ({ ...l, up: l.up - down })) : stay
+  return settleWays({ ...plan, levels, rooms: left(plan.rooms), walls: left(plan.walls), looks: left(plan.looks || []), items, spots: lost ? { auto: true } : s })
 }

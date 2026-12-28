@@ -17,7 +17,7 @@ import { footprintOf, frameOf } from './frame.js'
 import { levelOf } from './levels.js'
 import { CUTS, onLevel } from './floor.js'
 import { along, areaOf, crossesItself, cutOut, far, inside, rightWay, sidesOf, toLine } from './shape.js'
-import { MAX_ROOMS, MAX_WALLS } from './sizes.js'
+import { MAX_CORNERS, MAX_ROOMS, MAX_WALLS, holds } from './sizes.js'
 import { standsOn } from './things.js'
 
 export const ROOM_SHAPES = [
@@ -25,7 +25,6 @@ export const ROOM_SHAPES = [
   { value: 'wedge', label: 'Wedge' }, { value: 'many', label: 'Many sides' }, { value: 'round', label: 'Round' },
 ]
 export const WIDEST = 40000
-export const MAX_CORNERS = 200
 const EDGE = 300 // floor kept round the rooms in the plan's view
 const ON = 12    // a wall this near a side lies on it
 const SAME = 6   // two corners this near are one
@@ -56,8 +55,9 @@ export function outlineOf(shape, { wide, deep, corners = 6 }) {
   return rightWay(made.map(whole))
 }
 
-/** The view fitted round the rooms of every level; null when they are further apart than a plan may be. */
+/** The view fitted round the rooms of every level; null when they are further apart, or more, than a plan may have. */
 function settled(plan) {
+  if (!holds(plan)) return null
   const pts = [...plan.rooms.flatMap(r => r.outline), ...plan.walls.flatMap(w => w.line)]
   const [xs, ys] = [0, 1].map(k => pts.map(p => p[k]))
   const view = [Math.min(...xs) - EDGE, Math.min(...ys) - EDGE, Math.max(...xs) + EDGE, Math.max(...ys) + EDGE]
@@ -204,7 +204,7 @@ export function addCorner(plan, id, i, at = null) {
     const k = sidesOf(r.outline).findIndex(([a, b]) => (same(a, side[0]) && same(b, side[1])) || (same(a, side[1]) && same(b, side[0])))
     return k < 0 ? r : { ...r, outline: [...r.outline.slice(0, k + 1), p, ...r.outline.slice(k + 1)] }
   })
-  return follow(next, room.level, [{ from: side, to: [side[0], p, side[1]] }])
+  return settled(follow(next, room.level, [{ from: side, to: [side[0], p, side[1]] }])) || plan
 }
 
 export function removeCorner(plan, id, i) {
@@ -212,7 +212,12 @@ export function removeCorner(plan, id, i) {
   const n = room.outline.length
   const [a, b, c] = [-1, 0, 1].map(k => room.outline[(i + k + n) % n])
   const rooms = on(plan, room.level).filter(r => r.outline.some(p => same(p, b)))
-  if (rooms.some(r => r.outline.length <= 3)) return plan
+  // Two corners put in one spot: one of them goes, and every side stays where it is.
+  if (same(a, b) || same(b, c)) {
+    const outline = room.outline.filter((_, k) => k !== i)
+    return outline.length < 3 ? plan : swapRooms(plan, r => (r === room ? { ...r, outline } : r))
+  }
+  if (rooms.some(r => r.outline.filter(p => !same(p, b)).length < 3)) return plan
   const next = swapRooms(plan, r => (rooms.includes(r) ? { ...r, outline: r.outline.filter(p => !same(p, b)) } : r))
   const share = far(a, b) / (far(a, b) + far(b, c) || 1)
   const m = along(a, c, share)

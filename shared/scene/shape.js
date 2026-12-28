@@ -39,6 +39,7 @@ export function crossesItself(pts) {
 
 /** An outline as triangles. One that crosses itself gives what can be made of it, and always ends. */
 export function triangles(outline) {
+  if (outline.length < 3) return []
   const pts = rightWay(outline)
   const left = pts.map((_, i) => i)
   const out = []

@@ -3,3 +3,8 @@
 
 export const MAX_ROOMS = 60
 export const MAX_WALLS = 400
+export const MAX_THINGS = 400
+export const MAX_CORNERS = 200 // of one room
+
+/** A plan that holds no more than may be saved. */
+export const holds = plan => plan.rooms.length <= MAX_ROOMS && plan.walls.length <= MAX_WALLS && plan.items.length <= MAX_THINGS && plan.rooms.every(r => r.outline.length <= MAX_CORNERS)

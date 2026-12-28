@@ -181,6 +181,8 @@ export default function PlanSheet({ plan, level, picked, onPick, onPlan, wrong, 
   const act = useRef(null)
   function down(e) {
     if (!view || (e.pointerType === 'mouse' && e.button)) return
+    // A number being typed is taken before anything else is picked.
+    if (document.activeElement?.tagName === 'INPUT') document.activeElement.blur()
     const at = spot(e)
     fingers.current.set(e.pointerId, at)
     e.currentTarget.setPointerCapture?.(e.pointerId)

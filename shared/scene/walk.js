@@ -7,22 +7,14 @@
 import { footprintOf, frameOf } from './frame.js'
 import { PASSES, onLevel, wallPieces } from './floor.js'
 import { groundOf } from './levels.js'
-import { along, inside as cross } from './shape.js'
+import { along, inside as cross, sidesOf, toLine } from './shape.js'
 import { isWay, lanesOf } from './ways.js'
 
 const CELL = 0.2
 const BODY = 0.2 // half a person, kept clear of things
 
-function edgeDistance(pts, x, y) {
-  let best = Infinity
-  pts.forEach(([ax, ay], i) => {
-    const [bx, by] = pts[(i + 1) % pts.length]
-    const l2 = (bx - ax) ** 2 + (by - ay) ** 2 || 1
-    const t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / l2))
-    best = Math.min(best, Math.hypot(ax + (bx - ax) * t - x, ay + (by - ay) * t - y))
-  })
-  return best
-}
+/** How far a spot is from the nearest of some sides. */
+const edgeDistance = (sides, p) => sides.reduce((least, side) => Math.min(least, toLine(p, side).far), Infinity)
 
 /** The floor under a door, from one side of its wall to the other: rooms a wall's thickness apart are joined by it. */
 function sill(item) {
@@ -40,14 +32,14 @@ function gridOf(plan) {
   const solids = [
     ...(plan.items || []).filter(i => i.solid !== false && (i.z?.[0] ?? 0) < 1200).map(footprintOf),
     ...(plan.walls || []).flatMap(w => { const long = Math.hypot(w.line[1][0] - w.line[0][0], w.line[1][1] - w.line[0][1]); return wallPieces(w, plan.items).filter(p => p.low < 1200).map(p => [p.from, p.to].map(v => along(...w.line, v / long).map(c => c / 1000))) }),
-  ]
+  ].map(pts => ({ pts, sides: sidesOf(pts) }))
   const sills = (plan.items || []).filter(i => PASSES.has(i.kind)).map(sill)
   const free = new Uint8Array(cols * rows)
   for (let r = 0; r < rows; r += 1) {
     for (let c = 0; c < cols; c += 1) {
       const [x, y] = [x1 + (c + 0.5) * CELL, y1 + (r + 0.5) * CELL]
       if (!rooms.some(p => cross(p, [x, y])) && !sills.some(p => cross(p, [x, y]))) continue
-      if (solids.some(p => (p.length > 2 && cross(p, [x, y])) || edgeDistance(p, x, y) < BODY)) continue
+      if (solids.some(({ pts, sides }) => (pts.length > 2 && cross(pts, [x, y])) || edgeDistance(sides, [x, y]) < BODY)) continue
       free[r * cols + c] = 1
     }
   }

@@ -93,3 +93,5 @@ Key files and mistakes to avoid for this area: read it before changing code here
 - **What moves in a thing is apart from what is joined** (`t.apart()`, `t.within()`, `t.repeat()`, `t.moves` in `kinds.js`): left in the thing's own group it is baked in and stays still.
 - **The kitchen's frames ask for the real site in a browser check**: answer `*.macaroonie.com` with a stand-in page (`ctx.route`), never let it through.
 - **To see many seconds of the picture without a graphics card**, give `requestAnimationFrame` a clock of 240 ms a frame, and read pixels back in the same task as the draw.
+- **A change to rooms or levels that can't be made gives the same plan back** (`settled()` and `holds()` in `sizes.js`), and the designer says so (`tryPut()`, `ROOM_FULL`): a new one goes through them, or a plan grows past what can be saved.
+- **What moves is told only while its level is seen**: `look()` in `house.js` tells it again, or a lift's doors stand open where nobody saw them shut.

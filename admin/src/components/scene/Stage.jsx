@@ -69,6 +69,13 @@ export default function Stage({ plan, level, onLevel, orders, taken, asking, sho
   const view = useView({ host, world, wake, full, onFull, onTap: e => tap(e) })
   const { fresh } = view
   const [here, setHere] = useState(null)    // the level someone walking inside is on
+  // Out again, the page sees the level they walked to, as the picture does.
+  const wasInside = useRef(false)
+  useEffect(() => {
+    if (wasInside.current && !view.inside && here && level !== 'all' && here !== level) onLevel(here)
+    wasInside.current = view.inside
+    if (!view.inside) setHere(null)
+  }, [view.inside]) // eslint-disable-line react-hooks/exhaustive-deps
   const levels = useRef(level)
   levels.current = level
 

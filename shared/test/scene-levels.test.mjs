@@ -230,13 +230,18 @@ test('it says when a size can\'t work, when nobody can get on, and when a level 
   says(way({ wide: 600 }), /60 cm wide/)
   says(way({ shape: 'straight' }), /no landing/)
   assert.deepEqual(problemsOf(way({ shape: 'u' })), [])
-  says(moveTo(s, id, [6000, 11000], 0).plan, /something is in front|comes out where/)
+  says(moveTo(s, id, [6000, 11000], 0).plan, /no room to step|comes out where/)
   const l = put(plan, 'lift', [6000, 6000])
   assert.deepEqual(problemsOf(l.plan), [])
   says(changeWay(l.plan, l.id, { options: { wide: 700 } }), /too small to stand in/)
   says(growLevel(l.plan, 'ground', 2000), /doesn't fit under the ceiling/)
-  says(put(peopleOn(addLevel(emptyRoom({ wide: 6000, deep: 6000 }), 'over').plan), 'escalator', [3000, 3000]).plan, /comes out where|has no floor|in front/)
+  says(put(peopleOn(addLevel(emptyRoom({ wide: 6000, deep: 6000 }), 'over').plan), 'escalator', [3000, 3000]).plan, /comes out where|has no floor|no room to step/)
   // Sizes nobody could draw are refused.
+  const holed = put(plan, 'void', [3000, 3000])
+  const hole = find(holed.plan, holed.id)
+  assert.match(checkPlan({ ...holed.plan, items: [{ ...hole, outline: [[0, 0], [1, 0], [1, 1]] }] }), /a rectangle/)
+  assert.match(checkPlan({ ...holed.plan, items: Array.from({ length: 41 }, (_, i) => ({ ...hole, id: 'v' + i })) }), /over 40 openings/)
+  assert.match(checkPlan({ ...holed.plan, items: [{ ...hole, id: '__proto__' }] }), /id of its own/)
   assert.match(checkPlan(way({ steps: 1e9 })), /can't be built/)
   assert.match(checkPlan({ ...s, items: s.items.map(i => ({ ...i, joins: ['ground', 'gone'] })) }), /join two levels/)
   assert.match(checkPlan({ ...s, items: s.items.map(i => ({ ...i, joins: [...i.joins].reverse() })) }), /bottom up/)
@@ -260,7 +265,7 @@ test('a guest upstairs orders at the kiosk there, comes down for the food and le
     const { plan, up } = busy(ways)
     const name = ways.map(w => w[0]).join(' and ')
     sound(plan)
-    assert.ok(!problemsOf(plan).some(p => /Nobody|no floor/.test(p.text)), name + ': ' + problemsOf(plan).map(p => p.text))
+    assert.ok(!problemsOf(plan).some(p => /Nobody|no floor|no room/.test(p.text)), name + ': ' + problemsOf(plan).map(p => p.text))
     const walk = makeWalk(plan)
     const cast = makeCast(plan, walk)
     cast.orders([])
@@ -332,6 +337,34 @@ test('walking inside, stairs and escalators carry you to the next level, and a l
     near(cam.want.eye[2], 3.3 + 1.62, 1e-6)
     assert.equal(ground(cam.want.eye[0], cam.want.eye[1], 3.3), 3.3, 'on a floor, not over the hole')
   }
+})
+
+test('what a review found: corners in one spot, a mezzanine under the street, no ground floor, tills upstairs, and plans too large to save', () => {
+  const { plan } = addRoom(room(), 'ground', outlineOf('rect', { wide: 4000, deep: 5000 }))
+  const one = removeCorner(moveCorner(plan, 'room-1', 0, plan.rooms[0].outline[1]), 'room-1', 0)
+  assert.equal(one.rooms[0].outline.length, 3)
+  problemsOf(one); sound(one)
+  assert.equal(removeCorner(one, 'room-1', 0), one)
+  assert.deepEqual(triangles([[0, 0], [1, 1]]), [])
+
+  const cellar = addLevel(room(), 'under')
+  const mid = addLevel(cellar.plan, 'mezzanine', { beside: cellar.id }).plan
+  sound(mid)
+  assert.deepEqual(mid.levels.map(l => [l.name, l.up]), [['Basement', -5400], ['Mezzanine', -2700], ['Ground floor', 0]])
+
+  const top = removeLevel(two(), 'ground')
+  assert.deepEqual(top.levels.map(l => l.up), [0])
+  assert.deepEqual(addLevel(top, 'under').plan.levels.map(l => l.up), [-3300, 0])
+
+  const shop = put(put(room(), 'counter', [6000, 3000]).plan, 'till', [6000, 3000]).plan
+  assert.equal(peopleOn(copyLevel(shop, 'ground').plan).spots.collect[2], 'ground')
+
+  let many = room()
+  for (let i = 0; i < 20; i += 1) many = addRoom(many, 'ground', outlineOf('round', { wide: 1500, deep: 1500 }), { at: [(i % 8) * 1500, Math.floor(i / 8) * 1500] }).plan
+  sound(many)
+  assert.ok(many.walls.length > 380 && many.walls.length <= 400)
+  assert.deepEqual([addLevel(many, 'over').id, copyLevel(many, 'ground').id], [null, null])
+  assert.equal(bowSide(many, 'room-1', 0, 3000), many)
 })
 
 test('the ready made plans have nothing wrong with their levels, and the plan before a change is left alone', () => {

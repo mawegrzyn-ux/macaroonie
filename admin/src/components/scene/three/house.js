@@ -106,6 +106,7 @@ export function makeHouse(first, mats) {
     if (show !== 'all' && !floors.has(show)) show = groundOf(plan)
     dress()
     place()
+    for (const f of floors.values()) for (const m of f.room.moves) m(states)
   }
   /** The level a height is on, of those a lift serves: the nearest. */
   const nearest = (item, high) => item.joins.map(id => floors.get(id)).reduce((a, b) => (Math.abs(b.up - high) < Math.abs(a.up - high) ? b : a))
@@ -138,6 +139,8 @@ export function makeHouse(first, mats) {
       ;[show, walking] = [want, inside]
       dress()
       place()
+      // Its doors and steps may have moved while nobody saw them.
+      for (const f of order().filter(seen)) for (const m of f.room.moves) m(states)
       return true
     },
     /** Lifts the levels apart a little more: true while they are on their way. */

@@ -19,12 +19,12 @@ import { SAMPLE_PLAN } from '@shared/scene/plans/sample.js'
 import { MAX_IN_A_ROW } from '@shared/scene/plan.js'
 
 /** `alone`: the plan has one level, so stairs and lifts have nowhere to go. */
-export function AddThings({ onAdd, alone }) {
-  const [group, setGroup] = useState(GROUPS[0].name)
+export function AddThings({ onAdd, alone, first = GROUPS[0].name, onLevels }) {
+  const [group, setGroup] = useState(first)
   return (
     <div className="flex flex-col min-h-0 gap-3" data-testid="designer-things">
       <Pick label="What to add" value={group} onChange={setGroup} className="w-full shrink-0" options={GROUPS.map(g => ({ value: g.name, label: g.name }))} />
-      {alone && GROUPS.find(g => g.name === group).things.some(isWay) && <p className="text-sm">Add a second level first, under Levels.</p>}
+      {alone && GROUPS.find(g => g.name === group).things.some(isWay) && <><p className="text-sm">Add a second level first.</p><Btn onClick={onLevels}>Show the levels</Btn></>}
       <div className="flex flex-wrap gap-2 min-[960px]:flex-col min-[960px]:flex-nowrap overflow-y-auto min-h-0">
         {GROUPS.find(g => g.name === group).things.map(t => <Btn key={t.key} disabled={alone && isWay(t)} onClick={() => onAdd(t)} className="justify-start text-left"><Plus className="w-4 h-4 shrink-0" /> {t.name}</Btn>)}
       </div>
@@ -93,7 +93,7 @@ function Way({ plan, item, onPlan }) {
   )
 }
 
-export function Picked({ plan, item, onPlan, onCopy, onRemove }) {
+export function Picked({ plan, item, onPlan, onCopy, onRemove, onDone }) {
   const { id } = item
   const { mid, wide, deep } = boxOf(item)
   const [z1, z2] = item.z || [0, 900]
@@ -103,7 +103,7 @@ export function Picked({ plan, item, onPlan, onCopy, onRemove }) {
   const sorts = sortsOf(item.kind)
   const opt = options => onPlan(change(plan, id, { options }))
   return (
-    <Section title={thingOf(item)?.called || thingOf(item)?.name || item.name || 'Thing'} testid="designer-picked-panel">
+    <Section title={thingOf(item)?.called || thingOf(item)?.name || item.name || 'Thing'} testid="designer-picked-panel" actions={<Btn onClick={onDone}>Done</Btn>}>
       <div className="flex flex-wrap gap-2"><Btn onClick={onCopy}><Copy className="w-4 h-4" /> Copy</Btn><Btn onClick={onRemove}><Trash2 className="w-4 h-4" /> Remove</Btn></div>
       <Field label="Name"><input value={item.name || ''} maxLength={120} onChange={e => onPlan(change(plan, id, { name: e.target.value }))} className={inputCls} /></Field>
       {item.kind === 'till' && <Field label="Its stand" group><Segmented label="Its stand" value={item.options?.stand || 'low'} onChange={v => opt({ stand: v === 'low' ? null : v })} options={[{ value: 'low', label: 'Low' }, { value: 'tall', label: 'Tall' }]} /></Field>}
