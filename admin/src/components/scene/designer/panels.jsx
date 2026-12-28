@@ -112,7 +112,7 @@ export function Picked({ plan, item, onPlan, onCopy, onRemove }) {
       {item.kind === 'menuScreens' && <Field label="Screens in the row"><NumberBox value={item.options?.count || 3} min={1} max={MAX_IN_A_ROW} onChange={v => v && opt({ count: v })} /></Field>}
       {sorts.length > 0 && <Field label={SORTS[item.kind]} group hint={item.kind === 'wokCooker' ? '2+1 is two woks with one small burner behind them.' : null}>
         <Segmented label={SORTS[item.kind]} value={sortOf(item)?.sort} onChange={v => onPlan(sortTo(plan, id, sorts.find(s => s.sort === v)))} options={sorts.map(s => ({ value: s.sort, label: s.sort }))} /></Field>}
-      <Field label="Which way it looks" group hint={isWay(item) ? 'People step on at the bottom from the side it faces.' : 'The thick line on the plan is its front.'}>
+      <Field label="Which way it looks" group hint={item.kind === 'void' ? null : isWay(item) ? 'People step on at the bottom from the side it faces.' : 'The thick line on the plan is its front.'}>
         <div className="flex flex-wrap items-center gap-1">
           <IconBtn icon={RotateCcw} label="Turn it left" onClick={() => onPlan(turnTo(plan, id, turn + 15))} />
           <NumberBox value={turn} max={360} decimals={1} ariaLabel="Degrees" className="w-20" onChange={v => v != null && onPlan(turnTo(plan, id, v))} />

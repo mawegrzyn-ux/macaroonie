@@ -18,7 +18,7 @@ import { cabin } from './climbing.js'
 import { toolsFor } from './kinds.js'
 import { bake, buildRoom } from './room.js'
 
-const APART = 0.45 // how far apart lifted levels are, for each metre across the floor
+const APART = 0.66 // how far apart lifted levels are, for each metre across the floor
 const [EASE, NEARLY] = [6, 0.002]
 
 /** Two views of a level that would be drawn the same: things are never changed in place (edit.js). */

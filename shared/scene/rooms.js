@@ -410,9 +410,9 @@ export function splitWall(plan, id) {
   return { ...plan, walls: plan.walls.flatMap(w => (w.id === id ? [{ ...w, line: [w.line[0], m] }, { ...w, id: nextId(plan.walls, 'wall'), line: [m, w.line[1]] }] : [w])) }
 }
 
-/** A spot moved onto what is near: a line another corner is in, here or on the level below, else the grid. { at, lines } as moveTo() gives them. */
+/** A spot moved onto what is near: a line another corner is in, here or on the level below (not a curve's), else the grid. { at, lines } as moveTo() gives them. */
 export function stickTo(plan, level, p, reach, { grid = 50, skip = null, below = null } = {}) {
-  const spots = [...on(plan, level), ...(below ? on(plan, below) : [])].flatMap(r => r.outline).concat(plan.walls.filter(w => w.level === level).flatMap(w => w.line)).filter(q => !skip || !same(q, skip))
+  const spots = [...on(plan, level), ...(below ? on(plan, below) : [])].flatMap(r => r.outline.filter((_, i) => Math.abs(insideAngle(r.outline, i) - 180) > 25)).concat(plan.walls.filter(w => w.level === level).flatMap(w => w.line)).filter(q => !skip || !same(q, skip))
   const lines = []
   const at = [0, 1].map(k => {
     let best = null

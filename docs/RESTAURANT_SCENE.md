@@ -72,8 +72,9 @@ A plan is JSON in millimetres: x to the right, y down the sheet, z up (`checkPla
 
 | Key | Holds |
 |---|---|
-| `format`, `name` | 1, and the plan's name |
-| `view`, `high` | The piece of floor to draw, up to 40 m each way, and the height of the room in metres |
+| `format`, `name` | 2, and the plan's name |
+| `view` | The piece of floor to draw, up to 40 m each way, the same for every level |
+| `levels` | The levels from the bottom up (section 12): everything below says which it is on |
 | `accent` | The colour of the counter, caps and aprons |
 | `rooms` | Outlines with a floor finish, and zones of another finish in them |
 | `walls` | A line, its heights and its finish |
@@ -213,7 +214,7 @@ and customers (section 7, step 4) then use the same seats.
 
 ## 9. The store designer
 
-**First version built 26 Dec 2026** (migration 417): `/live-restaurant/designer`. The second version and Later below are not (outstanding 781).
+**First version built 26 Dec 2026** (migration 417): `/live-restaurant/designer`. Rooms, walls, doors and levels came on 28 Dec (section 12); what is left of the second version, and Later, are outstanding 781.
 
 The designer makes and changes a floor plan on the page, for Store tech at Manage. It edits the same plan (section 4) and saves through the
 same route, so everything that reads plans stays as it is.

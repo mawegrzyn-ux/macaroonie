@@ -14,6 +14,8 @@ import { holesOf, onLevel, wallPieces } from '../scene/floor.js'
 import { makeWalk } from '../scene/walk.js'
 import { makeCast } from '../scene/people.js'
 import { heightOf } from '../scene/rides.js'
+import { makeGround } from '../scene/ground.js'
+import { makeCamera } from '../scene/camera.js'
 import { SAMPLE_PLAN } from '../scene/plans/sample.js'
 import { READY_PLANS } from '../scene/plans/index.js'
 
@@ -306,6 +308,30 @@ test('with no way up a guest is there all the same, and leaves', () => {
   cast.orders([{ id: 'o', number: '1', counter: true, status: 'ready' }])
   for (let i = 0; i < 900; i += 1) cast.tick(0.05)
   assert.equal(cast.guests.size, 0)
+})
+
+test('walking inside, stairs and escalators carry you to the next level, and a level can be gone to', () => {
+  for (const key of ['stairs', 'escalator']) {
+    const { plan, id } = put(two(), key, [6000, 6000])
+    const [[x, y], [x2, y2]] = gatesOf(plan, find(plan, id)).map(g => g.at.map(v => v / 1000))
+    const ground = makeGround(plan)
+    assert.equal(ground(x, y, 0), 0)
+    assert.equal(ground(x2, y2, 3.3), 3.3)
+    assert.equal(ground((x + x2) / 2, (y + y2) / 2, 0) < 0.5, true, 'under the stairs, not on them')
+    assert.equal(ground(-5, -5, 0), null)
+    const cam = makeCamera({ corners: [[0, 0, 0], [12, 12, 3]], box: [0, 0, 12, 12], base: 0, low: 0, top: 3.3, ground }, { at: [x, y], up: 0 })
+    cam.walkIn(true)
+    const n = 60
+    const walk = (a, b) => { for (let i = 1; i <= n; i += 1) cam.stand([a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n, cam.want.eye[2]]) }
+    walk([x, y], [x2, y2])
+    near(cam.feet, 3.3, 1e-6, key)
+    near(cam.want.eye[2], 3.3 + 1.62, 1e-6)
+    walk([x2, y2], [x, y])
+    near(cam.feet, 0, 1e-6)
+    cam.rise(3.3, ground, [x2, y2])
+    near(cam.want.eye[2], 3.3 + 1.62, 1e-6)
+    assert.equal(ground(cam.want.eye[0], cam.want.eye[1], 3.3), 3.3, 'on a floor, not over the hole')
+  }
 })
 
 test('the ready made plans have nothing wrong with their levels, and the plan before a change is left alone', () => {

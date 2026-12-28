@@ -129,6 +129,8 @@ function escalator(t) {
         face(0.88, 0.94, 0.075, x + k * (half + 0.08), BLACK)
       }
       face(-0.36, -0.3, half * 2, x, DARK)
+      // The plates people step over at both ends.
+      for (const [z, y] of [[deep / 2 - 0.3, 0], [0.3 - deep / 2, top]]) if (y >= low) t.box(half * 2, 0.05, 0.6, METAL, x, y + 0.02 + shift, z, 0)
       t.moves.push(steps3d(t, { x, half, dir, deep, height, low, shift, top }))
     }
   }
@@ -149,7 +151,7 @@ function steps3d(t, { x, half, dir, deep, height, low, shift, top }) {
     for (let i = 0; i < n; i += 1) {
       const z = i < count ? deep / 2 - ((((i * BELT + run) % (count * BELT)) + count * BELT) % (count * BELT)) : -Infinity
       const y = z > -deep / 2 ? height(z) : -Infinity
-      m.setMatrixAt(i, y >= low && z < deep / 2 ? place.makeTranslation(x, y - 0.11 + shift, z) : none)
+      m.setMatrixAt(i, y >= low && z < deep / 2 ? place.makeTranslation(x, y - 0.08 + shift, z) : none)
     }
     m.instanceMatrix.needsUpdate = true
   }
