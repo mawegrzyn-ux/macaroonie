@@ -10,6 +10,7 @@ import * as THREE from 'three'
 import { makeCamera } from '@shared/scene/camera.js'
 import { screenMatrix } from '@shared/scene/frame.js'
 import { groundOf } from '@shared/scene/levels.js'
+import { inside } from '@shared/scene/shape.js'
 import { BACK, makeMaterials } from './materials.js'
 import { makeHouse } from './house.js'
 import { folk } from '../people/folk.js'
@@ -28,8 +29,8 @@ const SLOW_MS = 60
 
 const NEAREST = 0.12 // metres from the camera: nothing closer is drawn
 
-/** Throws when this browser can't draw 3D. */
-export function makeWorld(canvas, first) {
+/** Throws when this browser can't draw 3D. `brand`: the group's colours by name, for floors and walls made in them. */
+export function makeWorld(canvas, first, brand = null) {
   let plan = first
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' })
   renderer.toneMapping = THREE.ACESFilmicToneMapping
@@ -37,7 +38,7 @@ export function makeWorld(canvas, first) {
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = THREE.PCFSoftShadowMap
   renderer.shadowMap.autoUpdate = false // only when something that throws one moved: moved()
-  const mats = makeMaterials(renderer)
+  const mats = makeMaterials(renderer, brand)
   const house = makeHouse(plan, mats)
   const scene = new THREE.Scene()
   scene.background = new THREE.Color(BACK)
@@ -282,16 +283,27 @@ export function makeWorld(canvas, first) {
     // For the store designer, in the plan's metres with z as high as it is in the picture:
     /** The thing at a spot of the picture and where it was touched: { item, at: [x, y, z] } or null. */
     grab(x, y) { const hit = found(x, y); return hit ? { item: hit.object.userData.item, at: [hit.point.x, hit.point.z, hit.point.y] } : null },
-    /** Where the wall seen at a spot of the picture is, and the way it looks: { at, n } or null. */
+    /** Where the wall seen at a spot of the picture is, and the way it looks: { id, inner, at, n, far } or null. */
     wallAt(x, y) {
       aimRay(x, y)
       let best = null
-      for (const w of house.walls) if (w.group.visible) { const hit = ray.intersectObject(w.group, true)[0]; if (hit && (!best || hit.distance < best.far)) best = { far: hit.distance, at: [hit.point.x, hit.point.z, hit.point.y], n: w.n } }
+      for (const w of house.walls) if (w.group.visible) { const hit = ray.intersectObject(w.group, true)[0]; if (hit && (!best || hit.distance < best.far)) best = { id: w.id, inner: w.inner, far: hit.distance, at: [hit.point.x, hit.point.z, hit.point.y], n: w.n } }
       return best
     },
     /** The spot at height z seen at a spot of the picture: [x, y], or null in the sky. */
     planeAt: (x, y, z) => cam.floorAt(...world.spot(x, y), z),
     yOf: id => house.yOf(id),
+    /** What of the rooms is seen there: { wall } or { level, floor: [x, y] }, the nearest; null in the sky. */
+    roomAt(x, y) {
+      const wall = world.wallAt(x, y)
+      let best = wall && { far: wall.far, wall: wall.id }
+      for (const f of house.shown) {
+        const p = world.planeAt(x, y, f.y)
+        const far = p && camera.position.distanceTo(new THREE.Vector3(p[0], f.y, p[1]))
+        if (p && (!best || far < best.far) && f.view.rooms.some(r => inside(r.outline, p.map(v => v * 1000)))) best = { far, level: f.id, floor: p }
+      }
+      return best
+    },
     /** The thing drawn apart as it would be: false when none is, or another. */
     try(item, off) { const did = house.try(item, off); if (did) stale = 2; return did },
     dispose() {

@@ -357,3 +357,20 @@ day (no migration), as step 1 of `docs/SCENE_ASSETS.md`.
 - **The marks** (outline, handle, lines it sticks to, half metre squares, what is in the way in red) are an SVG over the canvas,
   drawn with each picture. The handle keeps 58 pixels from the thing's middle, so a small thing can be taken without it.
 - **The staff** stand still where they would work, worked out once the hand rests. Nothing is drawn while nothing changes.
+
+## 14. Tiles, panels and paint
+
+"Start tiles and panels", the owner, 28 Dec 2026: step 2 of `docs/SCENE_ASSETS.md`, no migration and no files.
+
+- **A finish is a name or numbers.** The names saved plans use (`stone`, `cream`...) are drawn as before. Numbers are one of six
+  sorts: tiles (six patterns), bricks, boards, slats, sheets, paint, with sizes in millimetres. `shared/scene/finishes.js` holds
+  what each may be; `checkPlan()` refuses the rest.
+- **One repeat is always whole tiles** (`repeatOf()`), about 1.5 m, so the size is true and the joints meet. A floor starts at its
+  room's first corner, turned by `turn` degrees.
+- **Part of a wall:** `band: { from, up, finish, trim }`, one a wall, by height from its level's floor. Along a wall, it is split
+  in two. `foot` is its skirting. `layersOf()` gives the pieces, round doors and windows too.
+- **The group's colours** are saved as `brand:primary` and the like, never as the number, so a new brand colours the restaurant.
+  `GET /api/scene/venues/:id` sends them.
+- **At most 16 different ones a plan**: each is three pictures on the graphics card.
+- **Slats are painted, not built**: real ones shimmer from above.
+- **Tapping a wall or floor in 3D** opens the same panel as Rooms does on the plan. Its shape is still changed on the plan.

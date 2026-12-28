@@ -286,7 +286,7 @@ function Restaurant({ venueId, venue }) {
         {draft && <DraftPlan venueId={venueId} venue={venue} draft={draft} live={live} onDone={() => look(null)} />}
         {/* kit-ok: the picture itself, full screen; it can't be moved into a window without its devices starting again */}
         <div ref={frame} className={full ? 'fixed inset-0 z-50 bg-black' : 'relative min-h-[440px]'}>
-          {plan && <Stage plan={plan} level={level} onLevel={id => { setLevel(id); if (near !== 'all') setNear('all') }} orders={orders} taken={takenTills} asking={asking} shown={shown} on={on} kitchenLink={kitchen?.url} look={looks.find(l => l.name === near) || null} using={using} full={full} onFull={onFull} onPick={pick} />}
+          {plan && <Stage plan={plan} brand={live?.brand} level={level} onLevel={id => { setLevel(id); if (near !== 'all') setNear('all') }} orders={orders} taken={takenTills} asking={asking} shown={shown} on={on} kitchenLink={kitchen?.url} look={looks.find(l => l.name === near) || null} using={using} full={full} onFull={onFull} onPick={pick} />}
           {picked && plan && <Opened works={works} venueId={venueId} canSwitch={canSwitch} seats={seats} onTall={setTaken} linked={linked} picked={picked} at={at} shown={shown} plan={plan} live={live} kitchenLink={kitchen?.url} onClose={() => setPicked(null)} />}
         </div>
         {live?.crew && <Crew venueId={venueId} crew={live.crew} can={!!live.can_play} onStart={() => top.current?.scrollTo({ top: 0 })} />}

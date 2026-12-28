@@ -140,7 +140,7 @@ function follow(plan, level, moved) {
 /** Walls end to end in one line that look the same are one wall again. */
 function joined(plan, level) {
   let walls = plan.walls
-  const key = w => JSON.stringify([w.z, w.finish, w.thick, w.inner])
+  const key = w => JSON.stringify([w.z, w.finish, w.thick, w.inner, w.band, w.foot])
   for (let again = true; again;) {
     again = false
     outer: for (const w of walls) for (const v of walls) {
@@ -386,7 +386,7 @@ export function wallOff(plan, id, i) {
   const room = roomOf(plan, id)
   if (plan.walls.length >= MAX_WALLS) return { plan, id: null }
   const like = wallsOf(plan, room).find(w => !w.inner)
-  const wall = wallOn(plan, room.level, sidesOf(room.outline)[i], like ? { finish: like.finish, z: like.z } : {})
+  const wall = wallOn(plan, room.level, sidesOf(room.outline)[i], like ? { finish: like.finish, z: like.z, ...(like.band ? { band: like.band } : {}), ...(like.foot ? { foot: like.foot } : {}) } : {})
   return { plan: { ...plan, walls: [...plan.walls, wall] }, id: wall.id }
 }
 /** A room's own walls on one of its sides. */

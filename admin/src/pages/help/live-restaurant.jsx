@@ -82,7 +82,21 @@ export function Section() {
         <li><strong>A red outline</strong> marks something that is in the way of something else.</li>
         <li>With a keyboard, the arrows move what is picked the way they point in the picture. Escape while you drag puts it back.</li>
       </ul>
-      <P>Rooms and walls are changed on the plan: tap <strong>Rooms</strong> and it comes beside the 3D room.</P>
+      <P>The shape of rooms and walls is changed on the plan: tap <strong>Rooms</strong> and it comes beside the 3D room.</P>
+
+      <H3>Choose tiles, panels and paint</H3>
+      <P>
+        In 3D, tap the floor or a wall. On the plan, tap <strong>Rooms</strong>, then a room or one of its sides. A wall changes alone;
+        <strong> The whole room</strong> takes you to its floor and all its walls at once.
+      </P>
+      <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li><strong>Show ideas</strong> has ready ones to tap, such as white metro tiles, slatted oak, old brick, steel sheets or a checkerboard floor. Change anything about them after.</li>
+        <li><strong>Your own</strong>: pick tiles, brick, wood boards, slatted wood, wall sheets or paint, then the pattern, the size, the colours and how shiny it is. Tiles are drawn at their real size.</li>
+        <li><strong>Your brand&apos;s colours</strong> come first among the colours. Change them in Brand &amp; theme and the restaurant changes too. Any other colour you pick stays as it is.</li>
+        <li><strong>Part of a wall</strong>: tick <strong>Something else in a band</strong> for tiles below and paint above. Say from where up to where, and what runs along its edge. For part of a wall&apos;s length, such as behind the cookers, <strong>Split it in two</strong> first.</li>
+        <li><strong>A floor laid at an angle</strong>: straight, at 45 degrees or at 90.</li>
+      </ul>
+      <P>A plan can have up to 16 different finishes of your own.</P>
 
       <H3>Change the shape of a room</H3>
       <P>Tap <strong>Rooms</strong> on the left, then tap a room on the floor. Its corners, its sides and how long they are show in blue.</P>
@@ -93,7 +107,7 @@ export function Section() {
         <li><strong>Curved walls</strong>: tap a corner and <strong>Round it</strong>, or tap a side and <strong>Curve</strong> it. They are made of short straight walls.</li>
         <li><strong>Another room</strong>: pick a shape on the left (rectangle, L, T, U, wedge, many sides or round), or tap <strong>Draw a room</strong> and tap the floor where each corner goes. Tap the first corner again to finish.</li>
         <li><strong>A wall in a room</strong>: add it on the left, then drag it or either end of it. It is drawn low from above, so you see over it, and whole when you walk inside.</li>
-        <li><strong>What walls and floors are made of</strong>: tap the room for its floor and all its walls, or a side for its own wall. <strong>Split it in two</strong> gives each part a look of its own.</li>
+        <li><strong>What walls and floors are made of</strong>: tap the room for its floor and all its walls, or a side for its own wall. See <strong>Choose tiles, panels and paint</strong>.</li>
         <li><strong>Doors and windows</strong>: under <strong>Things</strong>, <strong>Doors and windows</strong>. Each makes its own hole in the wall. People walk through doors and doorways, not windows.</li>
       </ul>
 

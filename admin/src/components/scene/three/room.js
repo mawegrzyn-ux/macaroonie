@@ -6,6 +6,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { footprintOf, frameOf, heightsOf, slotsOf } from '@shared/scene/frame.js'
+import { TRIMS, layersOf } from '@shared/scene/finishes.js'
 import { holesOf, wallPieces } from '@shared/scene/floor.js'
 import { along, cutOut, inside, rightWay, sidesOf } from '@shared/scene/shape.js'
 import { SOLID } from './lens.js'
@@ -91,6 +92,17 @@ export function bake(group, { cast = true } = {}) {
 }
 
 const outlineShape = pts => new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, -y)))
+/** Lays a finish made of numbers on a shape that says where each point is on it in metres: whole tiles from `start`, `turn`ed. */
+function layLook(g, { wide, tall, stands, turn }, start = [0, 0]) {
+  const uv = g.attributes.uv
+  const [c, s] = [Math.cos(turn), Math.sin(turn)]
+  for (let i = 0; i < uv.count; i += 1) {
+    const [x, y] = [uv.getX(i) - start[0], uv.getY(i) - start[1]]
+    const [u, v] = stands ? [y, x] : [x * c + y * s, y * c - x * s]
+    uv.setXY(i, u / wide, v / tall)
+  }
+  return g
+}
 const scaleUv = (g, x, y) => { const uv = g.attributes.uv; for (let i = 0; i < uv.count; i += 1) uv.setXY(i, uv.getX(i) * x, uv.getY(i) * y); return g }
 function mesh(parent, geometry, material, tint) {
   const m = new THREE.Mesh(geometry, material)
@@ -105,6 +117,8 @@ function block(pts, bottom, top, grow = 0) {
   g.translate(0, bottom + (grow ? 0.01 : 0), 0)
   return g
 }
+/** What runs along the foot of a wall made of numbers; null for a ready made one, which has its own. */
+const plainFoot = f => (f && typeof f === 'object' ? { paint: 'white', sheets: 'steel' }[f.sort] || 'none' : null)
 const metres = pts => pts.map(p => p.map(v => v / 1000))
 /** Which way an outline's longest side runs. */
 const wayOf = pts => pts.map((p, i) => { const q = pts[(i + 1) % pts.length]; return [Math.hypot(q[0] - p[0], q[1] - p[1]), Math.atan2(q[1] - p[1], q[0] - p[0])] }).sort((a, b) => b[0] - a[0])[0][1]
@@ -151,7 +165,8 @@ function floors(plan, mats, into) {
         const g = new THREE.ShapeGeometry(outlineShape(holes.length ? wider(p) : p))
         g.rotateX(-Math.PI / 2)
         g.translate(0, y, 0)
-        mesh(into, scaleUv(g, 1 / material.userData.metres, material.userData.tall / material.userData.metres), material)
+        // Tiles start whole at the room's first corner.
+        mesh(into, material.userData.look ? layLook(g, material.userData, [outline[0][0], -outline[0][1]]) : scaleUv(g, 1 / material.userData.metres, material.userData.tall / material.userData.metres), material)
       }
     }
     put(pts, room.floor, up)
@@ -180,7 +195,7 @@ function wallOf(wall, mats, rooms, foot, items) {
   const pieces = wallPieces(wall, items).map(c => ({ from: c.from / 1000, to: c.to / 1000, low: c.low / 1000, high: c.high / 1000 }))
   const material = mats.wall(wall.finish)
   const things = new THREE.Group()
-  const out = { group: new THREE.Group(), n, mid, things, between, inner: !!wall.inner, whole: !between }
+  const out = { id: wall.id, group: new THREE.Group(), n, mid, things, between, inner: !!wall.inner, whole: !between }
 
   /** The wall up to a height. */
   function build(top) {
@@ -188,6 +203,7 @@ function wallOf(wall, mats, rooms, foot, items) {
     g.position.set(mid[0], 0, mid[1])
     g.rotation.y = Math.atan2(n[0], n[1])
     const wood = (w, h, d, x, y, z) => mesh(g, new THREE.BoxGeometry(w, h, d), mats.finish('darkWood')).position.set(x, y, z)
+    const strip = (trim, w, h, d, x, y, z) => mesh(g, new THREE.BoxGeometry(w, h, d), mats.finish(trim.metal ? 'metal' : trim.colour == null ? 'wood' : 'satin'), trim.colour ?? undefined).position.set(x, y, z)
     for (const { from, to, low, high } of pieces) {
       const hi = Math.min(high, top)
       const [w, x] = [to - from, (from + to) / 2 - long / 2]
@@ -205,11 +221,21 @@ function wallOf(wall, mats, rooms, foot, items) {
         for (let i = 0; i <= k; i += 1) bar(0.05, hi - low, x - w / 2 + i * w / k, (low + hi) / 2)
         continue
       }
-      const box = scaleUv(new THREE.BoxGeometry(w, hi - low, thick), w / material.userData.metres, (hi - low) / material.userData.metres)
-      // Its picture goes on from the piece beside it.
-      const uv = box.attributes.uv
-      for (let i = 0; i < uv.count; i += 1) uv.setXY(i, uv.getX(i) + from / material.userData.metres, uv.getY(i) + low / material.userData.metres)
-      mesh(g, box, material).position.set(x, (low + hi) / 2, -thick / 2)
+      for (const layer of layersOf(wall, low * 1000, hi * 1000)) {
+        const [z1, z2] = [layer.low / 1000, layer.high / 1000]
+        const of = layer.finish === wall.finish ? material : mats.wall(layer.finish)
+        const { look, metres: m } = of.userData
+        const box = new THREE.BoxGeometry(w, z2 - z1, thick)
+        const uv = box.attributes.uv
+        // How far along the wall and up it each point is: a finish goes on from the piece beside it.
+        for (let i = 0; i < uv.count; i += 1) uv.setXY(i, uv.getX(i) * w + from, uv.getY(i) * (z2 - z1) + z1 - (look ? layer.from / 1000 : 0))
+        mesh(g, look ? layLook(box, of.userData) : scaleUv(box, 1 / m, 1 / m), of).position.set(x, (z1 + z2) / 2, -thick / 2)
+        // What closes the band, at its edges that aren't the wall's own.
+        const trim = layer.band && TRIMS[wall.band.trim || 'none']
+        if (layer.band && wall.band.trim && wall.band.trim !== 'none') for (const edge of [wall.band.from, wall.band.up]) {
+          if (edge / 1000 > low + 0.001 && edge / 1000 < hi - 0.001) for (const z of out.inner ? [0.012, -thick - 0.012] : [0.012]) strip(trim, w, trim.metal ? 0.014 : 0.05, trim.metal ? 0.012 : 0.032, x, edge / 1000, z)
+        }
+      }
       // A board along its top, as over a wall cut low; not under a window or a door's lintel's own frame.
       if (hi >= Math.min(full, top) - 0.01) wood(w + (pieces.length > 1 ? 0 : 0.04), 0.07, thick + 0.06, x, hi + 0.035, -thick / 2)
       if (low < 0.1 && top > 1.8) {
@@ -217,7 +243,10 @@ function wallOf(wall, mats, rooms, foot, items) {
         const faces = out.inner ? [0, -thick] : [0]
         for (const z of faces) {
           const by = z ? -1 : 1
-          if (['tile', 'green', 'panel', 'brick'].includes(wall.finish)) mesh(g, new THREE.BoxGeometry(w, 0.1, 0.02), mats.finish('metal'), 0x5c6267).position.set(x, low + 0.05, z + 0.01 * by)
+          // What was picked for its foot, or what goes with what it is made of there.
+          const foot = wall.foot || (wall.band?.from === 0 ? 'none' : plainFoot(wall.finish))
+          if (foot) { if (foot !== 'none') strip(TRIMS[foot], w, 0.1, 0.02, x, low + 0.05, z + 0.01 * by) }
+          else if (['tile', 'green', 'panel', 'brick'].includes(wall.finish)) mesh(g, new THREE.BoxGeometry(w, 0.1, 0.02), mats.finish('metal'), 0x5c6267).position.set(x, low + 0.05, z + 0.01 * by)
           else {
             const up = Math.min(1, hi - low - 0.06)
             const k = Math.max(1, Math.round(w / 0.32))
