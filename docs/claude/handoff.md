@@ -53,6 +53,9 @@ what order, what is not to be touched.
 - **A damaging fault goes first** (23 Dec: "fix the damaging faults first"): something live that loses or
   doubles a record is fixed in a small pull request of its own, ahead of the work that found it. The owner is
   told what to avoid until it is live, and when that is over.
+- **Hot patches** (28 Dec, `docs/HOT_PATCH.md`): when a real venue is stopped or records are being harmed, a small fix may go
+  live on the six quick checks and its own test, from a branch `hotfix/<slug>`, with the owner's yes for that patch. The
+  owner gave leave for that branch; it covers nothing else.
 - **Merging for a session that is refused** (23 Dec): a session started by another one is often
   refused the push, the pull request or the merge by its permission check, as the owner's go-ahead
   reached it second hand. The owner cleared the starting session (session_01N2DW333qJQDiQd2vhFU15s)

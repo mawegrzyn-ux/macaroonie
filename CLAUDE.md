@@ -49,7 +49,7 @@ lives in that area's file, which is read only when a task touches the area.
 | `docs/claude/outstanding/<area>.md` | What isn't built, known limits and follow-ups, one file per area (`OUTSTANDING.md` is only the index). |
 | `docs/claude/estimates/` | One small file for each piece of work: its estimate, made before it, against what the build took (`README.md` there). Add one for every piece you build. `docs/claude/estimates.md` is the record before 28 Dec 2026 and takes no more rows. |
 | `areas.json` | Which files belong to which area; checked by `scripts/check-areas.mjs` (see Working in parallel). |
-| `docs/*.md` | Design documents: `POS.md`, `REPORTS.md`, `CHAT_FIRST.md`, `PEPPER_FIRST.md`, `ORDERING_APP.md`, `ANDROID_HUB.md`, `SALES_IMPORT.md`, `CATALOGUE.md`, `PARALLEL_WORK.md`, `INVENTORY.md`, `VOUCHERS.md`, `WEBSITE_BUILDER.md`, `FORECAST.md`, `SIMULATOR.md`, `RESTAURANT_SCENE.md`, `TESTING.md`, `VENUE_ACCESS.md`, `PRACTICE_LOCATION.md`, `OFFICE_UI.md` (how the office looks and reads: read it before drawing any office screen). |
+| `docs/*.md` | Design documents: `POS.md`, `REPORTS.md`, `CHAT_FIRST.md`, `PEPPER_FIRST.md`, `ORDERING_APP.md`, `ANDROID_HUB.md`, `SALES_IMPORT.md`, `CATALOGUE.md`, `PARALLEL_WORK.md`, `INVENTORY.md`, `VOUCHERS.md`, `WEBSITE_BUILDER.md`, `FORECAST.md`, `SIMULATOR.md`, `RESTAURANT_SCENE.md`, `TESTING.md`, `VENUE_ACCESS.md`, `PRACTICE_LOCATION.md`, `HOT_PATCH.md`, `OFFICE_UI.md` (how the office looks and reads: read it before drawing any office screen). |
 | `docs/claude/backup/` | The whole CLAUDE.md as it was on 21 Nov 2026, before it was split. Never loaded; searches skip it (the root `.ignore`). |
 | `.claude/skills/<name>/SKILL.md` | How-tos Claude Code loads when a task matches: `macaroonie-feature-step` (building a step end to end), `macaroonie-test-db`, `macaroonie-browser-check` (with the harness scripts), `macaroonie-ci-lessons` (before every push), `macaroonie-pr-merge`, `frontend-design` (guest-facing designs, and the words on any screen). They point to the notes, never copy them. |
 
@@ -291,7 +291,7 @@ Both `.env.example` files document every var. The API refuses to start when a re
 
 ## Deployment
 
-**Deployment is automatic on push to `main`** (`.github/workflows/deploy.yml`), migrations included; a failed migration aborts the deploy before the API restarts. **Never suggest running `deploy.sh` manually**: it is a server fallback only. Pull requests are checked by `.github/workflows/ci.yml` and deploy nothing. The server is one Lightsail Ubuntu machine (nginx, PM2 cluster, Postgres, Redis); detail in `docs/claude/areas/infra.md`.
+**Deployment is automatic on push to `main`** (`.github/workflows/deploy.yml`), migrations included; a failed migration aborts the deploy before the API restarts. **Never suggest running `deploy.sh` manually**: it is a server fallback only. When something live is broken now: `docs/HOT_PATCH.md`. Pull requests are checked by `.github/workflows/ci.yml` and deploy nothing. The server is one Lightsail Ubuntu machine (nginx, PM2 cluster, Postgres, Redis); detail in `docs/claude/areas/infra.md`.
 
 ---
 
