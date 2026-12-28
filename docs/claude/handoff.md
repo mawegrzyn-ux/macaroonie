@@ -26,11 +26,14 @@ check green on the merged head:
   its step 2, tiles, panels and paint, waits for the owner's word).
 - An approver changes the delivery day and note of an order before ordering it, and **Live practice** on the Venues page
   opens the live restaurant of a venue's practice copy (#784, no migration).
+- Estimates: one file for each piece of work (#785), and the Testing page's Estimates tab that shows them against how long
+  the work took (migration 431).
 
-In another session on 28 Dec: a plan for digital food safety manuals such as SFBB (`docs/FOOD_SAFETY_MANUALS.md` once it is
-in; research and plan only, waiting for the owner's answers there, nothing to be built without them).
+In another session on 28 Dec: a plan for digital food safety manuals such as SFBB (session_01N2DW2zLkhMb4VusekVb2nW, pushed on
+`claude/food-safety-manuals-plan` without a pull request; `docs/FOOD_SAFETY_MANUALS.md` there, outstanding 795 and 796). Research
+and plan only: it waits for the owner's answers to its eight questions, asked in that session, and nothing is built without them.
 
-Main's highest migration is 430 (two each of 406, 407, 408, 410 and 414; the runner tracks names).
+Main's highest migration is 431 (two each of 406, 407, 408, 410 and 414; the runner tracks names).
 The next session starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be started
 without them.
 
@@ -108,8 +111,8 @@ what order, what is not to be touched.
 - **Estimates are one file for each piece of work** since 28 Dec 2026: `docs/claude/estimates/` (its README
   has the lines and the scale). `docs/claude/estimates.md` is closed, and the session guard refuses an edit
   to it: every pull request added a row there, so each merge made the next one clash and run its checks
-  again. Never write a merge time or a size: GitHub has them. The owner also said yes to a table and a page
-  for them in Macaroonie, beside Testing, filled from these files and from GitHub.
+  again. Never write a merge time or a size: GitHub has them. The Testing page's **Estimates**
+  tab shows them, filled from these files after each deploy (migration 431).
 - **The office's new look is Counter** (the owner's choice, 23 Dec, from the deep dive page "Office UX
   deep dive"): a rail of labelled keys, one venue bar at the top left, 48 px keys and the Figtree
   typeface. The design is `docs/OFFICE_UI.md`, and CLAUDE.md's design rule 12 follows it. All 13 steps are

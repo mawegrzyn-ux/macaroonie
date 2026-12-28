@@ -3,8 +3,8 @@
 // always do), which is when these files change most.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readEstimate, againstEstimate } from '../testing/estimates.js'
-import { readEstimates } from '../../scripts/testing/estimates.mjs'
+import { readEstimate, againstEstimate, foldTogether, estimateSummary } from '../testing/estimates.js'
+import { readEstimates, earlierEstimates, areaSlugs } from '../../scripts/testing/estimates.mjs'
 
 const AREAS = ['hs', 'local-info', 'purchasing', 'testing']
 const file = (over = {}, title = '# Change the delivery day while approving', notes = 'A line of notes.') => {
@@ -73,4 +73,39 @@ test('what it cannot read is said in words, all of it at once', () => {
 test('every file in docs/claude/estimates/ can be read', () => {
   const bad = readEstimates().filter(e => e.problems.length).map(e => `${e.name}: ${e.problems.join('; ')}`)
   assert.deepEqual(bad, [], 'docs/claude/estimates/README.md says how a file is written')
+})
+
+// ── The Estimates tab's sums ──────────────────────────────────
+const piece = (name, over = {}) => ({ name, day: '2026-12-28', area: 'purchasing', title: name, estimate: { from: 40, to: 60 }, buildMin: 25, builtWith: null, pr: null, toMergeMin: null, ...over })
+
+test('a piece timed with another adds its estimate to that one', () => {
+  const [one, ...rest] = foldTogether([piece('b', { builtWith: 'a', buildMin: null, estimate: { from: 10, to: 20 } }), piece('a', { buildMin: 60 })])
+  assert.equal(rest.length, 0)
+  assert.deepEqual([one.name, one.estimate, one.buildMin, one.with], ['a', { from: 50, to: 80 }, 60, ['b']])
+  assert.equal(foldTogether([piece('a'), piece('b', { builtWith: 'a', estimate: null })])[0].estimate, null, 'half an estimate is none')
+  assert.equal(foldTogether([piece('b', { builtWith: 'gone' })]).length, 1, 'the other piece is out of these rows')
+})
+
+test('the figures: under, within, over, the middle share, and one merge a pull request', () => {
+  const s = estimateSummary([
+    piece('a', { buildMin: 25, pr: 1, toMergeMin: 30 }),              // 50% of 50
+    piece('b', { buildMin: 50, pr: 1, toMergeMin: 30 }),              // 100%
+    piece('c', { buildMin: 75, pr: 2, toMergeMin: 90, area: 'hs', day: '2026-12-27' }),   // 150%, a Sunday
+    piece('d', { estimate: null, buildMin: 5 }),
+    piece('e', { buildMin: null })
+  ])
+  assert.deepEqual(s.all, { built: 4, estimated: 3, under: 1, within: 1, over: 1, share: 100, buildMin: 37.5, toMergeMin: 60 })
+  assert.deepEqual(s.weeks.map(w => [w.week, w.built, w.share]), [['2026-12-28', 3, 75], ['2026-12-21', 1, 150]])
+  assert.deepEqual(s.areas.map(a => [a.area, a.built]), [['purchasing', 3], ['hs', 1]])
+  assert.deepEqual(estimateSummary([]).all, { built: 0, estimated: 0, under: 0, within: 0, over: 0, share: null, buildMin: null, toMergeMin: null })
+})
+
+test('the pieces before 28 Dec 2026 are whole: a title, a day, a known area and a build', () => {
+  const all = earlierEstimates()
+  assert.equal(all.length, 355)
+  const areas = areaSlugs()
+  for (const e of all) {
+    assert.ok(e.title && /^2026-1[12]-\d\d$/.test(e.date) && areas.includes(e.area) && e.buildMin > 0, JSON.stringify(e))
+    assert.ok(e.estimate === null || (e.estimate.from > 0 && e.estimate.to >= e.estimate.from), e.title)
+  }
 })
