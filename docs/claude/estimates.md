@@ -821,3 +821,9 @@ next edit). Cost is estimated from each message's tokens at list prices; cached 
 | Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Spec rounds | Notes |
 |---|---|---|---|---|---|---|---|---|
 | Rooms by their corners, inner walls, doors and windows; levels; stairs, lifts and escalators that people use (scene) | 100 to 150 min of agent time, then CI (before the first line of code, 2026-12-28T12:05Z) | 11:55Z to 12:50Z, reading, design, browser checks, three reviews and one fix round included (55 min) | 25 min (#781, 1 CI round), after waiting for the owner's yes | about 80 min | 50 files, migration 430 | claude-opus-5-6 | None before the build; one review (three readers, 21 findings, all fixed but for repeats) and one fix round | Built beside #780 (people as models), merged in once it was on `main` |
+
+### Live restaurant: building in the 3D room (28 Dec 2026)
+
+| Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Spec rounds | Notes |
+|---|---|---|---|---|---|---|---|---|
+| Plan, 3D or Both in the store designer; add, drag, turn and copy in 3D with the staff standing by (scene) | 60 to 90 min of agent time, then CI (in `docs/SCENE_ASSETS.md`, before the first line of code) | 15:28Z to 15:46Z, reading, browser checks and notes included | | | 18 files, no migration | claude-opus-5-6 / not shown by the session | None; no review round | Built on the several floors branch before it was merged. The browser check found one fault: the turn handle sat over small things |

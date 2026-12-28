@@ -52,8 +52,9 @@ export function Section() {
 
       <H3>Draw or change your floor</H3>
       <P>
-        <strong>Draw a floor plan</strong>, or <strong>Change the floor plan</strong> once there is one, opens the store designer: your
-        floor from above, with the room in 3D beside it. Start from an empty room of your size and shape, or from a ready made plan.
+        <strong>Draw a floor plan</strong>, or <strong>Change the floor plan</strong> once there is one, opens the store designer.
+        At the top you pick how to see it: <strong>Plan</strong> (your floor from above), <strong>3D</strong> (the room as it looks in the live
+        restaurant) or <strong>Both</strong>. You can build in each of them. Start from an empty room of your size and shape, or from a ready made plan.
         Above the list on the left you pick what you change: <strong>Things</strong> or <strong>Rooms</strong>.
       </P>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
@@ -61,14 +62,27 @@ export function Section() {
         <li><strong>Move</strong>: tap a thing, then drag it. It sticks to walls and to its neighbours. With a mouse you can drag it straight away.</li>
         <li><strong>Change</strong>: tap a thing for its name, size, height, which way it looks, a copy of it, or to remove it. A till&apos;s stand is low or tall, a kiosk has one side or two, and you say how many menu screens hang in a row.</li>
         <li><strong>Kitchen equipment</strong>: under <strong>Cooking</strong> are gas hobs with 2, 4 or 6 burners, wok cookers with 1, 2 or 3 woks, or 2 or 3 with smaller burners behind, fryers, a rice cooker and a microwave. A hot cupboard is under <strong>Keeping warm</strong>. Tap a hob or a wok cooker on your floor to change how many it has. Every size can be changed to match yours.</li>
-        <li><strong>Look around</strong>: drag the floor to move it, pinch or tap plus and minus to come closer. Drag the 3D room to turn it.</li>
+        <li><strong>Look around the plan</strong>: drag the floor to move it, pinch or tap plus and minus to come closer.</li>
         <li><strong>Worth a look</strong> says what is outside the room, on top of something else, or a till or kiosk nobody can stand at. You can save anyway.</li>
         <li><strong>Undo</strong> takes back each step. Nobody else sees anything until you tap <strong>Save changes</strong>.</li>
-        <li><strong>Start from another</strong>, then <strong>Saved before</strong>, has the last ten plans that were replaced or removed.</li>
+        <li><strong>Start from another plan</strong> is on the right under <strong>The floor</strong>, while nothing is picked. Its <strong>Saved before</strong> has the last ten plans that were replaced or removed.</li>
       </ul>
       <P>
         Devices keep their places when you move things. If you remove a till that has a device, the page says so before you save.
       </P>
+
+      <H3>Build in 3D</H3>
+      <P>Tap <strong>3D</strong> at the top. It looks just like the live restaurant, with your staff standing at their places.</P>
+      <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li><strong>Move a thing</strong>: tap it, then drag it over the floor. What hangs on a wall slides along the wall, or over to another one. With a mouse you can drag it straight away.</li>
+        <li><strong>Turn it</strong>: pull the round handle in front of it, or tap the turn buttons over it. <strong>Copy it</strong> and <strong>Remove it</strong> are there too.</li>
+        <li><strong>Add a thing</strong>: pick it on the left. It goes to the nearest free spot to where you look.</li>
+        <li><strong>Look around</strong>: drag beside the things to turn the room, pinch or roll the wheel to come closer, and tap the feet to walk inside. On a wide screen, tap the small plan in the corner to go to that spot.</li>
+        <li><strong>Hide the staff</strong> is the last button at the bottom.</li>
+        <li><strong>A red outline</strong> marks something that is in the way of something else.</li>
+        <li>With a keyboard, the arrows move what is picked the way they point in the picture. Escape while you drag puts it back.</li>
+      </ul>
+      <P>Rooms and walls are changed on the plan: tap <strong>Rooms</strong> and it comes beside the 3D room.</P>
 
       <H3>Change the shape of a room</H3>
       <P>Tap <strong>Rooms</strong> on the left, then tap a room on the floor. Its corners, its sides and how long they are show in blue.</P>

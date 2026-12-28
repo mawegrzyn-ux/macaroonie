@@ -1,102 +1,332 @@
-// The room in 3D beside the store designer's plan (pages/StoreDesigner.jsx):
-// the same picture as the live restaurant's (three/world.js), with nobody in it
-// and no real screens. It follows the plan a moment after each change, seen
-// from where it was. Drag to turn it, tap a thing to pick it.
+// The room in 3D in the store designer (pages/StoreDesigner.jsx): the same picture
+// as the live restaurant's (three/world.js), with no real screens in it, and built
+// in by hand (docs/RESTAURANT_SCENE.md 13). `large` fills the page's middle, seen
+// and moved about as the live page's is (View.jsx), with its staff standing still;
+// else it is the small one beside the plan.
+//
+// The thing that is picked is drawn apart from the room (house.js), so moving,
+// turning and resizing it is quick: the room is built again only when another is
+// picked. A drag is shown here and told once, at its end, so it is one step for
+// Undo. Where a thing goes is moveTo()'s (shared/scene/edit.js), as on the plan.
 
 import { useEffect, useRef, useState } from 'react'
-import { Minus, Plus, RotateCcw, RotateCw } from 'lucide-react'
+import { Copy, Minus, Plus, RotateCcw, RotateCw, Trash2, Users } from 'lucide-react'
 import { Check, IconBtn, Note } from '@/components/kit'
+import { boxOf, degrees, find, moveTo, turnTo } from '@shared/scene/edit.js'
+import { CUTS } from '@shared/scene/floor.js'
+import { footprintOf, frameOf, heightsOf } from '@shared/scene/frame.js'
+import { reachOf, stepSeen, turnedTo } from '@shared/scene/hand.js'
+import { makeCast } from '@shared/scene/people.js'
 import { placesOf } from '@shared/scene/places.js'
+import { standsOn } from '@shared/scene/things.js'
+import { makeWalk } from '@shared/scene/walk.js'
+import { isWay } from '@shared/scene/ways.js'
+import { LevelButtons, Stick, ViewButtons, useView } from '../View'
 import { makeWorld } from '../three/world.js'
 
-const FOLLOW_MS = 350
+const FOLLOW_MS = 350 // the room is built again this long after the last change to it
+const PICK_MS = 60    // and once a thing is picked, when its mark is on the page
+const DRAG = 7        // a finger that moved less than this tapped
+const STICK = 12      // how near a line a thing sticks to it, in pixels
+const HANDLE = 24     // half of what a finger needs on the round handle
+const CLEAR = 58      // pixels from a thing's middle to its handle at the least, so that a small thing can be taken without it
 const EIGHTH = Math.PI / 4
+const OUT = 0.14      // metres a door is held before its wall while it is dragged, or the wall would hide it
+const [BLUE, RED] = ['#4da3ff', '#ff6b5e']
+const NOBODY = []
 
-export default function Room3d({ plan, level, onPick }) {
+/** Drawn on its own while it is picked: anything but what shapes the rooms round it (house.js). */
+const apart = item => !!item && !isWay(item) && item.kind !== 'void'
+
+export default function Room3d({ plan, level, picked, onPick, onPlan, onLevel, onCopy, onRemove, middle, wrong, locked, large }) {
   const [all, setAll] = useState(false)
+  const [folk, setFolk] = useState(true)
+  const [failed, setFailed] = useState(false)
+  const host = useRef(null)
   const box = useRef(null)
+  const over = useRef(null)
+  const bar = useRef(null)
+  const map = useRef(null)
   const world = useRef(null)
   const wake = useRef(() => {})
-  const latest = useRef(plan)
-  latest.current = plan
-  const [failed, setFailed] = useState(false)
-  const shown = useRef(level)
-  shown.current = all && plan.levels.length > 1 ? 'all' : level
+  const cast = useRef(NOBODY)
+  const act = useRef(null)      // the thing in the hand: { id, how: 'move' or 'turn', ... now: { plan, lines } }
+  const many = plan.levels.length > 1
+  const now = useRef({})
+  now.current = { plan, picked, level, wrong, locked, large, shown: all && many ? 'all' : level }
+
+  const view = useView({ host, world, wake, full: large, onTap: e => onPick(world.current?.pick(...at(e))?.item || null) })
+  const at = e => { const r = host.current.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top] }
 
   useEffect(() => {
     const canvas = document.createElement('canvas')
     canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none'
     canvas.setAttribute('aria-hidden', 'true')
     let w
-    try { w = makeWorld(canvas, latest.current) } catch (e) { console.warn('No 3D here', e); setFailed(true); return undefined }
+    try { w = makeWorld(canvas, now.current.plan) } catch (e) { console.warn('No 3D here', e); setFailed(true); return undefined }
     box.current.appendChild(canvas)
     world.current = w
+    drawn.current = null
     let [frame, last] = [0, 0]
     const step = t => {
       frame = 0
       const moving = w.move(last ? Math.min(0.25, (t - last) / 1000) : 0.016)
       last = moving ? t : 0
+      w.cast(cast.current, 0, 0)
       w.draw(0)
+      mark()
       if (moving) frame = requestAnimationFrame(step)
     }
     wake.current = () => { if (!frame) frame = requestAnimationFrame(step) }
+    w.onCrowd = () => wake.current()
+    // Up the stairs on foot, the page is on that level too.
+    w.onLevel = id => onLevelNow.current?.(id)
     const ro = new ResizeObserver(([e]) => { w.resize(Math.floor(e.contentRect.width), Math.floor(e.contentRect.height)); wake.current() })
     ro.observe(box.current)
     return () => { cancelAnimationFrame(frame); ro.disconnect(); wake.current = () => {}; world.current = null; w.dispose(); canvas.remove() }
-  }, [])
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const onLevelNow = useRef(null)
+  onLevelNow.current = onLevel
 
-  const drawn = useRef(null)
+  const drawn = useRef(null) // { plan, id }: what the picture shows, and the thing drawn apart
+  /** The picture as the page is now. Quick when only the picked thing changed. */
+  function draw() {
+    const w = world.current
+    if (!w) return
+    const { plan: next, picked: id, shown } = now.current
+    const item = id && find(next, id)
+    w.setPlan(next, apart(item) ? id : null)
+    w.setLevel(shown)
+    // Every screen lit: which device is where is the live page's.
+    w.show(new Set(), new Set(placesOf(next).map(p => p.place)))
+    drawn.current = { plan: next, id: apart(item) ? id : null }
+    wake.current()
+  }
   useEffect(() => {
     if (!world.current) return undefined
-    const draw = () => {
-      if (drawn.current) world.current?.setPlan(plan)
-      world.current?.setLevel(shown.current)
-      drawn.current = plan
-      // Every screen lit: which device is where is the live page's.
-      world.current?.show(new Set(), new Set(placesOf(plan).map(p => p.place)))
-      wake.current()
-    }
-    if (!drawn.current) { draw(); return undefined }
-    const t = setTimeout(draw, FOLLOW_MS)
+    if (drawn.current && drawn.current.plan === plan && drawn.current.id === (apart(find(plan, picked)) ? picked : null)) { wake.current(); return undefined }
+    const item = picked && find(plan, picked)
+    if (!drawn.current || (apart(item) && !CUTS.has(item.kind) && drawn.current.id === picked)) { draw(); return undefined }
+    const t = setTimeout(draw, drawn.current.plan === plan ? PICK_MS : FOLLOW_MS)
     return () => clearTimeout(t)
-  }, [plan])
+  }, [plan, picked]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const many = plan.levels.length > 1
   useEffect(() => { world.current?.setLevel(all && many ? 'all' : level); wake.current() }, [level, all, many])
+  useEffect(() => { wake.current() }, [wrong])
 
-  const turn = (by, down = 0) => { world.current?.turnBy(by, down); wake.current() }
-  const closer = by => { world.current?.closer(by); wake.current() }
-  const finger = useRef(null)
-  const down = e => { finger.current = { x: e.clientX, y: e.clientY, far: 0 }; e.currentTarget.setPointerCapture?.(e.pointerId) }
-  const drag = e => {
-    const f = finger.current
-    if (!f) return
-    f.far += Math.abs(e.clientX - f.x) + Math.abs(e.clientY - f.y)
-    // On a touch screen up and down scrolls the page.
-    if (f.far > 8) turn((f.x - e.clientX) * 0.007, e.pointerType === 'mouse' ? (e.clientY - f.y) * 0.006 : 0)
-    Object.assign(f, { x: e.clientX, y: e.clientY })
+  // The staff at their places, standing still: worked out once the hand rests.
+  const people = large && folk
+  useEffect(() => {
+    if (!people) { cast.current = NOBODY; wake.current(); return undefined }
+    const t = setTimeout(() => {
+      const c = makeCast(plan, makeWalk(plan), { accent: plan.accent })
+      for (let i = 0; i < 8; i += 1) c.tick(0.25)
+      cast.current = c.people.filter(p => !p.hidden)
+      wake.current()
+    }, cast.current.length ? FOLLOW_MS * 2 : 0)
+    return () => clearTimeout(t)
+  }, [plan, people])
+
+  // ── The marks over the picture ───────────────────────────────────
+  /** Draws what is picked, its handle and what it sticks to, where they are in the picture now. */
+  function mark() {
+    const w = world.current
+    const svg = over.current
+    if (!w || !svg) return
+    const { plan: saved, picked: id, level: here, wrong: bad, locked: off, large: big, shown } = now.current
+    const a = act.current
+    const current = a?.now?.plan || saved
+    const item = id && find(current, id)
+    const out = []
+    const seen = i => shown === 'all' || i.level === here || i.joins?.includes(here)
+    const line = (pts, colour, wide, fill = 'none') => { const p = pts.map(q => w.project(q)); if (p.every(Boolean)) out.push(`<polygon points="${p.map(q => q.map(v => v.toFixed(1)).join()).join(' ')}" fill="${fill}" fill-opacity=".16" stroke="${colour}" stroke-width="${wide}" stroke-linejoin="round"/>`); return p }
+    const foot = i => { const y = w.yOf(i.level) + (standsOn(i) ? heightsOf(i)[0] : 0.02); return footprintOf(i).map(([px, py]) => [px, py, y]) }
+    for (const i of current.items) if (bad?.has(i.id) && i.id !== id && seen(i)) line(foot(i), RED, 2)
+    let [top, handle] = [null, null]
+    if (item && seen(item)) {
+      const y = w.yOf(item.level)
+      const f = frameOf(item)
+      if (a?.far > DRAG && a.how === 'move' && standsOn(item) !== 'wall') {
+        // Squares of half a metre round it, on the floor.
+        const [cx, cy] = f.mid.map(v => Math.round(v * 2) / 2)
+        const p = (px, py) => w.project([px, py, y + 0.015])
+        for (let k = -3; k <= 3; k += 1) for (const [q, r] of [[p(cx + k / 2, cy - 1.5), p(cx + k / 2, cy + 1.5)], [p(cx - 1.5, cy + k / 2), p(cx + 1.5, cy + k / 2)]]) if (q && r) out.push(`<path d="M${q.map(v => v.toFixed(1)).join()}L${r.map(v => v.toFixed(1)).join()}" stroke="#fff" stroke-opacity=".38"/>`)
+        const [x1, y1, x2, y2] = current.view.map(v => v / 1000)
+        for (const l of a.now?.lines || []) { const [q, r] = l.x != null ? [p(l.x / 1000, y1), p(l.x / 1000, y2)] : [p(x1, l.y / 1000), p(x2, l.y / 1000)]; if (q && r) out.push(`<path d="M${q.join()}L${r.join()}" stroke="${BLUE}" stroke-width="1.5"/>`) }
+      }
+      line(foot(item), bad?.has(id) ? RED : BLUE, 3.5, BLUE)
+      top = w.project([...f.mid, y + Math.min(heightsOf(item)[1], 2.6) + 0.12])
+      if (!off && turns(item)) {
+        handle = w.project([0, 1].map(k => f.mid[k] + f.n[k] * (f.size[1] / 2 + 0.4)).concat(y + (standsOn(item) ? heightsOf(item)[0] : 0.02)))
+        const from = w.project(f.mid.concat(y + (standsOn(item) ? heightsOf(item)[0] : 0.02)))
+        const far = handle && from && Math.hypot(handle[0] - from[0], handle[1] - from[1])
+        if (far > 1 && far < CLEAR) handle = [0, 1].map(k => from[k] + (handle[k] - from[k]) / far * CLEAR)
+        if (handle && from) out.push(`<path d="M${from.join()}L${handle.join()}" stroke="${BLUE}" stroke-width="2.5"/><g data-testid="designer-handle" transform="translate(${handle.join()})"><circle r="14" fill="#fff" stroke="${BLUE}" stroke-width="3"/><path d="M-5.5 2.5A6 6 0 1 1 3 5.2M-1 7l4.2-1.7L1.6 1" fill="none" stroke="#1b2026" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></g>`)
+      }
+    }
+    now.current.handle = handle
+    svg.innerHTML = out.join('')
+    // The buttons over it, kept inside the picture; away while it is moved.
+    if (bar.current) {
+      const r = host.current.getBoundingClientRect()
+      const [bw, bh] = [bar.current.offsetWidth, bar.current.offsetHeight]
+      const show = top && !(a?.far > DRAG)
+      bar.current.style.visibility = show ? 'visible' : 'hidden'
+      if (show) bar.current.style.transform = `translate(${Math.max(8, Math.min(r.width - bw - 8, top[0] - bw / 2)).toFixed(0)}px, ${Math.max(8, Math.min(r.height - bh - 72, top[1] - bh - 14)).toFixed(0)}px)`
+    }
+    if (big) {
+      const [cw, ch] = [host.current.clientWidth, host.current.clientHeight]
+      const spot = w.planeAt(cw / 2, ch / 2, w.yOf(here))
+      // What is added goes where the picture looks.
+      if (spot && middle) middle.current = spot.map(v => v * 1000)
+      if (map.current && spot) { map.current.setAttribute('cx', spot[0] * 1000); map.current.setAttribute('cy', spot[1] * 1000) }
+    }
   }
-  const up = e => {
-    const f = finger.current
-    finger.current = null
-    if (!f || f.far > 8 || e.type !== 'pointerup') return
-    const r = box.current.getBoundingClientRect()
-    onPick(world.current?.pick(e.clientX - r.left, e.clientY - r.top)?.item || null)
+
+  // ── The hand ─────────────────────────────────────────────────────
+  /** What hangs on a wall goes by the wall, and stairs by the page's own numbers. */
+  const turns = item => standsOn(item) !== 'wall' && !CUTS.has(item.kind)
+
+  function down(e) {
+    const w = world.current
+    // A second finger is the view's: what was in the hand goes back.
+    if (act.current) { drop(false); return }
+    if (!w || locked || view.fingers() || e.button || e.shiftKey) return view.picture.onPointerDown(e)
+    const [x, y] = at(e)
+    const mine = picked && find(plan, picked)
+    const { handle } = now.current
+    if (mine && handle && Math.hypot(handle[0] - x, handle[1] - y) < HANDLE) act.current = { id: picked, how: 'turn', mid: boxOf(mine).mid, z: w.yOf(mine.level) + (standsOn(mine) ? heightsOf(mine)[0] : 0) }
+    else {
+      const hit = w.grab(x, y)
+      // A finger moves only what is picked, a mouse any thing. In the small picture a finger turns and picks: the page scrolls under it.
+      const item = hit?.item && (hit.item === picked || e.pointerType === 'mouse') && (large || e.pointerType === 'mouse') && find(plan, hit.item)
+      if (!item) return view.picture.onPointerDown(e)
+      const wall = standsOn(item) === 'wall' ? w.wallAt(x, y) : null
+      act.current = { id: item.id, how: 'move', mid: boxOf(item).mid, z: hit.at[2], from: w.planeAt(x, y, hit.at[2]), wall }
+    }
+    Object.assign(act.current, { x, y, far: 0, pointer: e.pointerId })
+    host.current.setPointerCapture?.(e.pointerId)
+    host.current.focus({ preventScroll: true })
   }
+  function move(e) {
+    const a = act.current
+    if (!a) return view.picture.onPointerMove(e)
+    if (e.pointerId !== a.pointer) return undefined
+    const w = world.current
+    const [x, y] = at(e)
+    a.far = Math.max(a.far, Math.hypot(x - a.x, y - a.y))
+    if (a.far <= DRAG) return undefined
+    if (picked !== a.id) onPick(a.id)
+    now.current.picked = a.id
+    const item = find(plan, a.id)
+    if (apart(item) && (drawn.current?.id !== a.id || drawn.current.plan !== plan)) draw()
+    if (a.how === 'turn') {
+      const to = w.planeAt(x, y, a.z)
+      if (to) a.now = { plan: turnTo(plan, a.id, turnedTo(a.mid, to.map(v => v * 1000), degrees(item))) }
+    } else {
+      const to = w.planeAt(x, y, a.z)
+      const wall = a.wall && w.wallAt(x, y)
+      // Along the same wall it keeps under the finger as it was taken; on another it goes there.
+      const same = wall && Math.abs(wall.n[0] - a.wall.n[0]) + Math.abs(wall.n[1] - a.wall.n[1]) < 0.01
+      const mid = wall ? [0, 1].map(i => (same ? a.mid[i] + (wall.at[i] - a.wall.at[i]) * 1000 : wall.at[i] * 1000)) : to && a.from && [0, 1].map(i => a.mid[i] + (to[i] - a.from[i]) * 1000)
+      if (mid) {
+        const p = [a.mid[0] / 1000, a.mid[1] / 1000]
+        const [q, r] = [w.project([...p, a.z]), w.project([p[0] + 0.5, p[1], a.z])]
+        a.now = moveTo(plan, a.id, mid, reachOf(STICK, q && r ? Math.hypot(q[0] - r[0], q[1] - r[1]) * 2 : 100))
+      }
+    }
+    if (a.now) w.try(find(a.now.plan, a.id), CUTS.has(item.kind) ? OUT : 0)
+    wake.current()
+    return undefined
+  }
+  /** Lets go of what is in the hand: `keep` leaves it where it is, else it goes back. */
+  function drop(keep) {
+    const a = act.current
+    act.current = null
+    if (keep && a.now) onPlan(a.now.plan)
+    else if (a.now) { const item = find(plan, a.id); if (item) world.current?.try(item) }
+    wake.current()
+  }
+  function up(e) {
+    const a = act.current
+    if (!a) return view.picture.onPointerUp(e)
+    if (e.pointerId !== a.pointer) return undefined
+    if (a.far > DRAG) return drop(e.type === 'pointerup')
+    act.current = null
+    if (e.type === 'pointerup' && a.how === 'move') onPick(a.id)
+    return undefined
+  }
+  function key(e) {
+    const arrow = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key]
+    const item = picked && !locked && find(plan, picked)
+    if (e.key === 'Escape' && act.current) { e.stopPropagation(); return drop(false) }
+    // With a thing picked the arrows move it, the way they point in the picture; Delete and Escape are the page's.
+    if (item && !e.ctrlKey && !e.metaKey && !e.altKey && (arrow || e.key === 'Delete' || (e.key === 'Escape' && !view.inside))) {
+      if (!arrow) return undefined
+      e.preventDefault()
+      e.stopPropagation()
+      const [dx, dy] = stepSeen(world.current.cam.view.turn, ...arrow)
+      const { mid } = boxOf(item)
+      return onPlan(moveTo(plan, item.id, [mid[0] + dx, mid[1] + dy], 0).plan)
+    }
+    return view.keys.onKeyDown(e)
+  }
+
+  const item = picked && find(plan, picked)
+  const hand = { onPointerDown: down, onPointerMove: move, onPointerUp: up, onPointerCancel: up, onContextMenu: view.picture.onContextMenu }
+  const turnBy = by => view.cam(c => c.turnBy(by))
+  const closer = by => view.cam(c => c.closer(by))
   return (
-    <div className="relative shrink-0 rounded-xl overflow-hidden bg-black aspect-[4/3]" data-testid="designer-3d">
-      <div ref={box} role="img" aria-label="The room in 3D" onPointerDown={down} onPointerMove={drag} onPointerUp={up} onPointerCancel={up}
-        className="absolute inset-0" style={{ touchAction: 'pan-y', cursor: 'grab' }} />
+    <div className={large ? 'relative flex-1 min-w-0 min-h-[420px] rounded-xl overflow-hidden bg-black' : 'relative shrink-0 rounded-xl overflow-hidden bg-black aspect-[4/3]'} data-testid="designer-3d">
+      <div ref={host} role="application" aria-label="The room in 3D" {...view.keys} onKeyDown={key} {...hand}
+        className="absolute inset-0 select-none outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white" style={{ touchAction: large ? 'none' : 'pan-y', cursor: 'grab' }}>
+        <div ref={box} className="absolute inset-0" />
+        <svg ref={over} className="absolute inset-0 w-full h-full pointer-events-none" aria-hidden data-testid="designer-3d-marks" />
+      </div>
       {failed && <Note className="absolute left-3 bottom-3">This browser can&apos;t draw the room in 3D. The plan works without it.</Note>}
-      {!failed && many && <div className="absolute left-2 top-2 rounded-lg border bg-background px-3"><Check checked={all} onChange={setAll} label="All levels" testid="designer-3d-all" /></div>}
-      {!failed && (
+      {!failed && large && !locked && item && !isWay(item) && (
+        <div ref={bar} style={{ visibility: 'hidden' }} className="absolute left-0 top-0 z-[5] flex gap-1 rounded-xl border bg-background shadow-lg p-1" role="group" aria-label={item.name || 'What is picked'} data-testid="designer-3d-bar">
+          {turns(item) && <IconBtn icon={RotateCcw} label="Turn it left" onClick={() => onPlan(turnTo(plan, item.id, degrees(item) + 45))} />}
+          {turns(item) && <IconBtn icon={RotateCw} label="Turn it right" onClick={() => onPlan(turnTo(plan, item.id, degrees(item) - 45))} />}
+          <IconBtn icon={Copy} label="Copy it" onClick={onCopy} />
+          <IconBtn icon={Trash2} label="Remove it" onClick={onRemove} />
+        </div>
+      )}
+      {!failed && large && many && <LevelButtons levels={plan.levels} value={view.inside ? level : now.current.shown} inside={view.inside} onPick={id => { setAll(id === 'all'); if (id !== 'all') onLevel(id) }} />}
+      {!failed && !large && many && <div className="absolute left-2 top-2 rounded-lg border bg-background px-3"><Check checked={all} onChange={setAll} label="All levels" testid="designer-3d-all" /></div>}
+      {!failed && large && <>
+        <ViewButtons view={view}><IconBtn icon={Users} label={folk ? 'Hide the staff' : 'Show the staff'} aria-pressed={folk} onClick={() => setFolk(!folk)} data-testid="designer-3d-folk" /></ViewButtons>
+        {view.inside ? <Stick cam={view.cam} /> : <SmallMap plan={plan} level={level} picked={picked} spot={map} onGo={p => view.cam(() => world.current.lookAt(p))} />}
+      </>}
+      {!failed && !large && (
         <div className="absolute left-2 bottom-2 flex rounded-lg border bg-background" role="group" aria-label="Move the view">
-          <IconBtn icon={RotateCw} label="Turn the room left" onClick={() => turn(-EIGHTH)} />
-          <IconBtn icon={RotateCcw} label="Turn the room right" onClick={() => turn(EIGHTH)} />
+          <IconBtn icon={RotateCw} label="Turn the room left" onClick={() => turnBy(-EIGHTH)} />
+          <IconBtn icon={RotateCcw} label="Turn the room right" onClick={() => turnBy(EIGHTH)} />
           <IconBtn icon={Plus} label="Room closer" onClick={() => closer(1.35)} />
           <IconBtn icon={Minus} label="Room further away" onClick={() => closer(1 / 1.35)} />
         </div>
       )}
+    </div>
+  )
+}
+
+/** The plan, small, in the corner of the picture: a tap goes there. `spot` marks what the picture looks at. */
+function SmallMap({ plan, level, picked, spot, onGo }) {
+  const [x1, y1, x2, y2] = plan.view
+  const px = Math.max(x2 - x1, y2 - y1) / 170
+  const pts = list => list.map(p => p.join()).join(' ')
+  const go = e => {
+    const s = e.currentTarget
+    const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(s.getScreenCTM().inverse())
+    onGo([p.x, p.y])
+  }
+  return (
+    <div className="absolute right-3 top-3 z-[5] w-[170px] h-[144px] rounded-xl border bg-background shadow-lg p-2 max-[1100px]:hidden" data-testid="designer-map">
+      <svg viewBox={`${x1 - 4 * px} ${y1 - 4 * px} ${x2 - x1 + 8 * px} ${y2 - y1 + 8 * px}`} className="w-full h-full cursor-pointer touch-manipulation" role="img" aria-label="The plan from above: tap it to look there" onClick={go}>
+        {plan.rooms.filter(r => r.level === level).map(r => <polygon key={r.id} points={pts(r.outline)} fill="#f1ece2" stroke="#1b2026" strokeWidth={2 * px} />)}
+        {plan.items.filter(i => i.solid !== false && (i.level === level || i.joins?.includes(level))).map(i => <polygon key={i.id} points={pts(footprintOf(i).map(p => p.map(v => v * 1000)))} fill={i.id === picked ? '#0b6bcb' : '#c3b9a6'} />)}
+        <circle ref={spot} r={5 * px} fill="none" stroke="#b3261e" strokeWidth={2.5 * px} />
+      </svg>
     </div>
   )
 }

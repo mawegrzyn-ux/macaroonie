@@ -148,7 +148,7 @@ export function Problems({ problems, onPick }) {
   )
 }
 
-export function Floor({ plan, onPlan, locked }) {
+export function Floor({ plan, onPlan, locked, onAnother }) {
   return (
     <>
       {!locked && (
@@ -158,6 +158,7 @@ export function Floor({ plan, onPlan, locked }) {
           <Field label="Where people stand" group hint={plan.spots?.auto ? 'Worked out from the tills, the doors and the kitchen each time something moves.' : 'As this plan came: guests keep to it when you move the counter.'}>
             {plan.spots?.auto ? <p className="text-sm">By itself.</p> : <Btn onClick={() => onPlan({ ...plan, spots: { auto: true } })}>Work it out again</Btn>}
           </Field>
+          <Btn onClick={onAnother}>Start from another plan</Btn>
         </Section>
       )}
     </>

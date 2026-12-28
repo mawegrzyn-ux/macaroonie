@@ -1811,9 +1811,11 @@
     "admin/src/pages/StoreDesigner.jsx",
     "shared/test/scene-edit.test.mjs",
     "shared/test/scene-levels.test.mjs",
+    "shared/test/scene-hand.test.mjs",
     "admin/src/pages/help/live-restaurant.jsx",
     "admin/src/pages/docs/live-restaurant.jsx",
-    "docs/RESTAURANT_SCENE.md"
+    "docs/RESTAURANT_SCENE.md",
+    "docs/SCENE_ASSETS.md"
    ],
    "public": [
     "api/src/services/sceneSvc.js",

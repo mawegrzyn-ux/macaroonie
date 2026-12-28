@@ -76,3 +76,11 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - Walls hide while you look at them from behind, inside too.
 - The Arena's stairs are drawing only: its upper floor isn't in its plan (it is the owner's to allow).
 - A plan's file in the format before (format 1) can't be opened; one saved at a venue was turned over by the migration.
+
+**794. What building in the 3D room left** *(28 Dec 2026)*
+- Not tried on a real tablet or with a graphics card: how smooth a drag is there is for the owner to look at. Without a graphics card a picture of the Arena takes about 0.4 seconds, of which nothing is building the room.
+- Rooms, walls and floors can't be changed in 3D, only on the plan. Tapping a wall or a floor for its finish is step 2 of `docs/SCENE_ASSETS.md`.
+- The list on the left is still words, not pictures (step 3 there), and a thing can't be dragged from it into the room.
+- Stairs, lifts and openings show only their outline while dragged.
+- In the small picture (Both) a finger picks and turns the view; it moves things only with a mouse, as the page scrolls under it.
+- The steps after it (tiles, panels, the library) are `docs/SCENE_ASSETS.md` section 9.

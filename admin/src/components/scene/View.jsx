@@ -127,13 +127,15 @@ export function useView({ host, world, wake, full, onFull, onTap }) {
 
   return {
     inside, walk, reset, cam, fresh,
+    /** How many fingers are on the picture. */
+    fingers: () => fingers.current.size,
     picture: { onPointerDown: down, onPointerMove: drag, onPointerUp: up, onPointerCancel: up, onContextMenu: e => e.preventDefault() },
     keys: { tabIndex: 0, onKeyDown: key, onKeyUp: keyUp, onBlur: letGo },
   }
 }
 
-/** The buttons on the picture. onFull: full screen on and off. */
-export function ViewButtons({ view: { inside, walk, reset, cam }, full, onFull }) {
+/** The buttons on the picture. onFull: full screen on and off; children: the page's own, after them. */
+export function ViewButtons({ view: { inside, walk, reset, cam }, full, onFull, children }) {
   return (
     <div className="absolute left-3 bottom-3 z-[5] flex flex-wrap gap-1 max-w-[calc(100%-1.5rem)] rounded-xl border bg-background shadow-lg p-1" role="group" aria-label="Move the view" data-testid="scene-view">
       <IconBtn icon={RotateCw} label="Turn left" onClick={() => cam(c => c.turnBy(c.inside ? -EIGHTH / 2 : -EIGHTH))} />
@@ -145,6 +147,7 @@ export function ViewButtons({ view: { inside, walk, reset, cam }, full, onFull }
       <IconBtn icon={Footprints} label={inside ? 'See it from above' : 'Walk inside'} aria-pressed={inside} onClick={() => walk(!inside)} data-testid="scene-walk" />
       <IconBtn icon={Home} label="Put the view back" onClick={reset} data-testid="scene-reset" />
       {onFull && <IconBtn icon={full ? Minimize : Maximize} label={full ? 'Leave full screen' : 'Full screen'} onClick={onFull} data-testid="scene-full" />}
+      {children}
     </div>
   )
 }
