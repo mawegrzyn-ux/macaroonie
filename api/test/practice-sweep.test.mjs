@@ -152,7 +152,8 @@ test('its live restaurant: devices switched on in the picture, staff and custome
   assert.ok(live.practice && live.plan_version)
   const { plan } = await ok(there.get(url + '/plan'))
   const place = placesOf(plan).find(p => p.takes === 'terminal').place
-  assert.equal((await ctx.owner.post(real + '/seat', { place })).status, 422)
+  // At the real venue one opened from the picture is a device of its own, never the one that stands there.
+  assert.equal((await ok(ctx.owner.post(real + '/seat', { place }))).device_id, null)
   const seat = new URL((await ok(there.post(url + '/seat', { place }))).url).searchParams.get('seat')
   const inside = { [INTERNAL_CALL_HEADER]: INTERNAL_CALL_SECRET }
   const shown = (await ctx.app.inject({ method: 'POST', url: '/pos-api/pairings', payload: { app: 'terminal', seat }, headers: inside })).json()

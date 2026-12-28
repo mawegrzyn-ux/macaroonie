@@ -148,7 +148,7 @@ async function loadDevice(id, { fresh = false } = {}) {
   const hit = deviceCache.get(id)
   if (!fresh && hit && Date.now() - hit.at < CACHE_MS) return hit.device
   const [d] = await findAnywhere('a device by its id', tx => tx`
-    SELECT d.id, d.tenant_id, d.venue_id, d.kind, d.name, d.short_code, d.secret_hash, d.revoked_at, d.settings,
+    SELECT d.id, d.tenant_id, d.venue_id, d.kind, d.name, d.short_code, d.secret_hash, d.revoked_at, d.settings, d.scene_place,
            t.is_active AS tenant_active,
            COALESCE((SELECT m.is_enabled FROM tenant_modules m WHERE m.tenant_id = d.tenant_id AND m.module_key = 'pos_setup'), true) AS pos_enabled,
            EXISTS (SELECT 1 FROM practice_venues p WHERE p.venue_id = d.venue_id) AS practice
@@ -342,7 +342,8 @@ async function devicesWaiting(tx, d) {
      WHERE tenant_id = ${d.tenant_id} AND venue_id = ${d.venue_id} AND id <> ${d.id}
        AND kind IN ('terminal', 'kiosk', 'kds') AND revoked_at IS NULL AND secret_hash IS NOT NULL
        AND (pending_changes > 0
-            OR (last_seen_at < now() - make_interval(mins => ${QUIET_MINUTES}) AND last_seen_at > now() - interval '18 hours'))
+            -- One used from the office's picture says so while it is open; closed, it isn't at the venue to look at.
+            OR (scene_place IS NULL AND last_seen_at < now() - make_interval(mins => ${QUIET_MINUTES}) AND last_seen_at > now() - interval '18 hours'))
      ORDER BY name`
   return rows.map(r => ({
     id: r.id, name: r.name, kind: r.kind, short_code: r.short_code,
@@ -731,9 +732,10 @@ export default async function posApiRoutes(app) {
       // the version either, so a device that lost its storage carries on.
       const numbers = d.kind === 'terminal' || d.kind === 'kiosk' ? await deviceNumbers(d) : {}
       // Hub first (migration 218): where the venue hub is and this device's
-      // key for it, outside the version too (the hub's address may move).
+      // key for it, outside the version too (the hub's address may move). One
+      // used from the office's picture isn't on the venue's network.
       const hub = HUB_DEVICE_KINDS.includes(d.kind)
-        ? { hub: await withTenant(d.tenant_id, tx => hubFor(tx, d.tenant_id, d.venue_id, { kind: 'device', id: d.id, secretHash: d.secret_hash })) }
+        ? { hub: d.scene_place ? null : await withTenant(d.tenant_id, tx => hubFor(tx, d.tenant_id, d.venue_id, { kind: 'device', id: d.id, secretHash: d.secret_hash })) }
         : {}
       if (req.query.version && req.query.version === config.version) {
         return { unchanged: true, version: config.version, ...(config.prices ? { sold_out: config.sold_out, prices: config.prices } : {}), ...numbers, ...hub }

@@ -72,7 +72,7 @@
 import { z } from 'zod'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { withTenant } from '../config/db.js'
-import { atPracticeLocation } from '../services/practice.js'
+import { atPracticeLocation, isPractice } from '../services/practice.js'
 import { requireAuth, requirePermission, permissionLevel } from '../middleware/auth.js'
 import { permissionAtLeast } from '../config/modules.js'
 import { httpError } from '../middleware/error.js'
@@ -831,6 +831,8 @@ export function deviceView(d) {
     paired: !!d.secret_hash, paired_at: d.paired_at, last_seen_at: d.last_seen_at,
     app_version: d.app_version, user_agent: d.user_agent, revoked_at: d.revoked_at,
     created_at: d.created_at,
+    // Used from the live restaurant's picture (migration 429), not standing in the restaurant.
+    in_picture: !!d.scene_place,
     // A venue hub (migration 195): what it last said about itself, and Update
     // now; hub_first_from: the version hub first waits for when it is older
     // (hubFirstWait(): its set-up tells it hub first is off), else null, and
@@ -1319,6 +1321,17 @@ export default async function posSetupRoutes(app) {
       }
       if (kind === 'hub' && await atPracticeLocation(req.tenantId)) throw httpError(422, 'A venue hub prints on real printers, so the practice location has none', { code: 'practice' })
       const info = p.device_info || {}
+      // Opened in the picture of a live venue: a device of its own there (migration 429), never one of the restaurant's.
+      const inPicture = p.seat_place && !await isPractice(req.tenantId) ? p.seat_place : null
+      if (inPicture) {
+        const [own] = await tx`
+          SELECT id FROM pos_devices WHERE tenant_id = ${req.tenantId} AND venue_id = ${venueId} AND scene_place = ${inPicture} AND kind = ${kind} AND revoked_at IS NULL`
+        if (body.device_id && body.device_id !== own?.id) {
+          const [d] = await tx`SELECT name FROM pos_devices WHERE id = ${body.device_id} AND tenant_id = ${req.tenantId} AND venue_id = ${venueId}`
+          if (d) throw httpError(422, `That would stop ${d.name} in the restaurant: the code is on a device open in the live restaurant, so link it as a new one`)
+        }
+        body.device_id = own?.id ?? body.device_id
+      }
       let id
       if (body.device_id) {
         const [d] = await tx`SELECT id, kind, venue_id, revoked_at, settings FROM pos_devices WHERE id = ${body.device_id} AND tenant_id = ${req.tenantId}`
@@ -1327,23 +1340,27 @@ export default async function posSetupRoutes(app) {
         const settings = d.revoked_at ? await cleanDeviceSettings(tx, req.tenantId, venueId, d.settings) : d.settings
         if (d.revoked_at && NUMBERED_KINDS.includes(kind)) settings.order_numbers = await orderRangeFor(tx, req.tenantId, venueId, d.id, settings.order_numbers)
         await giveKey(tx, { tenantId: req.tenantId, deviceId: d.id, secretHash: p.secret_hash, info, settings })
+        // Linked by a tablet's own code, one that was used from the picture stands in the restaurant from now on.
+        await tx`UPDATE pos_devices SET scene_place = ${inPicture} WHERE id = ${d.id} AND tenant_id = ${req.tenantId} AND scene_place IS DISTINCT FROM ${inPicture}`
         id = d.id
       } else {
         if (!body.name) throw httpError(422, 'Give the device a name')
         const settings = body.settings || DeviceSettings.parse(undefined)
         await checkDeviceSettings(tx, req.tenantId, venueId, settings)
         if (NUMBERED_KINDS.includes(kind) && !settings.order_numbers) settings.order_numbers = await orderRangeFor(tx, req.tenantId, venueId, null, null)
+        // Nobody stands at a card machine or a printer for one in the picture: none until they are picked in Store tech.
+        if (inPicture) Object.assign(settings, { card_reader: 'none', receipt_printer_id: null })
         const short = await nextShortCode(tx, req.tenantId, venueId, kind)
         const [d] = await tx`
           INSERT INTO pos_devices (tenant_id, venue_id, kind, name, short_code, settings, created_by,
-                                   secret_hash, paired_at, app_version, user_agent)
+                                   secret_hash, paired_at, app_version, user_agent, scene_place)
           VALUES (${req.tenantId}, ${venueId}, ${kind}, ${body.name}, ${short}, ${tx.json(settings)}, ${by(req)},
-                  ${p.secret_hash}, now(), ${info.app_version || null}, ${info.ua || null})
+                  ${p.secret_hash}, now(), ${info.app_version || null}, ${info.ua || null}, ${inPicture})
           RETURNING id`
         id = d.id
       }
       await tx`UPDATE pos_pairings SET claimed_at = now(), device_id = ${id}, tenant_id = ${req.tenantId} WHERE id = ${p.id}`
-      if (p.seat_place) await standAt(tx, { tenantId: req.tenantId, venueId, place: p.seat_place, deviceId: id, kind, by: whoPlays(req) })
+      if (p.seat_place && !inPicture) await standAt(tx, { tenantId: req.tenantId, venueId, place: p.seat_place, deviceId: id, kind, by: whoPlays(req) })
       const [fresh] = await tx`SELECT * FROM pos_devices WHERE id = ${id} AND tenant_id = ${req.tenantId}`
       return { device: deviceView(fresh), replaced: !!body.device_id }
     })

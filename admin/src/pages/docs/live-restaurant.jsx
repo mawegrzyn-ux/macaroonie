@@ -47,7 +47,7 @@ export function Section() {
           ['POST /api/scene/venues/:venueId/seat/off', 'pos_setup manage, a practice group', '{ place }: the device there was switched off in the picture, so it counts as off at once and not after 5 minutes. Asking for a seat counts it as on.'],
           ['PUT /api/scene/venues/:venueId/crew', 'pos_setup manage, a practice group', '{ running, pace: quiet, steady or busy }: staff and customers that run by themselves. Answers what the venue read has under crew: { running, pace, tills, kiosks, stations, works, yours, asking, why }.'],
           ['POST /api/scene/venues/:venueId/crew/beat', 'pos_setup manage, a practice group', 'Their next step: { did }, the events made. The page asks every 3 seconds while they run.'],
-          ['POST /api/scene/venues/:venueId/seat', 'pos_setup manage, a practice group', '{ place, take }: { url, device_id, expires_at }, a 12-hour link that opens a till, kiosk or kitchen screen at that place on the saved plan. device_id is the device that stands there, which it starts as; null and the app shows a code to link. 409 seat_taken while someone else has that device, unless take. 422 in any other group.'],
+          ['POST /api/scene/venues/:venueId/seat', 'pos_setup manage (view at a practice location)', '{ place, take }: { url, device_id, expires_at }, a 12-hour link that opens a till, kiosk or kitchen screen at that place on the saved plan. For practice device_id is the device that stands there, which it starts as; null and the app shows a code to link. 409 seat_taken while someone else has that device, unless take. At a live venue device_id is always null: it is a device of its own (below).'],
         ]}
       />
       <H3>The store designer</H3>
@@ -77,6 +77,16 @@ export function Section() {
         only, and the device takes its place (<Mono>standAt()</Mono>, <Mono>services/sceneSvc.js</Mono>). At a place that has a device
         (<Mono>deviceAt()</Mono>) the token names it, and the app gets that device&apos;s key with no code (<Mono>startSeat()</Mono>), once for
         each token. The group&apos;s mark is read again each time it is used.
+      </P>
+      <P>
+        <strong>At a live venue (migration 429)</strong> what is opened is a real device of its own, beside the one that stands at the place:
+        <Mono>pos_devices.scene_place</Mono> names the place, and there is one of each kind for a place. The token says it is for a live venue and never
+        names a device, so the app always shows a code. <Mono>POST /api/pos/venues/:venueId/link</Mono> with such a code makes that device, or gives it its
+        next key, whatever name is sent. It refuses any other device (422), as that would stop one in the restaurant. A new one has no card machine and no
+        receipt printer. A code from a tablet clears <Mono>scene_place</Mono>: it stands in the restaurant from then on. The venue read has these devices
+        under <Mono>picture</Mono>, not under <Mono>devices</Mono>, so they take no place on the plan. Store tech, the Tech board, Today and the
+        installer app get <Mono>in_picture</Mono>: closed isn&apos;t a fault (<Mono>deviceState()</Mono>). Closing the day waits for one only while it
+        says it holds unsent sales, it isn&apos;t told where the venue hub is, and a practice copy leaves it out.
       </P>
       <H3>Staff and customers that run by themselves</H3>
       <P>

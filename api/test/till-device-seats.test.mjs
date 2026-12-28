@@ -1,8 +1,9 @@
-// Practice groups (migration 414) and the devices switched on in their live
+// Practice groups (migration 414) and the devices switched on in the live
 // restaurant (services/deviceSeats.js): only a platform admin marks a group;
-// its emails and real card payments don't go out; a seat is given and framed
-// there only, at a place on the saved plan; the code its device shows links at
-// that venue only and puts the device at its place.
+// its emails and real card payments don't go out; a seat is given at a place on
+// the saved plan; the code its device shows links at that venue only and puts
+// the device at its place. At a live venue it is a device of its own (migration
+// 429), and the one that stands at the place is left alone.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { as, getApp, ok, sql, closeApp } from './support/app.mjs'
@@ -39,9 +40,8 @@ before(async () => {
 })
 after(closeApp)
 
-test('a real group gives no seats; only a platform admin marks one for practice', async () => {
+test('only a platform admin marks a group for practice', async () => {
   assert.equal((await ok(owner.get('/api/scene/venues/' + V))).practice, false)
-  assert.equal((await seat()).status, 422)
   assert.equal((await owner.patch('/api/platform/tenants/' + ids.a, { is_practice: true })).status, 403)
   assert.equal((await ok(mark(true))).is_practice, true)
   assert.equal((await ok(platform.get('/api/platform/tenants'))).find(t => t.id === ids.a).is_practice, true)
@@ -60,7 +60,7 @@ test('a seat is for a till, kiosk or kitchen screen on the saved plan', async ()
   assert.ok([403, 404].includes((await seat('till-1', as(B.owner, ids.b))).status))
 })
 
-test('only a seat in a practice group may be framed', async () => {
+test('a seat made for practice may be framed only where it is still for practice', async () => {
   const page = async q => (await call('GET', '/' + q, null, { host: 'pos.' + (process.env.PUBLIC_ROOT_DOMAIN || 'macaroonie.com'), 'x-forwarded-proto': 'https' })).headers
   const token = encodeURIComponent(tokenOf(await seat()))
   assert.match((await page('?seat=' + token))['content-security-policy'] || '', /frame-ancestors/)
@@ -143,6 +143,67 @@ test('where a device stands already it starts as that one, with no code to type'
   await ok(owner.delete('/api/pos/devices/' + till.device_id))
   assert.equal((await show({ seat: new URL(next.url).searchParams.get('seat') })).json.linked, false)
   assert.equal((await ok(seat('till-1'))).device_id, null)
+})
+
+test('at a live venue it is a real device of its own; the one that stands there carries on', async () => {
+  await ok(mark(false))
+  const url = '/api/scene/venues/' + V
+  const link = body => owner.post(`/api/pos/venues/${V}/link`, body)
+  const paired = async id => (await ok(owner.get(`/api/pos/venues/${V}/setup`))).devices.find(d => d.id === id)
+  const front = (await ok(link({ code: (await show({ app: 'terminal' })).json.code, name: 'Front till' }))).device
+  await ok(owner.put(url + '/links', { links: [{ place: 'till-1', device_id: front.id }] }))
+  const open = async () => (await show({ seat: tokenOf(await seat()) })).json
+
+  // Manage on Store tech, and always a code.
+  assert.equal((await seat('till-1', as(A.viewer, ids.a))).status, 403)
+  assert.equal((await ok(owner.get(url))).can_play, true)
+  const p = await open()
+  assert.equal(p.linked, false)
+  // Never as a device of the restaurant's: this would stop it there.
+  const no = await link({ code: p.code, device_id: front.id })
+  assert.equal(no.status, 422)
+  assert.match(no.json.error, /would stop Front till/)
+  const { device } = await ok(link({ code: p.code, name: 'Office till', settings: { mode: 'counter' } }))
+  assert.equal(device.in_picture, true)
+  assert.equal(device.settings.card_reader, 'none')
+  assert.equal((await paired(front.id)).in_picture, false)
+
+  let live = await ok(owner.get(url))
+  assert.deepEqual(live.picture.map(d => [d.id, d.place]), [[device.id, 'till-1']])
+  assert.ok(!live.devices.some(d => d.id === device.id), 'it stands nowhere')
+  assert.deepEqual(live.links.map(l => l.device_id), [front.id])
+  assert.equal((await owner.put(url + '/links', { links: [{ place: 'till-2', device_id: device.id }] })).status, 404)
+  const config = (await call('GET', '/pos-api/config', null, { authorization: `Device ${device.id}.${p.secret}` })).json
+  assert.equal(config.device.name, 'Office till')
+  assert.equal(config.hub, null, 'it isn\'t on the venue\'s network')
+
+  // Another browser: the same one again, whatever is typed as its name.
+  const again = await open()
+  const { device: same } = await ok(link({ code: again.code, name: 'Another' }))
+  assert.deepEqual([same.id, same.name], [device.id, 'Office till'])
+  assert.equal((await call('GET', '/pos-api/me', null, { authorization: `Device ${device.id}.${p.secret}` })).status, 401)
+  assert.equal((await call('GET', '/pos-api/me', null, { authorization: `Device ${device.id}.${again.secret}` })).status, 200)
+
+  // Closed, nobody is asked to look at it; the day's close waits only for sales it said it has.
+  await sql`UPDATE pos_devices SET last_seen_at = now() - interval '2 hours' WHERE id IN (${device.id}, ${front.id})`
+  const other = (await ok(link({ code: (await show({ app: 'terminal' })).json.code, name: 'Side till' }))).device
+  const key = (await show({ app: 'terminal' })).json
+  await ok(link({ code: key.code, device_id: other.id }))
+  const waiting = (await call('GET', '/pos-api/reports/day', null, { authorization: `Device ${other.id}.${key.secret}` })).json.waiting?.map(d => d.name)
+  assert.ok(waiting.includes('Front till') && !waiting.includes('Office till'), String(waiting))
+
+  // A tablet's own code makes it one of the restaurant's.
+  await ok(link({ code: (await show({ app: 'terminal' })).json.code, device_id: device.id }))
+  live = await ok(owner.get(url))
+  assert.deepEqual(live.picture, [])
+  assert.ok(live.devices.some(d => d.id === device.id))
+  // Taken off in Store tech, the next one is new.
+  const third = await ok(link({ code: (await open()).code, name: 'Office till 2' }))
+  await ok(owner.delete('/api/pos/devices/' + third.device.id))
+  const fourth = await ok(link({ code: (await open()).code, name: 'Office till 3' }))
+  assert.notEqual(fourth.device.id, third.device.id)
+  await ok(owner.delete('/api/pos/devices/' + fourth.device.id))
+  await ok(mark(true))
 })
 
 test('nothing goes out of a practice group', async () => {

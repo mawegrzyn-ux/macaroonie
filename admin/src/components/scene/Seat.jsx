@@ -1,8 +1,10 @@
 // A till, kiosk or kitchen screen switched on in the picture (docs/RESTAURANT_SCENE.md
-// 8), in a practice group: the device's own app in a frame, at its place, with
-// a store of its own (pos/src/lib/seat.js). It starts as the device that stands
-// there. At a place with none it shows a code, the code is typed in here, and
-// from then on it sells and bumps as a real one.
+// 8): the device's own app in a frame, at its place, with a store of its own
+// (pos/src/lib/seat.js). For practice it starts as the device that stands there.
+// At a place with none it shows a code, the code is typed in here, and from then
+// on it sells and bumps as a real one. At a live venue it is always a device of
+// its own beside the venue's (`live.picture`), set up with its code the first
+// time, and what is done on it is real.
 // The frame stays in the page while the device is on, laid on its screen or
 // brought to the front (Stage.jsx): moved or drawn again it would start afresh.
 
@@ -28,13 +30,14 @@ const isTaken = e => e?.status === 409 && e.body?.code === 'seat_taken'
  * places asked for and not here yet], asks: { place: its device shows a code },
  * onCode: { place: tells it does }, error, turnOn(place, { take }), turnOff(place) }.
  * take: also when someone else has it. `can` false: none, and what was on waits.
+ * keep: they are on again when the page is opened next (for practice; undefined until it is known).
  */
-export function useSeats(venueId, places, can) {
+export function useSeats(venueId, places, can, keep) {
   const api = useApi()
   const qc = useQueryClient()
   const [on, setOn] = useState(() => readOn(venueId))
   const [asks, setAsks] = useState({})   // the places whose device shows a code now
-  useEffect(() => { try { localStorage.setItem(keyOf(venueId), JSON.stringify(on)) } catch { /* private mode: until the page closes */ } }, [venueId, on])
+  useEffect(() => { if (keep) try { localStorage.setItem(keyOf(venueId), JSON.stringify(on)) } catch { /* private mode: until the page closes */ } }, [venueId, on, keep])
   const here = can ? on.filter(p => places.some(x => x.place === p && x.takes !== 'screen')) : []
   const key = place => ['scene-seat', venueId, place]
   const taking = useRef(new Set())       // the places to take from whoever has them
@@ -72,6 +75,7 @@ export function useSeats(venueId, places, can) {
     },
     turnOff(place) {
       drop(place)
+      if (!keep) return now()
       // Given back at once; if this fails it is within 5 minutes, when it hasn't been heard from.
       return api.post(`/scene/venues/${venueId}/seat/off`, { place }).then(now).catch(() => {})
     },
@@ -90,14 +94,21 @@ export function SeatFrame({ url, name, w, h, front, onCode }) {
     style={{ width: w, height: h, border: 0, display: 'block', background: '#000', pointerEvents: front ? 'auto' : 'none' }} />
 }
 
-const WORD = { terminal: 'till', kiosk: 'kiosk', kds: 'kitchen screen' }
+export const WORD = { terminal: 'till', kiosk: 'kiosk', kds: 'kitchen screen' }
 
-/** Links the code the device shows: a new device, or the one that stood here before. */
-export function LinkCode({ venueId, place, device }) {
+// What a real one does, before it is set up at a live venue.
+const REAL = {
+  terminal: 'It is a real till: what you sell on it counts and goes to the kitchen. It has no card machine or receipt printer until you pick them in Store tech.',
+  kiosk: 'It is a real kiosk: what is ordered on it counts and goes to the kitchen. It has no card machine until you pick one in Store tech.',
+  kds: 'It is a real kitchen screen: a dish finished on it is finished in the kitchen too.',
+}
+
+/** Links the code the device shows: a new device, or the one that stood here before. real: at a live venue. */
+export function LinkCode({ venueId, place, device, real }) {
   const api = useApi()
   const qc = useQueryClient()
   const [code, setCode] = useState('')
-  const [name, setName] = useState(place.name)
+  const [name, setName] = useState(real ? 'Office ' + WORD[place.takes] : place.name)
   const link = useMutation({
     mutationFn: () => api.post(`/pos/venues/${venueId}/link`, { code: code.trim(), ...(device ? { device_id: device.id } : { name: name.trim() }) }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['scene', venueId] }),
@@ -105,7 +116,8 @@ export function LinkCode({ venueId, place, device }) {
   const ready = code.trim().length >= 4 && (device || name.trim())
   return (
     <form className="px-4 pb-4 space-y-3" onSubmit={e => { e.preventDefault(); if (ready && !link.isPending) link.mutate() }} data-testid="scene-link">
-      <p className="text-sm">{device ? `Type the code it shows to link it as ${device.name}.` : `Type the code this ${WORD[place.takes]} shows to link it.`}</p>
+      <p className="text-sm">{device ? `Type the code it shows to link it as ${device.name}.` : `Type the code this ${WORD[place.takes]} shows to link it.`}{real && device?.online ? ' It was open on another computer a moment ago: it stops there.' : ''}</p>
+      {real && !device && <p className="text-sm">{REAL[place.takes]}</p>}
       <div className="flex flex-wrap items-end gap-3">
         <Field label="Code"><input value={code} onChange={e => setCode(e.target.value.toUpperCase())} maxLength={20} autoComplete="off" autoCapitalize="characters" spellCheck={false} className={inputCls + ' w-32 font-mono'} /></Field>
         {!device && <Field label="Name"><input value={name} onChange={e => setName(e.target.value)} maxLength={60} className={inputCls + ' w-44'} /></Field>}
@@ -129,6 +141,18 @@ export function SwitchOn({ device, starting, onStart }) {
     <div className="px-4 pb-4 space-y-2">
       {theirs && <p className="text-sm">{device.taken_by || 'Another tablet or computer'} has this one. Take it over and it stops there.</p>}
       <Btn kind={theirs ? undefined : 'main'} onClick={() => onStart({ take: !!theirs })}><Power className="w-4 h-4" /> {theirs ? 'Take it over' : device ? 'Use it here' : 'Set one up here'}</Btn>
+    </div>
+  )
+}
+
+/** At a live venue: opens a real device of its own here (`device`, once it is set up). The one that stands at the place carries on. */
+export function OpenReal({ place, device, stands, starting, onStart }) {
+  if (starting) return <p className="px-4 pb-4 text-sm" role="status">Starting…</p>
+  const word = WORD[place.takes]
+  return (
+    <div className="px-4 pb-4 space-y-2" data-testid="scene-real">
+      <p className="text-sm">{device ? `${device.name} is a real ${word}, for you to use from here.` : `You can use a real ${word} here, one of your own.`}{stands ? ` ${stands.name} carries on in the restaurant.` : ''}</p>
+      <Btn onClick={onStart}><Power className="w-4 h-4" /> {device ? 'Open ' + device.name : `Open a real ${word}`}</Btn>
     </div>
   )
 }

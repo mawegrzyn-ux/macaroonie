@@ -190,7 +190,13 @@ count. So it is only offered where that does no harm. Two ways:
   a platform admin (`docs/claude/outstanding/sim.md` 223) that stops its emails, notices and real card
   payments, and copying the menus and plan across, again when they change.
 
-The API offers a seat only in a marked group, whatever the page shows.
+The API offers the device that stands at a place only for practice, whatever the page shows.
+
+**At a live venue since 28 Dec 2026** (migration 429; the owner: "i wouldnt mind ability to switch on a
+device in that links to live store in virtual worlds"). The danger is answered another way there: what
+opens is a device of its own, never one of the restaurant's. It takes Manage on Store tech and its code,
+nothing opens by itself, it says **Real till** while it is open, it starts with no card machine or receipt
+printer, and it has its own name in the figures (`docs/claude/areas/scene.md`).
 
 **In steps**, each a pull request: (a) the practice group's mark, what it stops, and copying a group's
 menus and floor plan into it; (b) a seat for each device in the till, kitchen and kiosk apps; (c)

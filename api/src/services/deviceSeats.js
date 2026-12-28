@@ -2,12 +2,20 @@
 //
 // A device switched on in the live restaurant's picture (docs/RESTAURANT_SCENE.md
 // 8): the till app opened in a frame with ?seat=<token>, standing at one place
-// on a venue's floor plan. It is a real device in every way, so it is offered in
-// a practice group or at a practice location only (services/practice.js), asked again each time the token
-// is used. The token lets the office frame the app (routes/posSite.js) and says
-// where the code the app shows belongs (POST /pos-api/pairings). At a place that
-// has a device already the token names it, and the app starts as that device with
-// no code to type (startSeat()). The app keeps each place's storage apart (pos/src/lib/seat.js).
+// on a venue's floor plan. It is a real device in every way. The token lets the
+// office frame the app (routes/posSite.js) and says where the code the app shows
+// belongs (POST /pos-api/pairings). The app keeps each place's storage apart
+// (pos/src/lib/seat.js).
+//
+//   for practice    (a practice group or location, services/practice.js, asked
+//                   again each time the token is used) it is the device that
+//                   stands at the place: the token names it and the app starts
+//                   as it with no code to type (startSeat()).
+//   at a live venue it is one of its own, beside the one that stands there, which
+//                   carries on (pos_devices.scene_place, migration 429). Its code
+//                   is always typed, by someone with Manage on Store tech, and
+//                   can never take the place of a device in the restaurant
+//                   (POST /api/pos/venues/:venueId/link).
 
 import { withTenant } from '../config/db.js'
 import { makeLink, readLink } from './previewLinks.js'
@@ -18,16 +26,16 @@ const SEAT_HOURS = 12
 // A place's name can take 100 letters of any alphabet.
 const MAX = 1200
 
-/** app: 'terminal' | 'kds' | 'kiosk', what the place takes. deviceId: the device that stands there, if there is one. */
-export async function makeSeat({ tenantId, venueId, place, app, deviceId = null }) {
-  const token = await makeLink('device_seat', { t: tenantId, v: venueId, p: place, a: app, ...(deviceId ? { d: deviceId, i: Date.now() } : {}) }, SEAT_HOURS)
+/** app: 'terminal' | 'kds' | 'kiosk', what the place takes. deviceId: for practice, the device that stands there, if there is one. live: at a live venue. */
+export async function makeSeat({ tenantId, venueId, place, app, deviceId = null, live = false }) {
+  const token = await makeLink('device_seat', { t: tenantId, v: venueId, p: place, a: app, ...(live ? { l: 1 } : deviceId ? { d: deviceId, i: Date.now() } : {}) }, SEAT_HOURS)
   return { token, expires_at: (await readLink('device_seat', token, { max: MAX })).expires_at }
 }
 
-/** { tenantId, venueId, place, app, deviceId, madeAt }, or null: run out, not ours, or no longer for practice. */
+/** { tenantId, venueId, place, app, deviceId, madeAt }, or null: run out, not ours, or made for practice where it isn't any more. */
 export async function readSeat(token) {
   const s = await readLink('device_seat', token, { max: MAX })
-  if (!s || !(await isPracticeGroup(s.t) || await isPracticeVenue(s.t, s.v))) return null
+  if (!s || !(s.l || await isPracticeGroup(s.t) || await isPracticeVenue(s.t, s.v))) return null
   return { tenantId: s.t, venueId: s.v, place: s.p, app: s.a, deviceId: s.d || null, madeAt: s.i || 0 }
 }
 

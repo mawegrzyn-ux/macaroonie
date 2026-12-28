@@ -64,6 +64,7 @@ export function deviceNow(d, now = Date.now()) {
   if (d.revoked_at) return { word: 'Taken off', tone: 'plain', todo: '' }
   if (!d.paired) return { word: 'Not linked', tone: 'due', todo: 'No ' + w.on + ' is using it. Link one to start.' }
   if (deviceOnline(d, now)) return { word: 'Working', tone: 'done', todo: '' }
+  if (d.in_picture) return { word: 'Not open', tone: 'plain', todo: '' }
   if (!d.last_seen_at) return { word: 'Not seen yet', tone: 'due', todo: 'It hasn\'t been heard from since it was linked.' }
   return { word: 'Last seen ' + agoWords(d.last_seen_at, now), tone: 'late', todo: CHECK[d.kind] || CHECK.kds }
 }
@@ -73,6 +74,8 @@ const standing = (d, now) => (!d.paired ? 'isn\'t linked' : !d.last_seen_at ? 'h
 /** A page's sentence about its devices of one kind: "3 tills, 2 working. Bar was last seen 3 hours ago." */
 export function devicesSentence(devices, kind, now = Date.now()) {
   const { one, many } = DEVICE_WORDS[kind]
+  // One used from the live restaurant's picture isn't the venue's to look after.
+  devices = devices.filter(d => !d.in_picture)
   const n = devices.length
   if (!n) return 'No ' + many + ' here yet.'
   const bad = devices.filter(d => deviceNow(d, now).tone !== 'done')
