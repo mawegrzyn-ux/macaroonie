@@ -48,3 +48,13 @@ export async function findLinkCode(tx, code) {
   if (p) return { type: 'device', app: p.app, device_info: p.device_info || {}, expires_at: p.expires_at, claimed: !!p.claimed_at }
   return null
 }
+
+/** A device already set up gets another key: what had the old one stops working. One removed is back. on: it counts as on from now. */
+export async function giveKey(tx, { tenantId, deviceId, secretHash, info = {}, settings, on = false }) {
+  await tx`
+    UPDATE pos_devices
+       SET secret_hash = ${secretHash}, pairing_code_hash = NULL, pairing_expires_at = NULL, paired_at = now(),
+           last_seen_at = CASE WHEN ${on} THEN now() END, app_version = ${info.app_version || null}, user_agent = ${info.ua || null},
+           revoked_at = NULL, settings = ${tx.json(settings || {})}
+     WHERE id = ${deviceId} AND tenant_id = ${tenantId}`
+}

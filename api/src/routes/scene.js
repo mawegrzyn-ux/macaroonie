@@ -26,10 +26,13 @@
 //                          order numbers when one of its boards shows them
 //   POST /venues/:venueId/kitchen-link   a 12-hour link to watch the kitchen
 //                          screens in frames; it can never bump, whoever asks
-//   POST /venues/:venueId/seat   { place }: a 12-hour link to switch a till, a
-//                          kiosk or a kitchen screen on at its place on the
-//                          saved plan, at a practice location only
-//                          (services/deviceSeats.js); it is a real device
+//   POST /venues/:venueId/seat   { place, take }: a 12-hour link to switch a
+//                          till, a kiosk or a kitchen screen on at its place on
+//                          the saved plan, at a practice location only
+//                          (services/deviceSeats.js); it is a real device. The
+//                          device that stands there starts by itself; 409
+//                          seat_taken while someone else has it, unless `take`.
+//                          With none there the app shows a code to link
 //   POST /venues/:venueId/seat/off   { place }: switched off again there
 //   PUT  /venues/:venueId/crew   { running, pace }: staff and customers that run
 //                          by themselves, at a practice location only
@@ -44,7 +47,7 @@ import { requireOwnVenue } from '../middleware/venue.js'
 import { httpError } from '../middleware/error.js'
 import { kitchenLiveToken, readKitchenLiveToken, boardFor } from '../services/kitchenSvc.js'
 import { screenConfig } from '../services/screenSvc.js'
-import { lockPlaces, saveLinks, whoPlays } from '../services/sceneSvc.js'
+import { deviceAt, lockPlaces, saveLinks, sceneDevices, standAt, whoPlays } from '../services/sceneSvc.js'
 import { deviceOrigin } from '../services/platformHost.js'
 import { makeSeat } from '../services/deviceSeats.js'
 import { PACES, beat, crewView, seenNow, setCrew } from '../services/practiceCrew.js'
@@ -123,13 +126,7 @@ export default async function sceneRoutes(app) {
     const practice = await isPractice(req.tenantId)
     const mayPlay = practice && (permissionAtLeast(levels.pos_setup, 'manage') || await atPracticeLocation(req.tenantId))
     return withTenant(req.tenantId, async tx => {
-      const devices = await tx`
-        SELECT id, kind, name, short_code, secret_hash, last_seen_at,
-               (SELECT l.taken_by FROM scene_links l WHERE l.device_id = pos_devices.id AND l.tenant_id = pos_devices.tenant_id) AS taken_by
-          FROM pos_devices
-         WHERE tenant_id = ${req.tenantId} AND venue_id = ${venueId} AND revoked_at IS NULL
-           AND kind IN ('terminal', 'kiosk', 'kds')
-         ORDER BY kind, created_at`
+      const devices = await sceneDevices(tx, req.tenantId, venueId)
       const screens = canScreens ? await tx`
         SELECT id, name, short_code, last_seen_at FROM screens
          WHERE tenant_id = ${req.tenantId} AND venue_id = ${venueId}
@@ -150,7 +147,7 @@ export default async function sceneRoutes(app) {
         practice,
         can_play: mayPlay,
         crew: practice ? await crewView(tx, req.tenantId, venueId) : null,
-        devices: devices.map(d => ({ id: d.id, kind: d.kind, name: d.name, short_code: d.short_code, online: deviceOnline(d), taken_by: (deviceOnline(d) && d.taken_by) || null })),
+        devices: devices.map(d => ({ id: d.id, kind: d.kind, name: d.name, short_code: d.short_code, online: deviceOnline(d), taken_by: (deviceOnline(d) && d.taken_by) || null, yours: deviceOnline(d) && d.taken_by === whoPlays(req) })),
         screens: screens.map(s => ({ id: s.id, name: s.name, short_code: s.short_code, online: seenState(s.last_seen_at, SCREEN_ONLINE_MS) === 'online' })),
         orders: orders.map(r => sceneOrder(r.state, r.device_id)),
         server_time: new Date().toISOString(),
@@ -283,23 +280,31 @@ export default async function sceneRoutes(app) {
 
   app.post('/venues/:venueId/seat', { preHandler: canPlay }, async req => {
     const venueId = UUID.parse(req.params.venueId)
-    const { place } = z.object({ place: z.string().min(1).max(100) }).parse(req.body)
+    const { place, take } = z.object({ place: z.string().min(1).max(100), take: z.boolean().default(false) }).parse(req.body)
     if (!await isPractice(req.tenantId)) throw httpError(422, 'Devices can be switched on here at a practice location only')
-    const [row] = await withTenant(req.tenantId, tx => tx`SELECT plan FROM scene_plans WHERE tenant_id = ${req.tenantId} AND venue_id = ${venueId}`)
-    if (!row) throw httpError(422, 'Save a floor plan first')
-    const at = placesOf(row.plan).find(p => p.place === place)
-    if (!at) throw httpError(422, 'The floor plan has changed: open the page again')
-    if (at.takes === 'screen') throw httpError(422, 'Menu screens can\'t be switched on here yet')
-    await seenNow(req.tenantId, venueId, place, whoPlays(req))
-    const { token, expires_at } = await makeSeat({ tenantId: req.tenantId, venueId, place, app: at.takes })
-    return { url: deviceOrigin(at.takes) + '/?seat=' + encodeURIComponent(token), expires_at }
+    const who = whoPlays(req)
+    const { app, device } = await withTenant(req.tenantId, async tx => {
+      const [row] = await tx`SELECT plan FROM scene_plans WHERE tenant_id = ${req.tenantId} AND venue_id = ${venueId}`
+      if (!row) throw httpError(422, 'Save a floor plan first')
+      const at = placesOf(row.plan).find(p => p.place === place)
+      if (!at) throw httpError(422, 'The floor plan has changed: open the page again')
+      if (at.takes === 'screen') throw httpError(422, 'Menu screens can\'t be switched on here yet')
+      const d = await deviceAt(tx, { tenantId: req.tenantId, venueId, plan: row.plan, place })
+      if (d && !take && deviceOnline(d) && d.taken_by !== who) throw httpError(409, `${d.taken_by || 'Another tablet or computer'} has ${d.name} now`, { code: 'seat_taken' })
+      // Shown there as the next of its kind, it stands there from now on.
+      if (d && d.place !== place) await standAt(tx, { tenantId: req.tenantId, venueId, place, deviceId: d.id, kind: d.kind, by: who })
+      return { app: at.takes, device: d }
+    })
+    await seenNow(req.tenantId, venueId, place, who, { take })
+    const { token, expires_at } = await makeSeat({ tenantId: req.tenantId, venueId, place, app, deviceId: device?.id })
+    return { url: deviceOrigin(app) + '/?seat=' + encodeURIComponent(token), device_id: device?.id ?? null, expires_at }
   })
 
   app.post('/venues/:venueId/seat/off', { preHandler: canPlay }, async req => {
     const venueId = UUID.parse(req.params.venueId)
     const { place } = z.object({ place: z.string().min(1).max(100) }).parse(req.body)
     if (!await isPractice(req.tenantId)) throw httpError(422, 'Devices can be switched on here at a practice location only')
-    await seenNow(req.tenantId, venueId, place, whoPlays(req), false)
+    await seenNow(req.tenantId, venueId, place, whoPlays(req), { on: false })
     return { ok: true }
   })
 }

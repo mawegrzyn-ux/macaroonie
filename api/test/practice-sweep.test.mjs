@@ -23,7 +23,7 @@ import { processNotification } from '../src/jobs/notifications.js'
 import { nextPoNumber } from '../src/services/purchasingSvc.js'
 import { linkCustomer } from '../src/routes/customers.js'
 import { tillOrder, guestKioskOrder } from '../src/services/liveOrders.js'
-import { placesOf } from '../../shared/scene/places.js'
+import { placeDevices, placesOf } from '../../shared/scene/places.js'
 import { hashPin } from '../../shared/pos/pin.js'
 import { tillConfig } from '../src/services/posSvc.js'
 import { ulid } from '../../shared/pos/ids.js'
@@ -156,7 +156,9 @@ test('its live restaurant: devices switched on in the picture, staff and custome
   const seat = new URL((await ok(there.post(url + '/seat', { place }))).url).searchParams.get('seat')
   const inside = { [INTERNAL_CALL_HEADER]: INTERNAL_CALL_SECRET }
   const shown = (await ctx.app.inject({ method: 'POST', url: '/pos-api/pairings', payload: { app: 'terminal', seat }, headers: inside })).json()
-  const { device } = await ok(there.post(`/api/pos/venues/${ctx.P}/link`, { code: shown.code, name: 'Zpractice seat' }))
+  // With no device at the place it shows a code to link; with one it is that device, no code typed in.
+  const device = shown.linked ? await ok(there.get(url)).then(l => l.devices.find(d => l.links.some(x => x.place === place && x.device_id === d.id)))
+    : (await ok(there.post(`/api/pos/venues/${ctx.P}/link`, { code: shown.code, name: 'Zpractice seat' }))).device
   assert.ok((await ok(there.get(url))).links.some(l => l.place === place && l.device_id === device.id))
   await ok(ctx.owner.put(url + '/crew', { running: true, pace: 'busy' }, ctx.at))
   await ok(there.post(url + '/seat/off', { place }))
@@ -220,26 +222,32 @@ test('several people play at once: with View, limited to the venue, each told wh
   assert.equal(live.can_play, true)
   assert.equal((await ok(op.get('/api/scene/venues/' + ctx.V))).can_play, false)
   assert.equal((await op.post('/api/scene/venues/' + ctx.V + '/seat', { place: 'x' })).status, 403)
-  const place = placesOf((await ok(there.get(url + '/plan'))).plan).find(p => p.takes === 'terminal').place
-  const show = async (c, seated = true) => {
-    const seat = seated ? new URL((await ok(c.post(url + '/seat', { place }, ctx.at))).url).searchParams.get('seat') : undefined
+  const { plan } = await ok(there.get(url + '/plan'))
+  const now = await ok(there.get(url))
+  const { at } = placeDevices(plan, now.devices.map(d => ({ ...d, takes: d.kind })), Object.fromEntries(now.links.filter(l => l.device_id).map(l => [l.place, l.device_id])))
+  const tills = placesOf(plan).filter(p => p.takes === 'terminal').map(p => p.place)
+  const place = tills.find(p => at[p])
+  const show = async (c, at = place, take = false) => {
+    const seat = at ? new URL((await ok(c.post(url + '/seat', { place: at, take }, ctx.at))).url).searchParams.get('seat') : undefined
     return (await ctx.app.inject({ method: 'POST', url: '/pos-api/pairings', payload: { app: 'terminal', seat }, headers: { [INTERNAL_CALL_HEADER]: INTERNAL_CALL_SECRET } })).json()
   }
-  const link = (c, code, device_id) => c.post(`/api/pos/venues/${ctx.P}/link`, device_id ? { code, device_id } : { code, name: 'Zpractice shared' }, ctx.at)
-  assert.equal((await link(op, (await show(op, false)).code)).status, 403, 'a real tablet is linked by a manager')
-  const { device } = await ok(link(op, (await show(op)).code))
-  const has = async () => (await ok(there.get(url))).devices.find(d => d.id === device.id)
-  await ok(op.post(url + '/seat', { place }, ctx.at))
+  const link = (c, code) => c.post(`/api/pos/venues/${ctx.P}/link`, { code, name: 'Zpractice shared' }, ctx.at)
+  assert.equal((await link(op, (await show(op, null)).code)).status, 403, 'a real tablet is linked by a manager')
+  // A place with no device: View is enough to set one up there.
+  const [bare] = placesOf(plan).filter(p => p.takes === 'kiosk' && !at[p.place])
+  if (bare) assert.equal((await ok(op.post(url + '/seat', { place: bare.place }, ctx.at))).device_id, null)
+  const id = at[place].id
+  const has = async () => (await ok(there.get(url))).devices.find(d => d.id === id)
+  assert.equal((await show(op)).linked, true)
   const name = (await has()).taken_by
   assert.equal(name, 'zq-player')
-  // The owner opens the same till: the other's stays theirs until its code is linked here.
-  const mine = await show(ctx.owner)
-  assert.equal((await has()).taken_by, name)
+  // The owner opens the same till: it stays the other's until the owner says they take it.
+  assert.equal((await ctx.owner.post(url + '/seat', { place }, ctx.at)).status, 409)
   await ok(ctx.owner.post(url + '/seat/off', { place }, ctx.at))
   assert.deepEqual([(await has()).taken_by, (await has()).online], [name, true])
-  await ok(link(ctx.owner, mine.code, device.id))
-  await ok(ctx.owner.post(url + '/seat', { place }, ctx.at))
+  assert.equal((await show(ctx.owner, place, true)).linked, true)
   assert.notEqual((await has()).taken_by, name)
+  assert.equal((await op.post(url + '/seat', { place }, ctx.at)).status, 409)
   await ok(ctx.owner.post(url + '/seat/off', { place }, ctx.at))
   assert.equal((await has()).taken_by, null)
 })
@@ -445,10 +453,12 @@ test('no answer at a real location holds anything of the practice one', { timeou
 
 test('a report counts the sales of the world it is asked in, and what was run stays there', async () => {
   const both = fn => atPractice('both', 'a sale in each', () => withTenant(ctx.t, fn))
-  // One sale at the real location, three at the practice one, all today.
+  // One sale at the real location, three at the practice one, all today: the venues' day, as the
+  // report reads it, which from midnight to 01:00 in a London summer isn't the database's.
+  const [{ today }] = await sql`SELECT (now() AT TIME ZONE 'Europe/London')::date::text AS today`
   await both(async tx => {
     for (const [v, n] of [[ctx.V, 1], [ctx.P, 3]]) {
-      const [d] = await tx`INSERT INTO pos_days (tenant_id, venue_id, business_date, opened_at, closed_at) VALUES (${ctx.t}, ${v}, current_date, now(), now()) RETURNING id`
+      const [d] = await tx`INSERT INTO pos_days (tenant_id, venue_id, business_date, opened_at, closed_at) VALUES (${ctx.t}, ${v}, ${today}, now(), now()) RETURNING id`
       for (let i = 0; i < n; i += 1) {
         await tx`INSERT INTO pos_checks (id, tenant_id, venue_id, day_id, mode, status, state, last_seq, total, opened_at, closed_at)
                  VALUES (${'zq' + v + i}, ${ctx.t}, ${v}, ${d.id}, 'counter', 'closed', '{}', ${900000 + i}, 1000, now(), now())`
@@ -458,7 +468,7 @@ test('a report counts the sales of the world it is asked in, and what was run st
   const spec = { subject: 'till.checks', rows: ['venue.name'], values: [{ measure: 'checks' }], filters: [{ field: 'date', op: 'in_period', value: { relative: 'today' } }] }
   const saved = await ok(ctx.owner.post('/api/reports', { name: 'Zq today', spec }))
   const run = async at => (await ok(ctx.owner.post(`/api/reports/${saved.id ?? saved.report.id}/run`, {}, at))).rows.map(r => r.cells.at(-1)).map(Number)
-  const inWorld = async where => (await atPractice(where, 'each world\'s checks', () => withTenant(ctx.t, tx => tx`SELECT 1 FROM pos_checks c JOIN pos_days d ON d.id = c.day_id WHERE d.business_date = current_date`))).length
+  const inWorld = async where => (await atPractice(where, 'each world\'s checks', () => withTenant(ctx.t, tx => tx`SELECT 1 FROM pos_checks c JOIN pos_days d ON d.id = c.day_id WHERE d.business_date = ${today}`))).length
   const [real, there] = [await inWorld(''), await inWorld(ctx.P)]
   assert.ok(real >= 1 && there >= 3 && real !== there, real + ' and ' + there)
   assert.deepEqual(await run({}), [real])

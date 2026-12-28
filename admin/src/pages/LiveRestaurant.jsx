@@ -57,7 +57,7 @@ function Fitted({ w, h, children }) {
   }, [])
   const s = Math.min(wide / w, 460 / h)
   return (
-    <div ref={box} className="w-full overflow-hidden bg-black flex justify-center" style={{ height: wide ? h * s : 200 }}>
+    <div ref={box} className="w-full overflow-hidden bg-black flex justify-center [&+*]:mt-4" style={{ height: wide ? h * s : 200 }}>
       <div style={{ width: w * s, height: h * s }}><div style={{ width: w, height: h, transform: `scale(${s})`, transformOrigin: '0 0' }}>{children}</div></div>
     </div>
   )
@@ -126,7 +126,7 @@ function Opened({ works, venueId, picked, at, linked, shown, plan, live, kitchen
       {on?.board && <OpenBoard data={on.board} />}
       {place && !on && <p className="px-4 pb-4 text-sm text-muted-foreground">{place.takes === 'screen' && live && !live.can_screens ? 'You need Menu screens access to see this screen.' : 'None of this venue\'s devices is here yet.'}</p>}
       {on && !on.online && !canSwitch && on.takes !== 'screen' && <p className="px-4 pb-4 text-sm text-muted-foreground">{live?.practice ? 'Save a floor plan first, then it can be switched on here.' : 'It shows On when the device itself is running.'}</p>}
-      {canSwitch && place && place.takes !== 'screen' && <SwitchOn takenBy={on?.taken_by} onClick={() => seats.turnOn(key)} />}
+      {canSwitch && place && place.takes !== 'screen' && <SwitchOn device={on} starting={seats.starting.includes(key)} onStart={o => seats.turnOn(key, o)} />}
       {guest && !guest.served && <div className="px-4 pb-4 space-y-2"><Wish guest={guest} /><p className="text-sm">Put it through on {at[Object.keys(at).find(p => at[p].id === guest.device_id)]?.name || 'your till'}.</p></div>}
       {picked.asks && (!guest || guest.served) && <p className="px-4 pb-4 text-sm">{guest ? 'Served.' : 'Gone.'}</p>}
       {order && <p className="px-4 pb-4 text-sm">{order.status === 'active' ? `${order.made} of ${count(order.dishes, 'dish', 'dishes')} made.` : 'Ready to collect.'}{order.type ? ' ' + order.type + '.' : ''}</p>}
@@ -236,12 +236,22 @@ function Restaurant({ venueId, venue }) {
   }, [live?.orders, live?.crew?.asking, at])
   const asking = useMemo(() => (live?.crew?.asking || []).filter(g => !g.served).map(g => ({ id: g.id, place: Object.keys(at).find(p => at[p].id === g.device_id) })), [live?.crew?.asking, at])
 
+  // At a practice copy a tapped device is yours at once, unless someone else has it.
+  function pick(next) {
+    setPicked(next)
+    const place = next?.screen || next?.item
+    const d = canSwitch && place ? at[place] : null
+    if (d && d.takes !== 'screen' && !seats.urls[place] && (!d.online || d.yours)) seats.turnOn(place)
+  }
+  const show = place => { pick({ screen: place }); top.current?.scrollTo({ top: 0 }) }
+
   function look(next) { setDraft(next); setPicked(null); setNear('all'); top.current?.scrollTo({ top: 0 }) }
 
   const cooking = (live?.orders || []).filter(o => o.status === 'active').length
   const says = !live ? 'Looking at the venue...' : (cooking ? count(cooking, 'order', 'orders') : 'No orders') + ' in the kitchen.'
   const looks = plan?.looks || []
-  const hung = Object.entries(shown)
+  // Those that can be used are in the list above it.
+  const hung = Object.entries(shown).filter(([key, d]) => !(canSwitch && d.takes !== 'screen' && places.some(p => p.place === key)))
 
   return (
     <div className="h-full overflow-y-auto" ref={top}>
@@ -254,14 +264,14 @@ function Restaurant({ venueId, venue }) {
         {draft && <DraftPlan venueId={venueId} venue={venue} draft={draft} live={live} onDone={() => look(null)} />}
         {/* kit-ok: the picture itself, full screen; it can't be moved into a window without its devices starting again */}
         <div ref={frame} className={full ? 'fixed inset-0 z-50 bg-black' : 'relative min-h-[440px]'}>
-          {plan && <Stage plan={plan} orders={orders} taken={takenTills} asking={asking} shown={shown} on={on} kitchenLink={kitchen?.url} look={looks.find(l => l.name === near) || null} using={using} full={full} onFull={onFull} onPick={setPicked} />}
+          {plan && <Stage plan={plan} orders={orders} taken={takenTills} asking={asking} shown={shown} on={on} kitchenLink={kitchen?.url} look={looks.find(l => l.name === near) || null} using={using} full={full} onFull={onFull} onPick={pick} />}
           {picked && plan && <Opened works={works} venueId={venueId} canSwitch={canSwitch} seats={seats} onTall={setTaken} linked={linked} picked={picked} at={at} shown={shown} plan={plan} live={live} kitchenLink={kitchen?.url} onClose={() => setPicked(null)} />}
         </div>
         {live?.crew && <Crew venueId={venueId} crew={live.crew} can={!!live.can_play} onStart={() => top.current?.scrollTo({ top: 0 })} />}
         {canSwitch && (
-          <Section title="Devices you can switch on" hint={'This is for practice. Tap a till, a kiosk or a kitchen screen, here or in the picture, to switch it on and use it. ' + (pin ? 'Sign in to a till with PIN ' + pin + ', or with your own. ' : '') + 'Others can open this page too and each take a device: you all work in the same restaurant.'} testid="scene-switch">
+          <Section title="Devices you can use" hint={'This is for practice. Tap a till, a kiosk or a kitchen screen, here or in the picture, and it opens for you to use. ' + (pin ? 'Sign in to a till with PIN ' + pin + ', or with your own. ' : '') + 'Others can open this page too and each take a device: you all work in the same restaurant.'} testid="scene-switch">
             <div className="flex flex-wrap gap-2">
-              {places.filter(p => p.takes !== 'screen').map(p => <Btn key={p.place} onClick={() => { setPicked({ screen: p.place }); top.current?.scrollTo({ top: 0 }) }} aria-pressed={picked?.screen === p.place}>{p.name} <Doing seat={seats.urls[p.place]} device={at[p.place]} works={works} /></Btn>)}
+              {places.filter(p => p.takes !== 'screen').map(p => <Btn key={p.place} onClick={() => show(p.place)} aria-pressed={picked?.screen === p.place}>{at[p.place]?.name || p.name} <Doing seat={seats.urls[p.place]} device={at[p.place]} works={works} /></Btn>)}
             </div>
           </Section>
         )}
@@ -270,12 +280,12 @@ function Restaurant({ venueId, venue }) {
           {live && !hung.length && <EmptyPage icon={MonitorOff} title="No screens to show" text="Link a menu screen or a kitchen screen at this venue and it appears on the wall." />}
           {hung.length > 0 && (
             <div className="flex flex-wrap gap-2">
-              {hung.map(([key, on]) => <Btn key={key} onClick={() => { setPicked({ screen: key }); top.current?.scrollTo({ top: 0 }) }} aria-pressed={picked?.screen === key}>{on.name} {canSwitch && on.takes !== 'screen' ? <Doing seat={on.seat} device={on} works={works} /> : <State online={on.online} />}</Btn>)}
+              {hung.map(([key, on]) => <Btn key={key} onClick={() => show(key)} aria-pressed={picked?.screen === key}>{on.name} <State online={on.online} /></Btn>)}
             </div>
           )}
         </Section>
         {perm.canManage && live && !draft && <FloorPlan venueId={venueId} venue={venue} live={live} saved={version ? saved : null} onOpen={look} />}
-        {perm.canManage && live && !draft && version && plan && <PlaceLinks key={version} venueId={venueId} plan={plan} live={live} devices={devices} links={links} at={at} linked={linked} />}
+        {perm.canManage && live && !draft && version && plan && <PlaceLinks key={version} venueId={venueId} plan={plan} live={live} devices={devices} links={links} at={at} linked={linked} onMove={moved => Promise.all(moved.filter(p => seats.urls[p]).map(seats.turnOff))} />}
       </div>
     </div>
   )

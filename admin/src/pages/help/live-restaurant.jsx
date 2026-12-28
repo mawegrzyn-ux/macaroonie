@@ -74,29 +74,29 @@ export function Section() {
         need to pick the ones that are wrong.
       </P>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li>This only says where a device stands. It shows <strong>On</strong> when the real till, kiosk or kitchen screen is running. At a practice copy there is no real one, so you switch it on in the picture (below).</li>
+        <li>This only says where a device stands. It shows <strong>On</strong> when the real till, kiosk or kitchen screen is running. At a practice copy there is no real one, so you open it in the picture (below).</li>
         <li>A device is in one place. Pick it somewhere else and it leaves the first.</li>
         <li>A device you switch off, or move to another venue, leaves the picture. It has its place again if it comes back, unless you gave the place to another one.</li>
         <li>A new floor plan keeps the devices whose places are on it too. The page says how many lose their place before you save.</li>
         <li>You need View on Menu screens to place the menu screens.</li>
       </ul>
-      <H3>Switch a till, kiosk or kitchen screen on here</H3>
+      <H3>Use a till, kiosk or kitchen screen here</H3>
       <P>
         At a venue&apos;s <strong>practice copy</strong> you can use the devices in the picture. An owner or admin makes it on the Venues page (Help,
         Managing Venues). Pick it in the list of venues at the top. View on Store tech is enough to play.
       </P>
       <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li>Tap a till, a kiosk or a kitchen screen, in the picture or under <strong>Devices you can switch on</strong>, then <strong>Switch it on here</strong>.</li>
-        <li>It opens large and shows a code, as a new device does. Type the code in the box and tap <strong>Link it</strong>. A device copied from your restaurant has its name and settings already; give a new one a name.</li>
-        <li>It starts. Use it as you would the real one: a till needs a PIN from Till staff and PINs, and a menu to sell from.</li>
+        <li>Tap a till, a kiosk or a kitchen screen, in the picture or under <strong>Devices you can use</strong>. It opens large, as the device you picked for that place, with its name and settings. There is no code to type.</li>
+        <li>Use it as you would the real one: a till needs a PIN from Till staff and PINs, and a menu to sell from.</li>
         <li>Close it and it goes on running at its place in the picture. Tap it to use it again.</li>
+        <li>Tap <strong>Switch it off</strong> when you have finished with it.</li>
       </ol>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
         <li>It works like a real device. What it sells is in the practice copy&apos;s sales only, and its orders go to its kitchen.</li>
-        <li>The two sides of a two sided kiosk are switched on one by one, as two kiosks.</li>
-        <li>It stays linked in this browser. On another computer it shows a new code: type it in and it carries on as the same device.</li>
+        <li><strong>A place with no device yet</strong> says <strong>Not set up</strong>. Tap it, then <strong>Set one up here</strong>: it shows a code, as a new device does. Type the code in the box, give it a name and tap <strong>Link it</strong>. From then on it opens with one tap.</li>
+        <li>The two sides of a two sided kiosk are two kiosks: open them one by one.</li>
         <li><strong>Switch it off</strong> is like pulling its plug. It is still in Store tech, where you can remove it.</li>
-        <li>Menu screens can&apos;t be switched on here yet.</li>
+        <li>Menu screens can&apos;t be used here yet.</li>
       </ul>
       <P>
         An older tablet may show a simpler picture, with softer shadows or none. If a browser can&apos;t draw 3D at all, the
@@ -105,11 +105,11 @@ export function Section() {
       <H3>Practise together</H3>
       <P>
         Several people can work in the same practice restaurant at once, each on their own computer or tablet: one at the till, one ordering
-        at a kiosk, one in the kitchen. Everyone picks the practice copy, opens this page and switches on a different device.
+        at a kiosk, one in the kitchen. Everyone picks the practice copy, opens this page and taps a different device.
       </P>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
         <li>An order put through at the till shows on the kitchen screen the other person has.</li>
-        <li>The page says who has each device. Tap one someone has to <strong>Take it over</strong>: it stops for them once you link its code.</li>
+        <li>The page says who has each device. Tap one someone has to <strong>Take it over</strong>: it opens for you and closes for them.</li>
         <li>Each person needs a login to open this page. Without one, use a real tablet: a manager links it to the practice copy in Store tech, and staff sign in with their PIN.</li>
       </ul>
       <H3>Staff and customers that run by themselves</H3>
@@ -118,9 +118,9 @@ export function Section() {
         the orders, cook them and hand them over. Choose <strong>Quiet</strong>, <strong>Steady</strong> or <strong>Busy</strong> for how often a customer comes.
       </P>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li><strong>Take someone&apos;s place</strong>: switch a till, a kiosk or a kitchen screen on, and that job is yours. The rest go on by themselves. The page says which are yours.</li>
+        <li><strong>Take someone&apos;s place</strong>: open a till, a kiosk or a kitchen screen, and that job is yours. The rest go on by themselves. The page says which are yours.</li>
         <li><strong>Give it back</strong>: switch it off, and it runs by itself again. If you only close the page, that takes five minutes.</li>
-        <li><strong>What each device says</strong>: <strong>Yours</strong> is switched on here, <strong>Runs by itself</strong> is worked by the simulated staff and customers, <strong>Off</strong> is doing nothing, and <strong>Not set up</strong> is a place with no device yet: switch it on to link one.</li>
+        <li><strong>What each device says</strong>: <strong>Yours</strong> is open here, <strong>Runs by itself</strong> is worked by the simulated staff and customers, <strong>Off</strong> is doing nothing, and <strong>Not set up</strong> is a place with no device yet: tap it to set one up.</li>
         <li><strong>On a kiosk</strong>, order as a customer would. Choose to pay at the counter, and the till takes the money.</li>
         <li><strong>On a till</strong>, customers line up for you, three at most. The card by the till says what the first one wants and how they pay. Put it through: the next order you send or take money for is theirs. The card then says whether it was right. Kiosk customers who pay at the counter are on the till too.</li>
         <li>A customer nobody serves leaves after about four minutes. In the picture, tap one who <strong>wants to order</strong> to see what they want.</li>

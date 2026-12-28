@@ -101,7 +101,7 @@ import {
 import { deviceOrigin } from '../services/platformHost.js'
 import { hubRelease, installScript, hubSetupPage } from '../services/hubRelease.js'
 import { LINK_MINUTES, newLinkCode, linkCodeHash, linkCodeTaken, linkUrl } from '../services/linkCodes.js'
-import { readSeat } from '../services/deviceSeats.js'
+import { readSeat, startSeat } from '../services/deviceSeats.js'
 import { dayFigures } from '../../../shared/pos/reports.js'
 import { permissionProblem } from '../../../shared/pos/permissions.js'
 import { withoutVoucherCode, voidProblem } from '../../../shared/pos/checks.js'
@@ -144,9 +144,9 @@ function sameHash(a, b) {
   return crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b))
 }
 
-async function loadDevice(id) {
+async function loadDevice(id, { fresh = false } = {}) {
   const hit = deviceCache.get(id)
-  if (hit && Date.now() - hit.at < CACHE_MS) return hit.device
+  if (!fresh && hit && Date.now() - hit.at < CACHE_MS) return hit.device
   const [d] = await findAnywhere('a device by its id', tx => tx`
     SELECT d.id, d.tenant_id, d.venue_id, d.kind, d.name, d.short_code, d.secret_hash, d.revoked_at, d.settings,
            t.is_active AS tenant_active,
@@ -163,10 +163,13 @@ async function loadDevice(id) {
 /** The paired device for `Device <id>.<secret>`, or null. Used by the WebSocket too. */
 export async function verifyDevice(id, secret) {
   if (!UUID.safeParse(id).success || !secret) return null
-  const d = await loadDevice(id)
+  const hash = sha256(secret)
+  const remembered = deviceCache.has(id)
+  let d = await loadDevice(id)
+  // Another process gave it a new key since (a device linked again, or taken over in the live restaurant).
+  if (remembered && d && !sameHash(hash, d.secret_hash)) d = await loadDevice(id, { fresh: true })
   if (!d || d.revoked_at || !d.secret_hash || !d.tenant_active) return null
-  if (!sameHash(sha256(secret), d.secret_hash)) return null
-  return d
+  return sameHash(hash, d.secret_hash) ? d : null
 }
 
 const lastSeen = new Map()
@@ -455,7 +458,8 @@ export default async function posApiRoutes(app) {
   // dozen being set up at once, each polling every 4 s.
   app.post('/pairings', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async req => {
     const body = z.object({ app: z.enum(CODE_APPS).optional(), device: LinkDeviceInfo.optional(), seat: z.string().max(1400).optional() }).parse(req.body || {})
-    // Switched on in the live restaurant's picture: the code is for that place (services/deviceSeats.js).
+    // Switched on in the live restaurant's picture: the code is for that place, and at one
+    // that has its device already it starts as that, with `linked` (services/deviceSeats.js).
     const seat = body.seat ? await readSeat(body.seat) : null
     if (body.seat && !seat) throw httpError(401, 'This device has been open too long: switch it off and on again in the live restaurant')
     if (seat && body.app && body.app !== seat.app) throw httpError(422, 'Another kind of device stands here')
@@ -471,7 +475,10 @@ export default async function posApiRoutes(app) {
                 now() + make_interval(mins => ${LINK_MINUTES}), ${seat?.venueId ?? null}, ${seat?.place ?? null})
         ON CONFLICT (code_hash) DO NOTHING
         RETURNING id, expires_at`
-      if (row) return { id: row.id, code, secret, expires_at: row.expires_at, link_url: linkUrl(code) }
+      if (!row) continue
+      const linked = await startSeat(seat, { pairingId: row.id, secretHash: sha256(secret), info: body.device })
+      if (linked) forgetDevice(seat.deviceId)
+      return { id: row.id, code, secret, expires_at: row.expires_at, link_url: linkUrl(code), linked }
     }
     throw httpError(503, 'Couldn\'t make a code, try again')
   })

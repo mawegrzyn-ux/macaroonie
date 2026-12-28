@@ -94,14 +94,14 @@ async function guestsNow(tx, tenantId, venueId, asking, roles) {
     : at - new Date(g.came_at) < PATIENCE_MS && roles.served.some(d => d.id === g.device_id)))
 }
 
-/** A device switched on in the picture is its person's from this moment, and switched off nobody's: not only once it is heard from, or no longer is. */
-export async function seenNow(tenantId, venueId, place, who, on = true) {
+/** A device switched on in the picture is its person's from this moment, and switched off nobody's: not only once it is heard from, or no longer is. take: also when someone else has it. */
+export async function seenNow(tenantId, venueId, place, who, { on = true, take = false } = {}) {
   await withTenant(tenantId, async tx => {
     const [link] = await tx`
       SELECT l.device_id, l.taken_by, d.last_seen_at > now() - interval '5 minutes' AS on_now FROM scene_links l JOIN pos_devices d ON d.id = l.device_id AND d.tenant_id = l.tenant_id
        WHERE l.tenant_id = ${tenantId} AND l.venue_id = ${venueId} AND l.place = ${place} FOR UPDATE OF l`
-    // Someone else has it: theirs stays on until its code is linked here (standAt()).
-    if (!link || (link.taken_by && link.taken_by !== who && link.on_now)) return
+    // Someone else has it: theirs stays on.
+    if (!link || (!take && link.taken_by && link.taken_by !== who && link.on_now)) return
     await tx`UPDATE scene_links SET taken_by = ${on ? who : null} WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND place = ${place}`
     await tx`
       UPDATE pos_devices SET last_seen_at = CASE WHEN ${on} THEN now() ELSE now() - interval '1 hour' END

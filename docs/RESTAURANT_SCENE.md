@@ -153,9 +153,14 @@ with a code as a real one does, and type that code into the office to link it.
 `api/src/services/practiceCopy.js`), its devices too. Left: menu screens (outstanding 782). One thing differs from the scope below: the code is typed in beside the device, in the picture, as
 leaving the page for Store tech would switch the device off.
 
+**Since 28 Dec 2026 a place that has its device needs none of steps 1 to 3**: tapped, it opens as that
+device, with no button and no code (the owner: "i need to click switch it on here in practise location? I
+am already mapping tills and other device to devices on the plan"). The steps below are for a place with
+no device yet.
+
 **How it goes for the person**
 
-1. Tap a till, kiosk or kitchen screen that is off, then **Switch it on here**. A two sided kiosk is
+1. Tap a till, kiosk or kitchen screen that is not set up, then **Set one up here**. A two sided kiosk is
    switched on side by side, as two kiosks.
 2. It opens large beside the picture and starts as the real app does: its code, waiting.
 3. The code is typed in where a real device's is (Store tech, or the installer), with its name and
