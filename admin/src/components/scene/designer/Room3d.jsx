@@ -10,8 +10,8 @@
 // Undo. Where a thing goes is moveTo()'s (shared/scene/edit.js), as on the plan.
 
 import { useContext, useEffect, useRef, useState } from 'react'
-import { Copy, Minus, Plus, RotateCcw, RotateCw, Trash2, Users } from 'lucide-react'
-import { Check, IconBtn, Note } from '@/components/kit'
+import { Minus, Plus, RotateCcw, RotateCw, Users } from 'lucide-react'
+import { Btn, Check, IconBtn, Note } from '@/components/kit'
 import { boxOf, degrees, find, moveTo, turnTo } from '@shared/scene/edit.js'
 import { CUTS } from '@shared/scene/floor.js'
 import { footprintOf, frameOf, heightsOf } from '@shared/scene/frame.js'
@@ -307,10 +307,9 @@ export default function Room3d({ plan, level, picked, onPick, onPlan, onLevel, o
       {failed && <Note className="absolute left-3 bottom-3">This browser can&apos;t draw the room in 3D. The plan works without it.</Note>}
       {!failed && large && !locked && item && !isWay(item) && (
         <div ref={bar} style={{ visibility: 'hidden' }} className="absolute left-0 top-0 z-[5] flex gap-1 rounded-xl border bg-background shadow-lg p-1" role="group" aria-label={item.name || 'What is picked'} data-testid="designer-3d-bar">
-          {turns(item) && <IconBtn icon={RotateCcw} label="Turn it left" onClick={() => onPlan(turnTo(plan, item.id, degrees(item) + 45))} />}
-          {turns(item) && <IconBtn icon={RotateCw} label="Turn it right" onClick={() => onPlan(turnTo(plan, item.id, degrees(item) - 45))} />}
-          <IconBtn icon={Copy} label="Copy it" onClick={onCopy} />
-          <IconBtn icon={Trash2} label="Remove it" onClick={onRemove} />
+          {turns(item) && <Btn className="border-0" onClick={() => onPlan(turnTo(plan, item.id, degrees(item) + 45))}>Turn</Btn>}
+          <Btn className="border-0" onClick={onCopy}>Copy</Btn>
+          <Btn className="border-0" onClick={onRemove}>Remove</Btn>
         </div>
       )}
       {!failed && large && many && <LevelButtons levels={plan.levels} value={view.inside ? level : now.current.shown} inside={view.inside} onPick={id => { setAll(id === 'all'); if (id !== 'all') onLevel(id) }} />}

@@ -113,12 +113,12 @@ export function makeHouse(first, mats) {
       const view = onLevel(plan, l.id)
       const old = was.get(l.id)
       const skip = held?.level === l.id ? held.id : null
-      let f = old && old.skip === skip && alike(old.view, view, skip) ? old : null
+      let f = old && old.skip === skip && !old.short && alike(old.view, view, skip) ? old : null
       if (f) was.delete(l.id)
       else {
         const room = buildRoom(view, mats, skip)
         for (const s of room.slots) s.low = s.o[2]
-        f = { id: l.id, room, group: new THREE.Group() }
+        f = { id: l.id, room, group: new THREE.Group(), short: false }
         f.group.add(room.group)
         group.add(f.group)
       }
@@ -170,6 +170,14 @@ export function makeHouse(first, mats) {
     ground: (x, y, feet) => ground(x, y, feet),
     /** Another plan; `apart` is the id of a thing to draw on its own (not stairs, a lift or an opening, which shape the rooms). */
     setPlan(next, apart) { plan = next; build(apart) },
+    /** Things from files that are here now: the levels that have one are built again, the rest is left. */
+    came(names) {
+      const has = new Set(names)
+      for (const f of floors.values()) f.short = f.view.items.some(i => has.has(i.kind))
+      const held = loose?.id
+      if (loose && has.has(loose.item.kind)) drop()
+      build(held)
+    },
     /** The thing drawn apart: { id, item, room }, or null. */
     get loose() { return loose },
     /** It as it would be, while a finger moves it: the plan isn't changed. `off` holds it that far before what it hangs on, in metres. */

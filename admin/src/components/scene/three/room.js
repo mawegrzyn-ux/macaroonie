@@ -14,7 +14,7 @@ import { makeAir } from './air.js'
 import { builderOf, toolsFor } from './kinds.js'
 
 const WHITE = new THREE.Color(1, 1, 1)
-const ON_LEGS = new Set(['roundTable', 'slatStool', 'rack', 'drinksTower'])
+const ON_LEGS = new Set(['roundTable', 'slatStool', 'rack', 'drinksTower', 'paddedChair', 'woodenChair', 'plasticChair', 'armchair', 'highStool', 'roundStool'])
 // Flat things that hang on a wall, and go when it goes.
 const ON_WALLS = new Set(['accentPanel', 'wallSign', 'videoWall', 'insectKiller', 'plainDoor', 'electricCupboard', 'doorway', 'window', 'hatch'])
 const CUT = 1.1 // a wall between two rooms is cut to this height, or it would hide the room behind it

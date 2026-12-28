@@ -90,6 +90,12 @@ export function Section() {
         A colour is a number or a brand key such as <Mono>brand:primary</Mono>, looked up when it is drawn. <Mono>three/looks.js</Mono> paints one
         repeat of whole tiles; <Mono>designer/finishes.jsx</Mono> is the picker. No table and no migration: it is in the plan.
       </P>
+      <P>
+        The list of things is <Mono>designer/things.jsx</Mono>: pictures from one sheet (<Mono>scene/things/pictures.webp</Mono>), found by <Mono>findThings()</Mono> over each
+        thing&apos;s name and <Mono>words</Mono>. A thing&apos;s <Mono>parts</Mono> can each have a colour, kept on the plan as <Mono>options.look</Mono> and checked by <Mono>checkPlan()</Mono>.
+        Ten things come from files (<Mono>scene/things/files</Mono>, about 1 MB in all, free CC0 models from Poly Haven listed in <Mono>register.json</Mono>). <Mono>three/models.js</Mono> fetches only
+        those on the open plan, once a page; a plain box stands in until then. Files and pictures are made by hand with the scripts in <Mono>scene/things/make</Mono>.
+      </P>
       <H3>Drawing</H3>
       <P>
         three.js, loaded with this page only. <Mono>shared/scene/frame.js</Mono> has the arithmetic, with no 3D library
@@ -106,7 +112,7 @@ export function Section() {
         sharpness, then the shade in corners, then shadows and steam (<Mono>LEVELS</Mono> in <Mono>world.js</Mono>).
       </P>
       <P>
-        Surfaces are painted into canvases in the browser (<Mono>materials.js</Mono>), so the room has no picture files to load. Steel, wood and
+        Surfaces are painted into canvases in the browser (<Mono>materials.js</Mono>), so only the people and the things from files have pictures to load. Steel, wood and
         stone are laid at their true size on every thing (<Mono>lay()</Mono> in <Mono>room.js</Mono>), whatever its shape.
       </P>
       <P>
