@@ -4,6 +4,8 @@ Covers: food safety logs, checklists, the H&S action log, H&S settings, H&S test
 
 Key files and mistakes to avoid for this area: read it before changing code here. What shipped and when is in `docs/claude/history/hs.md`; the index of all areas is in `CLAUDE.md`.
 
+Planned, not built: food safety manuals (`docs/FOOD_SAFETY_MANUALS.md`, outstanding 795). Its section 8.2 lists every food safety figure fixed in the code today (fridge 8, hot holding 63, cooking 75, deliveries 8 and -15) and where each is.
+
 ## Key files
 
 Under **API**, `src/...` means `api/src/...`; under **Admin portal**, `src/...` means `admin/src/...`. Other paths are from the repo root.
