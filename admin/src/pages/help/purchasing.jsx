@@ -283,7 +283,9 @@ export function Section() {
       <P>
         An order opens with its state in a sentence and one filled button, the next step: <strong>Email it</strong>,{' '}
         <strong>Send it</strong> or <strong>Book it in</strong>. Under it are the delivery day, the supplier&apos;s own reference and
-        what was ordered. Everything else is behind <strong>More</strong>: changing the quantities, adding items, splitting it, ordering
+        what was ordered: how many and of what pack stand side by side, large, so you can run down them against the goods, with the
+        price of one and the line&apos;s total at the end. The same columns are on the review before ordering, the booking in and a
+        return. Everything else is behind <strong>More</strong>: changing the quantities, adding items, splitting it, ordering
         part of it from another supplier, emailing it again, <strong>Print</strong>, <strong>PDF</strong> and <strong>Excel</strong>,
         the codes and delivery details to copy, <strong>Correct the delivery</strong> (once it is booked in),{' '}
         <strong>Details and history</strong> (who asked for it, ordered it, sent it and booked it in, and when, the account number,

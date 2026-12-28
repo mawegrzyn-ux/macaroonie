@@ -35,8 +35,8 @@ import {
   priceTyped,
 } from '@/components/purchasing/invoice'
 import { OrdersHead } from './head'
-import { EndBar, useOnline } from './deliveryParts'
-import { TEMP_WORDS, bookingLeft, bookingSays, count, nearTime, packWords, readOver, tempProblem } from './deliveryWords'
+import { EndBar, LineCells, LineHead, useOnline } from './deliveryParts'
+import { TEMP_WORDS, bookingLeft, bookingSays, count, nearTime, readOver, tempProblem } from './deliveryWords'
 import { beforeAgain, dropKept, formFromKept, formToKeep, keep, keepKey, keptFor, takenSays } from './receiveKeep'
 import { gotIn, tempsOf } from './receiveAgain'
 
@@ -123,18 +123,16 @@ function ArrivedLine({ l, r, auto, noOrder, wanted, missing, set, children }) {
     <>
       <span className="block text-base font-semibold leading-snug">{l.item_name} <StorageBadge storage={l.storage} />{l.added_on_receipt && <NotOrderedBadge />}</span>
       {l.product_name && l.product_name !== l.item_name && <span className="block text-[13px]">{l.product_name}</span>}
-      <span className="block text-[13px] text-muted-foreground">{packWords(l.pack_label)} <CodeTag code={l.supplier_code} /></span>
+      <CodeTag code={l.supplier_code} />
     </>
   )
   if (noOrder) {
     return (
       <div className="px-4 py-3 space-y-2" data-testid="receive-line">
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex-1 min-w-[160px]">
-            {name}
-            {!(came > 0) && <span className="block text-[13px] text-red-700">Comes off the delivery when you save</span>}
-          </div>
-          <QtyStepper value={r.received_qty} onChange={v => set({ ...withArrived(r, v), changed: true })} label={l.item_name} />
+        <div className="flex">
+          <LineCells label={l.pack_label}
+            item={<>{name}{!(came > 0) && <span className="block text-[13px] text-red-700">Comes off the delivery when you save</span>}</>}
+            stepper={<QtyStepper value={r.received_qty} onChange={v => set({ ...withArrived(r, v), changed: true })} label={l.item_name} />} />
         </div>
         {children}
       </div>
@@ -147,15 +145,11 @@ function ArrivedLine({ l, r, auto, noOrder, wanted, missing, set, children }) {
         <button type="button" onClick={() => set({ ticked: !r.ticked })} aria-pressed={!!r.ticked} data-testid="receive-tick"
           className="flex-1 min-w-0 text-left pl-3 sm:pl-4 pr-2 py-2 min-h-[60px] flex items-center gap-3 touch-manipulation">
           {r.ticked ? <CheckCircle2 className={cn('w-8 h-8 shrink-0', off ? 'text-amber-600' : 'text-emerald-700')} aria-label="Ticked" /> : <Circle className="w-8 h-8 shrink-0 text-muted-foreground/60" aria-label="Not ticked" />}
-          <span className="flex-1 min-w-0">
+          <LineCells label={l.pack_label} qty={came} qtyClass={off && 'text-amber-800'} item={<>
             {name}
             {off && <span className="block text-[13px] font-medium text-amber-800">{RECEIVE_STATUSES.find(s => s.key === status)?.label}{r.note ? ': ' + r.note : ''}</span>}
             {missing && <span className="block text-[13px] text-amber-800">Not on the invoice. Did it come?</span>}
-          </span>
-          <span className="text-right shrink-0">
-            <span className={cn('block text-xl font-bold tabular-nums leading-tight', off && 'text-amber-800')}>{fmtNum(came)}</span>
-            {ordered != null && came !== ordered && <span className="block text-[13px] text-muted-foreground tabular-nums">of {fmtNum(ordered)}</span>}
-          </span>
+          </>} under={ordered != null && came !== ordered && <span className="block text-[13px] text-muted-foreground">of {fmtNum(ordered)}</span>} />
         </button>
         <Btn kind="quiet" onClick={() => setOpen(!open)} aria-expanded={open} data-testid="receive-change" aria-label={(open ? 'Done with ' : 'Change ') + l.item_name}>{open ? 'Done' : 'Change'}</Btn>
       </div>
