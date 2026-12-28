@@ -60,7 +60,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 **792. What the better graphics and the real looking people left** *(28 Dec 2026)*
 - Not tried on a real tablet or phone: seen only in a browser without a graphics card. How fast it is there, and at which level it settles, is to be looked at.
 - 16 people: in a full queue two guests can have the same face, in other clothes colours.
-- Nobody has glasses, a beard, a coat, a bag on their back or a headscarf, and there are no children or wheelchair users. The figures drawn before had the first four.
+- Nobody has a headscarf, and there are no children or wheelchair users. Glasses have no lenses to catch the light, coats are all of one cut, and nobody has both a coat and a backpack.
 - Nobody sits down: the seats stay empty.
 - They need a browser from about 2023 (`DecompressionStream` with `deflate-raw`, Safari 16.4). An older one shows the room with nobody in it.
 - Faces blink, smile a little and move their lips while ordering; they show no mood.

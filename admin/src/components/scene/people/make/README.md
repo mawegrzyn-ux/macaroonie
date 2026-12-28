@@ -11,8 +11,9 @@ MakeHuman's own bodies, faces, skins, hair and clothes: free for any use, with n
 (CC0 1.0), released in September 2020 by Data Collection AB, Joel Palmius and Jonas Hauquier. They
 are taken from the npm package `ara3d-data` 1.4.0, whose `assets/LICENSE.txt` says the same.
 
-Used: MakeHuman's core assets, and one hairstyle (`toigo_blunt_bob`, by Margaret Toigo) from its
-community's hair pack, which is CC0 1.0 too. Not used: the motion capture in the package, which has
+Used: MakeHuman's core assets, and from its community's packs, which are CC0 1.0 too, one hairstyle
+(`toigo_blunt_bob`) and the jacket the coats are made from (`toigo_male_double-breasted_suit` and the
+women's), all by Margaret Toigo. Not used: the motion capture in the package, which has
 terms of its own and may not be resold. How they move is our own
 (`three/person.js`).
 
@@ -26,9 +27,16 @@ MakeHuman's own mark on the shirts is painted over.
 3. Python 3 with numpy and Pillow, then from here:
    `python3 -I make.py <unpacked>/package/assets <folder of step 2>`
 
-It takes about half a minute and writes over the five files, which are committed together. With
+It takes about a minute and a half and writes over the five files, which are committed together. With
 names after the two folders (`make.py ... tom staff1`) it makes only those, for a quick look:
 never commit that.
+
+## What only some wear
+
+Glasses, backpacks and beards are made in `make.py` to fit each person; a coat is the jacket made longer
+and moved clear of the clothes under it. They are kinds of their own (`GROUPS`), so the page draws only
+the ones somebody has. `BEARDS` says how each man's grows. Nobody in `JACKETS` gets a coat: what they
+wear is one already.
 
 ## Changing somebody
 

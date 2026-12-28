@@ -253,10 +253,14 @@ made way for modelled ones.
 - **Who they are** (`admin/src/components/scene/people/`): 12 guests and 4 staff, women and men of several ages and
   backgrounds, each with a face, hair, clothes and a height of their own. They are nobody: each is mixed from MakeHuman's
   shapes, which are free for any use (CC0). `make/make.py` makes them on a developer's computer and writes `people.bin`
-  (2.5 MB), three pictures (0.7 MB) and `layers.json`; `make/README.md` says where the shapes come from and how to run it.
+  (3.6 MB), three pictures (0.9 MB) and `layers.json`; `make/README.md` says where the shapes come from and how to run it.
 - **How they are told apart** (`lookOf()` in `shared/scene/people.js`, `three/body.js`): `woman` and `figure` pick the shape and
   one of the colours that person's hair may have; top, legs and shoes are dyed. Always the same for the same order. One mesh
-  a person, 12,000 to 16,000 triangles, one draw: every picture is a layer of one texture.
+  a person, 11,000 to 17,000 triangles, one draw: every picture is a layer of one texture.
+- **What only some wear** (the owner, 28 Dec 2026: "bring back the glasses, beards, coats and backpacks"): each shape holds a pair of
+  glasses, a long coat and a backpack made to fit that person, and the men a beard. About one in five has glasses, a coat or a
+  bag, two men in five a beard; nobody has a bag over a coat. Staff can have glasses and a beard. The page draws only the faces of what
+  someone wears (`groups` in `people.bin`, `wearing()` in `body.js`), and leaves out what a coat hides so it can't come through.
 - **Fetched only when there is somebody to draw** (`people/folk.js`): the room is there first, the store designer never asks,
   and if they can't be fetched the page works without them.
 - **How they move** (`three/person.js`): 25 bones, with eyelids that blink, lips that move while ordering and fingers that close round what is held. Hands and feet are given places and the limbs bend to reach them, so a foot on the

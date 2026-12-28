@@ -18,11 +18,27 @@ export function shapeFor(p, people) {
   return fit[p.figure % fit.length]
 }
 
-/** What each part is dyed with, in make.py's order (DYES): the picture itself, top, legs, hair, shoes, apron, cap, skin, lashes, brows. */
+const FRAMES = [0x1b1b20, 0x4a2f22, 0x70737a, 0x2b3350]
+
+/** The faces of what someone wears, as the shape holds them by kind (GROUPS in make.py). People who wear the same share them. */
+function wearing(p, o) {
+  const has = { base: true, under: !(p.coat && o.groups.coat), coat: p.coat, pack: p.pack, glasses: p.glasses, beard: p.beard }
+  const kinds = Object.keys(o.groups).filter(g => has[g])
+  const key = kinds.join()
+  if (!o.worn.has(key)) {
+    const parts = kinds.map(g => o.faces.subarray(o.groups[g][0] * 3, (o.groups[g][0] + o.groups[g][1]) * 3))
+    const all = new Uint16Array(parts.reduce((n, a) => n + a.length, 0))
+    parts.reduce((at, a) => { all.set(a, at); return at + a.length }, 0)
+    o.worn.set(key, new THREE.BufferAttribute(all, 1))
+  }
+  return o.worn.get(key)
+}
+
+/** What each part is dyed with, in make.py's order (DYES): the picture itself, top, legs, hair, shoes, apron, cap, skin, lashes, brows, coat, backpack, glasses. */
 function dyes(p, { hues }) {
   const c = (hex, by = 1) => new THREE.Color(hex).multiplyScalar(by)
   const hair = hues[Math.floor(p.figure / 7) % hues.length]
-  return [c(0xffffff), c(p.top, 1.25), c(p.legs, 1.15), c(hair, 1.7), c(p.shoes, 1.6), c(p.apron || 0, 0.8), c(p.cap || 0, 0.8), c(0xffffff, 0.96 + (p.figure % 5) * 0.02), c(0x120c0a), c(hair, 0.7)]
+  return [c(0xffffff), c(p.top, 1.25), c(p.legs, 1.15), c(hair, 1.7), c(p.shoes, 1.6), c(p.apron || 0, 0.8), c(p.cap || 0, 0.8), c(0xffffff, 0.96 + (p.figure % 5) * 0.02), c(0x120c0a), c(hair, 0.7), c(p.coat || 0, 1.3), c(p.pack || 0, 1.1), c(FRAMES[p.figure % FRAMES.length], 1.3)]
 }
 
 /** The mesh and its bones: { mesh, bones: { name: Bone }, long: how long each part is, at: where each bone lay, rest, shoulder, letGo }. */
@@ -30,13 +46,16 @@ export function makeBody(p, { bones: names, people }, { cloth, shadow }) {
   const o = shapeFor(p, people)
   const geometry = new THREE.BufferGeometry()
   for (const [k, a] of Object.entries(o.attributes)) geometry.setAttribute(k, a)
-  geometry.setIndex(o.index)
+  geometry.setIndex(wearing(p, o))
   const dye = dyes(p, o)
+  const stubble = p.beard && o.groups.beard ? dye[3].clone().multiplyScalar(0.6).addScalar(0.34) : null
   const colours = new Float32Array(o.points * 3)
   for (let i = 0; i < o.points; i += 1) {
     const { r, g, b } = dye[o.mark[i * 4 + 1]]
     const by = o.mark[i * 4 + 3] / 255
     colours[i * 3] = r * by; colours[i * 3 + 1] = g * by; colours[i * 3 + 2] = b * by
+    // Skin under a beard is as dark as its roots.
+    if (stubble && o.rough[i]) ['r', 'g', 'b'].forEach((k, j) => { colours[i * 3 + j] *= 1 + (Math.min(1, stubble[k]) - 1) * o.rough[i] / 255 })
   }
   geometry.setAttribute('color', new THREE.BufferAttribute(colours, 3))
 

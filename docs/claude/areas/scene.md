@@ -79,4 +79,7 @@ Key files and mistakes to avoid for this area: read it before changing code here
 - **Strands of hair are cards mostly seen through.** Anything that draws the people with a material of its own (shade, shadows) goes through `bald()` in `materials.js`, or each card lies on the face as a dark square.
 - **A point of a shape isn't always body**: MakeHuman's list goes on after 13,380 with helpers, eyes and teeth. Measuring a head over all of them put its middle in the face.
 - **A person's shape is shared**: `letGo()` in `body.js` takes it off the mesh before the mesh is let go, or everyone else's is sent to the graphics card again.
+- **What a person may or may not wear is a kind of its own in `GROUPS`** (`make.py`), drawn or not by `wearing()` in `body.js`. A shape without one of them (no beard on the women, no coat over a jacket) must still draw: test `o.groups.<kind>`, not only `p.<kind>`.
+- **Cloth over cloth is moved out all together** (`clear()` in `make.py`): each point by its own need tore the lapels off a coat's front. What a coat's skirt covers is left out by height, not by looking for cover, and its slits are sewn shut, or you see through them. Look at every shape from behind too: that is where the gaps were.
+- `p.bag` is the bag of food in someone's hand, `p.pack` the backpack.
 - `.bin` and `.webp` aren't in the service worker's list, so the people cost nobody else anything: keep new files for this page to those kinds.

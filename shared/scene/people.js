@@ -10,6 +10,8 @@ import { frameOf } from './frame.js'
 
 const TOPS = [0xc8483a, 0x3f6fb0, 0xe2ad47, 0x6d5599, 0xe9e4d8, 0x2f8f82, 0xcf7596, 0x46556a, 0x55704a]
 const LEGS = [0x2f3a55, 0x3c3d46, 0x6b5a48, 0x232a38, 0x8c8371]
+const COATS = [0x3a4252, 0x6b5442, 0x7a3f3a, 0x2f4a46, 0x2a2b30]
+const PACKS = [0x2c3346, 0x7c2f2c, 0x3d4a35, 0x26262b, 0x8a6a3c]
 const SHOES = [0x1c1a1c, 0xe8e6e2, 0x5a3b28, 0x2f4668]
 export const WAITS = ['phone', 'hips', 'look', 'arms']
 // What a cook does at a thing.
@@ -21,8 +23,11 @@ const one = (list, n) => list[n % list.length]
 export function lookOf(id) {
   const n = trait => hash(id + ':' + trait)
   const part = trait => (n(trait) % 1000) / 1000
+  const woman = part('woman') < 0.5
+  const over = part('over')
   return {
-    woman: part('woman') < 0.5, figure: n('figure') % 1000, top: one(TOPS, n('top')), legs: one(LEGS, n('legs')), shoes: one(SHOES, n('shoes')),
+    woman, figure: n('figure') % 1000, top: one(TOPS, n('top')), legs: one(LEGS, n('legs')), shoes: one(SHOES, n('shoes')),
+    glasses: part('glasses') < 0.22, beard: !woman && part('beard') < 0.4, coat: over < 0.22 ? one(COATS, n('coat')) : null, pack: over > 0.78 ? one(PACKS, n('pack')) : null,
     tall: 0.96 + part('tall') * 0.08, pace: 1.2 + part('pace') * 0.4, idles: one(WAITS, n('waits')), beat: part('beat') * 10,
   }
 }
@@ -60,7 +65,7 @@ export function makeCast(plan, walk, { accent = 0x1f7a4c } = {}) {
     return person
   }
   let crew = 0 // no two of them alike
-  const uniform = id => ({ ...lookOf(id), figure: crew++, top: 0x2c2d3a, legs: 0x2a2b33, shoes: 0x1c1a1c, apron: accent, cap: accent })
+  const uniform = id => ({ ...lookOf(id), figure: crew++, coat: null, pack: null, top: 0x2c2d3a, legs: 0x2a2b33, shoes: 0x1c1a1c, apron: accent, cap: accent })
 
   // The staff: one at each till, and cooks at the stations the plan names.
   const atTills = new Map()
