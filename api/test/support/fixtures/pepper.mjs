@@ -2,13 +2,14 @@
 // with a message and a card waiting for an answer (written here: chats only
 // come from the model), a slide deck in that chat (363), a form draft
 // (migration 275), a capture (281), a field of the group's own and its value
-// on a supplier (285), and a rule with one run (286).
+// on a supplier (285), a rule with one run (286), and a WhatsApp number with
+// a guest's chat (433).
 import { sql } from '../app.mjs'
 import { MONDAY } from './parts.mjs'
 import { normaliseDeck } from '../../../../shared/pepperDecks.js'
 
 export const order = 220
-export const kinds = { deckId: ['ai_decks'] }
+export const kinds = { deckId: ['ai_decks'], chatId: ['whatsapp_chats'], numberId: ['whatsapp_numbers'] }
 
 export async function fill(ctx) {
   const { mark, sub, tenantId, step, post, patch, put, get, V } = ctx
@@ -54,4 +55,18 @@ export async function fill(ctx) {
   const deck = normaliseDeck(input, { currency: 'GBP' })
   await sql`INSERT INTO ai_decks (tenant_id, conversation_id, deck_key, version, title, kind, spec, bytes)
             VALUES (${tenantId}, ${conv.id}, gen_random_uuid(), 1, ${deck.title}, ${deck.kind}, ${sql.json({ slides: deck.slides })}, ${Buffer.byteLength(JSON.stringify(input))})`
+  // A WhatsApp number (migration 433), and a guest's chat on it with one message
+  // each way (written here: chats only come from Meta), already answered.
+  const wa = await step('whatsapp number', () => post('/api/guest-chats/numbers', {
+    venue_id: V, phone_number_id: String(parseInt(tenantId.slice(0, 8), 16)).padStart(12, '1'), display_phone: '+44 1234 567890', contact_phone: '01234 567890',
+    access_token: mark + '-access-key', app_secret: mark + '-app-secret',
+  }))
+  const number = wa?.numbers?.[0]
+  if (number) {
+    const [chat] = await sql`INSERT INTO whatsapp_chats (tenant_id, number_id, venue_id, phone, profile_name, last_in_at)
+      VALUES (${tenantId}, ${number.id}, ${V}, '447700900999', ${mark + ' Guest'}, now()) RETURNING id`
+    await sql`INSERT INTO whatsapp_messages (tenant_id, chat_id, direction, author, kind, body, status, sent_at, handled_at)
+      VALUES (${tenantId}, ${chat.id}, 'in', 'guest', 'text', ${mark + ' are you open?'}, 'received', now(), now()),
+             (${tenantId}, ${chat.id}, 'out', 'assistant', 'text', ${mark + ' yes, until 22:00'}, 'read', now(), NULL)`
+  }
 }

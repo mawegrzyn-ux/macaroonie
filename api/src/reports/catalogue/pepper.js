@@ -60,12 +60,15 @@ export const decisions = {
   // custom_fields (migration 285): a group's own fields; their values are fields of their objects' subjects (index.js customCatalogue()).
   // pepper_rules (migration 286): rules made from a sentence; their runs are in the audit (ai_actions.rule_id).
   // ai_image_keys (migration 336): a group's keys for the image makers, set on the Platform page.
-  settings: ['ai_settings', 'custom_fields', 'pepper_rules', 'ai_image_keys'],
+  // whatsapp_numbers (migration 433): a group's WhatsApp number at Meta and its limits.
+  settings: ['ai_settings', 'custom_fields', 'pepper_rules', 'ai_image_keys', 'whatsapp_numbers'],
   out: {
     'Tokens, codes and sessions': ['ai_access_tokens', 'ai_oauth_clients', 'ai_oauth_grants', 'ai_booking_codes', 'ai_booking_grants'],
     // ai_captures (migration 281): a photo, a voice note or a line waiting on For review.
     // ai_decks (migration 363): the slide decks and handouts made in a chat, as versions of checked slides.
     'Conversations and files': ['ai_messages', 'ai_attachments', 'ai_captures', 'ai_decks'],
+    // Migration 433: read on the Guest chats page. How many there were is in pepper.chats and pepper.usage.
+    'What guests wrote on WhatsApp and what was answered': ['whatsapp_chats', 'whatsapp_messages'],
     'Unsaved form drafts, each person\'s own': ['form_drafts'],
     // pepper_rule_firings (migration 286): each rule's claim on an event and the day's count, for the cap.
     'A rule\'s claim on each event and its runs that day (the changes are in Pepper\'s audit)': ['pepper_rule_firings'],
@@ -321,7 +324,7 @@ export const subjects = [
       started: moment('created_at', { label: 'Started' }),
       last_message: moment('updated_at', { label: 'Last message' }),
       channel: choice('channel', CHANNEL_LABELS, { label: 'Where' }),
-      who: text({ sql: "(CASE WHEN {t}.channel = 'guest_chat' THEN '" + GUEST + "' ELSE {t}.user_email END)" }, { label: 'Started by', pii: true }),
+      who: text({ sql: "(CASE WHEN {t}.channel IN ('guest_chat', 'guest_whatsapp') THEN '" + GUEST + "' ELSE {t}.user_email END)" }, { label: 'Started by', pii: true }),
       model: choice({ sql: "COALESCE({t}.model_tier, 'main')" }, { fast: 'Everyday model', main: 'Main model' }, {
         label: 'Model', about: 'Chats start on the everyday model and move to the main one for files, harder tools and long chats.',
       }),
@@ -333,6 +336,7 @@ export const subjects = [
       chats: count({ label: 'Chats' }),
       staff_chats: count({ label: 'Staff chats', where: "{t}.channel = 'staff_chat'" }),
       guest_chats: count({ label: 'Website chats', where: "{t}.channel = 'guest_chat'" }),
+      whatsapp_chats: count({ label: 'WhatsApp chats', where: "{t}.channel = 'guest_whatsapp'" }),
       people: countDistinct('user_sub', { label: 'People', where: "{t}.channel = 'staff_chat'" }),
       main_model: count({ label: 'On the main model', where: "COALESCE({t}.model_tier, 'main') = 'main'" }),
       closed_count: count({ label: 'Closed', where: '{t}.closed_at IS NOT NULL' }),
@@ -347,6 +351,6 @@ export const subjects = [
     list: ['started', 'channel', 'who', 'model', 'closed'],
     sort: [{ by: 'started', dir: 'desc' }],
     // What was said, the chat's own key and the working state: never reported.
-    skip: ['title', 'practice_venue_id', 'system_prompt', 'guest_key', 'running_until', 'tools_key', 'thinking_from_seq'],
+    skip: ['title', 'whatsapp_chat_id', 'practice_venue_id', 'system_prompt', 'guest_key', 'running_until', 'tools_key', 'thinking_from_seq'],
   }),
 ]

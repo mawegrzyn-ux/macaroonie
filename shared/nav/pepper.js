@@ -28,4 +28,11 @@ export const pages = [
     keywords: 'pepper done changes log audit undo history what did pepper do confirmed actions',
     description: "The changes Pepper made: who confirmed each, what changed, and Undo while it's still open. Your own, or everyone's for a manager.",
   },
+  {
+    path: '/guest-chats', label: 'Guest chats', icon: 'MessagesSquare', module: 'guest_chats',
+    section: 'Service', order: 35, catalogOrder: 847,
+    asks: ['whatsapp', 'whatsapp number', 'guest messages'],
+    keywords: 'guest chats whatsapp messages number meta assistant bot answer reply stop',
+    description: 'What guests write to your WhatsApp number and what the assistant answers, who needs a person, and connecting a number.',
+  },
 ]

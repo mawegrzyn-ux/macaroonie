@@ -13,7 +13,7 @@
 
 import { z } from 'zod'
 import { sql, systemSql, withTenant } from '../../config/db.js'
-import { ToolError, callApi, audit } from '../context.js'
+import { ToolError, callApi, audit, guestGroup } from '../context.js'
 import { requestCode, verifyCode, bookingIdForKey, GENERIC_CODE_REPLY, ACCESS_KEY_MINUTES } from '../codes.js'
 import {
   loadBookingById, canModify, canCancel, cancelBlockReason, rescheduleBooking, cancelBooking,
@@ -68,7 +68,7 @@ function guestNames(v) {
 }
 
 /** A venue a guest tool may use: active, and either this site's own
- *  (website chat) or on a tenant with AI booking switched on (MCP). */
+ *  (website chat, WhatsApp) or on a tenant with AI booking switched on (MCP). */
 async function guestVenue(ctx, venueId) {
   // System mode: a guest's venue can be any tenant's (MCP), checked below.
   const [v] = await systemSql`
@@ -83,7 +83,8 @@ async function guestVenue(ctx, venueId) {
      WHERE v.id = ${venueId} AND v.is_active = true
      LIMIT 1
   `
-  const allowed = v && (ctx.channel === 'guest_chat' ? v.tenant_id === ctx.tenantId : v.guest_mcp_enabled)
+  const group = guestGroup(ctx)
+  const allowed = v && (group ? v.tenant_id === group : v.guest_mcp_enabled)
   if (!allowed) throw new ToolError('Restaurant not found. Use find_restaurants to get a venue_id.', 404)
   ctx.touchedTenantId = v.tenant_id
   return v
@@ -147,8 +148,36 @@ async function guestBookingView(booking) {
   }
 }
 
+const DIFFERENT_DAYS_AHEAD = 90
+
+/**
+ * The dates coming up when the weekly hours don't hold (a closure, a holiday's
+ * own times, a one-off day), in words: the weekly hours alone said a
+ * restaurant closed on New Year's Day was open.
+ */
+async function differentDays(tx, venue, today) {
+  const span = (from, to) => longDate(from) + (to !== from ? ' to ' + longDate(to) : '')
+  const periods = await tx`
+    SELECT date_from::text AS from, date_to::text AS to, is_closed FROM schedule_exceptions
+     WHERE venue_id = ${venue.id} AND tenant_id = ${venue.tenant_id}
+       AND date_to >= ${today}::date AND date_from <= ${today}::date + ${DIFFERENT_DAYS_AHEAD}::int
+     ORDER BY date_from, id`
+  const days = await tx`
+    SELECT o.override_date::text AS day, o.is_open,
+           (SELECT string_agg(to_char(s.opens_at, 'HH24:MI') || '-' || to_char(s.closes_at, 'HH24:MI'), ', ' ORDER BY s.opens_at)
+              FROM override_sittings s WHERE s.override_id = o.id) AS hours
+      FROM schedule_date_overrides o
+     WHERE o.venue_id = ${venue.id} AND o.tenant_id = ${venue.tenant_id}
+       AND o.override_date >= ${today}::date AND o.override_date <= ${today}::date + ${DIFFERENT_DAYS_AHEAD}::int
+     ORDER BY o.override_date`
+  return [
+    ...periods.map(p => ({ dates: span(p.from, p.to), hours: p.is_closed ? 'closed' : 'different times: check_availability has them' })),
+    ...days.map(d => ({ dates: longDate(d.day), hours: d.is_open ? (d.hours || 'different times: check_availability has them') : 'closed' })),
+  ]
+}
+
 async function bookingForKey(ctx, accessKey) {
-  const id = await bookingIdForKey(accessKey, { tenantId: ctx.channel === 'guest_chat' ? ctx.tenantId : null })
+  const id = await bookingIdForKey(accessKey, { tenantId: guestGroup(ctx) })
   const booking = await loadBookingById(id)
   if (!booking) throw new ToolError('Booking not found.', 404)
   ctx.touchedTenantId = booking.t_tenant_id
@@ -298,6 +327,7 @@ export const guestTools = [
       }
       const words = q.toLowerCase(), compact = words.replace(/\s+/g, '')
       const like = '%' + words + '%'
+      const group = guestGroup(ctx)
       const found = await systemSql`
         SELECT v.id, v.name, v.slug, v.timezone, v.tenant_id, ${NAME_COLUMNS}, ${SITE_VENUES},
                wc.address_line1, wc.city, wc.postcode, wc.phone,
@@ -309,8 +339,8 @@ export const guestTools = [
           LEFT JOIN ai_settings s     ON s.tenant_id  = v.tenant_id
          WHERE v.is_active = true
            AND EXISTS (SELECT 1 FROM booking_rules br WHERE br.venue_id = v.id)
-           AND ${ctx.channel === 'guest_chat'
-                 ? sql`v.tenant_id = ${ctx.tenantId}`
+           AND ${group
+                 ? sql`v.tenant_id = ${group}`
                  : sql`COALESCE(s.guest_mcp_enabled, true)`}
            AND (${q === ''} OR lower(v.name) LIKE ${like}
                 OR lower(COALESCE(ts.brand_name, '')) LIKE ${like}
@@ -345,22 +375,26 @@ export const guestTools = [
     title: 'Restaurant details',
     activity: 'Looked up the restaurant',
     description:
-      'Details for one restaurant: address, phone, opening hours, party sizes taken online, how far ahead ' +
+      'Details for one restaurant: address, phone, opening hours with the dates that differ (closed days, holidays), party sizes taken online, how far ahead ' +
       'it takes bookings, and today\'s date there (use it to work out dates like "tomorrow" or "Friday").',
     input: z.object({ venue_id: VenueId }),
     readOnly: true,
     async run(ctx, { venue_id }) {
       const venue = await guestVenue(ctx, venue_id)
       const rules = await venueRules(venue)
-      const { cfg, hours } = await withTenant(venue.tenant_id, async tx => {
+      const today = localParts(new Date(), venue.timezone)
+      const { cfg, hours, different, ordering } = await withTenant(venue.tenant_id, async tx => {
         const [cfg] = await tx`
           SELECT id, address_line1, address_line2, city, postcode, phone, email, opening_hours_source
             FROM website_config WHERE venue_id = ${venue.id} AND tenant_id = ${venue.tenant_id}
         `
         const hours = await loadOpeningHours(tx, venue.id, cfg)
-        return { cfg, hours }
+        const different = await differentDays(tx, venue, today.date)
+        const [ordering] = await tx`
+          SELECT 1 FROM ordering_settings WHERE venue_id = ${venue.id} AND tenant_id = ${venue.tenant_id} AND is_enabled = true`
+        return { cfg, hours, different, ordering }
       })
-      const today = localParts(new Date(), venue.timezone)
+      const site = siteUrl(venue)
       const byDay = DAYS.map((name, i) => {
         const rows = (hours || []).filter(h => Number(h.day_of_week) === i && !h.is_closed && h.opens_at)
         return { day: name, hours: rows.length ? rows.map(h => h.opens_at + '-' + h.closes_at).join(', ') : 'closed' }
@@ -372,11 +406,16 @@ export const guestTools = [
         address:       [cfg?.address_line1, cfg?.address_line2, cfg?.city, cfg?.postcode].filter(Boolean).join(', ') || null,
         phone:         cfg?.phone || null,
         email:         cfg?.email || null,
-        website:       siteUrl(venue),
+        website:       site,
+        ...(site && ordering ? { order_food_online: site.replace(/\/$/, '') + '/order' } : {}),
         timezone:      venue.timezone,
         today:         today.date + ' (' + today.weekday + ')',
         time_now:      today.time,
-        opening_hours: byDay,
+        opening_hours: hours?.length ? byDay : 'not known: the guest should ask the restaurant',
+        ...(different.length ? {
+          different_days: different,
+          different_days_note: 'On these dates the times above don\'t hold. Always check them before saying whether the restaurant is open on a date.',
+        } : {}),
         party_size:    { min: rules.min_covers, max: rules.max_covers },
         books_up_to_days_ahead: rules.book_until_days,
         booking_length_minutes: rules.slot_duration_mins,
@@ -598,7 +637,7 @@ export const guestTools = [
           covers:      input.party_size,
           guest_name:  input.guest_name,
           guest_email: input.guest_email,
-          guest_phone: input.guest_phone ?? null,
+          guest_phone: ctx.guestPhone ?? input.guest_phone ?? null,
         },
       })
       const minutes = Math.max(1, Math.round((new Date(hold.expires_at).getTime() - Date.now()) / 60_000))
@@ -709,7 +748,7 @@ export const guestTools = [
     async run(ctx, { reference: ref, email }) {
       const booking = await requestCode({
         reference: ref, email,
-        tenantId: ctx.channel === 'guest_chat' ? ctx.tenantId : null,
+        tenantId: guestGroup(ctx),
         guestMcp: ctx.channel === 'guest_mcp',
         log: ctx.log,
       })
@@ -737,7 +776,7 @@ export const guestTools = [
     async run(ctx, { reference: ref, email, code }) {
       const { accessKey, bookingId, tenantId } = await verifyCode({
         reference: ref, email, code,
-        tenantId: ctx.channel === 'guest_chat' ? ctx.tenantId : null,
+        tenantId: guestGroup(ctx),
         guestMcp: ctx.channel === 'guest_mcp',
       })
       ctx.touchedTenantId = tenantId

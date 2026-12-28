@@ -56,10 +56,10 @@ export const VENUE_TABLES = Object.fromEntries([
   ...list('open', 'home_pins inv_price_history'),
   ...list('unknown', `
     ai_actions loyalty_ledger loyalty_redemptions purchase_invoices review_scrape_jobs reviews voucher_history
-    voucher_holds voucher_issues voucher_sales`),
+    voucher_holds voucher_issues voucher_sales whatsapp_chats`),
   ...list('ends', 'kitchen_asks stock_transfers'),
   ...list('parent', `
-    ai_attachments ai_booking_codes ai_booking_grants ai_decks ai_messages ai_pending_actions
+    ai_attachments ai_booking_codes ai_booking_grants ai_decks ai_messages ai_pending_actions whatsapp_messages
     cash_expenses cash_fill_values cash_income_entries cash_sc_entries cash_takings_entries cash_wage_entries
     checklist_instance_items checklist_template_items ext_check_discounts ext_check_lines ext_check_payments
     ext_check_taxes ext_line_parts hs_dashboard_widgets local_info_feedback menu_callouts menu_item_dietary
@@ -86,7 +86,7 @@ export const VENUE_TABLES = Object.fromEntries([
     rota_shifts screen_designs screen_playlist_items screen_playlists staff_roles staging_access stock_settings
     supplier_closures suppliers tax_rates tenant_business_details tenant_modules tenant_roles tenant_site
     tip_pot_lines tip_pots user_venues voucher_batches voucher_designs voucher_settings waste_reasons
-    website_preview_links website_publishes`),
+    website_preview_links website_publishes whatsapp_numbers`),
   // Made or changed by a day's work (a guest, a loyalty visit, a voucher spent) or a person's own.
   ...list('group', `
     ai_access_tokens ai_images ai_oauth_grants ai_requests ai_usage ai_usage_people customers feature_request_upvotes
@@ -99,6 +99,7 @@ export const VENUE_TABLES = Object.fromEntries([
 const P = (parent, col, names) => names.trim().split(/\s+/).map(n => [n, [col, parent]])
 export const VENUE_PARENTS = Object.fromEntries([
   ...P('ai_conversations', 'conversation_id', 'ai_attachments ai_decks ai_messages ai_pending_actions'),
+  ...P('whatsapp_chats', 'chat_id', 'whatsapp_messages'),
   ...P('bookings', 'booking_id', 'ai_booking_codes ai_booking_grants notification_log payments'),
   ...P('cash_daily_reports', '?', 'cash_expenses cash_fill_values cash_income_entries cash_sc_entries cash_takings_entries'),
   ...P('cash_wage_reports', '?', 'cash_wage_entries'),

@@ -22,7 +22,8 @@
 // pos_card_accounts.secret (card machine provider keys, migration 193),
 // pos_receipts.email_to (a guest's address waiting for a counter order to be
 // paid, migration 210; cleared once the receipt is sent),
-// report_schedules.push_secret (a schedule's signing key for posting to a
+// whatsapp_numbers.access_token / app_secret (a group's WhatsApp number at
+// Meta, migration 433), report_schedules.push_secret (a schedule's signing key for posting to a
 // web address, migration 256), push_devices.token (a browser's push
 // subscription or the Office app's push token, migration 262),
 // vouchers.code_secret / buyer_email_secret / recipient_email_secret and
@@ -50,6 +51,8 @@ export const SEALED = [
   { table: 'pos_receipts',          column: 'email_to',         key: 'id' },
   { table: 'report_schedules',      column: 'push_secret',      key: 'id' },
   { table: 'push_devices',          column: 'token',            key: 'id' },
+  { table: 'whatsapp_numbers',      column: 'access_token',     key: 'id' },
+  { table: 'whatsapp_numbers',      column: 'app_secret',       key: 'id' },
   // Gift vouchers (migration 327): a voucher's code (a bearer credential,
   // shown again on the guest's page, in emails and print files) and the
   // buyer's and recipient's emails; the buyer's email on a sale.

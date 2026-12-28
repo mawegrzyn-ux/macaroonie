@@ -19,6 +19,7 @@ import customFieldRoutes from '../routes/customFields.js'
 import ruleRoutes from '../routes/rules.js'
 import aiImageRoutes from '../routes/aiImages.js'
 import aiDeckRoutes from '../routes/aiDecks.js'
+import guestChatRoutes, { whatsappWebhookRoutes } from '../routes/guestChats.js'
 
 export const routes = [
   // AI: MCP connectors (guest + staff) and the chats (migration 148)
@@ -43,4 +44,7 @@ export const routes = [
   [aiImageRoutes, { prefix: '/api/ai/images' }],
   // Slide decks and handouts made in Pepper's chat (migration 363)
   [aiDeckRoutes, { prefix: '/api/ai/decks' }],
+  // WhatsApp for guests (migration 433): the office's page, and Meta's calls at the root (/webhooks/whatsapp/:token)
+  [guestChatRoutes, { prefix: '/api/guest-chats' }],
+  [whatsappWebhookRoutes],
 ]

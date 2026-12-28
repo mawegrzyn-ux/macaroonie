@@ -74,7 +74,7 @@ import { createHash } from 'node:crypto'
 import Anthropic from '@anthropic-ai/sdk'
 import { sql, withTenant } from '../config/db.js'
 import { env } from '../config/env.js'
-import { ToolError, makeContext, addUsage, searchesIn, callApi, staffPermissionLevels, audit, staffAuthOf, staffPrincipalOf } from './context.js'
+import { ToolError, makeContext, isGuestChat, addUsage, searchesIn, callApi, staffPermissionLevels, audit, staffAuthOf, staffPrincipalOf } from './context.js'
 import { toolsFor, findTool, jsonSchemaOf, parseInput, errorText, CORE_TOOLS, audienceTools, toolDescription, classFor, shownResult } from './tools/index.js'
 import { keepAsReport, keepOnDashboard } from './tools/artifacts.js'
 import { chatUnitsLeft, personUnitsLeft, getAiSettings } from './settings.js'
@@ -278,10 +278,10 @@ const BUSY_CARD = 'Still working on the last message: press it again in a moment
 
 // ── Storage ──────────────────────────────────────────────
 
-export async function createConversation({ tenantId, channel, userSub = null, userEmail = null, guestKey = null, venueId = null, systemPrompt }) {
+export async function createConversation({ tenantId, channel, userSub = null, userEmail = null, guestKey = null, venueId = null, whatsappChatId = null, systemPrompt }) {
   const [row] = await withTenant(tenantId, tx => tx`
-    INSERT INTO ai_conversations (tenant_id, channel, user_sub, user_email, guest_key, venue_id, system_prompt, model_tier)
-    VALUES (${tenantId}, ${channel}, ${userSub}, ${userEmail}, ${guestKey}, ${venueId}, ${systemPrompt}, ${startTier()})
+    INSERT INTO ai_conversations (tenant_id, channel, user_sub, user_email, guest_key, venue_id, whatsapp_chat_id, system_prompt, model_tier)
+    VALUES (${tenantId}, ${channel}, ${userSub}, ${userEmail}, ${guestKey}, ${venueId}, ${whatsappChatId}, ${systemPrompt}, ${startTier()})
     RETURNING *
   `)
   return row
@@ -818,7 +818,7 @@ async function handleToolUse(ctx, conv, block, emit) {
     `)
     emit?.({ type: 'card', card: actionView(row) })
     const mins = Math.max(1, Math.round((expires.getTime() - Date.now()) / 60_000))
-    return result('Not done yet: the ' + (ctx.channel === 'guest_chat' ? 'guest' : 'staff member') +
+    return result('Not done yet: the ' + (isGuestChat(ctx.channel) ? 'guest' : 'staff member') +
       ' now sees a card "' + card.title + '" with the details and a Confirm button, valid for ' +
       (waits ? WAIT_DAYS + ' days (it waits on their For review page until then)' : mins + ' minutes') +
       '. Nothing changes until they press it; you will see the outcome in their next message. ' +
@@ -908,7 +908,7 @@ async function turn(ctx, conv, text, attachments, emit, page, voice = false) {
   if (conv.closed_at) {
     throw new ToolError('This chat had a guest\'s details erased from it, so it can\'t carry on. Start a new chat.', 409)
   }
-  if (await chatUnitsLeft(conv.tenant_id) <= 0) {
+  if (await chatUnitsLeft(conv.tenant_id, conv.channel) <= 0) {
     throw new ToolError('The AI assistant has used this month\'s allowance. It will be back next month.', 429)
   }
   if (conv.channel === 'staff_chat') {
@@ -928,7 +928,8 @@ async function turn(ctx, conv, text, attachments, emit, page, voice = false) {
   // The person's own words this turn: open_form places a measured value (a
   // temperature) only when its number is in them (tools/forms.js).
   ctx.said = text
-  const note = staff ? await contextNote(conv.tenant_id, page, ctx) : null
+  // A guest's message carries the date too: a chat carried on the next day still had yesterday's "tomorrow".
+  const note = staff ? await contextNote(conv.tenant_id, page, ctx) : await nowNote(conv.tenant_id)
   // Web search: the group's switch, staff chats only, and not while Anthropic
   // is turning the tool down. The message says so when that is news to the chat.
   let web = staff && Date.now() >= webRefusedUntil && !!(await getAiSettings(conv.tenant_id)).web_search
@@ -1180,7 +1181,7 @@ export async function saveFormCard(ctx, conv, toolUseId, summary) {
     if (!call || !made) throw new ToolError('That form card isn\'t in this chat.', 404)
     const line = String(summary || '').replace(/\s+/g, ' ').trim().slice(0, FORM_SUMMARY_MAX)
     if (!line) throw new ToolError('Say what was saved.', 422)
-    const who = ctx.channel === 'guest_chat' ? 'The guest' : 'The staff member'
+    const who = isGuestChat(ctx.channel) ? 'The guest' : 'The staff member'
     await appendMessage(conv, 'user', [{
       type: 'text', _note: 'form', _form: { id: toolUseId, summary: line },
       text: `[${who} saved the form from the form card: ${line}]`,
@@ -1297,7 +1298,7 @@ async function confirmCard(ctx, conv, actionId, { via = 'tap', word = null, valu
       throw new ToolError('Confirming by voice is switched off for this group. Tap Confirm.', 403)
     }
   }
-  const who = ctx.channel === 'guest_chat' ? 'The guest' : 'The staff member'
+  const who = isGuestChat(ctx.channel) ? 'The guest' : 'The staff member'
   let pressed = via === 'voice' ? 'said yes to' : 'pressed Confirm on'
   if (new Date(action.expires_at).getTime() <= Date.now()) {
     await settle(conv, action, 'cancelled', { error: 'expired' },
@@ -1354,7 +1355,7 @@ async function titleNow(conv, action) {
 async function cancelCard(ctx, conv, actionId) {
   const action = await loadAction(conv, actionId)
   if (action.status !== 'pending' || action.decided_at) throw new ToolError('This card has already been answered.', 409)
-  const who = ctx.channel === 'guest_chat' ? 'The guest' : 'The staff member'
+  const who = isGuestChat(ctx.channel) ? 'The guest' : 'The staff member'
   await settle(conv, action, 'cancelled', null, `[${who} pressed Cancel on "${action.card.title}". Nothing was changed.]`)
   // A booking card that was turned down frees its held table straight away.
   if (action.tool === 'confirm_booking') {
@@ -1596,7 +1597,7 @@ export async function displayItems(conv) {
 }
 
 /** A tool context for a conversation (staff: from the request's login). */
-export function chatContext(app, conv, { req = null } = {}) {
+export function chatContext(app, conv, { req = null, log = null, guestPhone = null } = {}) {
   if (conv.channel === 'staff_chat') {
     return makeContext({
       app, channel: 'staff_chat', tenantId: conv.tenant_id, conversationId: conv.id, log: req?.log,
@@ -1605,5 +1606,5 @@ export function chatContext(app, conv, { req = null } = {}) {
       actor: req.user.email || req.user.sub,
     })
   }
-  return makeContext({ app, channel: 'guest_chat', tenantId: conv.tenant_id, conversationId: conv.id, actor: 'guest', log: req?.log })
+  return makeContext({ app, channel: conv.channel, tenantId: conv.tenant_id, conversationId: conv.id, actor: 'guest', guestPhone, log: req?.log ?? log })
 }
