@@ -8,7 +8,7 @@ Each section is replaced, not added to; git keeps the earlier ones. Check a clai
 code before acting on it, as with a compacted summary. Names and where things live only, never a
 credential or secret value.
 
-Last written: 28 Dec 2026 at about 04:15Z. Merged since the file before this one, on the owner's word and with every
+Last written: 28 Dec 2026 at about 11:35Z. Merged since the file before this one, on the owner's word and with every
 check green on the merged head:
 - The hub's printer test on an address of its own, and the file before this one (#774).
 - The live restaurant's view moves freely: walk and fly inside, full screen (#775, no migration).
@@ -16,8 +16,10 @@ check green on the merged head:
 - In the live restaurant of a practice copy a device opens with one tap, no code (#777, no migration).
 - A real till, kiosk or kitchen screen of your own opened from the live restaurant at a live venue (#778, migration 429,
   `docs/RESTAURANT_SCENE.md` 8).
-- With this file: gas hobs, wok cookers, a hot cupboard, a microwave and a rice cooker in the store designer, and better
-  surfaces in the live restaurant (no migration).
+- Gas hobs, wok cookers, a hot cupboard, a microwave and a rice cooker in the store designer, and better
+  surfaces in the live restaurant (#779, no migration).
+- With this file: better graphics and people that look real in the live restaurant (no migration, `docs/RESTAURANT_SCENE.md` 3 and 10;
+  the owner's aim is "SiMs level quality"). Not seen on a real tablet yet (`docs/claude/outstanding/scene.md` 792).
 
 Main's highest migration is 429 (two each of 406, 407, 408, 410 and 414; the runner tracks names).
 The next session starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be started

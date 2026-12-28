@@ -21,7 +21,7 @@ export function toolsFor(group, mats, item, f, [z1, z2], accent) {
     return m
   }
   const t = {
-    W: f.size[0], D: f.size[1], z1, z2, H: z2 - z1, o: item.options || {}, item, accent, faces: [],
+    W: f.size[0], D: f.size[1], z1, z2, H: z2 - z1, o: item.options || {}, item, accent, faces: [], lights: [], lamps: [], airs: [],
     box(w, h, d, [finish, tint], x = 0, y = 0, z = 0, r = 0.012) {
       if (!(w > 0.001 && h > 0.001 && d > 0.001)) return null
       return add(r && Math.min(w, h, d) > r * 2.2 ? new RoundedBoxGeometry(w, h, d, 1, r) : new THREE.BoxGeometry(w, h, d), finish, tint, x, y, z)
@@ -65,12 +65,12 @@ export function toolsFor(group, mats, item, f, [z1, z2], accent) {
     for (let i = 0; i < n; i += 1) {
       const x = -w / 2 + (i + 0.5) * w / n
       t.box(w / n - 0.03, 0.025, 0.26, METAL, x, y, z, 0)
-      for (let k = 0; k < 9; k += 1) t.crumb(0.028 + luck(k, i) * 0.014, ['matte', FOOD[i % FOOD.length]], x + (luck(k, i + 9) - 0.5) * (w / n - 0.1), y + 0.02, z + (luck(k, i + 19) - 0.5) * 0.18)
+      for (let k = 0; k < 9; k += 1) t.crumb(0.028 + luck(k, i) * 0.014, ['food', FOOD[i % FOOD.length]], x + (luck(k, i + 9) - 0.5) * (w / n - 0.1), y + 0.02, z + (luck(k, i + 19) - 0.5) * 0.18)
     }
   }
   t.fries = (w, d, y, n) => {
     for (let k = 0; k < n; k += 1) {
-      const m = t.box(0.012, 0.012, 0.05 + luck(k, 1) * 0.04, ['matte', C.fries], (luck(k, 2) - 0.5) * w, y + luck(k, 3) * 0.04, (luck(k, 4) - 0.5) * d, 0)
+      const m = t.box(0.012, 0.012, 0.05 + luck(k, 1) * 0.04, ['food', C.fries], (luck(k, 2) - 0.5) * w, y + luck(k, 3) * 0.04, (luck(k, 4) - 0.5) * d, 0)
       m.rotation.set(luck(k, 5) - 0.5, luck(k, 6) * 3, luck(k, 7) - 0.5)
     }
   }
@@ -90,7 +90,14 @@ export function toolsFor(group, mats, item, f, [z1, z2], accent) {
     const arm = t.D / 2 + front - thick
     if (arm > 0.03) t.box(0.05, 0.05, arm, METAL, x, y, -t.D / 2 + arm / 2, 0)
   }
-  t.light = (x, y, z, colour, power, reach) => { t.lights ||= []; t.lights.push({ x, y, z, colour, power, reach }) }
+  t.light = (x, y, z, colour, power, reach) => { t.lights.push({ x, y, z, colour, power, reach }) }
+  /** Something in the air above a spot (air.js): `high` how far it goes, `size` one bit's, from a round (`wide`), a `ring` or an oblong (`over`). */
+  t.air = (sort, x, y, z, more) => { t.airs.push({ sort, x, y, z, ...more }) }
+  t.steam = (x, y, z, wide, high = 0.6, power = 0.3, n = 9) => t.air('steam', x, y, z, { n, wide, high, size: high * 0.5, pace: 0.2, colour: 0xf3eee6, power: power * 1.9 })
+  t.glow = (x, y, z, size, colour, power = 0.5, pace = 0) => t.air('glow', x, y, z, { size, colour, power, pace })
+  /** Light falling from a lamp `r` wide, seen in the air, and where it lands. */
+  t.beam = (x, y, z, r, wide, down, colour, strength) => { t.lamps.push({ x, y, z, r, wide, down, colour, strength }) }
+  t.pool = (x, z, wide, colour, strength) => { t.lamps.push({ x, y: 0, z, wide, colour, strength, floor: true }) }
   return t
 }
 
@@ -152,6 +159,7 @@ const KINDS = {
       t.box(0.085, 0.17, 0.035, ['satin', 0x3a3a42], way * wide * 0.29, low - box * 0.48, z + way * 0.022).rotation.x = way * -0.12
       t.box(0.06, 0.035, 0.01, ['gloss', 0x6f7680], way * wide * 0.29, low - box * 0.3, z + way * 0.044, 0)
       t.box(0.028, 0.012, 0.008, ['glow', 0xd8322a], 0, low - box * 0.84, z + way * 0.006, 0)
+      t.glow(0, low - box * 0.84, z + way * 0.02, 0.16, 0xff3a2a, 0.5)
       t.box(0.125, 0.15, 0.03, ['satin', 0x2c2c33], 0, foot - 0.08, way * 0.045, 0.004)
       t.box(0.1, 0.008, 0.01, GREY, 0, foot - 0.045, way * 0.061, 0)
     }
@@ -193,13 +201,17 @@ const KINDS = {
       }
       if (up) t.box(bw, 0.002, bd, wire, x, y + 0.004, z, 0)
       for (let k = 0; k < 34; k += 1) {
-        const m = t.box(0.011, 0.011, 0.055 + luck(k, 9) * 0.025, ['matte', k % 5 ? C.fries : 0xd1892c], x + (luck(k, i) - 0.5) * (bw - 0.05), y + 0.02 + luck(k, i + 3) * 0.045, z + (luck(k, i + 5) - 0.5) * (bd - 0.06), 0)
+        const m = t.box(0.011, 0.011, 0.055 + luck(k, 9) * 0.025, ['food', k % 5 ? C.fries : 0xd1892c], x + (luck(k, i) - 0.5) * (bw - 0.05), y + 0.02 + luck(k, i + 3) * 0.045, z + (luck(k, i + 5) - 0.5) * (bd - 0.06), 0)
         m.rotation.set((luck(k, 12) - 0.5) * 0.8, luck(k, i + 7) * 3, 0)
       }
       if (!up) for (let k = 0; k < 18; k += 1) t.ball(0.004 + luck(k, i) * 0.006, ['gloss', 0xf3cf7a], x + (luck(k, i + 21) - 0.5) * (w - 0.14), t.z2 + 0.017, (luck(k, i + 25) - 0.5) * t.D * 0.5)
       t.pipe([[x, y + 0.095, z + bd / 2], [x, y + 0.115, z + bd / 2 + 0.05], [x, y + 0.13, z + bd / 2 + 0.23]], 0.008, METAL)
       t.pipe([[x, y + 0.125, z + bd / 2 + 0.15], [x, y + 0.132, z + bd / 2 + 0.25]], 0.013, BLACK, 4)
       t.box(0.03, 0.03, 0.02, glow(0xff5a2a), x, t.z2 - 0.09, t.D / 2, 0)
+      t.glow(x, t.z2 - 0.09, t.D / 2 + 0.03, 0.16, 0xff5a2a, 0.5)
+      // The oil boils round what is in it.
+      t.air('bubble', x, t.z2 + 0.021, 0.02, { n: up ? 10 : 44, over: [w - 0.13, t.D * 0.52], high: 0.05, size: 0.026, pace: 1.5, colour: 0xffe6a4, power: 0.75 })
+      t.steam(x, t.z2 + 0.03, 0, w * 0.34, 0.75, up ? 0.14 : 0.36, 10)
     }
   },
   hood(t) {
@@ -210,7 +222,12 @@ const KINDS = {
     g.rotateY(-Math.PI / 2)
     t.mesh(g, ...STEEL, 0, t.z1, 0)
     const n = Math.max(1, Math.round(t.W / 0.8))
-    for (let i = 0; i < n; i += 1) t.box(0.3, 0.015, 0.1, glow(0xffdca8), -t.W / 2 + (i + 0.5) * t.W / n, t.z1 - 0.004, 0.05, 0)
+    for (let i = 0; i < n; i += 1) {
+      const x = -t.W / 2 + (i + 0.5) * t.W / n
+      t.box(0.3, 0.015, 0.1, glow(0xffdca8), x, t.z1 - 0.004, 0.05, 0)
+      t.glow(x, t.z1 - 0.03, 0.05, 0.6, 0xffc98a, 0.4)
+      t.beam(x, t.z1 - 0.01, 0.05, 0.1, 0.42, 1.05, 0xffd29a, 0.16)
+    }
     t.light(0, t.z1 - 0.2, 0.1, 0xffc98a, 5, 3.4)
   },
   fryBin(t) {
@@ -220,13 +237,18 @@ const KINDS = {
     t.box(0.04, 0.55, 0.04, METAL, 0, t.z2 + 0.27, -t.D / 2 + 0.04, 0)
     t.box(t.W * 0.9, 0.04, 0.12, STEEL, 0, t.z2 + 0.55, -t.D / 2 + 0.1)
     t.box(t.W * 0.8, 0.01, 0.08, glow(0xffa95a), 0, t.z2 + 0.527, -t.D / 2 + 0.1, 0)
+    for (const x of [-0.25, 0.25]) t.glow(x * t.W, t.z2 + 0.51, -t.D / 2 + 0.12, 0.5, 0xffa04a, 0.36)
+    t.beam(0, t.z2 + 0.52, -t.D / 2 + 0.1, 0.12, t.W * 0.36, 0.5, 0xffa95a, 0.3)
+    t.steam(0, t.z2 + 0.06, 0, t.W * 0.26, 0.4, 0.13, 8)
   },
   heatedShelf(t) {
     for (const y of [t.z1 + t.H * 0.5, t.z2]) t.box(t.W, 0.035, t.D, STEEL, 0, y, 0)
     for (const x of [-1, 1]) for (const z of [-1, 1]) t.box(0.025, t.H, 0.025, METAL, x * (t.W / 2 - 0.03), (t.z1 + t.z2) / 2, z * (t.D / 2 - 0.03), 0)
     t.box(t.W - 0.12, 0.018, 0.05, glow(0xff8a3a), 0, t.z2 - 0.026, 0, 0)
+    const lit = Math.max(1, Math.round(t.W / 0.35))
+    for (let i = 0; i < lit; i += 1) t.glow(-t.W / 2 + (i + 0.5) * t.W / lit, t.z2 - 0.05, 0, 0.55, 0xff8a3a, 0.3)
     for (let x = -t.W / 2 + 0.25; x < t.W / 2 - 0.15; x += 0.38) {
-      t.box(0.17, 0.2, 0.12, ['matte', C.card], x, t.z1 + t.H * 0.5 + 0.118, 0, 0.004)
+      t.box(0.17, 0.2, 0.12, ['card', C.card], x, t.z1 + t.H * 0.5 + 0.118, 0, 0.004)
       if (luck(x, 3) > 0.4) t.box(0.2, 0.07, 0.16, WHITE, x, t.z1 + 0.036, 0.01)
     }
     t.light(0, t.z1 + t.H * 0.75, 0.2, 0xff9a4a, 1.4, 2.4)
@@ -236,6 +258,7 @@ const KINDS = {
     const n = t.W > 1 ? 2 : 1
     t.fronts(t.W - 0.02, t.z1 + 0.1, t.H - 0.3, t.D / 2, n, 1, STEEL)
     t.box(0.18, 0.06, 0.01, glow(0x6ad08f), 0, t.z2 - 0.1, t.D / 2 + 0.004, 0)
+    t.glow(0, t.z2 - 0.1, t.D / 2 + 0.02, 0.3, 0x6ad08f, 0.26)
   },
   bottleFridge(t) {
     const mid = (t.z1 + t.z2) / 2
@@ -250,6 +273,8 @@ const KINDS = {
       for (const z of [t.D / 2 - 0.12, 0]) t.bottles(t.W - 0.1, y + 0.008, z, Math.max(2, Math.round((t.W - 0.1) / 0.09)))
     }
     t.box(t.W - 0.1, 0.025, 0.025, glow(0xe4f1ff), 0, t.z2 - 0.24, t.D / 2 - 0.05, 0)
+    const lit = Math.max(1, Math.round(t.W / 0.4))
+    for (let i = 0; i < lit; i += 1) t.glow(-t.W / 2 + (i + 0.5) * t.W / lit, t.z2 - 0.28, t.D / 2, 0.75, 0xbfe0ff, 0.3)
     t.box(t.W - 0.08, t.H - 0.42, 0.012, ['glass', 0xffffff], 0, mid - 0.02, t.D / 2, 0)
   },
   drinksMachine(t) {
@@ -278,7 +303,7 @@ const KINDS = {
   doubleShelf(t) {
     for (const y of [t.z1 + 0.02, t.z2 - 0.02]) t.box(t.W, 0.035, t.D, STEEL, 0, y, 0)
     for (const x of [-1, 1]) t.box(0.025, t.H, 0.025, METAL, x * (t.W / 2 - 0.03), (t.z1 + t.z2) / 2, -t.D / 2 + 0.03, 0)
-    if (t.H > 0.2) for (let x = -t.W / 2 + 0.2; x < t.W / 2 - 0.1; x += 0.34) t.box(0.24, Math.min(0.18, t.H - 0.1), t.D * 0.6, luck(x, 1) > 0.5 ? ['matte', C.card] : WHITE, x, t.z1 + 0.04 + Math.min(0.18, t.H - 0.1) / 2, 0)
+    if (t.H > 0.2) for (let x = -t.W / 2 + 0.2; x < t.W / 2 - 0.1; x += 0.34) t.box(0.24, Math.min(0.18, t.H - 0.1), t.D * 0.6, luck(x, 1) > 0.5 ? ['card', C.card] : WHITE, x, t.z1 + 0.04 + Math.min(0.18, t.H - 0.1) / 2, 0)
   },
   wallShelf(t) { t.box(t.W, t.H, t.D, STEEL, 0, (t.z1 + t.z2) / 2, 0) },
   rack(t) {
@@ -287,13 +312,14 @@ const KINDS = {
     for (let i = 0; i < n; i += 1) {
       const y = t.z1 + 0.15 + i * (t.H - 0.2) / (n - 1)
       t.box(t.W, 0.025, t.D, METAL, 0, y, 0, 0)
-      if (i < n - 1) for (let x = -t.W / 2 + 0.22; x < t.W / 2 - 0.12; x += 0.38) t.box(0.3, 0.24, t.D - 0.12, luck(x, i) > 0.4 ? ['matte', C.card] : ['satin', 0xa8c6d1], x, y + 0.135, 0)
+      if (i < n - 1) for (let x = -t.W / 2 + 0.22; x < t.W / 2 - 0.12; x += 0.38) t.box(0.3, 0.24, t.D - 0.12, luck(x, i) > 0.4 ? ['card', C.card] : ['satin', 0xa8c6d1], x, y + 0.135, 0)
     }
   },
   drawerWarmer(t) { t.bench(1, Math.max(2, Math.round(t.H / 0.2)), ['steel', 0xaab4bc]) },
   roundWarmer(t) {
     t.can(t.W / 2, t.W / 2, t.H, STEEL, 0, (t.z1 + t.z2) / 2, 0, 28)
     t.can(t.W / 2 - 0.03, t.W / 2 - 0.03, 0.01, ['gloss', C.brown], 0, t.z2 + 0.004, 0, 28)
+    t.steam(0, t.z2 + 0.02, 0, t.W * 0.3, 0.45, 0.2, 8)
   },
   sinkTable(t) {
     t.bench(Math.max(1, Math.round(t.W / 0.55)), 1)
@@ -302,7 +328,8 @@ const KINDS = {
       const x = -t.W / 2 + (i + 0.5) * t.W / n
       const w = Math.min(0.55, t.W / n - 0.1)
       t.box(w, 0.01, t.D * 0.6, METAL, x, t.z2 + 0.004, 0.03, 0)
-      t.box(w - 0.06, 0.008, t.D * 0.6 - 0.06, DARK, x, t.z2 + 0.008, 0.03, 0)
+      t.box(w - 0.06, 0.008, t.D * 0.6 - 0.06, ['steel', 0x50565c], x, t.z2 + 0.008, 0.03, 0)
+      t.can(0.03, 0.03, 0.003, DARK, x, t.z2 + 0.013, 0.03, 16)
       t.can(0.014, 0.014, 0.32, STEEL, x, t.z2 + 0.16, -t.D / 2 + 0.07, 8)
       t.box(0.025, 0.025, 0.2, STEEL, x, t.z2 + 0.32, -t.D / 2 + 0.16, 0)
     }
@@ -331,6 +358,7 @@ const KINDS = {
     t.can(0.035, 0.035, t.H - 0.04, BLACK, 0, (t.z1 + t.z2) / 2 - 0.02, 0, 12)
     t.can(t.W / 2, t.W / 2 - 0.01, 0.04, ['wood'], 0, t.z2 - 0.02, 0, 40)
     t.can(0.032, 0.032, 0.08, glow(0xffb766), 0, t.z2 + 0.04, 0, 12)
+    t.glow(0, t.z2 + 0.06, 0, 0.62, 0xffa552, 0.42, 1)
   },
   slatStool(t) {
     t.can(t.W / 2, t.W / 2 - 0.02, 0.06, ['wood'], 0, t.z2 - 0.03, 0, 24)
@@ -392,6 +420,7 @@ KINDS.videoWall = t => {
 KINDS.insectKiller = t => {
   t.box(t.W, t.H, t.D, WHITE, 0, (t.z1 + t.z2) / 2, 0)
   t.box(t.W - 0.06, t.H * 0.4, 0.01, glow(0x8f9cf0), 0, (t.z1 + t.z2) / 2, t.D / 2, 0)
+  t.glow(0, (t.z1 + t.z2) / 2, t.D / 2 + 0.03, 0.8, 0x7f8cff, 0.4)
 }
 KINDS.electricCupboard = t => {
   t.box(t.W, t.H, Math.max(t.D, 0.03), ['satin', 0xc2c5c6], 0, (t.z1 + t.z2) / 2, 0, 0)
@@ -424,10 +453,13 @@ KINDS.staircase = t => {
 KINDS.lightRing = t => {
   const ring = (r, thick, look) => { const g = new THREE.TorusGeometry(r, thick, 8, 72); g.rotateX(Math.PI / 2); t.mesh(g, ...look, 0, t.z1 + 0.06, 0) }
   ring(t.W / 2, 0.04, glow(0xffe2b0))
+  t.air('glow', 0, t.z1 + 0.05, 0, { n: Math.round(t.W * 9), ring: t.W / 2, size: 0.6, colour: 0xffc987, power: 0.16 })
+  t.beam(0, t.z1 + 0.04, 0, t.W / 2, t.W * 0.72, Math.min(1.9, t.z1), 0xffd9a0, 0.1)
+  t.pool(0, 0, t.W * 1.1, 0xffcf92, 0.07)
   for (let i = 0; i < 6; i += 1) t.can(0.006, 0.006, t.H, BLACK, Math.cos(i * 1.047) * t.W / 2, (t.z1 + t.z2) / 2 + 0.05, Math.sin(i * 1.047) * t.W / 2, 6)
 }
-KINDS.mat = (t, { flat }) => flat('matte', 0x3a3b45, Math.max(0.012, t.z2))
-KINDS.drain = (t, { flat }) => { flat('metal', 0x6d767d, Math.max(0.012, t.z2)) }
+KINDS.mat = (t, { flat }) => flat('rubber', 0x4a4b55, Math.max(0.012, t.z2))
+KINDS.drain = (t, { flat }) => { flat('grate', 0x8d969d, Math.max(0.012, t.z2)) }
 KINDS.windowBench = (t, { flat }) => { flat('darkWood', undefined, t.z2 - 0.09, t.z1); flat('wood', undefined, t.z2, t.z2 - 0.09, 0.012) }
 KINDS.counter = (t, { flat, panels }) => {
   flat('painted', t.accent, t.z2 - 0.05, t.z1)

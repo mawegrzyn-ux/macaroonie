@@ -5,17 +5,20 @@
 // it. Every pose is eased into from the last one.
 
 import * as THREE from 'three'
-import { ANKLE, FORE, SHIN, THIGH, UPPER, makeBody } from './body.js'
+import { makeBody } from './body.js'
 
 const TURN = 7 // radians a second
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z)
-const [TAU, FLAT] = [Math.PI * 2, new THREE.Quaternion()]
+const TAU = Math.PI * 2
 const SIDES = [['L', 1], ['R', -1]]
 
 // Kept, not made each frame.
 const [dir, bend, mid, axis, a1, a2, a3] = Array.from({ length: 7 }, () => V())
 const [m, inv] = [new THREE.Matrix4(), new THREE.Matrix4()]
 const [q1, q2] = [new THREE.Quaternion(), new THREE.Quaternion()]
+const [HINGE, LIMB] = [V(1, 0, 0), V(0, 1, 0)]
+// The person the poses below were drawn for: where their shoulder is and how long their arm.
+const [SHOULDER, ARM] = [[0.172, 1.385], 0.515]
 const e = new THREE.Euler()
 
 /** Turns a limb of two bones so that it ends at `to` (both in its parent's space), bending towards `pole`. */
@@ -75,9 +78,9 @@ const DOING = {
   take: t => ({ L: [0.14, 1.08, 0.36], R: [-0.14, 1.08, 0.36 + 0.02 * wave(t, 3)], lean: 0.1, head: [0.25, 0], holds: 'box' }),
   carry: () => ({ L: [0.13, 1.08, 0.3], R: [-0.13, 1.08, 0.3], lean: -0.02, head: [0.08, 0], holds: 'box' }),
   phone: t => ({ L: [0.19, 0.87, 0.05], R: [-0.1, 1.2 + 0.006 * wave(t, 6), 0.26], lean: 0.02, head: [0.42 + 0.04 * wave(t, 0.8), 0.1 + 0.04 * wave(t, 0.5)], holds: 'phone' }),
-  hips: t => ({ L: [0.215, 1.03, 0.02], R: [-0.19, 0.86, 0.04], elbows: 1, lean: -0.02, head: [0, 0.5 * wave(t, 0.45)] }),
+  hips: t => ({ L: [0.225, 1.035, 0.06], R: [-0.19, 0.86, 0.04], elbows: 1, lean: -0.02, head: [0, 0.5 * wave(t, 0.45)] }),
   look: t => ({ L: [0.19, 0.86, 0.03], R: [-0.19, 0.86, 0.03], lean: 0, head: [-0.16 + 0.12 * wave(t, 0.5), 0.55 * wave(t, 0.37)], turn: 0.1 * wave(t, 0.37) }),
-  arms: t => ({ L: [-0.1, 1.17, 0.2], R: [0.1, 1.13, 0.215], elbows: 0.6, lean: -0.03, head: [0.02, 0.35 * wave(t, 0.4)] }),
+  arms: t => ({ L: [-0.09, 1.19, 0.265], R: [0.09, 1.14, 0.29], elbows: 0.7, lean: -0.03, head: [0.02, 0.35 * wave(t, 0.4)] }),
   rest: t => ({ L: [0.05, 0.93, 0.2], R: [-0.05, 0.95, 0.2], lean: 0, head: [0, 0.4 * wave(t, 0.4)] }),
   fry: t => { const up = 0.5 + 0.5 * wave(t, 0.9); return { L: [0.2, 1.02, 0.28], R: [-0.12 + 0.02 * wave(t, 11) * up, 1.03 + 0.1 * up + 0.015 * wave(t, 11) * up, 0.34], lean: 0.12, head: [0.42, -0.1], holds: 'basket' } },
   stir: t => ({ L: [0.17, 0.98 + 0.01 * wave(t, 1.1), 0.33], R: [-0.07 + 0.055 * wave(t, 4.2), 1.16 + 0.012 * wave(t, 8.4), 0.38 + 0.05 * Math.cos(t * 4.2)], lean: 0.14, head: [0.46, 0.08 * wave(t, 0.6)], holds: 'spoon' }),
@@ -89,8 +92,11 @@ const DOING = {
   stand: t => ({ L: [0.2, 0.86, 0.03], R: [-0.2, 0.86, 0.03], lean: 0, head: [0, 0.25 * wave(t, 0.5)] }),
 }
 
-export function makePerson(p, material) {
-  const { mesh, bones, joints } = makeBody(p, material)
+export function makePerson(p, folk, finish) {
+  const { mesh, bones, long, at, rest, shoulder, letGo } = makeBody(p, folk, finish)
+  const ANKLE = long.ankle
+  // Standing, the legs are all but straight.
+  const hipUp = ANKLE + (long.thigh + long.shin) * 0.996 - at.thighL[1]
   const group = new THREE.Group()
   group.add(mesh)
   group.scale.setScalar(p.tall)
@@ -98,15 +104,14 @@ export function makePerson(p, material) {
   const beat = p.beat || 0
   // As they are now: eased towards what they are doing.
   const now = {
-    hands: { L: V(0.2, 0.86, 0.03), R: V(-0.2, 0.86, 0.03) }, feet: { L: V(LEGX(1), ANKLE, 0), R: V(LEGX(-1), ANKLE, 0) }, toes: { L: 0, R: 0 },
-    hip: V(0, 0, 0), lean: 0, twist: 0, turn: 0, roll: 0, nod: 0, look: 0, elbows: 0, walk: 0,
+    hands: { L: V(0.2, 0.86, 0.03), R: V(-0.2, 0.86, 0.03) }, feet: { L: V(long.leg, ANKLE, 0), R: V(-long.leg, ANKLE, 0) }, toes: { L: 0, R: 0 },
+    hip: V(0, 0, 0), lean: 0, twist: 0, turn: 0, roll: 0, nod: 0, look: 0, elbows: 0, walk: 0, grip: { L: 0, R: 0 }, flat: { L: 0, R: 0 }, says: 0,
   }
-  function LEGX(s) { return s * Math.abs(joints.thighL[0]) }
 
   function hold(name) {
     for (const [k, thing] of held) thing.visible = k === name
     if (!name || held.has(name)) return
-    const thing = makeThing(THINGS[name], material)
+    const thing = makeThing(THINGS[name], finish.held)
     const { hand } = THINGS[name]
     ;(hand ? bones['hand' + hand] : bones.root).add(thing)
     held.set(name, thing)
@@ -156,7 +161,7 @@ export function makePerson(p, material) {
         // Standing still the feet are a little apart, never quite level.
         const rest = s > 0 ? 0.035 : -0.015
         const foot = now.feet[k]
-        const x = LEGX(s) * (1 + 0.16 * (1 - w)) - s * 0.022 * w
+        const x = s * long.leg * (0.86 + 0.06 * (1 - w)) - s * 0.022 * w
         a1.set(x, ANKLE + step[k].y * w, step[k].z * w + rest * (1 - w))
         foot.lerp(a1, w > 0.5 ? 1 : ease(12))
         now.toes[k] += (step[k].toe * w - now.toes[k]) * (w > 0.5 ? 1 : ease(12))
@@ -177,12 +182,18 @@ export function makePerson(p, material) {
       to('look', (walking && as !== 'carry' ? 0 : pose.head[1]) + Math.max(-0.6, Math.min(0.6, off * 0.5)), 5)
       to('elbows', pose.elbows || 0)
       const swing = w * Math.min(1, speed / 1.2)
-      bones.pelvis.position.set(h.x, joints.pelvis[1] + h.y, now.lean * -0.12)
+      bones.pelvis.position.set(h.x, at.pelvis[1] + hipUp + h.y, at.pelvis[2] + now.lean * -0.12)
       bones.pelvis.quaternion.setFromEuler(e.set(now.lean * 0.25, 0.1 * swing * Math.sin(round), -0.035 * w * Math.sin(round - 0.6) - (1 - w) * h.x * 1.6))
       const breath = 0.008 * Math.sin(t * 1.7)
       bones.spine.quaternion.setFromEuler(e.set(now.lean * 0.4 + breath, now.turn * 0.5 - 0.1 * swing * Math.sin(round), (1 - w) * h.x * 1.3))
       bones.chest.quaternion.setFromEuler(e.set(now.lean * 0.45 - breath, now.turn * 0.5 - 0.11 * swing * Math.sin(round), 0.03 * w * Math.sin(round - 0.6)))
       bones.head.quaternion.setFromEuler(e.set(now.nod - now.lean * 0.9, now.look - now.turn + 0.1 * swing * Math.sin(round), 0))
+
+      // They blink, and move their lips when they order.
+      const blink = t % (2.7 + (beat % 1) * 2.4)
+      bones.lids.quaternion.setFromAxisAngle(HINGE, blink < 0.16 ? 0.42 * Math.sin(blink / 0.16 * Math.PI) : 0)
+      now.says += ((as === 'order' ? 1 : 0) - now.says) * ease(5)
+      bones.jaw.quaternion.setFromAxisAngle(HINGE, now.says * 0.05 * Math.max(0, wave(t, 9.5) * wave(t, 2.3) + 0.35))
 
       mesh.updateMatrixWorld(true)
       inv.copy(mesh.matrixWorld).invert()
@@ -190,7 +201,7 @@ export function makePerson(p, material) {
 
       for (const [k, s] of SIDES) {
         const foot = now.feet[k]
-        reach(bones['thigh' + k], bones['shin' + k], within(bones.pelvis, a1.copy(foot)).clone(), THIGH, SHIN, a3.set(s * 0.1, 0, 1).clone(), true)
+        reach(bones['thigh' + k], bones['shin' + k], within(bones.pelvis, a1.copy(foot)).clone(), long.thigh, long.shin, a3.set(s * 0.1, 0, 1).clone(), true)
         // The foot is flat on the floor however the leg stands.
         bones['foot' + k].quaternion.copy(q2.copy(bones.pelvis.quaternion).multiply(bones['thigh' + k].quaternion).multiply(bones['shin' + k].quaternion).invert())
           .multiply(q1.setFromEuler(e.set(now.toes[k], s * 0.12, 0)))
@@ -199,14 +210,26 @@ export function makePerson(p, material) {
         const f = Math.sin(round + (s > 0 ? Math.PI : 0) + 0.35)
         if (walking && as !== 'carry') a1.set(s * 0.215, 0.885 + 0.05 * Math.abs(f) + (q.bag && k === 'R' ? 0.04 : 0), 0.05 + 0.23 * f * Math.min(1, speed / 1.2) * (q.bag && k === 'R' ? 0.4 : 1))
         else a1.set(...pose[k])
-        a1.x *= p.wide > 1 ? 0.6 + 0.4 * p.wide : 1
+        // A pose is for one build: hands beside the body hang from these shoulders, hands on a counter stay on it.
+        const hang = Math.max(0, Math.min(1, (1.02 - a1.y) / 0.12))
+        a1.y += hang * (shoulder[1] + hipUp - (SHOULDER[1] - a1.y) * (long.upper + long.fore) / ARM - a1.y)
+        if (a1.x * s > 0.1) a1.x += s * (shoulder[0] - SHOULDER[0] + 0.012)
         a1.y += h.y
         hand.lerp(a1, ease(walking ? 14 : 9))
-        const pole = a3.set(s * (0.35 + now.elbows), -0.25, -1).normalize().clone()
-        reach(bones['upper' + k], bones['fore' + k], within(bones.chest, a1.copy(hand)).clone(), UPPER, FORE, pole, false)
-        bones['hand' + k].quaternion.copy(FLAT)
+        const pole = a3.set(s * (0.35 + now.elbows), -0.25, now.elbows * 0.9 - 1).normalize().clone()
+        reach(bones['upper' + k], bones['fore' + k], within(bones.chest, a1.copy(hand)).clone(), long.upper, long.fore, pole, false)
+        // Palms down over a counter or a screen: half of the turn in the arm, half at the wrist.
+        const flat = !pose.holds && !walking && !pose.elbows && pose[k][1] > 0.94 ? 1 : 0
+        now.flat[k] += (flat - now.flat[k]) * ease(6)
+        q2.setFromAxisAngle(LIMB, -s * 0.6 * now.flat[k])
+        bones['fore' + k].quaternion.multiply(q2)
+        bones['hand' + k].quaternion.copy(q2)
+        // Fingers: bent a little at rest, round what they hold.
+        const holding = pose.holds ? (THINGS[pose.holds].hand || k) === k : q.bag && k === 'R'
+        now.grip[k] += ((holding ? 1 : 0) - now.grip[k]) * ease(9)
+        for (const [b, open, shut] of [['grip', 0.36, 1.25], ['curl', 0.55, 1.35]]) bones[b + k].quaternion.copy(rest[b + k]).multiply(q1.setFromAxisAngle(HINGE, s * (open + (shut - open) * now.grip[k])))
       }
     },
-    dispose() { group.traverse(o => o.geometry?.dispose()); mesh.skeleton.dispose() },
+    dispose() { for (const thing of held.values()) thing.traverse(o => o.geometry?.dispose()); letGo() },
   }
 }
