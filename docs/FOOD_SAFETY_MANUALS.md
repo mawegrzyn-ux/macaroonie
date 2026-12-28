@@ -4,8 +4,8 @@
 (highest migration 430) on the owner's request of the same day, from seven research reports
 (`docs/manuals-research/`), each checked a second time that day against the official sites the
 owner allowed, a survey of the health and safety code, and the area notes
-(`docs/claude/areas/hs.md`). Area: hs. What is left open is in `docs/claude/outstanding/hs.md`
-items 795 and 796.
+(`docs/claude/areas/hs.md`). Area: hs. The owner answered the plan's eight questions on 28 Dec
+2026 (section 12). What is left open is in `docs/claude/outstanding/hs.md` items 795 and 796.
 
 Every claim about the code names its file. Every claim about a country carries how it is
 known (section 3.1). **This is not legal advice**: section 11 lists what a food safety adviser
@@ -52,9 +52,9 @@ to date and tracked (what is filled in, signed, checked each day, due for review
    what a signature on a screen is, or sets terms. The plan does what the best evidence points
    to: a named person and a time on every entry, changes that show, everything for a chosen
    period on a tablet, on paper or as a link (section 7.8).
-7. **Sixteen steps in four waves** (section 10). The first wave is a UK manual a restaurant
-   can run on. France is recommended second, unless the group has venues in the Netherlands,
-   where every restaurant must be on the new code by 1 April 2027.
+7. **Seventeen steps in four waves** (section 10). The first wave is a UK manual a restaurant
+   can run on. The owner's order after the UK: France, the Netherlands, Spain, Italy. No US
+   template is planned for now (section 12).
 8. **For a chain, the book is the floor** (section 3.15). France's guide leaves chains out,
    the Dutch inspectorate audits a chain at its head office, and the EU asks a franchise for
    frying records a single restaurant doesn't owe. The group's own layer of the manual, and
@@ -1276,7 +1276,7 @@ practice location's diary is never in a real figure.
 |---|---|---|
 | `fsm_frameworks` | A framework: key, title, country, region, language, unit, where it came from, source, licence, the upload's rights statement | shared |
 | `fsm_framework_editions` | An edition: number, name, date, last valid day, the content document, its hash, draft or published. A trigger refuses a change to a published one | shared |
-| `fsm_manuals` | A group's manual on one framework, and the person responsible for it | shared |
+| `fsm_manuals` | A group's manual on one framework, the person responsible for it, and how long its records are kept | shared |
 | `fsm_manual_versions` | A version: number, the edition it stands on, the group's choices, draft or published, start day, who, note, hash | shared |
 | `fsm_venue_manuals` | Which manual a venue is on, since when, and the person responsible there | venue |
 | `fsm_uploads`, `fsm_upload_sheets` | An uploaded file, its reading and each sheet's draft and check | shared, parent |
@@ -1289,6 +1289,7 @@ practice location's diary is never in a real figure.
 | `fsm_staff_papers` | A person's certificate or training: kind, given, runs out, by whom, the file | venue |
 | `fsm_inspector_links` | A link for an inspector: venue, period, who made it, when it ends | venue |
 | `fs_record_changes` | What a corrected reading or entry said before | venue |
+| `fs_retention_runs` | A deletion that is due or done: the venue, the kinds of record, the dates, when head office was told, whether it was exported, when it was deleted and under which period | venue |
 
 Columns added: `venues.country` and `venues.region` (core); on the four reading tables the
 figure and unit as typed and what it was judged by; on `checklist_templates` the wider rhythm
@@ -1298,9 +1299,25 @@ Each table gets a row made through the API in `api/test/support/fixtures/hs.mjs`
 that arrives in a route is checked against the group (rules 4 and 28). A report decision for
 every new table (`reports-catalogue` fails without one).
 
-**Kept for how long.** Macaroonie deletes no food safety record by itself. A framework states
-the least its country asks (from "until the next visit" to three years); the group may set
-longer. Everything can be exported when a group leaves.
+**Kept for how long** (the owner's answer, 28 Dec 2026).
+
+- **Seven years by default.** A group may set its own period, for everything or for one kind
+  of record. It can't be shorter than the least its venues' frameworks state (three years in
+  France; twelve months after shelf life in the Dutch code; the UK's "until your next visit"
+  has no figure, so the default covers it).
+- **A warning before anything goes.** Thirty days ahead head office is told on Home what will
+  be deleted (which venue, which kinds of record, which dates), with one button to export it
+  and one to keep it longer. Nothing is deleted that head office was not told of.
+- **An export.** Any period can be exported at any time, as the inspector's PDF and as data;
+  before a deletion the export is offered again, and everything can be taken when a group
+  leaves.
+- **Then a background job deletes it** (one file in `api/src/jobs/`), and records what it
+  deleted and under which period.
+- A manual version and its signatures are kept for as long as any record judged by it is kept.
+- The same rule covers the food safety checks Macaroonie keeps today, which are never deleted
+  now.
+- How long entries that name staff may be kept is a lawyer's question (section 11.3): the
+  seven years is a default, not advice.
 
 ### 9.2 Who may do what
 
@@ -1378,7 +1395,7 @@ goes ahead as its own small pull request.
 | 2 | **Limits in one place**: `shared/foodSafetyLimits.js`; every fixed figure of 8.2 reads it; a reading keeps the figure and unit as typed and the limit it was judged by; today's figures are the limits of a venue with no manual. Nothing new on screen | purchasing (`shared/procurement.js`), pepper (`api/src/ai/tools/hs.js`), kitchen (`storeSetup.js`) | | 110 to 150 |
 | 3 | **The format, the library, a manual to read**: the file format and its validator, `manualState()`, `diffManuals()`; frameworks, editions, manuals, versions; the module and its menu link; take a template from the library; the venue's manual as a book to read | core (`modules.js`), shell (nav) | 1 | 160 to 200 |
 | 4 | **Answer it and sign it**: questions, first answers from what Macaroonie holds, not used here, completing a sheet, signing the version | the areas whose data is read, through their public files | 3 | 140 to 180 |
-| 5 | **The UK template**: SFBB for caterers as data, the FSA's words whole with its credit line: thirty sheets (eight of them read-and-sign only), the diary with its two daily ticks, Prove it as a running record, the review's thirteen questions; the built-in checks left to the group | | 3 | 120 to 160, then an adviser's read |
+| 5 | **The UK template**: SFBB for caterers as data, the FSA's words whole with its credit line: thirty sheets (eight of them read-and-sign only), the diary with its two daily ticks, Prove it as a running record, the review's thirteen questions; daily readings left to the group; a weekly probe check built in as a task, marked as not the FSA's (the owner's answer to question 5) | | 3 | 120 to 160, then an adviser's read |
 | 6 | **The diary and the book's records**: a day's signatures and what went wrong; opening and closing checks from the manual, ticked by line or as a list; four-weekly, quarterly, half-yearly and yearly lists; logs (a reading against a method, cooling, reheating, the probe check); "only when it is wrong"; the manual's limits feeding every check; Home's tasks; two dashboard widgets; the phone's diary | shell (`opsToday.js`), dashboards (`hsStatus.js`, widget types) | 2, 4 | 270 to 350 |
 | 7 | **Reviews, Read and sign, papers**: the rhythm review with what changed since; a review when the menu changes; staff reading sheets by PIN; certificates with their last day; the Training tab | core (the person's id beside `whoDid()`) | 6 | 200 to 260 |
 | 8 | **Head office**: Manuals by venue; the group's manual (sheets off, group answers, locks, stricter limits, own sheets with hazard rows, the people responsible); head office's check of each venue; versions and publishing; the venue's "what changed" and signature; a new edition as an offer | | 4, 7 | 250 to 330 |
@@ -1387,27 +1404,35 @@ goes ahead as its own small pull request.
 | 11 | **Build one by hand**, and a framework in and out as a file | | 3 | 170 to 230 |
 | 12 | **Upload one**: Pepper's reading as a job, the check page, the rights statement, usage counted | pepper (the use label) | 11 | 230 to 310, then a live run the owner starts |
 | 13 | **Languages**: a framework's words by language, Pepper's draft translation checked by a person, a person's own language on Read and sign | | 7 | 130 to 180 |
-| 14 | **The second country**: its template in Macaroonie's own words, and what only it needs (for France: cold limits by what is stored, the cooling and oil logs, the written procedure for alerts and food poisoning, label photos for traceability, the 14-hour course as a paper, French first) | | 6, 13 | 160 to 260, then an adviser's read |
+| 14 | **The next country** (France, then the Netherlands, Spain and Italy, once each): its template in Macaroonie's own words, and what only it needs (for France: cold limits by what is stored, the cooling and oil logs, the written procedure for alerts and food poisoning, label photos for traceability, the 14-hour course as a paper, French first) | | 6, 13 | 160 to 260, then an adviser's read |
 | 15 | **Reports and Pepper**: report subjects and starters; Pepper says where a manual stands, what a sheet says to do, what a day needs | reports (`catalogue/safety.js`), pepper (tools) | 7 | 130 to 180 |
 | 16 | **Between groups**: a franchisor passes its manual to franchisees with a code | recipes (the pack links as a pattern, not its code) | 8 | 130 to 190 |
+| 17 | **Kept for how long**: seven years by default, the group's own periods, the warning on Home thirty days ahead, the export, the job that deletes and its record (section 9.1) | shell (`opsToday.js`), reports (`privateStore.js`) | 9 | 110 to 150 |
 
 **Waves**, each tested once as a group (the owner's consolidated testing):
 
 - **Wave A, a UK manual a restaurant can run on**: steps 1 to 6. About 830 to 1,085 minutes.
-- **Wave B, tracked and shown**: steps 7 to 10. About 720 to 960.
+- **Wave B, tracked and shown**: steps 7 to 10 and 17. About 830 to 1,110.
 - **Wave C, any book in**: steps 11 to 13. About 530 to 720.
-- **Wave D, more markets**: steps 14 to 16. About 420 to 630, and step 14 again for each
-  country after.
+- **Wave D, more markets**: steps 14 to 16. About 420 to 630 with France, and step 14 three
+  times more for the Netherlands, Spain and Italy: about 480 to 780 on top.
 
-About 2,500 to 3,395 minutes of building, 42 to 57 hours of agent time, in about sixteen pull
-requests. Steps 9, 11 and 13 can run beside their wave's other steps in sessions of their own.
+About 2,610 to 3,545 minutes of building with one country after the UK, 44 to 59 hours of
+agent time, in about seventeen pull requests; about 3,090 to 4,325 minutes (52 to 72 hours)
+with all four. Steps 9, 11 and 13 can run beside their wave's other steps in sessions of their own.
 Before each wave its rule is written down and attacked once, as other areas' were
 (`docs/VENUE_ACCESS.md` section 9): the figures here don't include that.
 
-**Which country after the UK: France.**
+**Which country after the UK.** The owner's answer (28 Dec 2026): the UK, France, the
+Netherlands, Spain, Italy, taken here as the order to build them in. The US is not on the
+list: no US template is planned, and what only the US needs is not built (Fahrenheit, cooking
+limits in °F, nine allergens, a layer for each state). The format keeps a unit, so it can
+come later.
 
-- One rule set for the whole country, where Spain, Italy and the US each need a layer for
-  every region or state.
+Why France second holds up:
+
+- One rule set for the whole country, where Spain and Italy each need a layer for every
+  region.
 - The legal document is the restaurant's own plan, so a template in Macaroonie's own words is
   what the law expects there, not a substitute for a book.
 - The inspector's grid is public and was read (the vade-mecum of September 2026), so each
@@ -1420,15 +1445,18 @@ Before each wave its rule is written down and attacked once, as other areas' wer
   processes still recorded.
 - It is among the best read: the guide whole, both vade-mecums and the instruction on
   flexibility, though not the orders themselves (Légifrance refused).
-- **The exception: the Netherlands goes first if the group has venues there.** Every Dutch
-  restaurant must be on the November 2026 code by 1 April 2027, and it is the smallest
-  template of the six (six critical points, records by exception), and the one country whose
-  inspectorate has said in writing how it treats a chain. It needs the book bought and read,
-  and KHN asked about its text.
-- Then Spain (the national law first, now read in the BOE; AESAN's guidance may be reused;
-  one region at a time), the US (one state at a time, with
-  Fahrenheit, cooking by class and nine allergens), and Italy last (regional everything, and
-  national figures whose standing is argued over).
+
+The others:
+
+- **The Netherlands third, with a date to watch.** Every Dutch restaurant must be on the
+  November 2026 code by 1 April 2027. It is the smallest template of the five (six critical
+  points, records by exception), and the one country whose inspectorate has said in writing
+  how it treats a chain. It needs the book bought and read, and KHN asked about its text. **If
+  a venue trades in the Netherlands before April 2027, its template moves ahead of France's**:
+  still to hear from the owner.
+- **Spain fourth**: the national law first, now read in the BOE; AESAN's guidance may be
+  reused; then one region at a time.
+- **Italy last**: regional everything, and national figures whose standing is argued over.
 
 ## 11. What it costs to run, the risks, and what an adviser or lawyer must give
 
@@ -1464,9 +1492,10 @@ Before each wave its rule is written down and attacked once, as other areas' wer
 | PINs are shared, or a tick is made without the check | The person's id on every signature; a manager's signature is a separate act; what was typed in late says so. No software fixes a kitchen that doesn't check |
 | Asking for more than the book does | Readings on a rhythm are the group's choice where the book asks only for failures, and the page says which is which |
 | The internet is down | Step 10 for showing records; paper for making them |
-| Seventeen tables and sixteen steps is a large build | Each step ships alone; wave A stands without the rest; the generic log is one table for every country's forms |
+| Eighteen tables and seventeen steps is a large build | Each step ships alone; wave A stands without the rest; the generic log is one table for every country's forms |
 | The books are written for one small kitchen (SFBB) or leave chains out (France's guide), and the tenants are franchise groups | Section 3.15: the group's own sheets with hazard rows and reasons, head office's check of each venue, the frying records a franchise owes; an adviser in each country on what a chain owes beyond the book, and in the UK on a Primary Authority partnership |
 | The diary will name staff and their illness | Entries are seen only by those with the module at that venue; an inspector's link leaves them out unless chosen; a lawyer says how long they are kept |
+| Records are deleted after their period | Head office is told thirty days ahead and can export or keep them longer; the period can't go under the country's minimum; every deletion is recorded; a manual version outlives no record judged by it |
 
 ### 11.3 What must come from an adviser or a lawyer
 
@@ -1504,44 +1533,53 @@ Before each wave its rule is written down and attacked once, as other areas' wer
   may see it;
 - whether "Safer food, better business" is a registered mark, and how the book may be named.
 
-## 12. Questions for the owner
+## 12. Questions for the owner, and the answers
 
-Each with a recommendation. Until they are answered nothing here is started.
+Asked with a recommendation each. **Answered by the owner on 28 Dec 2026**; the owner's words
+are quoted.
 
 1. **Which countries do your groups trade in now, and in the next year, and does any group
-   have a central kitchen that supplies its venues?** The first decides the second country;
-   a central kitchen falls under other rules than the restaurants (section 3.15).
-   *Recommended: France second; the Netherlands first if you have venues there, because of
-   1 April 2027.*
+   have a central kitchen that supplies its venues?** *Recommended: France second; the
+   Netherlands first if you have venues there, because of 1 April 2027.*
+   **Answer: "UK, FRance, Netherlands, spain, italy".** Taken as the order to build in, with
+   no US template for now (section 10). Two things still to hear: whether a venue trades in
+   the Netherlands before 1 April 2027 (its template would then come before France's), and
+   whether any group has a central kitchen (it falls under other rules, section 3.15).
 2. **What comes first: a UK manual working from end to end, or the upload?** *Recommended:
-   the UK manual (wave A). An uploaded book is only useful once it can be answered, signed and
-   tracked, which wave A builds. If you already hold manuals you want in, steps 11 and 12 can
-   move up behind step 4.*
+   the UK manual (wave A); the upload steps can move up if manuals are already held.*
+   **Answer: "as recommended".**
 3. **May Macaroonie ship manuals in its own words for France, the Netherlands, Italy and
-   Spain?** It makes Macaroonie the author of them. *Recommended: yes, each only after an
-   adviser of that country has read it, with terms that say the restaurant stays responsible
-   for its own manual. Finding and paying the advisers is yours.*
-4. **For England and Wales, ship the FSA's own words?** The FSA allows it on conditions.
-   *Recommended: yes, whole and unchanged, with its credit line. Before step 5, write to the
-   FSA (BusinessComplianceTeam@food.gov.uk) asking how its "keep the style" condition applies
-   to an app, and which date to print in its credit line, as the pack carries none. A draft of
-   that letter can be written for you to send.*
-5. **Daily temperature readings in England and Wales.** The FSA's diary asks for none (it
-   wants fridges checked each day, and probe readings written down "regularly");
-   Macaroonie's pages ask for them today. *Recommended: keep readings as your group's choice,
-   switched on for the venues that have them now, and offer "only when it is wrong" to a group
-   that wants the book's own way.*
+   Spain?** *Recommended: yes, each only after an adviser of that country has read it, with
+   terms that say the restaurant stays responsible for its own manual. Finding and paying the
+   advisers is the owner's.* **Answer: "yes".**
+4. **For England and Wales, ship the FSA's own words?** *Recommended: yes, whole and
+   unchanged, with its credit line; before step 5, write to the FSA
+   (BusinessComplianceTeam@food.gov.uk) about its "keep the style" condition and the date in
+   its credit line.* **Answer: "yes".** A draft of the letter, for the owner to send, is
+   `docs/manuals-research/fsa-letter-draft.md`.
+5. **Daily temperature readings in England and Wales.** *Recommended: keep readings as the
+   group's choice, switched on for the venues that have them now, and offer "only when it is
+   wrong" to a group that wants the book's own way.* **Answer: "as recommended, build in
+   probe checks as weekly task".** Taken as: the probe thermometer's check, in ice water and
+   boiling water, is a weekly task in the UK template from the start (the FSA's own rhythm is
+   "for example once a month", asked about every four weeks). It is the template's addition
+   and is marked as not the FSA's. Probe readings of food under Prove it stay at the rhythm
+   the group sets.
 6. **Is a signature a name, a time and how the person was known (their login or their PIN),
-   with no drawn signature?** *Recommended: yes. No authority found asks for more. A drawn one
-   can be added if an inspector does.*
+   with no drawn signature?** *Recommended: yes.* **Answer: "yes".**
 7. **Who may sign the day: a supervisor with a till PIN, or managers only?** *Recommended:
-   anyone with Use on the module, PIN included. Signing the manual itself stays with Manage.*
-8. **How long are records kept?** *Recommended: never deleted while a group is a customer,
-   whatever the country's minimum, with an export when it leaves.*
-Answered on 28 Dec 2026: the owner allowed twenty official sites and the research was checked
-against them the same day (section 3.1). Left out, to ask for when a country's template is
-started: the European Commission's food site and EFSA, the regional sites of Italy and Spain,
-and the US states' and cities'.
+   anyone with Use on the module, PIN included; signing the manual itself stays with Manage.*
+   **Answer: "as recommended".**
+8. **How long are records kept?** *Recommended: never deleted while a group is a customer.*
+   **Answer: "default 7 years, warning before deletion, export, let groups define retention
+   periods".** This replaces the recommendation: section 9.1 has the rule and step 17 builds
+   it.
+9. **Allow the official sites for a second research pass?** Answered the same day: the owner
+   allowed twenty official sites and the research was checked against them (section 3.1). Left
+   out, to ask for when a country's template is started: the European Commission's food site
+   and EFSA, and the regional sites of Italy and Spain.
+
+Nothing is built yet. Building starts on the owner's word, wave A first.
 
 ## 13. Sources
 

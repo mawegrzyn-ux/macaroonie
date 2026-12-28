@@ -15,6 +15,7 @@ document only summarises them. Reference only: read the one for the country bein
 | `es.md` | The two national decrees and the regional guides (Basque Country, Catalonia, Andalusia, Madrid, Valencia) |
 | `us.md` | The FDA Food Code (2022 and the 2026 edition), what must be in writing, the operator's manual, state and city differences |
 | `products.md` | Products that keep food safety records or build plans, what authorities say about digital records, patterns and complaints |
+| `fsa-letter-draft.md` | A draft letter to the FSA, for the owner to send before the UK template is built: the date in its credit line, its "keep the style" condition in an app, photographs, a group's additions, translations |
 
 ## How far to trust them
 
