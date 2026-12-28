@@ -198,7 +198,7 @@ export function CodeTag({ code, className }) {
   if (!code) return null
   return (
     <span data-testid="supplier-code"
-      className={cn('inline-block font-mono text-[13px] leading-5 px-1 rounded bg-muted text-foreground/80 align-middle', className)}>
+      className={cn('inline-block font-mono text-[13px] leading-5 px-1 rounded bg-muted office:bg-accent text-foreground/80 align-middle', className)}>
       {code}
     </span>
   )
