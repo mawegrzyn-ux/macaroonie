@@ -23,8 +23,9 @@ check green on the merged head:
 - Rooms of any shape and several levels, with stairs, lifts and escalators, in the live restaurant and its store designer
   (#781, migration 430, `docs/RESTAURANT_SCENE.md`).
 - Building in the 3D room in the store designer, with the asset library's plan (#783, no migration, `docs/SCENE_ASSETS.md`;
-  its step 2, tiles, panels and paint, is in too, #790). Step 3 (the picture list, search, part colours and ten free models) is built
-  on `claude/scene-asset-library-plan` (session_01N2DW2zPBnrUvDpZHHadRS7) and waits for the owner's word.
+  its step 2, tiles, panels and paint, is in too, #790). Step 3 (the picture list, search, part colours and ten free models) is
+  in as #791. Outstanding 795 and 796 are on `main` twice (hs and scene); the scene ones become 798 and 799 with the next change
+  from `claude/scene-asset-library-plan`, so the next free number is 800.
 - An approver changes the delivery day and note of an order before ordering it, and **Live practice** on the Venues page
   opens the live restaurant of a venue's practice copy (#784, no migration).
 - Estimates: one file for each piece of work (#785), and the Testing page's Estimates tab that shows them against how long
