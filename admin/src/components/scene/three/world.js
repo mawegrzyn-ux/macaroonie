@@ -13,6 +13,7 @@ import { groundOf } from '@shared/scene/levels.js'
 import { inside } from '@shared/scene/shape.js'
 import { BACK, makeMaterials } from './materials.js'
 import { makeHouse } from './house.js'
+import { fetchModels } from './models.js'
 import { folk } from '../people/folk.js'
 import { makePerson } from './person.js'
 import { SOLID, makeLens } from './lens.js'
@@ -103,6 +104,22 @@ export function makeWorld(canvas, first, brand = null) {
       world.onCrowd?.()
     }, e => console.warn(e.message))
   }
+  /** Fetches the things from files this plan has and that aren't here: boxes stand in for them until then. */
+  function callThings() {
+    const names = mats.wanted()
+    if (names.length) fetchModels(names).then(came => {
+      if (gone || !came.length) return
+      house.came(came)
+      for (const room of rooms()) room.air.group.visible = LEVELS[level].air
+      light()
+      dark()
+      stale = 2
+      aim()
+      world.show(...screens)
+      world.onCrowd?.()
+    })
+  }
+  let screens = [new Set(), new Set()] // which are live and which on, as last told
   const people = new Map()
   const cam = makeCamera(house.frame, house.door(house.show))
   let here = house.show // the level someone walking inside is on
@@ -171,7 +188,7 @@ export function makeWorld(canvas, first, brand = null) {
   const onScreen = v => [(v.x + 1) / 2 * W, (1 - v.y) / 2 * H]
   const world = {
     cam, get slots() { return house.slots },
-    /** Told when people can be drawn. */
+    /** Told when there is more to draw: the people, or things from files. */
     onCrowd: null,
     /** Told when someone inside has come to another level. */
     onLevel: null,
@@ -181,6 +198,7 @@ export function makeWorld(canvas, first, brand = null) {
     setPlan(next, apart = null) {
       plan = next
       house.setPlan(plan, apart)
+      callThings()
       cam.setRoom(house.frame, house.door(house.show === 'all' ? groundOf(plan) : house.show))
       for (const room of rooms()) room.air.group.visible = LEVELS[level].air
       light()
@@ -191,6 +209,7 @@ export function makeWorld(canvas, first, brand = null) {
     resize(w, h) { [W, H] = [Math.max(1, w), Math.max(1, h)]; apply(); aim() },
     /** Which places show a real page, and which tills and kiosks are on. */
     show(live, on) {
+      screens = [live, on]
       for (const s of slots()) s.face.material = live.has(s.key) ? hole : on.has(s.key) ? lit : off
       for (const room of rooms()) {
         for (const [id, faces] of room.devices) for (const face of faces) face.material = on.has(id) || live.has(id) ? lit : off
@@ -321,11 +340,12 @@ export function makeWorld(canvas, first, brand = null) {
       renderer.forceContextLoss()
     },
   }
+  callThings()
   return world
 }
 
 /** What a till or kiosk that is on shows: buttons with no words, as its own screen isn't shown here. */
-function litScreen() {
+export function litScreen() {
   const c = document.createElement('canvas')
   c.width = 128
   c.height = 128
@@ -345,7 +365,7 @@ function litScreen() {
  * What steel, glass and a wiped floor give back: a kitchen's ceiling with its
  * long lamps, warm walls, a window's cool light on one side and a dark floor.
  */
-function reflected(renderer) {
+export function reflected(renderer) {
   const scene = new THREE.Scene()
   const made = []
   const put = (geometry, colours, x = 0, y = 0, z = 0) => {

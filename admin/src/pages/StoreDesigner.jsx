@@ -21,7 +21,8 @@ import { Ask, Btn, EmptyPage, ErrorNote, Note, Segmented } from '@/components/ki
 import { usePosVenue } from '@/components/pos/shared'
 import PlanSheet from '@/components/scene/designer/PlanSheet'
 import Room3d from '@/components/scene/designer/Room3d'
-import { AddThings, Floor, Picked, Problems, StartFrom } from '@/components/scene/designer/panels'
+import { Floor, Picked, Problems, StartFrom } from '@/components/scene/designer/panels'
+import { AddThings } from '@/components/scene/designer/things'
 import { Brand } from '@/components/scene/designer/finishes'
 import { AddRooms, Levels, PickedPart, ROOM_FULL } from '@/components/scene/designer/rooms'
 import { LevelButtons } from '@/components/scene/View'
@@ -215,10 +216,10 @@ function Designer({ venueId, venue, live, saved }) {
       {plan && (
         <div className="flex-1 min-h-0 flex flex-col min-[960px]:flex-row gap-4 px-4 pb-4 office:px-6 overflow-y-auto min-[960px]:overflow-hidden">
           {!locked && (
-            <div className={cn('min-[960px]:w-40 shrink-0 flex flex-col gap-3 min-h-0', seen === '3d' ? 'xl:w-48' : 'lg:w-48 xl:w-56')}>
-              <Segmented label="What to change" value={mode} onChange={change} disabled={!!drawing} testid="designer-mode" options={[{ value: 'things', label: 'Things' }, { value: 'rooms', label: 'Rooms' }]} />
+            <div className={cn('min-[960px]:w-40 shrink-0 flex flex-col gap-3 min-h-0', seen === '3d' ? 'xl:w-60' : 'lg:w-48 xl:w-60')}>
+              <Segmented label="What to change" className="shrink-0" value={mode} onChange={change} disabled={!!drawing} testid="designer-mode" options={[{ value: 'things', label: 'Things' }, { value: 'rooms', label: 'Rooms' }]} />
               {mode === 'rooms' ? <AddRooms plan={plan} level={level} busy={!!drawing} onFull={() => setSays(ROOM_FULL)} onAdded={(next, p) => { put(next); setPart(p); setFit(n => n + 1) }} onDraw={() => { setPart(null); setDrawing([]) }} />
-                : full ? <Note>A plan holds {MAX_THINGS} things at most.</Note> : <AddThings key={group} first={group} onAdd={add} onLevels={letGo} alone={plan.levels.length < 2} />}
+                : full ? <Note>A plan holds {MAX_THINGS} things at most.</Note> : <AddThings key={group} plan={plan} first={group} onAdd={add} onLevels={letGo} alone={plan.levels.length < 2} />}
             </div>
           )}
           {seen === '3d' && room(true)}

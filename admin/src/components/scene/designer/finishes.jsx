@@ -16,6 +16,7 @@ export const WALLS = named([['cream', 'Cream plaster'], ['dark', 'Dark plaster']
 const READY = { floor: FLOORS, wall: WALLS }
 const NAMES = { floor: Object.fromEntries(FLOORS.map(o => [o.value, o.label])), wall: Object.fromEntries(WALLS.map(o => [o.value, o.label])) }
 const PLAIN = [0xf4f2ec, 0xe4dccb, 0xb9b4aa, 0x6f7276, 0x26262b, 0x9a4a35, 0xc7623a, 0xd9a441, 0x5c7a5a, 0x1d5c4d, 0x4f7f95, 0x27405e]
+const FIRST = [0, 4, 6, 7, 9, 11] // of those, shown before all are asked for
 const WOODS = [0xd8b98a, 0xb98a56, 0x8f5f38, 0x5d3f2b, 0x3a2a20, 0x9c9388]
 const BRAND_NAMES = { primary: 'Main brand colour', accent: 'Brand accent', text: 'Brand text colour', surface: 'Brand card colour' }
 const hex = v => '#' + v.toString(16).padStart(6, '0')
@@ -56,8 +57,9 @@ function Piece({ look, across = 1200, className }) {
   return <canvas ref={at} className={cn('block w-full rounded-lg border', className)} aria-hidden />
 }
 
-/** A colour: the brand's, some that suit, or any. */
-function Colour({ label, value, woods, onChange }) {
+/** A colour: the brand's, some that suit, or any. `woods`: true for woods alone, 'too' for some of them as well. `few`: for a part of a thing, that may stay as it comes (null), the first ones and the rest when asked for. */
+export function Colour({ label, value, woods, few, onChange }) {
+  const [all, setAll] = useState(!few)
   const brand = useContext(Brand)
   const own = typeof value === 'number' ? value : null
   const chip = (v, name) => (
@@ -68,9 +70,12 @@ function Colour({ label, value, woods, onChange }) {
   return (
     <Field label={label} group>
       <div className="flex flex-wrap gap-2">
-        {(woods ? WOODS : BRAND_KEYS.filter(k => BRAND_NAMES[k]).map(k => 'brand:' + k)).map((v, i) => chip(v, typeof v === 'string' ? BRAND_NAMES[v.slice(6)] : 'Wood ' + (i + 1)))}
-        {!woods && PLAIN.map(v => chip(v, 'Colour ' + hex(v)))}
-        <input type="color" aria-label={label + ', any colour'} value={hex(own ?? colourIn(value, brand))} onChange={e => onChange(parseInt(e.target.value.slice(1), 16))} className="h-12 w-20 rounded-lg border bg-background touch-manipulation" />
+        {woods !== true && BRAND_KEYS.filter(k => BRAND_NAMES[k]).slice(0, all ? undefined : 2).map(k => chip('brand:' + k, BRAND_NAMES[k]))}
+        {woods && WOODS.slice(0, woods === 'too' ? 4 : undefined).map((v, i) => chip(v, 'Wood ' + (i + 1)))}
+        {woods !== true && PLAIN.filter((_, i) => all || FIRST.includes(i) && (!woods || i < 5)).map(v => chip(v, 'Colour ' + hex(v)))}
+        {(all || own != null) && <input type="color" aria-label={label + ', any colour'} value={hex(own ?? (value == null ? 0xffffff : colourIn(value, brand)))} onChange={e => onChange(parseInt(e.target.value.slice(1), 16))} className="h-12 w-20 rounded-lg border bg-background touch-manipulation" />}
+        {!all && <Btn onClick={() => setAll(true)}>More</Btn>}
+        {few && value != null && <Btn onClick={() => onChange(null)}>As it comes</Btn>}
       </div>
       {typeof value === 'string' && <p className="text-sm mt-1">Your brand&apos;s own: it changes with Brand &amp; theme.</p>}
     </Field>

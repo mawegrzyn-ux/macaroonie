@@ -26,7 +26,7 @@ import { addRoom, outlineOf, roomProblems } from './rooms.js'
 import { inside, linesCross as sidesCross, sidesOf as cornersSides, toLine } from './shape.js'
 import { gatesOf, isWay, settleWays, trouble } from './ways.js'
 import { standAt } from './people.js'
-import { standsOn, thingOf } from './things.js'
+import { FLEX, standsOn, thingOf } from './things.js'
 import { makeWalk } from './walk.js'
 
 export const GRID = 50
@@ -203,13 +203,28 @@ export function sizeTo(plan, id, { wide, deep, z }) {
     // How large a way is follows from how far it climbs (changeWay()).
     if (isWay(item)) return item
     const box = boxOf(item)
-    const [w, d] = [between(wide ?? box.wide, 20, 20000), between(deep ?? box.deep, 10, 20000)]
-    const high = z ? { z: [between(z[0], 0, 10000), between(Math.max(z[1], z[0] + 5), 5, 12000)] } : {}
+    const least = limitsOf(item)
+    const [w, d] = [between(wide ?? box.wide, ...least.wide), between(deep ?? box.deep, ...least.deep)]
+    const high = z ? { z: [between(z[0], 0, 10000), between(z[0] + between(z[1] - z[0], ...least.high), 5, 12000)] } : {}
     if (w === box.wide && d === box.deep) return { ...item, ...high }
     if (!item.outline) return { ...asSpot(item), size: [w, d], ...high }
     const to = ([x, y]) => [round(box.mid[0] + (x - box.mid[0]) * w / box.wide), round(box.mid[1] + (y - box.mid[1]) * d / box.deep)]
     return { ...item, outline: item.outline.map(to), ...high }
   })
+}
+
+/** How small and how large each of its sizes may be, in millimetres: one drawn from a file only a little off its usual. */
+export function limitsOf(item) {
+  const thing = thingOf(item)
+  const near = v => [Math.ceil(v * (1 - FLEX)), Math.floor(v * (1 + FLEX))]
+  return thing?.file ? { wide: near(thing.size[0]), deep: near(thing.size[1]), high: near(thing.z[1] - thing.z[0]) } : { wide: [20, 20000], deep: [10, 20000], high: [5, 12000] }
+}
+
+/** A part in a colour of its own, or as it comes (null). */
+export function colourPart(plan, id, part, colour) {
+  const { [part]: was, ...rest } = find(plan, id)?.options?.look || {}
+  const look = colour == null ? rest : { ...rest, [part]: colour }
+  return change(plan, id, { options: { look: Object.keys(look).length ? look : null } })
 }
 
 /** A way's own sizes and shape, or the levels it joins: its size on the floor follows (ways.js). */
@@ -365,6 +380,8 @@ export function addThing(whole, thing, at, level = groundOf(whole)) {
   const mid = at.map(round)
   const item = { id, level, kind: thing.kind, name: newName(whole, thing.called || thing.name), spot: mid, size: [...thing.size], z: [...thing.z], faces: 'south', ...(thing.solid === false ? { solid: false } : {}), ...(thing.options ? { options: { ...thing.options } } : {}) }
   const to = (thing.on === 'wall' ? onFreeWall : thing.on === 'top' ? onCounter : thing.solid === false ? () => null : onFloor)(plan, item, mid)
+  // From the ceiling of its own level, however high that is.
+  if (thing.on === 'ceiling') { const top = round(plan.high * MM); item.z = [Math.max(0, Math.min(thing.z[0], top - 600)), top] }
   const put = { ...item, ...(to ? { spot: to.mid.map(round) } : {}), ...(to?.faces != null ? { faces: typeof to.faces === 'string' ? to.faces : turnOf(to.faces) } : {}) }
   return { plan: { ...whole, items: [...whole.items, settled(plan, put)] }, id }
 }

@@ -28,6 +28,7 @@ Key files and mistakes to avoid for this area: read it before changing code here
 
 - Building in the 3D room (section 13): `designer/Room3d.jsx` (the large and the small picture, the hand, the marks), `loose` in `three/house.js` (`setPlan(plan, apart)`, `try(item)`), `grab()`, `wallAt()`, `planeAt()`, `yOf()` in `three/world.js`, `shared/scene/hand.js` (`stepSeen()`, `turnedTo()`, `reachOf()`; tests `shared/test/scene-hand.test.mjs`).
 - Tiles, panels and paint (section 14): `shared/scene/finishes.js` (sorts, ideas, `isFinish()`, `isDressed()`, `lookIn()`, `repeatOf()`, `layersOf()`; tests `shared/test/scene-finishes.test.mjs`), `three/looks.js` (`paintLook()`), `three/paint.js` (canvas helpers), `look()` in `three/materials.js`, `designer/finishes.jsx` (`FinishPick`, `WallLook`), `roomAt()` in `three/world.js`. Brand colours come from `brandColours()` with the venue.
+- The list and things from files (section 15): `designer/things.jsx` (`AddThings`, `PartColours`), `findThings()` and `parts` in `shared/scene/things.js`, `colourPart()` and `limitsOf()` in `edit.js`, `three/models.js` (`fetchModels()`), `model()` and `wanted()` in `three/materials.js`, `t.model()` and `t.look()` in `three/kinds.js`, `three/furniture.js` (booth, combi oven, coffee machine, lamp), `came()` in `three/house.js`, `scene/things/` (files, register, pictures, `make/README.md`). Tests: `shared/test/scene-things.test.mjs`.
 
 ## Mistakes to avoid
 
@@ -108,3 +109,8 @@ Key files and mistakes to avoid for this area: read it before changing code here
 - **A finish may be an object** (section 14): never compare one with `===` or use it as a key; `JSON.stringify` it, and draw its colours through `lookIn(f, brand)`.
 - **A new field on a wall** must be in `joined()`'s key and in `wallOff()` (`rooms.js`), or two walls that differ are made one, or it is lost when a wall is.
 - **A finish's repeat is whole tiles** (`repeatOf()`): a new pattern gives its own `wide` and `tall`, or the joints don't meet where it begins again.
+- **A thing added, moved in the list or drawn differently needs its picture made again** (`things/make/pictures.mjs`): the sheet goes by the order of `GROUPS`, and a test fails when they differ.
+- **A kind is never renamed or given another shape**: saved plans name it. `KINDS` in `scene-things.test.mjs` holds the list; a new one is added there.
+- **What a model needs may not be here while a room is built**: `mats.model()` gives null and remembers the name; `callThings()` in `world.js` fetches and builds only those levels again. A new place that builds rooms must ask `mats.wanted()` after.
+- **A colour picked for a part is on `options.look`**, so a builder draws it with `t.look(part, asItComes)`, never with a finish of its own, or the colour does nothing.
+- **`frameOf`'s and `onLevel()`'s heights are metres, an item's `z` is millimetres.**

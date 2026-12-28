@@ -224,7 +224,7 @@ same route, so everything that reads plans stays as it is.
 **First version: the things in the room**
 
 - Start from the venue's saved plan, a ready made one, or an empty room of a typed size.
-- Add from a list grouped as people speak: Counter and tills, Kiosks, Screens, Kitchen, Fridges, Seating,
+- Add from a list grouped as people speak (now with pictures and a search: section 15): Counter and tills, Kiosks, Screens, Kitchen, Fridges, Seating,
   Doors and signs. Each comes at its usual size.
 - Drag to move (it sticks to walls, neighbours and a 5 cm grid), turn by 15 degrees or a typed angle,
   type a size, name it, copy it, remove it. Undo and redo.
@@ -374,3 +374,18 @@ day (no migration), as step 1 of `docs/SCENE_ASSETS.md`.
 - **At most 16 different ones a plan**: each is three pictures on the graphics card.
 - **Slats are painted, not built**: real ones shimmer from above.
 - **Tapping a wall or floor in 3D** opens the same panel as Rooms does on the plan. Its shape is still changed on the plan.
+
+## 15. The list with pictures, colours, and things from files
+
+The owner, 28 Dec 2026, of the samples page's mock-up: "i like the look of this designer", then "Build the picture list".
+Step 3 of `docs/SCENE_ASSETS.md`, no migration.
+
+- **The list** is pictures, by group, with a search over each thing's name and other words for it (`findThings()`), and
+  **Used here**. The pictures are drawn by the app's own code into one sheet of about 160 KB (`things/make/pictures.mjs`).
+- **Colours by part:** a thing says which of its parts can change (`parts` in `things.js`); the plan keeps
+  `options.look: { seat: 'brand:primary' }`. A part from a file is dyed: its picture's light and dark stay, in the new colour.
+- **Things from files:** ten free models (chairs, stools, plants, a lamp), 53 to 215 KB each, cut down by `things/make/make.mjs` and
+  listed with their licence in `things/register.json`. Only what the plan has is fetched, once a page. A box stands in until it is here.
+- **One material a model and part**, joined like everything else, not one stack of pictures for all (`SCENE_ASSETS.md` 6.2): forty chairs are still one or two shapes to draw.
+- **New in code:** a booth, a combi oven and a coffee machine, at any size.
+- A lamp hangs from its level's ceiling. A thing from a file changes size by a fifth at most.

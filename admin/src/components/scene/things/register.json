@@ -1,0 +1,192 @@
+[
+ {
+  "name": "paddedChair",
+  "file": "paddedChair.bin",
+  "from": "Poly Haven, dining_chair_02",
+  "address": "https://polyhaven.com/a/dining_chair_02",
+  "licence": "CC0 1.0",
+  "licence_read": "https://polyhaven.com/license",
+  "read_on": "2026-12-28",
+  "source_sha256": "1acc6ee911e96843d133430353d91d1f9db7cdc8f8101e9c275ff997857ea260",
+  "sha256": "0ed43e2e67467bc2c953fe71875bde63cb4819d960ccc2da63a36dd39a5b01ab",
+  "bytes": 53144,
+  "triangles": 999,
+  "size_mm": [
+   430,
+   971,
+   576
+  ],
+  "changed": "Fewer triangles, smaller pictures, cut into parts that can be coloured"
+ },
+ {
+  "name": "woodenChair",
+  "file": "woodenChair.bin",
+  "from": "Poly Haven, painted_wooden_chair_01",
+  "address": "https://polyhaven.com/a/painted_wooden_chair_01",
+  "licence": "CC0 1.0",
+  "licence_read": "https://polyhaven.com/license",
+  "read_on": "2026-12-28",
+  "source_sha256": "b56ce81ba2f8937ed87e49f73233c289904f5af4c05d34d0fe1834cf32fa9a0d",
+  "sha256": "543f62de16c5146a6b4e40bc61373432147a65de458ae125c0beb7e140647011",
+  "bytes": 66524,
+  "triangles": 724,
+  "size_mm": [
+   432,
+   956,
+   540
+  ],
+  "changed": "Fewer triangles, smaller pictures, cut into parts that can be coloured"
+ },
+ {
+  "name": "plasticChair",
+  "file": "plasticChair.bin",
+  "from": "Poly Haven, plastic_monobloc_chair_01",
+  "address": "https://polyhaven.com/a/plastic_monobloc_chair_01",
+  "licence": "CC0 1.0",
+  "licence_read": "https://polyhaven.com/license",
+  "read_on": "2026-12-28",
+  "source_sha256": "561fc793b5073cd409ab90826ef13e5a60d53b54c56c9944ee9b7384847bcb1c",
+  "sha256": "2bfad814baa60aee21d2e03c14f901687b51b009d431baf7671d26151d3ae27b",
+  "bytes": 89660,
+  "triangles": 1036,
+  "size_mm": [
+   642,
+   880,
+   628
+  ],
+  "changed": "Fewer triangles, smaller pictures, cut into parts that can be coloured"
+ },
+ {
+  "name": "armchair",
+  "file": "armchair.bin",
+  "from": "Poly Haven, modern_arm_chair_01",
+  "address": "https://polyhaven.com/a/modern_arm_chair_01",
+  "licence": "CC0 1.0",
+  "licence_read": "https://polyhaven.com/license",
+  "read_on": "2026-12-28",
+  "source_sha256": "f8a727f3e7c856bbbe1bcdc818f5b14dced6f35253ea8549a9ab67f7173dca03",
+  "sha256": "fcc87fd0c0f8cbc428e1bf8790ffb0e146160aeaf5fd9f1b9b4d06f688bed7fd",
+  "bytes": 83964,
+  "triangles": 1524,
+  "size_mm": [
+   820,
+   1022,
+   987
+  ],
+  "changed": "Fewer triangles, smaller pictures, cut into parts that can be coloured"
+ },
+ {
+  "name": "highStool",
+  "file": "highStool.bin",
+  "from": "Poly Haven, metal_stool_03",
+  "address": "https://polyhaven.com/a/metal_stool_03",
+  "licence": "CC0 1.0",
+  "licence_read": "https://polyhaven.com/license",
+  "read_on": "2026-12-28",
+  "source_sha256": "8936f5639df0a00049df0269b2ab1fd04a65b95a3729635574b5af69cc06296a",
+  "sha256": "c2137657d89447ad2281242e5a8059e9525ff563d08fef59898918b5af620da8",
+  "bytes": 71388,
+  "triangles": 999,
+  "size_mm": [
+   461,
+   1021,
+   470
+  ],
+  "changed": "Fewer triangles, smaller pictures, cut into parts that can be coloured"
+ },
+ {
+  "name": "roundStool",
+  "file": "roundStool.bin",
+  "from": "Poly Haven, metal_stool_01",
+  "address": "https://polyhaven.com/a/metal_stool_01",
+  "licence": "CC0 1.0",
+  "licence_read": "https://polyhaven.com/license",
+  "read_on": "2026-12-28",
+  "source_sha256": "4d47f0f03fb7066e55cc9dc729679f87db99427f81e1b9470cb8d901adcda45a",
+  "sha256": "50ba4bb04950edcac1079f697bdd173a8f05083540cc9f4c648cf36a767bd11c",
+  "bytes": 73976,
+  "triangles": 999,
+  "size_mm": [
+   350,
+   880,
+   354
+  ],
+  "changed": "Fewer triangles, smaller pictures, cut into parts that can be coloured"
+ },
+ {
+  "name": "tallPlant",
+  "file": "tallPlant.bin",
+  "from": "Poly Haven, potted_plant_01",
+  "address": "https://polyhaven.com/a/potted_plant_01",
+  "licence": "CC0 1.0",
+  "licence_read": "https://polyhaven.com/license",
+  "read_on": "2026-12-28",
+  "source_sha256": "27a4adf5782ecb27fb7f21e1a77b85936cecf5f9c57088680c301f6eab2b79a5",
+  "sha256": "70b212b932215a5178e7228dc245e171660aef8f34fef2ecda89c0e545284a4d",
+  "bytes": 219684,
+  "triangles": 5475,
+  "size_mm": [
+   587,
+   1336,
+   634
+  ],
+  "changed": "Fewer triangles, smaller pictures, cut into parts that can be coloured"
+ },
+ {
+  "name": "leafyPlant",
+  "file": "leafyPlant.bin",
+  "from": "Poly Haven, potted_plant_02",
+  "address": "https://polyhaven.com/a/potted_plant_02",
+  "licence": "CC0 1.0",
+  "licence_read": "https://polyhaven.com/license",
+  "read_on": "2026-12-28",
+  "source_sha256": "9985030b6ad717412579a5edae460d46bc9df953ed917dffafa1eab9c5d2abaa",
+  "sha256": "9806a63122cf0daaec732b53f3a4571d4433e32861dc94790efbc6f6abab52f9",
+  "bytes": 147320,
+  "triangles": 3993,
+  "size_mm": [
+   701,
+   841,
+   655
+  ],
+  "changed": "Fewer triangles, smaller pictures, cut into parts that can be coloured"
+ },
+ {
+  "name": "smallPlant",
+  "file": "smallPlant.bin",
+  "from": "Poly Haven, potted_plant_04",
+  "address": "https://polyhaven.com/a/potted_plant_04",
+  "licence": "CC0 1.0",
+  "licence_read": "https://polyhaven.com/license",
+  "read_on": "2026-12-28",
+  "source_sha256": "60a7771b04785a0040236f7e0f6435fec70ff359d1c3e0b8c13fba34ef6dd8e3",
+  "sha256": "2a31f3af3f6a3b739962a758c5b2e5d3bbfb0bcb6ff2e5602cf55b915749aa9d",
+  "bytes": 128276,
+  "triangles": 2504,
+  "size_mm": [
+   168,
+   267,
+   184
+  ],
+  "changed": "Fewer triangles, smaller pictures, cut into parts that can be coloured"
+ },
+ {
+  "name": "globeLamp",
+  "file": "globeLamp.bin",
+  "from": "Poly Haven, modern_ceiling_lamp_01",
+  "address": "https://polyhaven.com/a/modern_ceiling_lamp_01",
+  "licence": "CC0 1.0",
+  "licence_read": "https://polyhaven.com/license",
+  "read_on": "2026-12-28",
+  "source_sha256": "ef4d3ccbb8f9c7cf835185d617ce01ba2a4653c7e6bd02d36e69b94e2b570b02",
+  "sha256": "a36e76d0a8d1983b0d8f83621784a00f8dcca6c719820893ad9ce147dc7faffb",
+  "bytes": 54700,
+  "triangles": 1961,
+  "size_mm": [
+   432,
+   423,
+   430
+  ],
+  "changed": "Fewer triangles, smaller pictures, cut into parts that can be coloured"
+ }
+]
