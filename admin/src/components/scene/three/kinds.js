@@ -10,6 +10,8 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { kioskOf, SCREEN_THICK, screenFront, tillOf } from '@shared/scene/frame.js'
 import { CLIMBING } from './climbing.js'
 import { COOKING } from './cooking.js'
+import { FURNITURE } from './furniture.js'
+import { isModel } from './models.js'
 import { BLACK, BOTTLES, C, DARK, FOOD, GREY, METAL, PLATINUM, STEEL, WHITE, glow, luck } from './palette.js'
 
 /** What a builder draws with: shapes in the thing's own frame, added to `group`. */
@@ -113,6 +115,21 @@ export function toolsFor(group, mats, item, f, [z1, z2], accent) {
     const arm = t.D / 2 + front - thick
     if (arm > 0.03) t.box(0.05, 0.05, arm, METAL, x, y, -t.D / 2 + arm / 2, 0)
   }
+  /** What a part is drawn in: the colour picked for it (`dyed` is the finish that shows one as itself), or as it comes. */
+  t.look = (part, as, dyed = as[0]) => { const v = t.o.look?.[part]; return v == null ? as : [dyed, mats.colour(v)] }
+  /** A thing from a file as large as its place, or `high` (and as wide as goes with that) with its foot at `y`. A box until it is here. */
+  t.model = (name, { y = z1, high = t.H, lit } = {}) => {
+    const m = mats.model(name)
+    if (!m) { t.box(t.W, high, t.D, ['matte', 0xd8d1c4], 0, y + high / 2, 0); return }
+    for (const s of m.sets) {
+      const v = t.o.look?.[s.part]
+      const one = new THREE.Mesh(s.geometry.clone(), s.part === lit ? s.lit : v == null ? s.plain : s.dyed)
+      one.userData.tint = v == null ? undefined : mats.colour(v)
+      one.position.set(0, y, 0)
+      one.scale.set(t.W / m.size[0], high / m.size[1], t.D / m.size[2])
+      group.add(one)
+    }
+  }
   t.light = (x, y, z, colour, power, reach) => { t.lights.push({ x, y, z, colour, power, reach }) }
   /** Something in the air above a spot (air.js): `high` how far it goes, `size` one bit's, from a round (`wide`), a `ring` or an oblong (`over`). */
   t.air = (sort, x, y, z, more) => { t.airs.push({ sort, x, y, z, ...more }) }
@@ -196,7 +213,7 @@ const KINDS = {
     t.frame(t.W, t.H, 0, (t.z1 + t.z2) / 2)
     if (t.D <= 0.12) t.box(0.05, 0.24, 0.04, METAL, 0, t.z1 - 0.1, -t.D / 2, 0)
   },
-  cabinet(t) { t.bench(Math.max(1, Math.round(t.W / 0.6)), 1, ['darkWood'], ['marble']) },
+  cabinet(t) { t.bench(Math.max(1, Math.round(t.W / 0.6)), 1, t.look('front', ['darkWood'], 'painted'), t.look('top', ['marble'], 'satin')) },
   drawerBench(t) { t.bench(Math.max(1, Math.round(t.W / 0.7)), 2) },
   sauceTable(t) {
     t.bench(Math.max(2, Math.round(t.W / 0.55)), 1)
@@ -377,26 +394,27 @@ const KINDS = {
     t.box(t.W + 0.01, 0.06, t.D + 0.01, BLACK, 0, t.z2 - 0.03, 0, 0.02)
   },
   roundTable(t) {
-    t.can(t.W * 0.3, t.W * 0.32, 0.03, BLACK, 0, t.z1 + 0.015, 0, 24)
-    t.can(0.035, 0.035, t.H - 0.04, BLACK, 0, (t.z1 + t.z2) / 2 - 0.02, 0, 12)
-    t.can(t.W / 2, t.W / 2 - 0.01, 0.04, ['wood'], 0, t.z2 - 0.02, 0, 40)
+    const base = t.look('base', BLACK)
+    t.can(t.W * 0.3, t.W * 0.32, 0.03, base, 0, t.z1 + 0.015, 0, 24)
+    t.can(0.035, 0.035, t.H - 0.04, base, 0, (t.z1 + t.z2) / 2 - 0.02, 0, 12)
+    t.can(t.W / 2, t.W / 2 - 0.01, 0.04, t.look('top', ['wood'], 'painted'), 0, t.z2 - 0.02, 0, 40)
     t.can(0.032, 0.032, 0.08, glow(0xffb766), 0, t.z2 + 0.04, 0, 12)
     t.glow(0, t.z2 + 0.06, 0, 0.62, 0xffa552, 0.42, 1)
   },
   slatStool(t) {
-    t.can(t.W / 2, t.W / 2 - 0.02, 0.06, ['wood'], 0, t.z2 - 0.03, 0, 24)
-    for (let i = 0; i < 4; i += 1) t.can(0.015, 0.015, t.H - 0.05, ['darkWood'], Math.cos(i * 1.571 + 0.8) * t.W * 0.34, (t.z1 + t.z2) / 2 - 0.025, Math.sin(i * 1.571 + 0.8) * t.W * 0.34, 8)
+    t.can(t.W / 2, t.W / 2 - 0.02, 0.06, t.look('seat', ['wood'], 'painted'), 0, t.z2 - 0.03, 0, 24)
+    for (let i = 0; i < 4; i += 1) t.can(0.015, 0.015, t.H - 0.05, t.look('frame', ['darkWood'], 'satin'), Math.cos(i * 1.571 + 0.8) * t.W * 0.34, (t.z1 + t.z2) / 2 - 0.025, Math.sin(i * 1.571 + 0.8) * t.W * 0.34, 8)
   },
   ringBench(t) {
-    t.can(t.W / 2, t.W / 2, t.H - 0.08, ['painted', t.accent], 0, (t.z1 + t.z2) / 2 - 0.04, 0, 40)
-    t.can(t.W / 2 + 0.01, t.W / 2 + 0.01, 0.08, ['satin', t.accent], 0, t.z2 - 0.04, 0, 40)
+    t.can(t.W / 2, t.W / 2, t.H - 0.08, t.look('base', ['painted', t.accent]), 0, (t.z1 + t.z2) / 2 - 0.04, 0, 40)
+    t.can(t.W / 2 + 0.01, t.W / 2 + 0.01, 0.08, t.look('seat', ['satin', t.accent]), 0, t.z2 - 0.04, 0, 40)
     if (t.W > 1.3) t.can(t.W / 2 - 0.5, t.W / 2 - 0.5, 0.06, ['matte', 0x3a2a20], 0, t.z2 + 0.01, 0, 32)
   },
   paintedColumn(t) {
     t.box(t.W, t.H, t.D, ['matte', 0xd9c7a6], 0, (t.z1 + t.z2) / 2, 0)
     t.box(t.W + 0.03, Math.min(1.1, t.H / 2), t.D + 0.03, ['painted', t.accent], 0, t.z1 + Math.min(1.1, t.H / 2) / 2, 0)
   },
-  plainColumn(t) { t.box(t.W, t.H, t.D, ['matte', 0xd9c7a6], 0, (t.z1 + t.z2) / 2, 0) },
+  plainColumn(t) { t.box(t.W, t.H, t.D, t.look('all', ['matte', 0xd9c7a6]), 0, (t.z1 + t.z2) / 2, 0) },
   liftWall(t) {
     t.box(t.W, t.H, t.D, METAL, 0, (t.z1 + t.z2) / 2, 0)
     for (const x of [-1, 1]) t.box(t.W / 2 - 0.2, Math.min(1.1, t.H * 0.6), 0.02, STEEL, x * t.W / 4, t.z1 + t.H * 0.45, t.D / 2 + 0.005)
@@ -405,12 +423,12 @@ const KINDS = {
     t.box(t.W, t.H, t.D, ['satin', 0x9fabb4], 0, (t.z1 + t.z2) / 2, 0)
     t.box(0.03, 0.14, 0.05, BLACK, t.W / 2 - 0.1, t.z1 + 1.02, t.D / 2 + 0.02, 0)
   },
-  wallSign(t) { t.box(t.W, t.H, t.D, ['satin', 0xf0e4c8], 0, (t.z1 + t.z2) / 2, 0) },
-  accentPanel(t) { t.box(t.W, t.H, t.D, ['painted', t.accent], 0, (t.z1 + t.z2) / 2, 0) },
+  wallSign(t) { t.box(t.W, t.H, t.D, t.look('all', ['satin', 0xf0e4c8]), 0, (t.z1 + t.z2) / 2, 0) },
+  accentPanel(t) { t.box(t.W, t.H, t.D, t.look('all', ['painted', t.accent]), 0, (t.z1 + t.z2) / 2, 0) },
   plant(t) {
     const r = Math.min(t.W, t.D) / 2
     const pot = Math.min(0.4, t.H * 0.38)
-    t.can(r, r * 0.74, pot, ['matte', C.terracotta], 0, t.z1 + pot / 2, 0, 20)
+    t.can(r, r * 0.74, pot, t.look('pot', ['matte', C.terracotta]), 0, t.z1 + pot / 2, 0, 20)
     t.can(r * 0.9, r * 0.9, 0.01, ['matte', 0x2e2018], 0, t.z1 + pot - 0.01, 0, 20)
     const blade = new THREE.Shape()
     const long = t.H - pot
@@ -483,12 +501,14 @@ KINDS.lightRing = t => {
 }
 KINDS.mat = (t, { flat }) => flat('rubber', 0x4a4b55, Math.max(0.012, t.z2))
 KINDS.drain = (t, { flat }) => { flat('grate', 0x8d969d, Math.max(0.012, t.z2)) }
-KINDS.windowBench = (t, { flat }) => { flat('darkWood', undefined, t.z2 - 0.09, t.z1); flat('wood', undefined, t.z2, t.z2 - 0.09, 0.012) }
+KINDS.windowBench = (t, { flat }) => { flat(...t.look('base', ['darkWood', undefined], 'painted'), t.z2 - 0.09, t.z1); flat(...t.look('seat', ['wood', undefined], 'painted'), t.z2, t.z2 - 0.09, 0.012) }
 KINDS.counter = (t, { flat, panels }) => {
-  flat('painted', t.accent, t.z2 - 0.05, t.z1)
-  panels(['painted', t.accent])
-  flat('marble', undefined, t.z2, t.z2 - 0.05, 0.03)
+  const front = t.look('front', ['painted', t.accent])
+  flat(...front, t.z2 - 0.05, t.z1)
+  panels(front)
+  flat(...t.look('top', ['marble', undefined], 'satin'), t.z2, t.z2 - 0.05, 0.03)
 }
+Object.assign(KINDS, FURNITURE)
 const box = t => t.box(t.W, t.H, t.D, STEEL, 0, (t.z1 + t.z2) / 2, 0)
 
-export const builderOf = kind => (Object.hasOwn(KINDS, kind) ? KINDS[kind] : box)
+export const builderOf = kind => (Object.hasOwn(KINDS, kind) ? KINDS[kind] : isModel(kind) ? t => t.model(kind) : box)

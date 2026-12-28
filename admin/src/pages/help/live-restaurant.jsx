@@ -58,10 +58,11 @@ export function Section() {
         Above the list on the left you pick what you change: <strong>Things</strong> or <strong>Rooms</strong>.
       </P>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li><strong>Add</strong>: pick a group on the left, then tap a thing. It goes to the nearest free spot: a till on a counter, a screen on a wall.</li>
+        <li><strong>Add</strong>: tap a thing&apos;s picture on the left. Pick a group, or type in <strong>Find a thing</strong>: other words work too, such as sofa or espresso. <strong>Used here</strong> has what your floor has already. It goes to the nearest free spot: a till on a counter, a screen on a wall, a lamp under the ceiling.</li>
+        <li><strong>Colours</strong>: tap a chair, a booth, a table, a counter, a plant pot or a sign, and pick a colour for each part. Your brand&apos;s come first and change with your brand. <strong>As it comes</strong> takes yours away.</li>
         <li><strong>Move</strong>: tap a thing, then drag it. It sticks to walls and to its neighbours. With a mouse you can drag it straight away.</li>
         <li><strong>Change</strong>: tap a thing for its name, size, height, which way it looks, a copy of it, or to remove it. A till&apos;s stand is low or tall, a kiosk has one side or two, and you say how many menu screens hang in a row.</li>
-        <li><strong>Kitchen equipment</strong>: under <strong>Cooking</strong> are gas hobs with 2, 4 or 6 burners, wok cookers with 1, 2 or 3 woks, or 2 or 3 with smaller burners behind, fryers, a rice cooker and a microwave. A hot cupboard is under <strong>Keeping warm</strong>. Tap a hob or a wok cooker on your floor to change how many it has. Every size can be changed to match yours.</li>
+        <li><strong>Kitchen equipment</strong>: under <strong>Cooking</strong> are gas hobs with 2, 4 or 6 burners, wok cookers with 1, 2 or 3 woks, or 2 or 3 with smaller burners behind, fryers, a rice cooker, a combi oven, a microwave and a hot cupboard. A coffee machine is under <strong>Drinks</strong>. Tap a hob or a wok cooker on your floor to change how many it has. Every size can be changed to match yours; most chairs, stools and plants only a little, or they would look stretched.</li>
         <li><strong>Look around the plan</strong>: drag the floor to move it, pinch or tap plus and minus to come closer.</li>
         <li><strong>Worth a look</strong> says what is outside the room, on top of something else, or a till or kiosk nobody can stand at. You can save anyway.</li>
         <li><strong>Undo</strong> takes back each step. Nobody else sees anything until you tap <strong>Save changes</strong>.</li>
@@ -75,7 +76,7 @@ export function Section() {
       <P>Tap <strong>3D</strong> at the top. It looks just like the live restaurant, with your staff standing at their places.</P>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
         <li><strong>Move a thing</strong>: tap it, then drag it over the floor. What hangs on a wall slides along the wall, or over to another one. With a mouse you can drag it straight away.</li>
-        <li><strong>Turn it</strong>: pull the round handle in front of it, or tap the turn buttons over it. <strong>Copy it</strong> and <strong>Remove it</strong> are there too.</li>
+        <li><strong>Turn it</strong>: pull the round handle in front of it, or tap <strong>Turn</strong> over it. <strong>Copy</strong> and <strong>Remove</strong> are there too.</li>
         <li><strong>Add a thing</strong>: pick it on the left. It goes to the nearest free spot to where you look.</li>
         <li><strong>Look around</strong>: drag beside the things to turn the room, pinch or roll the wheel to come closer, and tap the feet to walk inside. On a wide screen, tap the small plan in the corner to go to that spot.</li>
         <li><strong>Hide the staff</strong> is the last button at the bottom.</li>

@@ -6,6 +6,7 @@
 
 import * as THREE from 'three'
 import { colourIn, lookIn } from '@shared/scene/finishes.js'
+import { modelOf } from './models.js'
 import { paintLook } from './looks.js'
 import { blotches, brushed, dice, grey, paint, planks, rgb, specks } from './paint.js'
 
@@ -264,6 +265,17 @@ function worn(material, cloud, wide) {
   return material
 }
 
+/** A picture's light and dark in the colour of each point: `light` is how light it is by itself. */
+function dyed(material, light) {
+  material.onBeforeCompile = s => {
+    s.uniforms.byItself = { value: Math.max(light, 0.004) }
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float byItself;')
+      .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = vec3(mix(1., clamp(dot(diffuseColor.rgb, vec3(.3, .59, .11)) / byItself, .15, 1.7), .55));')
+  }
+  return material
+}
+
 // The finishes a plan's floors and walls name: how many metres one repeat covers
 // (`tall` times as many up as along, for a picture wider than it is high).
 const FLOORS = {
@@ -308,6 +320,8 @@ export function makeMaterials(renderer, brand = null) {
   const FINISHES = {
     matte: () => laid(1.3, 1, { roughness: 0.85, map: texture(grain(45, 0.92, 3, 12)) }),
     satin: () => laid(0.45, 1, { roughness: 0.75, map: texture(grain(47, 0.95, 3, 7, 128)), roughnessMap: texture(grain(49, 0.42, 6, 30, 128), false) }),
+    // Padded seats: soft creases, a dull shine.
+    leather: () => { const creased = texture(grain(63, 0.5, 9, 26), false); return laid(0.5, 1, { roughness: 0.52, map: texture(grain(65, 0.95, 5, 6)), bumpMap: creased, bumpScale: 0.9 }) },
     gloss: () => std({ roughness: 0.14, metalness: 0.05 }),
     metal: () => laid(0.5, 1, { roughness: 0.72, metalness: 0.8, map: texture(grain(51, 0.88, 4, 10, 128)), roughnessMap: texture(grain(53, 0.34, 5, 24, 128), false) }),
     // Cast iron: pitted, and greasy in places.
@@ -349,6 +363,20 @@ export function makeMaterials(renderer, brand = null) {
     if (looks.size > KEPT) { const [first, m] = looks.entries().next().value; looks.delete(first); letGo(m) }
     return made
   }
+  // A thing from a file (models.js): its pictures, and each part in its own colours or dyed.
+  /** The parts of a thing from a file: [{ part, geometry, plain, dyed }] with its `size`; null until it is here, when `missing` names it. */
+  function model(name) {
+    const m = modelOf(name)
+    if (!m) { missing.add(name); return null }
+    return once('model:' + name, () => {
+      const looks = m.looks.map(l => {
+        const put = (image, colour) => { const t = texture(image, colour); t.flipY = false; return t }
+        return { map: put(l.colour, true), ...(l.normal ? { normalMap: put(l.normal, false) } : {}), ...(l.rough ? { roughnessMap: put(l.rough, false), roughness: 1, ...(l.metal ? { metalnessMap: put(l.rough, false), metalness: 1 } : {}) } : { roughness: 0.7 }), ...(l.cut ? { alphaTest: 0.4, side: THREE.DoubleSide } : {}) }
+      })
+      return { size: m.size, sets: m.sets.map(s => ({ ...s, plain: once('model:' + name + s.look, () => std(looks[s.look])), get dyed() { return once('dyed:' + name + s.part + s.look, () => dyed(std(looks[s.look]), s.light)) }, get lit() { return once('lit:' + name, () => std({ ...looks[s.look], emissive: 0xffd9a0, emissiveIntensity: 0.6 })) } })), dispose() {} }
+    })
+  }
+  const missing = new Set()
   const letGo = m => { for (const k of ['map', 'bumpMap', 'roughnessMap']) m[k]?.dispose(); m.dispose() }
   const wear = () => once('wear', () => texture(layers(256, clouds(256, 63, 4), clouds(256, 65, 6)), false))
   function surface(table, prefix, name, other) {
@@ -374,6 +402,9 @@ export function makeMaterials(renderer, brand = null) {
     folkShadow: () => once('folkShadow', () => bald(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }))),
     /** The things they hold. */
     held: () => once('held', () => std({ vertexColors: true, roughness: 0.6 })),
+    model,
+    /** Which things from files were asked for and weren't here yet; asking empties it. */
+    wanted() { const names = [...missing]; missing.clear(); return names },
     /** A colour as a number: the group's own where it names one. */
     colour: v => colourIn(v, brand),
     dispose() { for (const m of looks.values()) letGo(m); for (const m of made.values()) m.dispose(); for (const t of textures) t.dispose() },
