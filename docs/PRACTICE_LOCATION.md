@@ -20,7 +20,8 @@ never as a real figure that is wrong.
 | `both` | seen | seen |
 
 What the whole group shares (menus, items, recipes, designs, roles) is seen in both. `both` is only for
-code that says why: the list of locations, making and removing the practice location, finding a device.
+code that says why: the list of locations, making and removing the practice location, finding a device. The migration
+runner asks for it too (28 Dec 2026): a migration changes a practice venue's rows as it does a real one's.
 
 ## 2. How it is enforced
 
