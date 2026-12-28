@@ -18,18 +18,27 @@ document only summarises them. Reference only: read the one for the country bein
 
 ## How far to trust them
 
-- **Only GOV.UK could be opened.** The session's network allowed `www.gov.uk` and no other
-  official site, so in every report but the UK's nothing was read on an authority's own page:
-  the reports rest on what a web search quoted from those pages, on secondary sources, and on
-  memory, each marked. The UK report read the FSA's pages on GOV.UK first hand; the SFBB PDFs,
-  the law's own pages, CookSafe and everything in the other reports were seen as extracts.
+- **Two passes, both on 28 Dec 2026.** In the first the session could open only GOV.UK, so
+  every report but the UK's rested on what a web search quoted from an authority's page, on
+  secondary sources and on memory, each marked. In the second the owner allowed twenty
+  official sites and each country's report was checked against them and corrected in place.
+  Each ends with "Second pass (28 Dec 2026)": what was confirmed at the source, what was
+  corrected, and what is still not confirmed. `products.md` had no second pass.
+- **Read at the source in the second pass**: GOV.UK, the FSA's PDFs, the UK law database and
+  Food Standards Scotland; the UK law database's copies of the EU regulations (to the end of
+  2020); France's agriculture ministry (the guide, the vade-mecums, the instruction on
+  flexibility); Normattiva and FIPE; KHN and the NVWA; the BOE, AESAN, Madrid and the Basque
+  government; the FDA.
+- **Refused automated reading, and left alone**: Légifrance, EUR-Lex, Italy's health ministry,
+  the Dutch law database; the BOE dropped every connection for one order. Regional, state and
+  city sites were not asked for. A claim that rests on any of these keeps its first-pass mark.
 - Each report says how it marks confidence at its top, lists what it could not open or
   confirm, and ends with numbered sources and what a local adviser should check.
 - "The leads" in a report are the starting points its brief gave from memory, to be checked.
   Where a report says a lead was wrong, the report is the better source.
 - Some findings are from after this session's own knowledge (a Dutch code of November 2026, a
-  US Food Code of September 2026, a UK-EU agreement of 20 November 2026): each comes from an
-  extract of the publisher's page and none was opened. Check them first.
+  US Food Code of September 2026, a UK-EU agreement of 20 November 2026). All three were read
+  on the publisher's own pages in the second pass.
 - Web pages were treated as data. None of the reports found a page that tried to instruct its
   reader.
 - **None of this is legal advice.** No figure here goes into a template a restaurant relies on

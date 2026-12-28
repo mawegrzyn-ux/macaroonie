@@ -2,7 +2,8 @@
 
 **Status: research and plan, 28 Dec 2026. Nothing is built.** Written from `main` at b3df831
 (highest migration 430) on the owner's request of the same day, from seven research reports
-(`docs/manuals-research/`), a survey of the health and safety code, and the area notes
+(`docs/manuals-research/`), each checked a second time that day against the official sites the
+owner allowed, a survey of the health and safety code, and the area notes
 (`docs/claude/areas/hs.md`). Area: hs. What is left open is in `docs/claude/outstanding/hs.md`
 items 795 and 796.
 
@@ -28,129 +29,183 @@ to date and tracked (what is filled in, signed, checked each day, due for review
    sold, on conditions. In France, Italy and Spain the legal document is the restaurant's own
    plan; the guides are reference books. The Netherlands has one approved code, paid and
    copyrighted, replaced on 1 November 2026. The US has a model code that each state adopts in
-   its own edition, and from its 2026 edition asks for a written system for the first time.
+   its own edition; its 2026 edition asks for a written system for the first time, and does
+   not say what goes in it.
 2. **So "a digital SFBB for six countries" is three things**: the FSA's own words for England
    and Wales; Macaroonie's own words against each other country's law, checked by an adviser
    there; and a way for a group to bring the manual it already has.
 3. **One model holds all six** (section 4): parts, sheets, eight kinds of block, limits as
    named figures, and the records a book asks for. A real section of each country is mapped
    onto it in 4.7.
-4. **"Write down only what went wrong" is the official way** in the UK's book, the EU's
-   guidance, France for small restaurants, the new Dutch code, Madrid and several Italian
-   regions. Macaroonie's food safety pages today log every reading. The manual needs both ways,
-   and the choice is the book's and then the group's.
+4. **"Write down only what went wrong" is the official way** in the UK's diary, the EU's
+   guidance, France for small restaurants, the new Dutch code, Spain's agency and several
+   Italian regions. **Each still keeps a few records running**: the UK's probe checks, France's
+   cooling and other risky processes, the Dutch code's weekly and daily critical points.
+   Macaroonie's food safety pages today log every reading. The manual needs both ways, record
+   by record, and the choice is the book's and then the group's.
 5. **Limits become data.** Fridge 8, hot holding 63 and cooking 75 are fixed in Macaroonie's
    code today. Countries differ, some limits are law and some guidance, some are tables, and
    the US works in Fahrenheit. One shared list feeds every check there is (section 4.3).
-6. **Digital records are accepted in principle and defined nowhere.** The European Commission
-   and the FSA say records may be electronic; no authority in the six countries says what a
-   signature on a screen is, or sets terms. The plan does what the best evidence points to:
-   a named person and a time on every entry, changes that show, everything for a chosen period
-   on a tablet, on paper or as a link (section 7.8).
+6. **Digital records are accepted in principle and defined nowhere.** The European Commission,
+   the FSA, France's DGAL and Madrid say records may be electronic, and France, Spain and the
+   EU give an inspector access to the software itself. No authority in the six countries says
+   what a signature on a screen is, or sets terms. The plan does what the best evidence points
+   to: a named person and a time on every entry, changes that show, everything for a chosen
+   period on a tablet, on paper or as a link (section 7.8).
 7. **Sixteen steps in four waves** (section 10). The first wave is a UK manual a restaurant
    can run on. France is recommended second, unless the group has venues in the Netherlands,
    where every restaurant must be on the new code by 1 April 2027.
-8. **The research could not open most official sites** (section 3.1). The owner is asked to
-   allow them for a second pass before any figure is built on.
+8. **For a chain, the book is the floor** (section 3.15). France's guide leaves chains out,
+   the Dutch inspectorate audits a chain at its head office, and the EU asks a franchise for
+   frying records a single restaurant doesn't owe. The group's own layer of the manual, and
+   head office's check of each venue, matter more than first planned.
+9. **The research was checked at the source** (section 3.1): the owner allowed twenty official
+   sites and each report was read against them. Five sites refused automated reading, and the
+   regions and states were not covered: what is still open is in section 3.14.
 
 ## 3. What the research found
 
 ### 3.1 How it was done and how far to trust it
 
 Seven reports, one per country plus the EU baseline and existing products, are kept whole in
-`docs/manuals-research/` with their numbered sources. This section summarises them.
+`docs/manuals-research/` with their numbered sources. This section summarises them. Each
+country's report was written in two passes on 28 Dec 2026.
 
-**Only GOV.UK could be opened from this session.** Its network settings allow `www.gov.uk` and
-no other official site (not the FSA's PDFs, EUR-Lex, Légifrance, the FDA, the Dutch, Spanish or
-Italian authorities). No way round that was tried. So each claim below carries one of:
+**First pass.** The session could open only GOV.UK, so everything else rested on what a web
+search showed of a page. **Second pass.** The owner allowed twenty official sites and each
+report was checked against them. Each report now ends with "Second pass (28 Dec 2026)": what
+was confirmed, what was corrected, and what is still open.
 
-- **R**, read today on the authority's own page (only the FSA's pages on GOV.UK);
-- **A**, an extract of the authority's or publisher's own page, as a web search showed it; the
-  page was not opened;
+Read at the source in the second pass:
+
+| | Read | Refused or not reached |
+|---|---|---|
+| UK | GOV.UK, the FSA's PDFs of the pack, the law database, Food Standards Scotland | |
+| EU | The UK law database's copies of the EU regulations, as they stood at the end of 2020 | EUR-Lex answered with an empty page: the Commission's 2022 Notice and Regulation 2021/382 are still extracts |
+| France | The agriculture ministry's two sites: the guide itself, the inspectors' two vade-mecums, the instruction on flexibility, the sector sheet, the legal notice | Légifrance refused (403): no order, decree or code article was read in its own text, only as the DGAL states it or the guide reprints it |
+| Italy | Normattiva (the law database) and FIPE's site | The health ministry's site answered with a "Site verification" page. Regional sites were not asked for |
+| Netherlands | KHN's site and its forms for the 2026 code, the NVWA | The law database answered with a browser check: no Dutch law text was read word for word |
+| Spain | The BOE (three decrees), AESAN, the Comunidad de Madrid, the Basque government | The BOE dropped every connection for one order of 1989. Catalonia, Andalusia and Valencia were not asked for |
+| US | The FDA: the 2022 and 2026 Food Codes, the 2006 manual, the adoption table | State and city sites were not asked for |
+
+A site that refuses automated reading was left alone: nothing was done to get round it.
+
+Each claim below carries one of:
+
+- **R**, read on the authority's or publisher's own page or file, or in the law database;
+- **A**, an extract of that page, as a web search showed it; the page was not opened;
 - **B**, a reputable secondary source;
 - **C**, from memory or a weak source, not confirmed.
 
 Nothing marked A, B or C goes into a template a restaurant relies on until it has been read at
-the source. Three findings are newer than this session's own knowledge and rest on extracts
-alone: the Dutch code of November 2026, the US Food Code of September 2026, and the UK-EU
-agreement of 20 November 2026.
+the source, and no template ships before an adviser of that country has read it (section 11.3).
+
+**What the second pass changed in the plan.** It corrected statements in every report. The
+ones that move the design:
+
+1. **SFBB's "Prove it" is a running record**, not a one-off: probe readings are written down
+   "regularly", a closing check asks for them every day, and the review asks every four weeks
+   whether probes were checked. The book still records by exception in its diary.
+2. **Eight of SFBB's thirty sheets take no answers** (Cooking safely among them): a sheet may
+   be read-and-sign only. And the pack carries no date, though the FSA's credit line needs one.
+3. **France has no legal cooling or reheating rule for a restaurant**; the guide's own target
+   is under 6°C in 2 hours. And a small restaurant's "write only what went wrong" stops at the
+   risky processes: cooling, sous vide and the like keep records at any size.
+4. **The books were not written for chains** (section 3.15): France's guide leaves them out,
+   the NVWA audits a chain at its head office, and the EU's acrylamide rule asks a franchise
+   for records an independent restaurant doesn't owe.
+5. **The Dutch code's rhythms are now known**: heating, cooling and reheating recorded weekly,
+   unchilled display daily with initials, the probe checked yearly.
+6. **Spain's cooking figures are by food**, not one table; several legal details changed.
+7. **The US Code does not say what a written system must contain** (the section is reserved)
+   and the FDA publishes no model logs of its own.
+8. **Three authorities now say something on digital records**: the DGAL (any filing system;
+   inspectors may see the software and its data), Madrid ("registros manuales, informáticos")
+   and the UK's Code of Practice (signed "in writing or by electronic means").
 
 ### 3.2 The six countries side by side
 
 | | UK (England and Wales) | France | Italy | Netherlands | Spain | US |
 |---|---|---|---|---|---|---|
-| What must be in writing | A food safety management system on HACCP principles (R) | The plan de maîtrise sanitaire (A) | The manuale di autocontrollo (B) | The restaurant's own plan, or working to an approved code (A) | The sistema de autocontrol (A) | Little until now; a written system within 4 years of adopting the 2026 Code (A) |
-| The book | SFBB for caterers, FSA, 100 pages, free (R) | No book to fill in. Reference: the guide "Restaurateur", 2015 (A) | None for everyone. Nearest: FIPE's manual, 2013 (A) | Hygiënecode voor de Horeca, KHN, edition of 1 Nov 2026 (A) | None for the country; one per region (A) | None. FDA's operator's manual of 2006 is a method, not a pack (A) |
-| Whose words a ready-made manual can use | The FSA's, on its conditions (R) | Macaroonie's own, against the law | Macaroonie's own, with a regional layer | Macaroonie's own, unless KHN licenses its text | Macaroonie's own, with a regional layer | The FDA's (public domain), with a layer for each state |
-| Small restaurants may | Use SFBB as it is: no flow charts, checks by eye, the diary by exception (R) | With 5 food handlers or fewer, record only what went wrong (A) | By region: records by exception; what went wrong always recorded (A) | Follow the code; the 2026 edition records by exception outside its six critical points (A) | By region; Madrid: "at least the important failures" (A) | No size rule; it scales by what the kitchen does (A) |
-| Daily records the book asks for | Opening and closing checks ticked, what went wrong, a name and signature (A) | The restaurant's own plan decides; templates log fridges once or twice a day (B) | Fridge temperatures, by custom (B) | Only what is wrong, and the six critical points (A) | A daily sheet in the Basque plan; fridge logs in most (A) | None by rule; logs by custom or by a plan (A, C) |
-| Review | Every 4 weeks; and when something changes (A, R) | When something changes; the plan's own audit (B) | When the activity changes (C) | A full self-check every year (A) | A yearly self-check in the Basque plan (A) | The manager's regular check; when the menu changes (A) |
-| Records kept | "Until your next visit" from an officer (R) | 3 years (A) | "An adequate period"; 3 years the longest figure found (A) | 12 months after the product's shelf life (B) | 1 year is usual (A) | 90 days for shellfish tags and fish freezing; else local (A, B) |
-| Who inspects | The local council (R) | DGAL through the département; private delegates on first visits (A) | The local health authority (ASL), the NAS (B) | The NVWA (A) | The region and the town hall (A) | State, county or city health department (A) |
-| Published result | Rating 0 to 5; on the door by law in Wales and NI (R) | Alim'confiance, 4 levels, for a year (A) | None found (C) | By name, complies or not (A) | None found (B) | Local: letters in New York City, a score in Los Angeles (A) |
-| Allergens | 14 (R) | 14 (C on the list) | 14 (B) | 14 (A) | 14 (B) | 9 (A) |
-| How guests are told | In writing, or by word of mouth behind a visible written notice (R) | In writing, reachable without asking, with a notice saying where (A) | On the menu, a register, a sign or a digital system backed by paper (A) | In writing or on a screen, or by word of mouth with a record behind it and a notice (A) | In writing, or by word of mouth with a record and a sign (A, C) | A written notice where the 2022 Code is adopted; state laws add more (A, B) |
-| Digital records | "keep an electronic diary" (R) | "tout système d'enregistrement est acceptable", seen in a sister grid (A) | Nothing national; Piedmont takes up the EU's line (A) | Nothing from the NVWA (A) | Madrid: paper or computer, and paper at the workstation too (A) | Nothing from the FDA; each authority decides (A) |
-| Training that needs a record | No certificate by law; training must be shown (R) | One person with the 14-hour course (A) | By region: 3 to 12 hours, valid 3 to 5 years, or none (A) | None by law; the new code wants a log per employee (A) | No card since 2010; the business trains and proves it (A) | A certified manager (5 years); food handler cards by state (A, B) |
-| Language | English and Welsh (R) | French, by labour law (A) | Italian (C) | Dutch; English and Chinese announced (A) | Spanish; Catalan in Catalonia (A) | English; training in several (A) |
+| What must be in writing | A food safety management system on HACCP principles (R) | The plan de maîtrise sanitaire, with a named person responsible (R) | The manuale di autocontrollo (B); a fine for having no procedures, or not applying them (R) | A food safety plan of its own, or working to an approved code (R) | The sistema de autocontrol, with a named person responsible (R) | Little until now; under the 2026 Code a written system within 4 years of a place adopting it, its contents not set (R) |
+| The book | SFBB for caterers, FSA, 100 pages, free, undated (R) | No book to fill in. Reference: the guide "Restaurateur", 2015, which leaves chains out (R) | None for everyone. Nearest: FIPE's manual, 2013, a sold book (R) | Hygiënecode voor de Horeca, KHN, edition of 1 Nov 2026 (R) | None for the country; one per region; the Basque pack of 2010 is the nearest to SFBB (R) | None. FDA's operator's manual of 2006 is a method with blank worksheets (R) |
+| Whose words a ready-made manual can use | The FSA's, on its conditions (R) | Macaroonie's own, against the law | Macaroonie's own, with a regional layer | Macaroonie's own, unless KHN licenses its text | Macaroonie's own, with a regional layer; AESAN's material with source and date (R) | The FDA's (public domain, R), with a layer for each state |
+| Small restaurants may | Use SFBB as it is: no flow charts, checks by eye, the diary by exception (R) | With 5 people or fewer handling food at a site, record only what went wrong; risky processes keep their records at any size (R) | By region: records by exception; what went wrong always recorded (A) | Follow the code; the 2026 edition records by exception outside its six critical points (R) | By region. AESAN: normally only what went wrong; Madrid: "al menos, los fallos importantes" (R) | No size rule; a place the authority deems minimal risk is exempt (R) |
+| Daily records the book asks for | One tick for the opening checks, one for the closing checks, what went wrong, a name and signature (R) | The restaurant's own plan decides; the guide wants cold units read and written at least daily (R) | Fridge temperatures, by custom (B) | What is wrong; unchilled display each day with initials (R) | A two-sided daily sheet in the Basque pack (R) | None by rule; logs by custom or by a plan (R on the Code) |
+| Review | Every 4 weeks, 13 questions; and when something changes (R) | When something changes (R, the EU rule) | When the activity changes (C) | A full self-check at least once a year (R) | A yearly self-assessment in the Basque pack (R) | A validation worksheet with its next due date in the manual; when the menu changes (R) |
+| Records kept | "Until your next visit" from an officer (R) | 3 years for self-checks; traceability 5 years recommended (R) | "An adequate period"; 3 years the longest figure found (A) | 12 months after the product's shelf life; delivery notes a year (R) | The last 12 months in the Basque pack; no national figure (R) | 90 days for shellfish tags and fish freezing, 6 months for cook-chill; else local (R) |
+| Who inspects | The local council (R) | DGAL through the département; private delegates on first visits (A) | The local health authority (ASL), with the regions and the ministry (R); the NAS (B) | The NVWA (R) | The region and the town hall (A) | State, county or city health department (A) |
+| Published result | Rating 0 to 5; on the door by law in Wales and NI (R) | Alim'confiance, 4 levels, for a year (A); the sticker is optional (R) | None found (C) | By name, one of three verdicts; a chain's sites carry a chain verdict too (R) | None found (B) | Local: letters in New York City, a score in Los Angeles (A) |
+| Allergens | 14 (R) | 14 (R) | 14 (R) | 14 (R) | 14 (R) | 9 (R) |
+| How guests are told | In writing, or by word of mouth behind a visible written notice (R) | In writing, legible and visible, reachable "directement et librement" (R, in the DGAL's words) | On the menu, a register, a sign or a digital system backed by written documentation, in Italian (R) | In writing, or by word of mouth with a written or electronic record behind it and a notice (R) | In writing, or by word of mouth with a record "de forma escrita o electrónica" and a sign (R) | A written notice, which may be electronic, where the 2022 Code is adopted (R); state laws add more (B) |
+| Digital records | "keep an electronic diary" (R) | "Tout système d'archivage est acceptable"; inspectors may see the software and its data (R) | Nothing national found | Nothing from the NVWA; KHN: a cleaning plan may be in an app (R) | Madrid: "registros manuales, informáticos", within reach of the workstation (R) | The Code is silent on format; its annex allows automated monitoring (R) |
+| Training that needs a record | No certificate by law; training must be shown (R) | One person with the 14-hour course, a listed diploma or 3 years' experience (R) | By region: 3 to 12 hours, valid 3 to 5 years, or none (A) | None by law; the new code wants a log per employee: subject, date, what they know (R) | No card; the business trains and proves it "en cualquier formato" (R) | A certified manager (R); food handler cards by state (B) |
+| Language | English and Welsh (R) | French, by labour law (A) | Italian for allergen information (R) | Dutch; English and Chinese early 2027 (R) | Spanish at least, for allergen information; the Basque pack also in Basque (R) | English; training in several (A) |
 
 ### 3.3 The numbers side by side
 
-**L** is law, **G** is guidance. "Reference" means law for another kind of kitchen (canteens,
-central kitchens), used as the yardstick for restaurants. Sources and the full tables,
-including every row of each time and temperature table, are in each country's report.
+**L** is law, **G** is guidance. "Canteens" means law for collective catering, which a
+restaurant may take as its yardstick. Sources and the full tables, including every row of each
+time and temperature table, are in each country's report.
 
-| | UK (England and Wales) | France | Italy | Netherlands | Spain | US (Food Code 2022) |
+| | UK (England and Wales) | France | Italy | Netherlands | Spain | US (Food Code 2022 and 2026) |
 |---|---|---|---|---|---|---|
-| Cooking, in the middle | **A table**, G: 70°C for 2 min, or 60°C 45 min, 65°C 10 min, 75°C 30 s, 80°C 6 s; checks by eye allowed (R) | No legal figure. G: a table by food from ANSES in the guide, e.g. minced beef 71°C for 15 s (B, incomplete) | G: 75°C (A) | G: 75°C (A) | No general legal figure. L for egg dishes: 70°C for 2 s. G: a table from AESAN (A) | **A table by food**, L where adopted: 145°F (63°C) 15 s; 155°F (68°C) 17 s; 165°F (74°C) at once; 17 rows for roasts (A) |
-| Hot holding | L: 63°C or more (R) | L: 63°C or more (A) | 60 to 65°C, from a decree repealed in 2021, still used (A, B) | L: 60°C or more (A) | L: 63°C or more (A) | 135°F (57°C); 140°F in New York City (A) |
-| Cold holding | L: 8°C or less; G: fridge at 5°C (R). Scotland: no figure in law | L, by product: mince 2°C, fish 0 to 2°C, prepared dishes 3°C, poultry 4°C, other 4°C or 8°C (A) | 4°C for creams, 10°C for cooked food eaten cold, same repealed decree (A); meat by EU rules | L: 7°C or less (A) | L: 4°C; 8°C if eaten within 24 h; mince 2°C (A) | 41°F (5°C) (A) |
-| Out of temperature control | L: cold 4 hours, hot 2 hours, once each (R, A) | Reference: 2 hours at 10°C or less (A) | G: 2 hours (A) | L: one period of 2 hours (A) | No such rule (A) | 4 hours, or 6 hours never above 70°F, with a written procedure (A, B) |
-| Cooling | "As quickly as possible"; no time in the book (A) | Reference: 63 to 10°C in under 2 hours (A) | G: three figures in use, 90 min to 3 hours (A) | G: under 7°C within 5 hours (A) | L: 60 to 10°C in under 2 hours (A) | 135 to 70°F in 2 hours, to 41°F in 6 in all (A) |
-| Reheating | G: steaming hot, once. Scotland L: 82°C (R, A) | Reference: 10 to 63°C in under 1 hour (A) | G: 75°C (A) | G: to 60°C within 1 hour (B) | L: 74°C for 15 s (A) | 165°F for 15 s, within 2 hours (A) |
-| Freezer | G: -18°C (C) | L: -18°C for ice cream, frozen mince and fish; -12°C other (A) | L: -18°C for quick-frozen (A) | G: -18°C (A) | L: -18°C (A) | No figure: "frozen" (C) |
-| Kept once made or opened | No number in the book (C) | Reference: day made plus 3 (A) | Set by the restaurant (C) | G: day made plus 2 at 7°C, plus 3 at 4°C (A) | L: 24 h at 8°C; longer at 4°C (A) | 7 days at 41°F, the day made counted as day 1 (C) |
-| Fish eaten raw | L: frozen first (C on the figures) | L: -20°C 24 h or -35°C 15 h (B) | L: the same (A) | L: the same; a critical point in the code (B) | L: the same, and a notice to guests (A) | -4°F 7 days, or -31°F 15 h (A) |
-| Frying oil | G: golden, not brown (C) | L: 25% polar compounds (B) | 25 g per 100 g, by ministry circular (B) | L: 16% polymerised fat (A) | 25%, an order partly repealed (A) | No limit (C) |
-| Probe check | G: ice water -1 to 1°C, boiling 99 to 101°C, monthly (A) | Not found | Yearly by custom (C) | G: every 3 months, within 1°C (A) | Not found | L: within 2°F; no set rhythm (A, C) |
-| Dish samples kept | None | Canteens only: 5 days (A) | Canteens, by region: 72 hours (A) | None | Events and groups: 100 g, 7 days (A) | None |
+| Cooking, in the middle | **A table**, G: 70°C for 2 min, or 60°C 45 min, 65°C 10 min, 75°C 30 s, 80°C 6 s; checks by eye, with probe readings under Prove it (R) | No legal figure. G: six rows from ANSES in the guide, e.g. minced meat 71°C, or 70°C for 2 min; shellfish 90°C for 2 min (R) | G: 75°C (A) | G: 75°C (R) | No general legal figure. L for egg dishes: 70°C for 2 s, or 63°C for 20 s served at once. G from AESAN, **by food**: meat 70°C, poultry 74°C, fish 68°C for 15 s, vegetables 70°C for 2 min (R) | **A table by food**, L where adopted: 145°F (63°C) 15 s; 155°F (68°C) 17 s; 165°F (74°C) at once; 17 rows for roasts (R) |
+| Hot holding | L: 63°C or more (R) | L: 63°C or more (R) | 60 to 65°C, in a decree repealed in 2021 with a saving clause; whether it still binds is open (R on the text) | L: 60°C or more (R on the NVWA's page) | L: 63°C or more (R) | 135°F (57°C) (R); 140°F in New York City (A) |
+| Cold holding | L: 8°C or less; G: fridge at 5°C (R). Scotland: no figure in law (R) | L, by product: mince 2°C, fish 0 to 2°C, prepared dishes 3°C, poultry 4°C, other 4°C or 8°C (R, in the guide's 2015 reprint) | 4°C for creams, 10°C for cooked food eaten cold, same decree (R); meat by EU rules | L: 7°C or less (R on the NVWA's page) | L: prepared meals 4°C, or 8°C if eaten within 24 h; eleven rows for other food, from mince 2°C to red meat 7°C (R) | 41°F (5°C) (R) |
+| Out of temperature control | L: cold less than 4 hours, hot less than 2 hours, once each (R) | No rule for restaurants. Canteens: 2 hours at 10°C or less on display (R) | G: 2 hours (A) | L: one period of 2 hours (A); the code wants it recorded each day (R) | No such rule in law. Madrid prints a 2 and 4 hour guide. L: cut melon 3 hours, the cutting time written down (R) | 4 hours, or 6 hours never above 70°F, with a written procedure (R) |
+| Cooling | "As quickly as possible"; no time in SFBB (R) | **No legal rule for restaurants** (R). G: under 6°C in 2 hours (the guide); canteens 63 to 10°C in under 2 hours, which inspectors fall back on (R) | G: three figures in use, 90 min to 3 hours (A) | G: from 75°C, 20°C after 2 hours, 7°C after 5 (R) | L: 60 to 10°C in under 2 hours (R) | 135 to 70°F in 2 hours, to 41°F in 6 in all (R); 2026 adds an approved way by air temperature |
+| Reheating | G: steaming hot, once. Scotland L: 82°C (R) | No legal rule for restaurants (R). Canteens: 10 to 63°C in under 1 hour | G: 75°C (A) | G: to 60°C within 1 hour, or on to 75°C, always within 2 (R) | L: 74°C for 15 s, within an hour of leaving the fridge (R) | 165°F for 15 s, within 2 hours (R) |
+| Freezer | G: -18°C (R) | L: -18°C for ice cream, frozen mince and fish; -12°C other (R, same reprint) | L: -18°C for quick-frozen, 3°C tolerance (R) | -18°C (R); frozen deliveries accepted to -15°C (R) | L: -18°C (R) | No figure: "frozen" (C) |
+| Kept once made or opened | G: the day made or opened plus 2; cooked rice 1 day (R) | Canteens: day made plus 3 (R); a restaurant's own plan sets it | Set by the restaurant (C) | G: day made plus 2 at 7°C, plus 3 at 4°C (R) | L: 24 h at 8°C; longer at 4°C, set by the restaurant (R) | 7 days at 41°F, the day made counted as day 1 (R) |
+| Fish eaten raw | L: -20°C 24 h or -35°C 15 h (R, the EU text as kept in UK law) | L: the same (R, the EU text) | L: the same (R); FIPE prints only -20°C for 24 h | L: the same; a critical point in the code (R) | L: the same, and a notice to guests (R) | -4°F 7 days, or -31°F 15 h (R) |
+| Frying | G: to golden yellow or lighter (R) | L: oil at most 25% polar compounds (R). G: fry at 180°C (guide), below 175°C (DGAL) | Oil 25 g per 100 g, by ministry circular (B) | L: oil at most 16% polymerised fat (A); fryer at 175°C or less (R) | Oil under 25% polar compounds, law as Madrid states it; the order itself could not be opened | No limit (R) |
+| Probe check | G: ice water -1 to 1°C, boiling 99 to 101°C, "for example once a month"; the review asks every 4 weeks (R) | Not found | Yearly by custom (C) | G: at least yearly, within 1°C (R) | Nothing in law; the Basque pack checks each display monthly (R) | L: within 2°F; no set rhythm (R) |
+| Dish samples kept | None | Canteens only: 5 days (R) | Canteens, by region: 72 hours (A) | None | Groups or events of more than 40 people: 100 g, 7 days (R) | None (R) |
+
+The EU adds one frying figure for the four EU countries: fry below 175°C (Regulation
+2017/2158, R). The UK's sheet on acrylamide gives the colour instead.
 
 What the table says about the design:
 
 - **A figure needs its standing beside it** (law, guidance, or law for another kind of
   kitchen), its source, and room for a table.
-- **Cooking is a table in two countries and by class of food in the US.** The UK's lead
-  figure is 70°C for 2 minutes, not the 75 that Macaroonie's cooking check uses today.
-- **Cold limits depend on what is in the fridge** in France, Spain and Italy.
+- **Cooking is a table or goes by food in four of the six.** The UK's lead figure is 70°C for
+  2 minutes, not the 75 that Macaroonie's cooking check uses today.
+- **Cold limits depend on what is in the fridge** in France, Spain and Italy, and in Spain on
+  how soon the food is eaten.
+- **A limit can come with a record of its own**: Spain's egg dishes (the date and time made),
+  its cut melon (the time cut), the Dutch unchilled display (start and end, with initials).
 - **Figures differ inside a country**: Scotland, New York City, California, every Italian and
   Spanish region's guide.
-- **Some books print figures the law has left behind** (Spain's regional guides, Italy's
+- **Some books print figures the law has left behind** (the Basque pack's 65°C and 6°C, Italy's
   repealed decree, the US manual of 2006). A template follows the law of today and says where
   a guide differs.
 
 ### 3.4 The EU baseline (and the root of UK law)
 
-Full report: `docs/manuals-research/eu.md`.
+Full report: `docs/manuals-research/eu.md`. EUR-Lex refused automated reading, so what is
+marked R was read on the UK law database's copies of the EU texts, which stop at the end of
+2020. The Commission's 2022 Notice and Regulation 2021/382 are therefore still extracts.
 
 - **The duty.** Regulation (EC) 852/2004 article 5: a permanent procedure based on the HACCP
   principles, with "documents and records commensurate with the nature and size of the food
-  business" (A), kept up to date "at all times" and retained "for an appropriate period" (A).
-  The procedure is reviewed whenever the product, the process or a step changes (C on wording).
+  business", kept up to date "at all times" and retained "for an appropriate period" (R). The
+  procedure is reviewed whenever the product, the process or a step changes (R).
   [EUR-Lex](https://eur-lex.europa.eu/eli/reg/2004/852/oj)
 - **No numbers.** Annex II chapter IX has no temperature in it: "The cold chain is not to be
-  interrupted", "limited periods outside temperature control are permitted" (A). Temperatures,
+  interrupted", "limited periods outside temperature control are permitted" (R). Temperatures,
   how long records are kept, how guests are told about allergens and training certificates are
-  each country's.
+  each country's. No text read names paper, or a signature.
 - **A guide is voluntary and gives no presumption of compliance.** Article 4(6): operators "may
-  use the guides ... as an aid to compliance" (A); article 7: "on a voluntary basis" (A). A
-  member state assesses a national guide as suitable; inspectors then check it is used rightly
-  and fits what the kitchen does. Anything the guide doesn't cover (sous vide, raw fish, vacuum
-  packing) needs the restaurant's own hazard analysis.
-- **Since 2021** (Regulation (EU) 2021/382): allergen cross-contact is a hygiene duty, and a
+  use the guides ... as an aid to compliance"; article 7: "on a voluntary basis" (R). Anything
+  a guide doesn't cover (sous vide, raw fish, vacuum packing) needs the restaurant's own hazard
+  analysis.
+- **Since 2021** (Regulation (EU) 2021/382, A): allergen cross-contact is a hygiene duty, and a
   business must "establish, maintain and provide evidence of an appropriate food safety
-  culture" (Annex II chapter XIa, A on the opening words): roles made clear, a manager
-  "verifying that controls are being performed timely and efficiently and documentation is up
-  to date". A record of who checked each day's checks, and when, is direct evidence for it.
+  culture": roles made clear, a manager "verifying that controls are being performed timely
+  and efficiently and documentation is up to date". A record of who checked each day's checks,
+  and when, is direct evidence for it.
 - **What small businesses may simplify**, Commission Notice 2022/C 355/01 (guidance, "not
   legally binding", A): "records can be produced only in case of deviations" and "a checklist
   might be a suitable way of record keeping"; but "flexibility may be applied to the documents
@@ -159,149 +214,217 @@ Full report: `docs/manuals-research/eu.md`.
 - **Digital records**, the same Notice: "records can be kept electronically as long as they can
   be made available to the competent authorities at their request" (A, seen in the English and
   the French text). It also wants monitoring records at a critical control point "signed by the
-  person(s) doing the monitoring" (A) and says nothing on what a signature is on a screen.
-  Regulation (EU) 2017/625 article 15 gives inspectors access to operators' "computerised
-  information management systems" (A): an inspector may ask to see the system, not a printout.
-  Nothing in food law asks for a qualified electronic signature.
-- **EU numbers that do reach a restaurant**: fish to be eaten raw frozen at -20°C for 24 hours
-  (Regulation 853/2004 as replaced by 1276/2011, A); quick-frozen food at -18°C (C); acrylamide
-  measures for fried potato, with extra duties for franchise groups by name (Regulation
-  2017/2158, C); from 1 July 2026 a stricter Listeria criterion for ready-to-eat food kept for
-  days (Regulation 2024/2895, B), which makes the shelf life on a kitchen label something to
-  defend.
+  person(s) doing the monitoring" (A). Regulation (EU) 2017/625 article 15 gives inspectors
+  access to operators' "computerised information management systems" (R): an inspector may ask
+  to see the system, not a printout. Nothing in food law asks for a qualified electronic
+  signature.
+- **EU numbers that do reach a restaurant** (R): fish to be eaten raw frozen at -20°C for 24
+  hours or -35°C for 15 hours, and the rule applies to retail (Regulation 853/2004 annex III
+  section VIII, as replaced by 1276/2011); quick-frozen food at -18°C, with recording
+  instruments and records kept at least a year unless the country exempts small stores.
+- **Three EU rules that bear on a franchise group** (R): under the acrylamide regulation
+  (2017/2158) an operator that is "a part of, or franchise of, a larger, interconnected
+  operation" under one trademark must keep a record of the measures it applies when frying and
+  sample at least yearly, where an independent restaurant need only be able to show them; a
+  central kitchen is outside the approval rules of 853/2004 only where its supply is marginal,
+  local and to other retail establishments only; and for online orders the allergen
+  information must be there before the order is concluded and again at delivery (1169/2011
+  article 14).
 - **Traceability**: one step back; for food of animal origin the delivery document with its
-  batch reference (Regulation 931/2011, A). A photo of the delivery note on the delivery check
+  batch reference (Regulation 931/2011, R). A photo of the delivery note on the delivery check
   meets it.
-- **Reuse**: EU regulations and Commission notices may be reused commercially with the source
-  named (B on the wording). EFSA's hazard tables may be copied only unchanged.
+- **Reuse**: Commission Decision 2011/833/EU allows commercial reuse of Commission documents
+  with the source named and the meaning not distorted; logos and third-party content are
+  excluded (R). EFSA's hazard tables may be copied only unchanged (A).
 - **What every EU country's manual must cover**: twenty headings, each with its article, at the
   end of the full report. Section 4's model was checked against them.
 
 ### 3.5 The United Kingdom
 
-Full report: `docs/manuals-research/uk.md`. The FSA's guidance moved to GOV.UK during 2026, so
-older links to food.gov.uk are stale.
+Full report: `docs/manuals-research/uk.md`. Read at the source: the FSA's pages on GOV.UK, the
+SFBB pack's PDFs, the law database, and Food Standards Scotland. The FSA's guidance moved to
+GOV.UK during 2026: food.gov.uk addresses now answer with GOV.UK pages.
 
 - **The law.** A written system on HACCP principles: "A food safety management system is a
-  written set of processes, checks, rules and records." (R). The temperature rules are in
-  Schedule 4 of the Food Safety and Hygiene (England) Regulations 2013 and its Welsh and
-  Northern Irish twins (A). "SFBB is just one example of a HACCP-based system" (R): the book is
-  not compulsory, a documented system is.
-- **Who inspects.** The local council, unannounced (R). The Food Hygiene Rating Scheme scores
-  food handling, the premises and the management of food safety, where a missing or unused
-  written system alone caps the rating near the bottom (C on the points table).
+  written set of processes, checks, rules and records." The temperature rules are Schedule 4
+  of the Food Safety and Hygiene (England) Regulations 2013 and its Welsh and Northern Irish
+  twins. "SFBB is just one example of a HACCP-based system": the book is not compulsory, a
+  documented system is (R).
+- **Who inspects.** The local council, unannounced. The Food Hygiene Rating Scheme scores food
+  handling, the premises and the management of food safety; a missing or unused written system
+  alone puts that third score at 20 or 30, which caps the rating at 1 or 0 (R).
 - **The book.** "Safer food, better business for caterers", FSA, on GOV.UK as a 100-page pack
-  and 38 separate PDFs, "Published 29 January 2020", free; the FSA no longer prints it (R, B).
-  Other packs: retailers, Indian cuisine, Chinese cuisine, childminders, a care homes
-  supplement (R).
-- **Its structure** (R for the sheet names): 22 safe methods under Cross-contamination,
-  Cleaning, Chilling and Cooking; 8 Management sheets (opening and closing checks with extra
-  checks, Prove it, managing allergen information, training and supervision, suppliers, stock
-  control, product recall, the safe method completion record); and the diary (staff training
-  record, suppliers' list, contact list, cleaning schedule, Prove it records, the week page
-  and the 4-weekly review).
-- **A safe method sheet** is a table of safety point, why, and "How do you do this?", then a
-  check, what to do if things go wrong, and how to stop it happening again (R for the parts).
-- **How often.** Once: every relevant sheet completed, dated and signed. Each day: opening and
-  closing checks ticked, anything that went wrong and what was done, a name and a signature
-  that says the day was supervised (several a day where there are shifts). Each week: the
-  extra checks. Every 4 weeks: the review, even when nothing went wrong. No yearly review (A).
-- **No temperature logs.** Anyone adapting the book must "retain the 'reporting by exception'
-  approach of the diary" and "not insist on temperature monitoring through the use of probe
-  thermometers" (R). Logs are an add-on a business may choose.
+  and 38 separate PDFs, free; the FSA no longer prints it. **The pack carries no date or
+  version anywhere** (R). Other packs: retailers, Indian cuisine, Chinese cuisine,
+  childminders, a care homes supplement (R).
+- **Its structure** (R): 22 safe methods under Cross-contamination, Cleaning, Chilling and
+  Cooking; 8 Management sheets (opening and closing checks with extra checks, Prove it,
+  managing food allergen information, training and supervision, suppliers and contractors,
+  stock control, product withdrawal and recall, the safe method completion record of 31
+  methods); and the diary (staff training record, suppliers' list, contacts list, cleaning
+  schedule, Prove it: records, the week page and the 4-weekly review).
+- **A safe method sheet** has safety points each with its why, and on most sheets a place to
+  write what the restaurant does; then a check, what to do if things go wrong, and how to stop
+  it happening again. **Eight of the thirty sheets take no answers**: "Cooking safely" is two
+  columns, safety point and why, and the restaurant's own dishes and the check for each go on
+  "Checking your menu" (R).
+- **How often** (R). Once: every relevant sheet completed, dated and signed. Each day: one tick
+  for the nine opening checks and one for the eight closing checks, anything that went wrong
+  and what was done, a name and a signature that says the day was supervised. Fridges are
+  checked "at least once a day", and not logged. Each week: the extra checks. Every 4 weeks:
+  the review, one lead question and twelve yes or no questions. No yearly review.
+- **"Prove it" is a running record**: "You should regularly check that a method is safe"; a
+  closing check asks that "'Prove it' checks have been recorded", and the review asks whether
+  probes were calibrated in the last 4 weeks (R). So the pack records by exception in its
+  diary and still wants regular probe checks written down.
+- **No routine temperature logs.** Anyone adapting the book must "retain the 'reporting by
+  exception' approach of the diary" and "not insist on temperature monitoring through the use
+  of probe thermometers" (R).
 - **Allergens**: the 14; in writing, or "verbally, with a written notice placed in a clearly
-  visible position" (R). Written-first is best practice since February 2025, not law (R).
-  Orders for delivery are told twice. The UK-EU agreement of 20 November 2026 means "This
-  guidance will change" (R).
-- **Digital records**: "keep an electronic diary – download the diary pages onto your device,
-  fill them in and store them electronically" (R). Nothing on signatures, visible changes or
-  access when the internet is down. No approval scheme for software.
-- **Licence** (R, from the FSA's "Use and re-use guidance"): "You may re-use the information in
-  the SFBB pack (not including the FSA logos and photographs that are the copyright of a third
+  visible position". Written-first is best practice since February 2025, not law. Orders for
+  delivery are told twice. The UK-EU agreement of 20 November 2026 means "This guidance will
+  change" (R).
+- **Digital records** (R): "keep an electronic diary – download the diary pages onto your
+  device, fill them in and store them electronically", and "This can be done electronically or
+  with printed copies." The Food Law Code of Practice defines records as "information
+  preserved in writing or electronically/digitally" and signed as "having a signature affixed
+  either in writing or by electronic means", for officers' own work. The pack "should always
+  be available at the business". Nothing on visible changes, access with the internet down or
+  how long. No approval scheme for software.
+- **Licence** (R, the FSA's "Use and re-use guidance"): "You may re-use the information in the
+  SFBB pack (not including the FSA logos and photographs that are the copyright of a third
   party) free of charge in any format or medium, under the terms of the Open Government
   Licence." Conditions: reproduced accurately; the FSA logo not used; "It should be clear the
   material was not produced by the FSA"; "It is not appropriate to partially re-write a safe
   method", so changes add whole methods; "you should not change the style, including the
-  icons, layout of the pages and the colours used"; and a credit line in a readable size:
+  icons, layout of the pages and the colours used"; and a credit in a readable size:
   "©Crown copyright material from "Safer food, better business" Food Standards Agency, (date
-  of SFBB version) used under the terms of the Open Government Licence v3." Enquiries:
-  BusinessComplianceTeam@food.gov.uk.
+  of SFBB version) used under the terms of the Open Government Licence v3.", followed by a
+  sentence pointing to The National Archives. The pack being undated, what date to print is a
+  question for the FSA. Enquiries: BusinessComplianceTeam@food.gov.uk.
 - **Scotland** uses **CookSafe** (Food Standards Scotland): a visible HACCP with a flow
-  diagram, charts, house rules the business writes, and routine temperature records. Reheating
-  to 82°C is law there, and there is no 8°C figure or 4-hour allowance (A). **Northern Ireland**
-  uses **Safe Catering**, with nine numbered record forms, under the Open Government Licence (R).
+  diagram, charts, twelve house rules the business writes, ten records, a review "ideally
+  every six months" and a monthly probe check. Reheating to 82°C is law there, and there is no
+  8°C figure or 4-hour allowance. Its site allows reuse under the Open Government Licence but
+  images for non-commercial purposes only (R). **Northern Ireland** uses **Safe Catering**
+  (issue 7, April 2019), with nine numbered record forms, under the Open Government Licence (R).
 - **Training and language**: "Food handlers do not have to hold a food hygiene certificate";
   "You must be able to show that your staff have the right skills" (R). English and Welsh on
   GOV.UK; the sixteen older translations are on council pages only (R, B).
 - **For an adviser**: whether a group with central production, vacuum packing or sous vide can
   use SFBB at all, or needs a fuller plan and a Primary Authority partnership; the FSA's view,
-  in writing, on showing its sheets in an app's own layout; what councils want to see as a
-  signature.
+  in writing, on showing its sheets in an app's own layout and on the date in the credit;
+  what councils want to see as a signature.
 
 ### 3.6 France
 
-Full report: `docs/manuals-research/fr.md`.
+Full report: `docs/manuals-research/fr.md`. Read at the source: the guide itself, the DGAL's
+two vade-mecums for inspectors (September 2026), its instruction on flexibility and its sector
+sheet. Légifrance refused, so the orders and codes are known as the DGAL states them.
 
 - **The law.** The EU duty is called the **plan de maîtrise sanitaire (PMS)**: good hygiene
-  practice, a HACCP plan, and traceability with the handling of what goes wrong (defined in
-  the arrêté du 8 juin 2006, annexe II; A). The figures are in two orders: the **arrêté du
+  practice, a HACCP plan, and traceability with the handling of what goes wrong; a person
+  responsible for it must be named (R). The figures are in two orders: the **arrêté du
   21 décembre 2009** (food of animal origin, annexe I a table by product) and the **arrêté du
-  8 octobre 2013** (other food) (A). A restaurant declares itself before opening (Cerfa 13984, B).
+  8 octobre 2013** (other food). A restaurant declares itself before opening (Cerfa 13984, B).
 - **Who inspects.** The DGAL since 1 January 2024, through each département's DDPP or DDETSPP;
-  first visits are largely done by private bodies under delegation (Bureau Veritas, Apave, by
-  region) against a published, coded grid, the vade-mecum "Remise directe" (A). The result is
-  public for a year on Alim'confiance, in four levels (A).
+  first visits are largely done by private bodies under delegation (A). They mark against a
+  published, coded grid: the vade-mecum "Remise directe", V.3 of September 2026, 74 pages,
+  beside a general one of 154 pages (R). The result is public for a year on Alim'confiance (A).
 - **The book.** The **Guide de bonnes pratiques d'hygiène "Restaurateur"**, version November
-  2015, by the trade bodies CPIH, SYNHORCAT and UMIH, validated by the ministers, published by
-  the DILA, free as a PDF on the ministry's site, voluntary (A). A reference text of about 195
-  pages, not a pack to fill in. A newer guide for fast food exists (SNARR, validated July 2024, A).
-  The restaurant's PMS binder is its own, from a consultant's or trade body's templates.
-- **Small restaurants.** Five people or fewer handling food: almost nothing to write, and only
-  what went wrong, what became of the food and what was done is recorded, always (instruction
-  DGAL/SDSSA/2018-924, sector sheet of December 2022; A and B). Nothing is relaxed on allergens.
-- **Structure of the guide**: good practice sheets (staff, cleaning, waste, pests, premises,
-  raw materials, slicing, assembly, service); "points de maîtrise" (receiving, storage,
-  freezing and thawing, cooking, sous vide, cooling, hot holding and reheating, buffets); one
-  critical control point (vacuum packing); production sheets; traceability and recall;
-  annexes (hazards, allergens, legal temperatures, a cooking table recommended by ANSES) (A, B).
-- **What is law and what isn't.** Hot holding at +63°C and the cold table are law. Cooling from
-  +63 to +10°C in 2 hours, reheating in 1 hour, day 3 and kept samples are in annexe IV, which
-  binds canteens and central kitchens: for a restaurant they are the reference, not the law (A,
-  with the scope our reading). There is no legal cooking temperature.
-- **Records kept**: three years for self-checks and for what went wrong (vade-mecum, A);
-  traceability papers five years or six months by product (an older note, B).
-- **Allergens**: the EU's 14, in writing, where guests can reach it "directement et librement"
-  without asking, with a visible notice saying where (Code de la consommation R412-14, A).
-  Meat origin must be shown too (décrets 2002-1465, 2024-171, 2025-141; B).
-- **Digital records**: nothing official sets terms. A DGAL vade-mecum says "tout système
-  d'enregistrement est acceptable" (A, seen in a sector grid other than the restaurant one).
-- **Licence**: the guide is trade-body text on a ministry site whose notice asks for a request
-  before commercial reuse (A); its own copyright line wasn't seen. Treat as not reusable. The
-  law (Légifrance) is under the Licence Ouverte 2.0: reusable, commercially too, source named (A).
-- **Training and language**: at least one person per restaurant with the 14-hour hygiene
-  training (Code rural D233-11 to D233-13; arrêté du 12 février 2024; since 1 February 2026
-  only from a provider authorised by the regional prefect, A). Work documents must exist in
-  French (Code du travail L1321-6, A); other languages may sit beside it.
-- **For an adviser**: whether annexe IV is enforced on a restaurant and on a group's central
-  kitchen; the cooking limits to set from the ANSES table; that digital-only records satisfy
-  the local DDPP and its delegate; which guide by concept (Restaurateur or Restauration rapide).
+  2015, by the trade bodies CPIH, Synhorcat and UMIH with the CGAD, validated by the ministers
+  (notice of 21 January 2016), published by the DILA, free as a PDF of 201 pages on the
+  ministry's site, voluntary (R). **Its scope says "à l'exclusion des chaînes"** (R): it was
+  not written for a chain. It is a reference text, not a pack: no blank forms, its sheets are
+  six-column tables, and 35 of them are production sheets (R). A newer guide for fast food
+  exists (SNARR, validated July 2024, A). The restaurant's PMS binder is its own.
+- **Small restaurants.** Five people or fewer in direct contact with food, counted per site:
+  the documents to write are "Néant, sauf étapes / procédés à risque", and only what went
+  wrong and what was done is recorded, always (instruction DGAL/SDSSA/2018-924, sector sheet
+  of December 2022; R). **Two limits on that** (R): the risky processes keep written
+  instructions and monitoring records at any size (cooling, sous vide, cooking at low
+  temperature, smoking, freezing against parasites); and everyone needs a written procedure
+  for health alerts, food that isn't fit and suspected food poisoning. Above five people there
+  is no such relief unless a validated guide covers exactly what the kitchen does.
+- **Structure of the guide** (R): eleven good practice sheets; "points de maîtrise"
+  (receiving, storage, freezing and thawing, cooking, sous vide, cooling, hot holding and
+  reheating, buffets); one critical control point (vacuum packing); allergens handled as good
+  practice, never as a critical point; production sheets; traceability and recall; annexes
+  (eleven hazards, allergens, the legal temperature table, a six-row cooking table from ANSES).
+- **What is law and what isn't** (R, the DGAL's words). Hot holding at +63°C and the cold
+  table are law for restaurants. **"En remise directe, il n'existe pas de prescription
+  réglementaire concernant le refroidissement rapide"**, and none for reheating: annexe IV
+  (+63 to +10°C in under 2 hours, +10 to +63°C in under 1 hour, day 3, kept samples) binds
+  collective catering only. The guide's own cooling target is "Refroidissement en 2 h pour
+  atteindre une température à cœur inférieure à 6 °C". Where a restaurant has validated
+  nothing of its own, inspectors fall back on the canteen pair. There is no legal cooking
+  temperature. The thawing rules, and mince made "à la demande", do bind restaurants.
+- **Other figures** (R): cold units read "au moins quotidiennement" with the reading written
+  (the guide); at delivery a tolerance at the surface of 3°C frozen and 2°C chilled; thawed
+  food used within 72 hours (the guide) or by day 3 (DGAL); frying oil at most 25% polar
+  compounds or 14% polymers; fry at 180°C (the guide) or below 175°C (DGAL).
+- **Records kept**: three years for self-checks and the PMS's records (Code rural R. 202-21-2,
+  as the DGAL cites it, R). Traceability has no legal period: five years recommended, six
+  months for short-life food (R).
+- **Who signs**: no rule. The DGAL's model sheet for something that went wrong ends with the
+  name, date and signature of the person responsible (R).
+- **Allergens**: the EU's 14, in writing, legible and visible, the list for each dish or how
+  to reach it "directement et librement" (R, in the DGAL's wording of R412-14); for orders
+  placed at a distance, before the purchase and again at delivery (R). Meat origin must be
+  shown too (B).
+- **Digital records** (R, the general vade-mecum): "Tout système d'archivage est acceptable
+  sous réserve qu'il permette d'engager des mesures de retrait/rappel dans un délai d'un jour
+  ouvré en cas d'alerte"; records may be "versions digitalisées, papier etc."; inspectors have
+  access "aux logiciels et aux données stockées ainsi qu'à la restitution en clair des
+  informations", and check "l'absence de remplissage a priori ou a posteriori" (that nothing
+  was filled in ahead or afterwards). Nothing on a signature on a screen or on working offline.
+- **Licence** (R): the guide carries no copyright or licence line at all; it is trade-body
+  text. The ministry's legal notice (5 October 2026) makes reuse depend on the author's
+  agreement, asks for a request before commercial reuse, lets official documents outside
+  copyright be reproduced whole with the source but not sold, and forbids showing its pages
+  inside another site. Treat the guide and the vade-mecums as not reusable in a product. The
+  law's duties and figures can be restated in Macaroonie's own words.
+- **Training and language**: at least one person on the staff with the 14-hour hygiene
+  training (arrêté du 12 février 2024), a listed diploma (arrêté du 18 novembre 2024) or three
+  years' experience; since 1 February 2026 the certificate carries the number of the prefect's
+  order authorising the training body (R). Work documents must exist in French (Code du
+  travail L1321-6, A); other languages may sit beside it.
+- **For an adviser**: which cooling and reheating limits to adopt, now that the DGAL says none
+  is law for a restaurant; whether a franchise group is a "chaîne" for the guide, and what it
+  may claim from the restaurant guide or the fast food one; which rules bind a group's central
+  kitchen; that digital-only records satisfy the local DDPP and its delegate; the temperature
+  table as it stands on Légifrance today.
 
 ### 3.7 Italy
 
-Full report: `docs/manuals-research/it.md`.
+Full report: `docs/manuals-research/it.md`. Read at the source: the law database (Normattiva)
+and FIPE's site. The health ministry's site could not be read, and no regional site was asked
+for, so everything regional is still from extracts.
 
-- **The law.** The EU duty, enforced through D.Lgs. 193/2007 (penalties, B). The document is
-  the restaurant's own **manuale di autocontrollo**, usually written by a consultant. The old
-  national temperatures (DPR 327/1980 article 31: hot food at +60 to +65°C, cold cooked food at
-  +10°C, creams at +4°C) were repealed in 2021 by D.Lgs. 27/2021; whether article 31 survived
-  the rescue decree is argued over, and inspectors still use the figures (A for the repeal, B
-  for the dispute).
-- **Who inspects.** The local health authority's prevention department (ASL, ATS, AUSL by
-  region: SIAN and the veterinary service) and the Carabinieri NAS (B). No public rating found.
+- **The law.** The EU duty, enforced through D.Lgs. 193/2007 article 6: 1,000 to 6,000 euro
+  for having no HACCP procedures, and the same for not applying the ones in the business's
+  own manual once the authority has set a time to put things right (R). The document is the
+  restaurant's own **manuale di autocontrollo**, usually written by a consultant. The old
+  national temperatures are in DPR 327/1980 article 31, word for word: hot food "da + 60° C a
+  + 65° C", cooked food eaten cold at +10°C at most, creams at +4°C (R). The decree was
+  repealed in 2021 with a saving for the parts that carry out certain articles of Law
+  283/1962; the law database shows the text with that note and does not settle whether
+  article 31 is saved (R). Inspectors still use the figures (B). The health booklet for staff
+  is gone: its article shows as repealed (R).
+- **Who inspects.** The ministry, the regions and the local health authorities (ASL) are the
+  competent authorities (D.Lgs. 27/2021 article 2, R); also the Carabinieri NAS (B). No public
+  rating found (C).
 - **The book.** None for everyone. Nearest: FIPE's **"Manuale di corretta prassi operativa.
-  Ristorazione, gastronomia, gelateria, pasticceria"** (2013, validated by the Ministero della
-  Salute, 25 euro, A). Free regional manuals for very small businesses: Lombardy, Piedmont
-  (annex to D.D. 359/2024), Veneto and Friuli Venezia Giulia (A).
+  Ristorazione, gastronomia, gelateria, pasticceria"** (2013, validated by the ministry, 25
+  euro, no later edition; R). Its scope takes in restaurants, pizzerie, fast food,
+  self-service, hotel catering, bars and gastronomie (R). It is sold on paper: only its index
+  and one page are online. The index (R): a long chapter by process (cooking, reheating, blast
+  chilling, thawing, portioning, raw vegetables, freezing in house, raw fish, sushi rice,
+  histamine, service), cleaning and pests, allergens, seven worked cases, and **only three
+  example record sheets**. Its raw fish sheet has eight columns and no signature, with "min 24
+  ore" at "min -20°C al cuore del prodotto" and a notice to guests on the menu (R). Free
+  regional manuals for very small businesses: Lombardy, Piedmont (annex to D.D. 359/2024),
+  Veneto and Friuli Venezia Giulia (A).
 - **Small businesses, by region**: Piedmont up to 5 food workers (D.D. 359/2024, which takes up
   the Commission's 2022 Notice); Emilia-Romagna a list of business types that includes
   restaurants (DGR 1869/2008); Lombardy "simple" activities with records by exception (DGR
@@ -309,186 +432,266 @@ Full report: `docs/manuals-research/it.md`.
 - **Records commonly kept**: fridge temperatures daily, deliveries, the cleaning plan, what
   went wrong, blast chilling, frying oil, pest visits, training, thermometer checks, suppliers,
   traceability, the allergen register (B). Three years is the longest retention figure found.
-- **Allergens**: the 14, on the "menù o registro o apposito cartello o altro sistema
-  equivalente, anche digitale" (D.Lgs. 231/2017 article 19, A); a digital system needs written
-  documentation at hand as well, and a 2015 ministry note expects staff to have signed that
-  they read it (B).
-- **Digital records**: no Italian statement found. The Commission's 2022 Notice is the
-  authority; Piedmont's act takes it up (A).
-- **Licence**: FIPE's manual is a sold book; assume all rights reserved. The ministry's site is
-  CC BY 4.0 and Emilia-Romagna's too; Lombardy's is not open by default (A).
+- **Allergens** (R): the 14, on the menu, a register, a sign or another system, "anche
+  digitale" (D.Lgs. 231/2017 article 19). On a digital one the law is exact: "In caso di
+  utilizzo di sistemi digitali, le informazioni fornite dovranno risultare anche da una
+  documentazione scritta e facilmente reperibile sia per l'autorità competente sia per il
+  consumatore finale". In Italian, visible and legible. Leaving allergens out costs 3,000 to
+  24,000 euro. A 2015 ministry note expects staff to have signed that they read the allergen
+  information (B).
+- **Digital records**: no Italian statement found, and the ministry's site could not be
+  searched. The allergen article is the one place the law speaks: a screen, backed by paper.
+- **Licence**: FIPE's manual is a sold book; its site says "© 2025 FIPE" with no reuse
+  licence, and its sister guide on inspections forbids "la riproduzione totale o parziale"
+  (R). All rights reserved. The ministry's site is said to be CC BY 4.0 and Emilia-Romagna's
+  too (A, not confirmed).
 - **Training, by region**: Emilia-Romagna a 3-hour course valid 3 or 5 years; Tuscany modules
   renewed every five years (DGR 540/2024); Sicily 12 hours, 3 years; Lombardy and Veneto no
   fixed hours or expiry (A). The venue's region decides what a staff paper is and when it ends.
 - **For an adviser**: which holding limits to write after the 2021 repeal; the cooling limit
-  the local ASL expects (three figures circulate); each region's simplification and training.
+  the local ASL expects (three figures circulate); what counts as the written documentation
+  beside a digital allergen system; each region's simplification and training.
 
 ### 3.8 The Netherlands
 
-Full report: `docs/manuals-research/nl.md`.
+Full report: `docs/manuals-research/nl.md`. Read at the source: KHN's pages, its overview of
+what changed and its forms for the 2026 code, and the NVWA. The law database refused, and the
+book itself is printed and paid for: its inside is known from KHN's own overview and forms.
 
-- **The law.** A restaurant works to its own HACCP plan or to an approved **hygiënecode**: one
-  of the two is required (NVWA, A). National figures: 7°C at most for food that must be kept
-  cool and 60°C or more for hot food on offer (Warenwetbesluit Bereiding en behandeling van
-  levensmiddelen article 15); one single period of two hours at most for unchilled display
-  (Warenwetregeling Vrijstelling gekoeld bewaren); frying fat at most 16% polymerised
-  triglycerides (article 9) (A).
-- **Who inspects.** The NVWA, unannounced; results are published by business name as a yes or
-  no verdict (A).
+- **The law.** A restaurant works to its own food safety plan or to an approved
+  **hygiënecode**; KHN's "is door ons goedgekeurd als voedselveiligheidsplan" (NVWA, R). The
+  NVWA's own figures: 7°C or lower, -18°C or lower, 60°C or higher hot, 75°C or higher for
+  chicken or mince, under 7°C within 5 hours of cooking (R). One single period of two hours
+  for unchilled display, and frying fat at most 16% polymerised triglycerides, are in law
+  texts that could not be read (A).
+- **Who inspects.** The NVWA, unannounced. Results are published by business name as one of
+  three verdicts: complies, points for improvement, or tightened supervision (R).
 - **The book.** The **Hygiënecode voor de Horeca** of Koninklijke Horeca Nederland (KHN),
-  approved by the Minister of VWS. **A new edition, "versie 1 november 2026", is on sale since
-  9 November 2026; the 2016 edition is valid to 31 March 2027, and from 1 April 2027 the NVWA
-  inspects on the new one** (A, from KHN's pages). A printed book, 50 euro (30 for members), no
-  free PDF (A, B).
-- **What changed in 2026** (KHN's own overview, A): the weekly duty to write down delivery,
-  storage and display temperatures is gone: measure, and write only what is wrong and what was
-  done. Six critical control points remain: heating, cooling back, the time of unchilled
-  display, the pH of sushi rice, and new, pH after fermenting and freezing against parasites.
-  New set-up duties: an allergen overview with recipes in writing, a cleaning plan, a training
-  log for each employee, a full self-check once a year. Shelf life of the kitchen's own
-  preparations: the day made plus 2 days at 7°C, plus 3 at 4°C. Records kept 12 months after
-  the end of the product's shelf life (B).
-- **Allergens**: the 14; in writing or on a screen, or by word of mouth if staff can answer at
-  once, the information is written down or electronic for staff and the NVWA, and a visible
-  notice tells guests to ask (Warenwetregeling allergeneninformatie niet-voorverpakte
-  levensmiddelen article 3, A).
-- **Digital records**: nothing official from the NVWA either way. The allergen rule itself
-  says "schriftelijk of elektronisch" (A).
-- **Licence**: KHN's book is paid and copyrighted; KHN's site allows reuse only for
-  non-commercial purposes (A). The book's own copyright line wasn't seen. Law texts are free
-  to reuse (A).
-- **Training and language**: no certificate required by law; the new code wants instruction
-  that can be shown, per employee. The book is in Dutch; English and Chinese are announced for
-  early 2027 (A).
-- **For an adviser**: buy the 2026 edition and check every figure against it, above all how
-  often heating and cooling are recorded; ask the NVWA in writing about digital records; ask
-  KHN whether it licenses its text.
+  approved by the Minister of VWS. **The new edition, "versie 1 november 2026", is on sale
+  since 9 November 2026; the 2016 edition is valid to 31 March 2027, and from 1 April 2027 the
+  NVWA inspects on the new one** (R). A printed book, 50 euro (30 for members) before VAT;
+  nobody is obliged to buy it (R). KHN's forms are examples a business may adapt (R).
+- **What changed in 2026** (KHN's overview and forms, R): the weekly duty to write down
+  delivery, storage and display temperatures is gone: measure, and write only what is wrong
+  and what was done. Six critical control points: heating, cooling back, the time of unchilled
+  display, the pH of acidified food such as sushi rice, and new, pH after fermenting and
+  freezing against parasites. New set-up duties: an allergen overview with recipes, a cleaning
+  plan, a training log for each employee (subject, date, what they know), a full self-check at
+  least once a year.
+- **How often things are written** (KHN's forms, R): heating, cooling back and reheating
+  "wekelijks meten en registreren verplicht", one recorded measurement of each a week;
+  unchilled display every day, with a name or initials at the start and at the end; sous vide
+  at least weekly; pH for each batch; the probe checked "minimaal jaarlijks" (it was every
+  three months in 2016).
+- **Its figures** (R): cooked to 75°C; cooled from 75°C to 20°C within 2 hours (a guide value)
+  and 7°C within 5; reheated to 60°C within an hour, or on to 75°C, always within 2; kept the
+  day made plus 2 days at 7°C or plus 3 at 4°C; sushi rice pH 4.6 or lower, acidified food
+  4.2, fermented vegetables 3.8; raw poultry accepted at 4°C at most, frozen food at -15°C or
+  colder; fryers at 175°C or less; dishwasher above 60°C with a final rinse above 80°C.
+  Records kept 12 months after the end of the product's shelf life, delivery notes a year.
+- **Chains** (NVWA, R): the NVWA audits a chain (a "formule") at its head office and samples
+  its locations, franchisees included. It expects the chain to check every location itself
+  each year, accepts the code with "een eigen aanvulling op de Hygiënecode (inclusief
+  gevaren- en risicoanalyse)" or the chain's own plan, with every departure substantiated,
+  and publishes a verdict for the chain beside each location's.
+- **Allergens**: the 14; in writing, or by word of mouth if staff can answer at once, the
+  information is "schriftelijk of elektronisch beschikbaar voor het personeel en voor onze
+  inspecteurs", and a visible notice tells guests to ask (NVWA, R). The NVWA's own examples
+  include a QR code on every menu.
+- **Digital records**: nothing from the NVWA either way. KHN, which holds the code, says a
+  cleaning plan may be in an app and need not be on paper, and that the form of the training
+  log is free (R).
+- **Licence**: the book is paid for and its own copyright line wasn't seen. KHN's site allows
+  its content to be spread for non-commercial purposes only (R). The NVWA's site is CC0 apart
+  from photos, videos and its logo (R).
+- **Training and language**: no course or diploma is required. The book is in Dutch; English
+  and Chinese follow early in 2027 (R).
+- **For an adviser**: buy the 2026 edition and check every figure against it, above all the
+  table of how often each thing is recorded on its page 9; how a franchise group gets itself
+  treated as a "formule" and what the head office audit asks to see; ask the NVWA in writing
+  about digital records; ask KHN whether it licenses its text.
 
 ### 3.9 Spain
 
-Full report: `docs/manuals-research/es.md`.
+Full report: `docs/manuals-research/es.md`. Read at the source: the two decrees and the
+allergen decree in the BOE's consolidated texts, AESAN, the Comunidad de Madrid, and the Basque
+pack whole. Catalonia, Andalusia and Valencia are still from extracts.
 
 - **The law.** The EU duty is the **sistema de autocontrol** based on APPCC. The figures are
   national: **Real Decreto 1021/2022** (hygiene in retail, restaurants included) and article 30
-  of **Real Decreto 1086/2020** (prepared meals) (A). Hot at 63°C or more; chilled at 4°C, or
+  of **Real Decreto 1086/2020** (prepared meals) (R). Hot at 63°C or more; chilled at 4°C, or
   8°C when eaten within 24 hours; frozen at -18°C; cooled from 60 to 10°C in under 2 hours;
-  reheated to 74°C for 15 seconds; egg dishes 70°C for 2 seconds, then 8°C and 24 hours with
-  the date and time written down; fish eaten raw frozen first, with a notice on the menu or a
-  sign (A). Here cooling and reheating are law. There is no general legal cooking temperature.
-  An amendment to both decrees has been in consultation since December 2024 (A).
-- **Who inspects.** The 17 regions, and town halls. No public rating found (A, B).
+  reheated to 74°C for 15 seconds within an hour of leaving the fridge, and what isn't eaten
+  thrown away; fish eaten raw frozen first, with a notice "mediante carteles o cartas-menú"
+  (R). Here cooling and reheating are law. There is no general legal cooking temperature. An
+  amendment to both decrees has been in consultation since December 2024 (R).
+- **Legal details a manual must carry** (R): a **named person responsible** for the APPCC
+  procedure (RD 1021/2022 article 20); egg dishes at 70°C for 2 seconds, then 8°C and 24 hours
+  with the **date and time made written down** (article 9; holding them hot instead is
+  Madrid's reading, not the article's); an eleven-row table of chilled temperatures by food
+  (article 4); cut melon, watermelon, pineapple and papaya out for three hours at most with
+  the **time cut written down**; freezing on site with a label in each of three cases and a
+  record for food made and frozen in the kitchen; no refreezing unless the food was processed
+  since; shellfish labels kept 60 days; **reference samples** (100 g, seven days) for "grupos
+  o eventos de más de 40 personas"; supply between venues of different owners is capped
+  (article 3); an operator may set its own chilled temperatures if it can show the science,
+  but not its own hot or frozen ones (article 30.5).
+- **Cooking**, guidance from AESAN's Scientific Committee (2021, R), by food: meat 70°C,
+  poultry 74°C, steaks and chops 63°C with a 3 minute rest, fish 68°C for 15 seconds, raw
+  molluscs 90°C for 90 seconds, vegetables 70°C for 2 minutes.
+- **Who inspects.** The 17 regions, and town halls; inspectors have access to the operator's
+  "sistemas de información" (article 21.2, R). No public rating found (B).
 - **The book.** None for the country. By region, all free PDFs: the Basque **Plan Genérico de
-  Autocontrol en Hostelería** (a plain book, a guide for the kitchen wall, five record sheets:
-  the nearest to the UK's pack); Catalonia's ACSA guide for restaurants (2015); Andalusia's
-  **Requisitos simplificados de higiene** (2010); Madrid's flexibility directive (2017) and
-  requirements guide (2024); Valencia's CONHOSTUR guide (May 2026) (A).
-- **The regional books are older than the law** and print figures since replaced (65°C hot
-  holding, 75°C for eggs, 6°C chilled). A manual must show the law of today.
-- **Small businesses, by region**: Catalonia 10 workers or fewer a shift; the Basque Country
-  its groups 0 to II; Andalusia restaurants outside named canteens and hotels; Madrid case by
-  case (A). Madrid: record "al menos, los fallos importantes y las medidas tomadas" (A).
-- **Records kept**: one year is the usual figure (Andalusia, Madrid city); a year beyond shelf
-  life in the Basque standard (A).
-- **Allergens**: the 14; in writing or by word of mouth, with a written or electronic record
-  and a sign saying where to ask (Real Decreto 126/2015; A for the substance, C for the wording).
-- **Digital records**: no AESAN statement. Madrid: filing on "papel, soporte informático", and
-  for prepared meals the templates "siempre disponibles en formato electrónico, así como en
-  papel en el puesto de trabajo" (A): paper at the workstation as well.
-- **Licence**: each guide has its publisher's terms (Catalonia an open licence unless the work
-  says otherwise; Andalusia Creative Commons attribution on its portal; the Basque Country
-  rights held by the administration); no line inside a guide was seen. The law itself is free.
-- **Training and language**: no official food handler card since Real Decreto 109/2010: the
-  business trains and keeps the proof (A). Spanish, and Catalan for ACSA's guide.
-- **For an adviser**: every figure against the consolidated decrees; which regional scheme
-  each restaurant falls under; whether an app alone is accepted where Madrid expects paper too.
+  Autocontrol en Hostelería** (first edition April 2010, also in Basque; R); Catalonia's ACSA
+  guide for restaurants (2015); Andalusia's **Requisitos simplificados de higiene** (2010);
+  Madrid's flexibility directive (2017) and requirements guide (2024); Valencia's CONHOSTUR
+  guide (May 2026) (A).
+- **The Basque pack is the nearest thing to SFBB** (R): a plain book, a 44-page easy guide for
+  the kitchen, and five sheets: a two-sided **daily** sheet (each cold room, fryers, chlorine,
+  cooking and holding, what went wrong), a **monthly** list of 17 good practice statements,
+  and three **yearly** sheets (cleaning ticked month by month, suppliers, a self-assessment).
+  Three have signature boxes. Records of the last 12 months are kept for the inspector.
+- **The regional books are older than the law** and print figures since replaced (the Basque
+  pack: 65°C for cooking and hot holding, 70°C reheating, 6°C chilled). A manual must show the
+  law of today.
+- **Small businesses.** AESAN: record keeping "debe ser flexible" and normally comes down to
+  what went wrong (R). Madrid: commercial restaurants may run on hygiene plans with
+  traceability, or a guide; record "al menos, los fallos importantes y las medidas tomadas"
+  (R). Catalonia 10 workers or fewer a shift; Andalusia restaurants outside named canteens and
+  hotels (A).
+- **Allergens** (RD 126/2015 article 6.5, R): the 14; in writing, or by word of mouth if the
+  information "se registre de forma escrita o electrónica en el establecimiento" within easy
+  reach of staff, inspectors and guests, with a visible sign saying where it is or that guests
+  can ask. At least in Spanish. No wording is set for the sign.
+- **Digital records** (R): no AESAN statement, and nothing anywhere on a signature on a
+  screen. Madrid's requirements document: "Podrá utilizarse el formato que se considere más
+  pertinente: registros manuales, informáticos, gráficos...", and records must be "próximos a
+  los puestos de trabajo". Its older directive on prepared meals is said to want the
+  templates on paper at the workstation as well (A, not opened).
+- **Licence** (R): AESAN's site allows reuse, changes and commercial use included, with the
+  source and the date of last update and no distortion. Madrid's allows reuse with the source
+  and date but without altering the content. The Basque pack has no licence, an outside firm
+  wrote it and named artists drew it, and the site reserves its rights: all rights reserved.
+  Catalonia's, Andalusia's and Valencia's guides were not opened. The decrees can be restated.
+- **Training and language**: no official food handler card: the business trains, and proof
+  "se podrá realizar en cualquier formato" (AESAN, R). No renewal interval is set. Spanish;
+  Catalan for ACSA's guide; Basque for the Basque pack.
+- **For an adviser**: the figures again before launch, as the amendment is pending; which
+  regional scheme each restaurant falls under; whether an app alone is accepted, region by
+  region; whether the 25% frying oil limit is still law (the order could not be opened; Madrid
+  states it as current).
 
 ### 3.10 The United States
 
-Full report: `docs/manuals-research/us.md`. Fahrenheit first.
+Full report: `docs/manuals-research/us.md`. Fahrenheit first. Read at the source: the FDA's
+site (both Food Codes, the manual, the adoption table). No state or city site was asked for.
 
 - **The law.** No federal law sets restaurant hygiene. The FDA publishes a model, the **Food
-  Code**; each state, and many counties and cities, adopts an edition with its own changes, or
-  writes its own (California, New York State, New York City) (A). **A 2026 edition came out on
-  17 September 2026** (A). At the end of 2025 only 14 states were on the 2022 edition; Texas,
-  Washington and Florida's restaurants were on 2017 (A, B).
+  Code**, which "is not required"; each state, and many counties and cities, adopts an edition
+  with its own changes, or writes its own (R). **A 2026 edition came out on 17 September
+  2026**, and the FDA now says the Code is updated every two years (R). At the end of 2025
+  thirteen states had their restaurants on the 2022 edition; Texas and Washington were on
+  2017, California on 2005, Massachusetts on 2013 (R). Pennsylvania and Mississippi adopt each
+  new edition automatically on publication (R).
 - **Who inspects.** State, county and city health departments. Grades are local: New York City
   letters from points where fewer is better, Los Angeles County out of 100 (A).
-- **What must be in writing** under the Code is short: a written procedure for time used in
-  place of temperature, for cooking in two stages, for bare-hand contact where allowed, for
+- **What must be in writing** under the Code is short (R): a written procedure for time used
+  in place of temperature, for cooking in two stages, for bare-hand contact where allowed, for
   cleaning up after vomiting; a HACCP plan only for special processes (vacuum packing, sous
   vide, curing, fermenting, sushi rice); the notice to guests about raw food; since 2022 a
   written notice of allergens in unpackaged food; shellfish tags and fish-freezing records
-  kept 90 days (A, B, some C). Day to day logs were the operator's choice.
-- **The 2026 edition changes that**: a written employee illness policy, and a new section
-  8-201.15: a **written food safety management system** ("written procedures, training plans,
-  and monitoring records") within four years of a place adopting the edition (A). The clock
-  starts on a different day in each place.
+  kept 90 days, cook-chill and sous vide records 6 months. Day to day logs were the
+  operator's choice.
+- **The 2026 edition changes that** (R). A **written employee illness policy** (2-501.11),
+  due as soon as the edition is in force; its annex has forms for it (an agreement to report
+  illness at hiring and each year, an illness log). And section 8-201.15: a **written food
+  safety management system**, within four years of the authority adopting the edition,
+  "implemented during all hours of operation" and shown on request, unless the authority deems
+  the place minimal risk. **What it must contain is not said**: the next section, "Contents of
+  a Food Safety Management System", reads "RESERVED". The clock starts on a different day in
+  each place.
 - **The book.** None to fill in. FDA's **"Managing Food Safety: A Manual for the Voluntary Use
   of HACCP Principles for Operators of Food Service and Retail Establishments"** (April 2006)
   is a method for writing your own system: sort the menu into three processes (no cooking;
   cooked and served the same day; cooked, cooled and reheated), then nine steps from
-  prerequisite programmes to records (A). The 2026 Code brings a new guidance document on
-  building such a system; its contents weren't read (B). In practice: ServSafe (the National
-  Restaurant Association's, proprietary), state and county toolkits, the Institute of Child
-  Nutrition's standard procedures, chain manuals.
-- **Limits are tables and differ by place.** Cooking by class of food: 145°F (63°C) for 15
-  seconds (fish, whole cuts, eggs to order), 155°F (68°C) for 17 seconds (minced meat, with
-  three other pairs allowed), 165°F (74°C) at once (poultry, stuffed food); a 17-row table
-  for roasts (A, some rows C). Hot holding 135°F (57°C), but 140°F in New York City; cold 41°F
-  (5°C); cooling from 135 to 70°F in 2 hours and to 41°F in 6 in all; reheating to 165°F
-  within 2 hours; 7 days for food marked with its date; 4 or 6 hours on time alone (A).
+  prerequisite programmes to records (R). Its worksheets are six blank tables and a signed
+  **validation worksheet** of ten questions with a name, title, date and next due date (R).
+  The 2026 Code adds only a paragraph pointing to the Institute of Child Nutrition's standard
+  procedures as the model; **the FDA has no logs or sample forms of its own**, and the
+  Institute's are not public domain (R). In practice: ServSafe (the National Restaurant
+  Association's, proprietary), state and county toolkits, chain manuals.
+- **Limits are tables and differ by place** (R on the Code). Cooking by class of food: 145°F
+  (63°C) for 15 seconds (fish, whole cuts, eggs to order), 155°F (68°C) for 17 seconds (minced
+  meat, with three other pairs allowed), 165°F (74°C) at once (poultry, stuffed food); a
+  17-row table for roasts (the 2026 PDF heads its last seven rows "Minutes"; they are
+  seconds). Hot holding 135°F (57°C), but 140°F in New York City (A); cold 41°F (5°C); cooling
+  from 135 to 70°F in 2 hours and to 41°F in 6 in all; reheating to 165°F within 2 hours; 7
+  days for food marked with its date; 4 or 6 hours on time alone. The 2026 edition adds a
+  second approved way to cool, by depth and air temperature watched by a recording system.
 - **Allergens**: nine, not fourteen (milk, eggs, fish, crustacean shellfish, tree nuts,
-  peanuts, wheat, soybeans, sesame) (A). State laws add posters, menu notices and training;
+  peanuts, wheat, soybeans, sesame) (R). The written notice may be by "physical or electronic
+  means" (the Code's annex, R). State laws add posters, menu notices and training;
   California's SB 68 (from 1 July 2026) has chains of 20 or more disclose allergens for each
   menu item, on a screen only if paper is offered too (B).
-- **Digital records**: no FDA statement either way; each authority decides. The Code is silent
-  on the medium. Some things stay physical: shellfish tags, posters, grade cards, date marks.
-- **Licence**: the Food Code and the 2006 manual are US government works in the public
+- **Digital records** (R): the Code is silent on format and on signatures. Its annex says
+  monitoring may use "automated systems, digital thermometers"; the FDA's page on the
+  traceability rule says records may be "original paper or electronic records, or true
+  copies". Each authority decides. Some things stay physical: shellfish tags, posters, grade
+  cards, date marks.
+- **Licence** (R): the Food Code and the 2006 manual are US government works in the public
   domain: "may be republished, reprinted and otherwise used freely by anyone without the need
-  to obtain permission from FDA" (A on the first sentence of FDA's notice). FDA's name and logo
-  may not be used. ServSafe and the Institute's procedures are not free.
-- **Training**: a certified food protection manager (five years is usual) and, by state, a
-  food handler card (two to three years, with a deadline after hiring) (A, B).
+  to obtain permission from FDA". The FDA asks for the date the text was copied and a link.
+  Its name and logos are protected marks, not for private use without written leave. ServSafe
+  and the Institute's procedures are not free.
+- **Training**: a certified food protection manager (R; five years is usual) and, by state, a
+  food handler card (two to three years, with a deadline after hiring) (B).
 - **For an adviser**: for each state, county and city, the code and edition in force and its
-  own figures; whether digital logs are accepted; which notices go on the wall.
+  own figures, and the day the 2026 edition's four-year clock starts; whether digital logs are
+  accepted; which notices go on the wall.
 
 ### 3.11 Digital records: who accepts them, and on what terms
 
 | Authority | What it says | Known |
 |---|---|---|
-| European Commission | "records can be kept electronically as long as they can be made available to the competent authorities at their request"; inspectors have access to "computerised information management systems" | A |
-| UK, FSA | "keep an electronic diary"; store the pages "until your next visit" | R |
+| European Commission | "records can be kept electronically as long as they can be made available to the competent authorities at their request" (2022 Notice). Inspectors have access to operators' "computerised information management systems" (Regulation 2017/625 article 15) | A for the Notice, R for the regulation |
+| UK, FSA | "keep an electronic diary"; "This can be done electronically or with printed copies."; the pack "should always be available at the business"; store the pages "until your next visit" | R |
+| UK, Food Law Code of Practice | Records are "information preserved in writing or electronically/digitally"; signed means "having a signature affixed either in writing or by electronic means". Written for officers' own work, not for businesses | R |
 | Scotland, FSS | Forms "either in paper copy or electronically", with the information CookSafe's forms hold | A |
-| France, DGAL | "tout système d'enregistrement est acceptable" | A, in a sister grid |
-| Netherlands, NVWA | Nothing found. The allergen rule allows "schriftelijk of elektronisch" | A |
-| Spain | Madrid: "papel, soporte informático", and templates on paper at the workstation as well | A |
-| Italy | Nothing national. The allergen law allows a digital system backed by paper | A |
-| US, FDA | Nothing either way. Each state or county decides | A |
+| France, DGAL | "Tout système d'archivage est acceptable" if a recall can start within one working day; records as "versions digitalisées, papier etc."; inspectors have access "aux logiciels et aux données stockées ainsi qu'à la restitution en clair des informations", and check that nothing was filled in ahead or afterwards | R |
+| Netherlands | The NVWA says nothing on records. Allergen information may be "schriftelijk of elektronisch". KHN: a cleaning plan may be in an app; the training log's form is free | R |
+| Spain | The allergen decree: recorded "de forma escrita o electrónica". Madrid: "registros manuales, informáticos, gráficos...", near the workstation. Inspectors have access to "sistemas de información". AESAN says nothing in terms | R |
+| Italy | Nothing national found. The allergen law allows a digital system only with written documentation beside it | R for the allergen law |
+| US, FDA | The Code is silent on format and signatures. Its annex allows "automated systems, digital thermometers" for monitoring and "electronic means" for the allergen notice. Each state or county decides | R |
 
 No authority approves an app, and none says what a signature on a screen is, whether changes
 must show, or what happens with the internet down. Vendors say "name, time, can't be altered,
 prints on request"; those are sales words, not quoted rules. What the plan takes from this:
 
 - every entry has a named person, a time, and how they were known;
-- a correction keeps what it replaced, and an entry typed in late says so;
-- any period can be shown on the spot, printed, or handed over;
-- a copy is there when the internet is not;
+- a correction keeps what it replaced, and an entry typed in late says so (the French
+  inspector's check for records filled in afterwards is the reason in an authority's own words);
+- any period can be shown on the spot, printed, or handed over, and an inspector can be shown
+  the system itself, not only a printout (the EU's and Spain's access rule, France's);
+- a copy is there when the internet is not, and the manual can be opened at the venue;
 - some things stay physical whatever the software does: notices on the wall, the rating on
-  the door, labels and date marks on food, shellfish tags in the US.
+  the door, labels and date marks on food, shellfish tags in the US, and in Italy a written
+  copy of the allergen information.
 
 ### 3.12 Copyright: what Macaroonie may ship
 
 | Book | Owner | The line found | In a product that is sold |
 |---|---|---|---|
-| SFBB (England, Wales) | The Crown (FSA) | "You may re-use the information in the SFBB pack ... free of charge in any format or medium, under the terms of the Open Government Licence." (R) | **Yes**, the FSA's words whole, with its credit line and edition date, no FSA logo, no third-party photographs, no part-rewritten sheet. The FSA also asks adapters to keep the pack's style: ask it in writing how that applies to an app |
-| Safe Catering (NI) | The Crown (FSA) | "licensed under the terms of the Open Government Licence v3.0 except where otherwise stated" (R) | Yes, with attribution |
-| CookSafe (Scotland) | FSS | Site content under the Open Government Licence, logos excluded (A); no line seen in the manual | Probably; ask FSS |
-| Guide "Restaurateur" (France) | Trade bodies; published by the DILA | Not seen. The ministry's site asks for a request before commercial reuse (A) | **No**, without permission. The law's figures are free (Licence Ouverte 2.0, A) |
-| FIPE's manual (Italy) | FIPE | Not seen; a sold book | **No**. Ministry pages are CC BY 4.0 (A) |
-| Hygiënecode voor de Horeca (NL) | KHN | KHN's site: free to spread "mits voor niet-commerciële doelen" (A); the book's own line not seen | **No**, without a licence from KHN. Law texts are free |
-| Regional guides (Spain) | Each region or trade body | Publisher notices only; none seen inside a guide | **Not assumed.** The decrees are free |
-| Food Code, FDA manual (US) | US government | "not copyrighted ... in the public domain and may be republished, reprinted and otherwise used freely by anyone" (A) | **Yes**. Never the FDA's name as endorsement or its logo. Not ServSafe, not state toolkits without a check |
-| EU regulations and notices | European Union | Reuse allowed with the source named (B) | Yes |
+| SFBB (England, Wales) | The Crown (FSA) | "You may re-use the information in the SFBB pack ... free of charge in any format or medium, under the terms of the Open Government Licence." (R) | **Yes**, the FSA's words whole, with its two-sentence credit, no FSA logo, no third-party photographs, no part-rewritten sheet. The credit needs "(date of SFBB version)" and the pack prints none: ask the FSA which date to print. It also asks adapters to keep the pack's style: ask how that applies to an app |
+| Safe Catering (NI) | The Crown (FSA), with the FSAI | "licensed under the terms of the Open Government Licence v3.0 except where otherwise stated" (R) | Yes, with attribution |
+| CookSafe (Scotland) | FSS | Site content under the Open Government Licence, images for non-commercial use only; no line in the manual (R) | Probably, without its pictures; ask FSS |
+| Guide "Restaurateur" (France) | Trade bodies; published by the DILA | None in the guide. The ministry's notice: reuse depends on the author's agreement; a request before commercial reuse (R) | **No**, without permission. The law's duties and figures can be restated |
+| FIPE's manual (Italy) | FIPE | "© 2025 FIPE" on its site, no reuse licence; its inspection guide forbids reproduction (R); the manual's own line not seen | **No** |
+| Hygiënecode voor de Horeca (NL) | KHN | KHN's site: free to spread for non-commercial purposes only (R); the book's own line not seen | **No**, without a licence from KHN. The NVWA's pages are CC0 (R) |
+| AESAN's guidance (Spain) | AESAN | Reuse, "modificación" and commercial use allowed, with the source and the date of last update and no distortion (R) | **Yes**, with source and date: its cooking recommendations, its training guidance |
+| The Basque pack; Madrid's pages | Each government | The Basque pack: no licence, rights reserved by the site. Madrid: reuse with source and date, content not altered (R) | **No** for the Basque pack. Madrid's only word for word |
+| Other regional guides (Spain) | Each region or trade body | Not opened | **Not assumed** |
+| Food Code, FDA manual (US) | US government | "not copyrighted ... in the public domain and may be republished, reprinted and otherwise used freely by anyone" (R) | **Yes**, with the date copied and a link. Never the FDA's name as endorsement or its logos. Not ServSafe, not the Institute of Child Nutrition's procedures, not state toolkits without a check |
+| EU regulations and Commission documents | European Union | Commercial reuse allowed with the source named and the meaning kept (Decision 2011/833/EU, R) | Yes |
 
 Where the book's words can't be used, four things still can be done, and the plan uses all
 four: write Macaroonie's own words against the same legal duty (a duty and a figure aren't
@@ -527,23 +730,65 @@ pages; a vendor's claim is a claim.
 
 ### 3.14 What could not be opened or confirmed
 
-Each report ends with its own list. The ones the plan leans on:
+Each report ends with its own list. After the second pass, the ones the plan leans on:
 
-- **Every figure outside the UK**, and the UK's law text and the SFBB sheets' own wording,
-  were seen as extracts only.
-- **The inside of each book**: the full sheet list and forms of the Dutch code (a paid book),
-  the French guide's production sheets and cooking table, FIPE's index and figures, every
-  Spanish guide's record sheets, the FDA manual's worksheets, and the US 2026 Code's new
-  section on a written system.
-- **A copyright line inside** the French, Italian, Dutch and Spanish books.
-- **An official word on digital records** from the DGAL, the NVWA, AESAN, Italy's ministry or
-  the FDA: none found.
-- **The SFBB lists marked as extracts**: the full opening and closing checks, all the 4-weekly
-  review questions, the fields of the suppliers, contacts, cleaning and Prove it forms.
-- Whether "Safer food, better business" is a registered trade mark.
+- **Law texts in their own words** for France (Légifrance refused) and the Netherlands (its
+  law database refused): known as the DGAL, the guide's 2015 reprint, the NVWA and KHN state
+  them. For Italy, whether the old holding temperatures still bind is a question of
+  interpretation the law database doesn't answer.
+- **The EU after 2020**: the Commission's 2022 Notice (electronic records, records only when
+  something deviates, signing monitoring records) and Regulation 2021/382 (allergen
+  cross-contact, food safety culture) are still extracts, as EUR-Lex returned an empty page.
+- **Everything regional**: Italy's regions and local health authorities; Catalonia, Andalusia
+  and Valencia; every US state and city. None was asked for in the second pass.
+- **The inside of the paid books**: the Dutch code of 2026 (its contents, the table of
+  recording rhythms on its page 9, how freezing against parasites is recorded) and FIPE's
+  manual (its figures and its three record sheets). They need buying.
+- **Spain's frying oil order of 1989**: the BOE dropped every connection; Madrid states its
+  25% limit as current law.
+- **An official word on app-only records or a signature on a screen**: none, in any of the six
+  countries. France, Madrid and the UK's Code of Practice come nearest (section 3.11).
+- **What date to print in the FSA's credit line**, the pack being undated; and whether "Safer
+  food, better business" is a registered trade mark.
+- **France**: what the guide means by "chaînes"; whether a newer sector sheet than December
+  2022 exists; dishwasher and probe-check figures (none found).
+- **US**: whether Pennsylvania and Mississippi treat the 2026 edition as already in force;
+  what changed in the consumer advisory; ServSafe's and the Institute of Child Nutrition's
+  terms.
 
-A second pass with the official sites allowed would settle most of the first, third and fifth
-points. The second needs the books bought and read. The fourth needs each authority asked.
+What would settle them: a person reading the French and Dutch law pages in a browser; the two
+books bought; each authority asked in writing about digital records; an adviser for each
+region or state a venue trades in.
+
+### 3.15 What this means for a chain or a franchise group
+
+Macaroonie's tenants are franchise groups. The second pass found, country by country, that
+the books were written for one small kitchen and that a chain is asked for more:
+
+| Where | What was found | Known |
+|---|---|---|
+| England and Wales | "SFBB is just one example of a HACCP-based system", written for small catering businesses. A group with central production, vacuum packing or sous vide needs more than the pack | R for the first; an adviser's question for the second |
+| France | The guide's scope ends "à l'exclusion des chaînes". The relief for small restaurants counts five people per site, and above that needs a validated guide that covers exactly what the kitchen does | R |
+| Netherlands | The NVWA audits a chain at its head office and samples its locations, franchisees included. It expects a yearly self-check of every location, accepts the code plus the chain's own substantiated additions, and publishes a chain verdict | R |
+| EU (acrylamide) | A franchise under one trademark that is centrally supplied keeps a record of the measures it applies when frying and samples at least once a year; an independent restaurant need only be able to show them | R |
+| EU and Spain (central kitchens) | A kitchen supplying other sites is outside the approval rules only where the supply is marginal, local and to other retail establishments; Spain caps supply between venues of different owners | R |
+| Spain | A named person responsible for the APPCC procedure at each establishment | R |
+| US | California's allergen law for chains of 20 or more locations | B |
+
+What the plan takes from it:
+
+- **The group's layer is where a chain's own system lives** (section 6.1): its own sheets with
+  hazard rows, each departure from the book with its reason, and limits stricter than the book.
+  For a chain the book is the floor.
+- **Head office checks each venue**, on a rhythm, and that check is a record (section 7.5):
+  the yearly self-check the NVWA expects, and what a French or UK adviser will ask a group for.
+- **Records a franchise owes and a single restaurant doesn't** are logs like any other: the
+  acrylamide measures and the yearly sample result.
+- **Who is responsible is a named person**, for the group's manual and for each venue's
+  (France and Spain ask for one).
+- **A central kitchen is a venue with its own framework**: it may fall under different rules
+  from the restaurants it supplies (France's annexe IV, EU approval). Which rules is an
+  adviser's question before any group with one is set up (section 11.3).
 
 ## 4. The framework: one model for every book
 
@@ -566,11 +811,13 @@ manual at a time.
 
 - **About it**: a key (`uk.caterers`), title, country and, where the rules differ inside a
   country, region (Scotland, a US state or city, a Spanish or Italian region); language; the
-  unit temperatures are written in; the edition's name and date, and the day it stops being
-  valid when the publisher sets one (the Dutch code of 2016 ends on 31 March 2027); the source
-  it was written against (authority, document, edition, link); how often it wants a review.
+  unit temperatures are written in; the edition's name and date, or the day its files were
+  copied where the publisher prints no date (SFBB), and the day it stops being valid when the
+  publisher sets one (the Dutch code of 2016 ends on 31 March 2027); the source it was written
+  against (authority, document, edition, link); how often it wants a review.
 - **Its licence, as data**: the line quoted, the link, the credit that must show on screen and
-  on paper (SFBB's, with the pack's date), and what may be changed: nothing; whole sheets added
+  on paper (SFBB's two sentences, with the date agreed with the FSA), and what may be changed:
+  nothing; whole sheets added
   but none part-rewritten (the FSA's rule); or anything (Macaroonie's own words, a group's own
   book).
 - **What it stands on.** A regional framework can stand on its country's (Catalonia on Spain,
@@ -593,6 +840,10 @@ manual at a time.
 | `note` | Words, a picture or a film to read, nothing to answer | The handwashing steps |
 | `sign` | A signature this sheet wants, and from whom | The manager's, when the sheet is completed |
 
+- **A sheet need not ask anything.** Eight of SFBB's thirty sheets are points, limits and
+  what to do if it goes wrong, with nothing to fill in: they are read, and signed on the
+  completion record. The restaurant's own content for cooking sits on another sheet
+  ("Checking your menu").
 - Every part, sheet, block, limit and record has an **id that never changes** between editions.
   That is what makes a new edition comparable with the old one, keeps a venue's answers through
   it, and lets a translation follow its text.
@@ -614,8 +865,9 @@ A limit is a named figure, not words in a sentence. Each has:
 - where the book gives a **table**, the whole table: cooking as pairs of temperature and time
   (the UK's five pairs, the US's seventeen rows for roasts);
 - where the figure depends on a **class**, a figure for each: the class of food cooked
-  (poultry, minced meat, whole cuts, fish, eggs: the US), or of what is stored (minced meat,
-  fish, prepared dishes, other: France, Spain);
+  (poultry, minced meat, whole cuts, fish, eggs: the US, and Spain's guidance), of what is
+  stored (minced meat, fish, prepared dishes, other: France, Spain), or of how soon it is
+  eaten (Spain: 8°C within 24 hours, 4°C beyond);
 - its **standing**: law, guidance, or reference (law for another kind of kitchen, used as the
   yardstick here), and its source (article or page, and a link).
 
@@ -634,8 +886,9 @@ Rules:
    is why 757 old readings can't be settled (`docs/claude/outstanding/hs.md` item 770).
 4. **A group may be stricter, never looser than the law.** A figure looser than a `guidance` or
    `reference` limit needs a written reason and is shown as the group's own, in the manual and
-   to an inspector (France and Spain both let an operator set another figure it can justify). A
-   `law` limit can't be loosened at all.
+   to an inspector (France lets a restaurant validate its own cooling). A `law` limit can't be
+   loosened, unless the law itself lets an operator set its own on evidence, which the
+   framework then says of that limit (Spain's chilled temperatures, and only those).
 5. **A venue may be stricter again** on its own fridges and stations, as it can today.
 
 ### 4.4 Tasks and records
@@ -643,18 +896,18 @@ Rules:
 A framework lists the records it asks for. Each says which sheet it belongs to, how long it is
 kept, how often, and what kind it is.
 
-**How often**: each time it happens; each day, week, four weeks, month, quarter or year; for
-each delivery, each batch or each person; or **only when it is wrong**. The last is a rhythm
-like any other: the check is still done, and what is written is the failure and what was done
-about it.
+**How often**: each time it happens; each day, week, four weeks, month, quarter, half year or
+year; for each delivery, each batch or each person; **regularly**, at a rhythm the group sets
+(SFBB's Prove it); or **only when it is wrong**. The last is a rhythm like any other: the
+check is still done, and what is written is the failure and what was done about it.
 
 | Kind | What it is | Where it lives |
 |---|---|---|
-| `fridge`, `hold`, `cooking`, `delivery` | The four checks Macaroonie has. A framework says for each whether it asks for readings on a rhythm, only when wrong, or leaves it to the group (SFBB asks for none; CookSafe and most French plans ask for readings) | The existing tables and screens, unchanged in shape |
-| `checklist` | A list of ticks on a rhythm: opening checks, closing checks, weekly extra checks, the cleaning schedule's tasks | Checklists, extended (section 8.1) |
-| `log` | A record with fields, written each time or on a rhythm: cooling a batch, reheating, a probe check, frying oil, freezing fish, unchilled display with its start time, labels kept for traceability | New: one table for every log of every country. Its fields (a temperature, a time, a number, words, a tick, a choice, a photo, a dish, a supplier, a person) and the limit each is judged by come from the framework |
+| `fridge`, `hold`, `cooking`, `delivery` | The four checks Macaroonie has. A framework says for each whether it asks for readings on a rhythm, only when wrong, or leaves it to the group (SFBB's diary asks for none; CookSafe, the Basque pack and the French guide ask for readings) | The existing tables and screens, unchanged in shape |
+| `checklist` | A list of ticks on a rhythm: opening checks, closing checks, weekly extra checks, the cleaning schedule's tasks. A list says whether each line is ticked or the list is ticked once (SFBB's diary: one tick for the nine opening checks, one for the eight closing checks) | Checklists, extended (section 8.1) |
+| `log` | A record with fields, written each time or on a rhythm: cooling a batch, reheating, a probe reading against a method (Prove it), a probe check, frying oil, freezing fish, unchilled display with its start and end and initials at each, labels kept for traceability, the frying measures a franchise records | New: one table for every log of every country. Its fields (a temperature, a time, a number, words, a tick, a choice, a photo, a dish, a supplier, a person) and the limit each is judged by come from the framework |
 | `day` | The day's signatures and what went wrong | New: the diary (section 7.4) |
-| `review` | The questions of a review and its signature, on a rhythm or after a change | New (section 7.5) |
+| `review` | The questions of a review and its signature, on a rhythm or after a change; the venue's own, or head office's check of a venue | New (section 7.5) |
 | `read` | A person has read a sheet, and who showed them | New (section 7.3) |
 | `paper` | A certificate or training a person must hold, with the day it runs out | New (section 7.3) |
 
@@ -691,16 +944,16 @@ given. The point here is that nothing in any of them needs a ninth kind of block
 
 | | England and Wales | France | Italy | Netherlands | Spain | US |
 |---|---|---|---|---|---|---|
-| Section | SFBB, "Cooking safely" | Guide Restaurateur, point de maîtrise "Refroidissement" | FIPE's manual, raw fish freezing module | Hygiënecode, critical point 3: time of unchilled display | Basque plan, cold and hot chain, the daily sheet | A standard procedure, "Cooking", on the Food Code's table |
-| `point` | Preheat; keep raw off cooked; turn meat; simmer and stir liquids, each with its why | Cool fast: it depends on volume, depth and method | Fish served raw must be made safe first; the species and their parasites | One single period; starts cold; what is left is thrown away | Cold rooms hold their temperature; hot food stays hot; oil is changed in time | Cook to the temperature for the food; two readings a batch; avoid bone and fat |
-| `question` | "How do you do this?" for each point; which dishes, checked how | Which dishes are cooled, by which method, who checks | Do you freeze it yourself, or hold the supplier's statement? | Which products go out unchilled; how the start time is shown | Who is responsible; which cold rooms | Which menu items fall in which class |
-| `limit` | 70°C for 2 min or four other pairs (guidance) | 63 to 10°C in under 2 hours, then 0 to 3°C (reference) | -20°C for 24 hours in all parts (law) | 2 hours, once (law); 5 hours for grilled vegetables (guidance) | Chilled 4°C, hot 63°C (law); oil 25% (law) | 145, 155 or 165°F by class (law where adopted) |
+| Section | SFBB, "Cooking safely", with "Checking your menu" | Guide Restaurateur, point de maîtrise "Refroidissement" | FIPE's manual, raw fish freezing | Hygiënecode 2026, critical point 3: time of unchilled display | The Basque pack, cold and hot chain, the daily sheet | A standard procedure, "Cooking", on the Food Code's table (the Institute of Child Nutrition's model; the FDA has none) |
+| `point` | Nine points, each with its why: follow the maker's instructions; preheat; keep raw off cooked; seal the outside of rare beef and lamb; turn meat; simmer and stir liquids | Cool fast: it depends on volume, depth and method | Fish served raw must be made safe first; the species and their parasites | One single period; starts cold; what is left is thrown away | Cold rooms hold their temperature; hot food stays hot; oil is changed in time | Cook to the temperature for the food; two readings a batch; avoid bone and fat |
+| `question` | **None on "Cooking safely"**. On "Checking your menu": each type of dish set against one of ten printed checks | Which dishes are cooled, by which method, who checks | Do you freeze it yourself, or hold the supplier's statement? | Which products go out unchilled; how the start time is shown | Who is responsible; which cold rooms | Which menu items fall in which class |
+| `limit` | 70°C for 2 min or four other pairs (guidance), in the sheet's Prove it box | Under 6°C at the core in 2 hours (the guide); 63 to 10°C in under 2 hours (canteens' law, the inspectors' fallback) | -20°C for 24 hours at the core (law; the only route FIPE prints) | 2 hours, once (law); 5 hours for grilled vegetables (guidance) | Chilled 4°C, hot 63°C (law today; the pack prints 6°C and 65°C); oil 25% | 145, 155 or 165°F by class (law where adopted) |
 | `hazard` | Not used: the book hides the analysis | The step, spore-forming bacteria, the control, the limit | Anisakis, at the freezing step, a critical point | Growth at room temperature; a critical point | Not used in the simplified plan | Cooking as a critical point in processes 2 and 3 |
-| `if_wrong` | Cook it longer; divide the food. Review the method, retrain | Use at once, reheat and serve, or discard; record what became of it | Don't serve it raw: cook or discard | Past 2 hours or start unknown: discard | Above 10°C for over 12 hours: assess, cook quickly or discard | Keep cooking; retrain |
-| `check` | Checks by eye every day; a probe test when the method is set up (a Prove it record) | A cooling record for each batch, or only the failure under flexibility | A sheet for each batch: date in, lot, species, kg, larvae seen, date, hours, temperature | The time list: product, batch, start, end, written off | The daily sheet: each cold room, fryers, chlorine, cooking and holding, what went wrong | The cooking log: product, time, two temperatures, action |
-| `sign` | The sheet's date and signature on the completion record | None by rule | None seen | Initials on the list | The person responsible, each day | The manager initials the log each day; dates of review at the foot |
-| `note` | The pictures beside the checks | | The ministry's note, reproduced | | The easy guide's icons | Purpose, scope, key words |
-| Kept | Until the next visit | 3 years | Set by the restaurant | 12 months after shelf life | A year after shelf life | 1 year, by the model |
+| `if_wrong` | Cook it longer; divide the food. Review the method, retrain, supervise | Use at once, reheat and serve, or discard; record what became of it | Don't serve it raw: cook or discard | Past 2 hours or start unknown: discard | Above 10°C for over 12 hours: assess, cook quickly or discard | Keep cooking; retrain |
+| `check` | Eight checks by eye that also ask for "a safe temperature in the centre (see 'Prove it')"; probe readings written on Prove it: records, regularly | A cooling record for each batch, at any size of restaurant | A sheet for each batch, eight columns: date in, lot, species, kg, larvae seen, date, hours, temperature | The time list, every day: product, start, end, written off | The daily sheet: each cold room, fryers, chlorine, cooking and holding, what went wrong | The cooking log: product, time, two temperatures, action |
+| `sign` | The sheet's date and signature on the completion record | None by rule; the DGAL's model sheet for what went wrong ends with a name, date and signature | None on the sheet | A name or initials at the start and at the end | Signature boxes on three of the pack's five sheets | The manager initials the log each day; dates of review at the foot |
+| `note` | The photographs beside the checks (third parties' own: not shipped) | | The ministry's note of 2011, reproduced | | The easy guide's pictures | Purpose, scope, key words |
+| Kept | Until the next visit | 3 years | Set by the restaurant | 12 months after shelf life | The last 12 months | 1 year, by the model |
 
 ## 5. Getting a framework in
 
@@ -715,7 +968,8 @@ group's manual.
   to the format by a test, and reaches every group with a deploy. No platform page is needed.
 - Taking one copies the edition into the group. A later library edition is an offer (4.6).
 - What is in the library follows section 3.12: the FSA's words for England and Wales, the
-  FDA's for the US, Macaroonie's own for the rest.
+  FDA's for the US (its Code and its method; it has no sheets or logs of its own), Macaroonie's
+  own for the rest.
 - Every library edition carries who checked it and when. None is offered to groups before a
   food safety adviser of that country has read it (section 11).
 
@@ -793,9 +1047,15 @@ On a framework edition, head office chooses:
   may not change;
 - **stricter limits** (4.3, rule 4) and **more records** than the book: readings on a rhythm
   where the book asks only for failures (never fewer than the book);
-- **its own sheets**: brand standards, a procedure the book doesn't have. Where the book's
-  licence allows only whole sheets to be added (SFBB), the book's own sheets can't be edited at
-  all, and a sheet the group adds is marked as the group's and not the publisher's;
+- **its own sheets**: brand standards, a procedure the book doesn't have, and for a chain the
+  part of its system the book doesn't cover (section 3.15): hazard rows for its own processes,
+  and each departure from the book with its reason, which is what the Dutch inspectorate asks
+  of a chain. Where the book's licence allows only whole sheets to be added (SFBB), the book's
+  own sheets can't be edited at all, and a sheet the group adds is marked as the group's and
+  not the publisher's;
+- **who is responsible**: a named person for the group's manual, and one at each venue
+  (France and Spain ask for one);
+- **its own check of each venue**: the questions and the rhythm (7.5);
 - **who must read what**: the group's job roles matched to the book's kitchen, front of house
   and managers;
 - **which venues** are on this manual.
@@ -859,8 +1119,11 @@ completed. For the venue: answers in of answers wanted (sketch 1).
 - **The version** is signed for the venue once every sheet it requires is completed.
 - A signature is: the person (their login, or on a shared tablet the person switched in), their
   name as text, their job, the time, how they were known (signed in, or by PIN), and a hash of
-  exactly what they signed. It is a row that is never changed. It is not a drawn signature: no
-  authority in the six countries asks for one, and none says what one is on a screen (3.11).
+  exactly what they signed. It is a row that is never changed. It is not a drawn signature: the
+  paper forms have a box for one (the DGAL's model sheet, three of the Basque sheets, the
+  FDA's validation worksheet, initials on the Dutch time list), but no authority in the six
+  countries says what stands for it on a screen (3.11). The UK's Code of Practice counts a
+  signature "by electronic means" for officers' own work.
 
 ### 7.3 Staff who have read it, and their papers
 
@@ -868,10 +1131,11 @@ completed. For the venue: answers in of answers wanted (sketch 1).
   their language, and signs with their name and PIN; a manager can add that they showed them.
   The record names the sheet's content at that moment, so a sheet whose words changed needs
   reading again and an unchanged one doesn't. This is SFBB's staff training record, the Dutch
-  code's training log, and the written sign-off Italy's ministry expects for allergens.
+  code's training log (subject, date and what the person knows: the manager's note holds the
+  last), and the written sign-off Italy's ministry expects for allergens.
 - **Papers**: the certificates and training a country or region asks for (a framework lists
-  the kinds and how long each lasts: France's 14-hour course, an Italian region's attestato, a
-  US food handler card), each with the day it was given, the day it runs out, who gave it and
+  the kinds and how long each lasts: France's 14-hour course with the number of the prefect's
+  order on its certificate, an Italian region's attestato, a US food handler card), each with the day it was given, the day it runs out, who gave it and
   a photo or file. One about to run out is a task.
 - The **Training** tab shows people down the side and sheets across, and each person's papers.
 
@@ -879,7 +1143,11 @@ completed. For the venue: answers in of answers wanted (sketch 1).
 
 One page for a venue's day (sketch 3):
 
-- **Opening and closing checks** are checklists the manual gave the venue.
+- **Opening and closing checks** are checklists the manual gave the venue, ticked line by
+  line or once for the list, as the book has it (SFBB: one tick each).
+- **A reading against a method** (SFBB's Prove it, the Dutch code's weekly measurements): one
+  tap from the day: the method, how it was proved, the reading. The day shows whether the
+  book's running records are up to date.
 - **The day's checks** are counted by `computeHsStatus()` (`api/src/services/hsStatus.js`),
   the function the Overview tiles and Pepper already use. The diary shows its figures, never
   its own. Where the book and the group ask for readings only when something is wrong, the day
@@ -887,7 +1155,9 @@ One page for a venue's day (sketch 3):
 - **What went wrong and what was done**: every reading out of range with its corrective action
   arrives by itself (`useUnresolvedReadings()` is the one list). The person adds only what no
   check caught: a delivery sent back, a broken probe, a complaint. An entry can become a job in
-  the action log.
+  the action log. What people write here will name staff and their illness, as the FSA's own
+  example diary does: these entries are personal data, shown only to those who may see the
+  diary and left out of an inspector's link unless chosen (section 11.3).
 - **Sign the day.** It says the checks were done, the day was supervised, and what went wrong
   is written down. A day can have more than one signature (a kitchen with two shifts). A
   reading out of range with nothing written against it must be put right first. Checks not
@@ -897,8 +1167,12 @@ One page for a venue's day (sketch 3):
 ### 7.5 Reviews
 
 - **On a rhythm** the framework sets (four weeks for SFBB, thirteen a year on weeks that start
-  on Monday; a year for the Dutch code): its questions, yes or no with a note, a job in the
-  action log from a "no", then a signature.
+  on Monday; six months for CookSafe; a year for the Dutch code and the Basque pack): its
+  questions, yes or no with a note, a job in the action log from a "no", then a signature.
+- **Head office's check of a venue**, on the group's rhythm (6.1): the same record, made by
+  someone with every venue. It is the yearly self-check of each location that the Dutch
+  inspectorate expects of a chain, and the evidence of "verifying that controls are being
+  performed" that the EU's food safety culture rule asks a manager for.
 - **What changed since the last one**, from what Macaroonie holds: dishes added to the menu, a
   new fridge or station, a new supplier, staff who started, something written in the diary
   three times or more, days not signed. Each points at the sheet to look at again. SFBB's
@@ -916,7 +1190,8 @@ them with no new trigger.
 ### 7.7 One view for head office
 
 Manuals by venue (sketch 4): each venue's manual and version, filled in, signed version, the
-last seven days of the diary, the last review, staff who read it, open jobs. By country. Someone
+last seven days of the diary, the last review, head office's last check, staff who read it,
+open jobs. By country. Someone
 limited to certain venues sees their venues' rows.
 
 ### 7.8 For an inspector
@@ -926,6 +1201,8 @@ From the manual, one tap (sketch 7): a period, then everything in it.
 - **On screen**: a page with no rail and no way into the rest of the office: the manual in
   force over the period with its signatures, the diary, every check with the limit it was
   judged by, what went wrong and what was done, reviews, training. In the country's language.
+  This is the system itself, which French, Spanish and EU rules give an inspector access to,
+  not a report made for them.
 - **On paper**: one PDF of the same, made by the server (`htmlToPdf()`,
   `api/src/services/pdfBrowser.js`) and kept in the private store.
 - **Handed over**: a link that shows that venue and that period, read-only, ends after 7 days
@@ -937,8 +1214,10 @@ From the manual, one tap (sketch 7): a period, then everything in it.
   refreshed each morning and whenever the page is opened. This changes the admin's service
   worker, a shared file, and is a step of its own (step 10). Until then the PDF can be saved to
   the tablet.
-- **Changes show.** A reading corrected later shows the first figure and the new one. Today a
-  correction replaces the reading (`PATCH /temp-logs/:id`); step 9 keeps what it replaced.
+- **Changes show.** A reading corrected later shows the first figure and the new one, and an
+  entry made after its day says when it was made: French inspectors are told to check that
+  records were not filled in ahead or afterwards. Today a correction replaces the reading
+  (`PATCH /temp-logs/:id`); step 9 keeps what it replaced.
 
 Recording with the internet down is not in this plan. The fallback is a printed day sheet,
 typed in afterwards and marked "typed in later".
@@ -954,7 +1233,7 @@ typed in afterwards and marked "typed in later".
 | Cooking checks (`fs_cooking_checks`) | Extends | The limit is read, not the fixed 75; a time and temperature pair may pass (`hold_seconds` is already a column); a class of food where the book sets a figure per class; reheating as a kind |
 | Delivery checks (`fs_delivery_checks`) | Extends | `deliveryTempOk()` (`shared/procurement.js`, purchasing's) takes the venue's limits: purchasing's own small change, first |
 | Corrective actions on readings | Uses as is | The `if_wrong` words of the sheet are offered as the action's words |
-| Checklists (`api/src/routes/checklists.js`) | Extends | Four-weekly, quarterly and yearly beside daily, weekly, monthly (a tick is all an item can be today, and stays so: figures go in logs); a list or a task that came from the manual is marked and can't be removed by the venue |
+| Checklists (`api/src/routes/checklists.js`) | Extends | Four-weekly, quarterly and yearly beside daily, weekly, monthly (a tick is all an item can be today, and stays so: figures go in logs); a list ticked once as a whole; a list or a task that came from the manual is marked and can't be removed by the venue |
 | The action log | Uses as is | Reviews and diary entries make jobs in it |
 | The H&S dashboard | Extends | Two widget types: the day's diary, the manual's state |
 | Opening days (`hsClosedDates()`) | Uses as is | |
@@ -969,7 +1248,7 @@ typed in afterwards and marked "typed in later".
 | Pepper | Extends | Tools to say where a manual stands, what a sheet says to do, and what a day needs; the reader of 5.3 |
 | The rules engine | Uses as is | `task_late` covers the new tasks |
 | Country, region and unit | New | A venue has a time zone and a currency and nothing else: no country, region, language or unit anywhere. A venue gets a country and a region (core's small change, first); the unit is its framework's |
-| Food labels (`shared/foodLabels.js`, recipes') | Later | The "kept once made" limit (two days at 7°C, three at 4°C in the Dutch code) is what a label's use-by date should follow: a follow-up in recipes |
+| Food labels (`shared/foodLabels.js`, recipes') | Later | The "kept once made" limit (the day made or opened plus 2 in SFBB, cooked rice 1 day; two days at 7°C, three at 4°C in the Dutch code) is what a label's use-by date should follow: a follow-up in recipes |
 
 ### 8.2 The figures that become limits
 
@@ -997,15 +1276,15 @@ practice location's diary is never in a real figure.
 |---|---|---|
 | `fsm_frameworks` | A framework: key, title, country, region, language, unit, where it came from, source, licence, the upload's rights statement | shared |
 | `fsm_framework_editions` | An edition: number, name, date, last valid day, the content document, its hash, draft or published. A trigger refuses a change to a published one | shared |
-| `fsm_manuals` | A group's manual on one framework | shared |
+| `fsm_manuals` | A group's manual on one framework, and the person responsible for it | shared |
 | `fsm_manual_versions` | A version: number, the edition it stands on, the group's choices, draft or published, start day, who, note, hash | shared |
-| `fsm_venue_manuals` | Which manual a venue is on, since when | venue |
+| `fsm_venue_manuals` | Which manual a venue is on, since when, and the person responsible there | venue |
 | `fsm_uploads`, `fsm_upload_sheets` | An uploaded file, its reading and each sheet's draft and check | shared, parent |
 | `fsm_answers` | A venue's answer to a question, "not used here" on a sheet, or a sheet completed, with who and when and what it replaced | venue |
 | `fsm_signoffs` | A signature on a version by a venue | venue |
 | `fsm_day_signs`, `fsm_day_notes` | A day's signatures; what went wrong and what was done | venue |
 | `fsm_log_entries` | An entry in any log: its values, what each was judged by, the corrective action | venue |
-| `fsm_reviews` | A review: its answers, what had changed, its signature | venue |
+| `fsm_reviews` | A review, the venue's own or head office's check of it: its answers, what had changed, its signature | venue |
 | `fsm_reads` | A person read a sheet: which content, which language, when, how they were known, who showed them | venue |
 | `fsm_staff_papers` | A person's certificate or training: kind, given, runs out, by whom, the file | venue |
 | `fsm_inspector_links` | A link for an inspector: venue, period, who made it, when it ends | venue |
@@ -1099,28 +1378,28 @@ goes ahead as its own small pull request.
 | 2 | **Limits in one place**: `shared/foodSafetyLimits.js`; every fixed figure of 8.2 reads it; a reading keeps the figure and unit as typed and the limit it was judged by; today's figures are the limits of a venue with no manual. Nothing new on screen | purchasing (`shared/procurement.js`), pepper (`api/src/ai/tools/hs.js`), kitchen (`storeSetup.js`) | | 110 to 150 |
 | 3 | **The format, the library, a manual to read**: the file format and its validator, `manualState()`, `diffManuals()`; frameworks, editions, manuals, versions; the module and its menu link; take a template from the library; the venue's manual as a book to read | core (`modules.js`), shell (nav) | 1 | 160 to 200 |
 | 4 | **Answer it and sign it**: questions, first answers from what Macaroonie holds, not used here, completing a sheet, signing the version | the areas whose data is read, through their public files | 3 | 140 to 180 |
-| 5 | **The UK template**: SFBB for caterers as data, the FSA's words whole with its credit line; the built-in checks left to the group | | 3 | 120 to 160, then an adviser's read |
-| 6 | **The diary and the book's records**: a day's signatures and what went wrong; opening and closing checks from the manual; four-weekly, quarterly and yearly lists; logs (cooling, reheating, the probe check); "only when it is wrong"; the manual's limits feeding every check; Home's tasks; two dashboard widgets; the phone's diary | shell (`opsToday.js`), dashboards (`hsStatus.js`, widget types) | 2, 4 | 260 to 340 |
+| 5 | **The UK template**: SFBB for caterers as data, the FSA's words whole with its credit line: thirty sheets (eight of them read-and-sign only), the diary with its two daily ticks, Prove it as a running record, the review's thirteen questions; the built-in checks left to the group | | 3 | 120 to 160, then an adviser's read |
+| 6 | **The diary and the book's records**: a day's signatures and what went wrong; opening and closing checks from the manual, ticked by line or as a list; four-weekly, quarterly, half-yearly and yearly lists; logs (a reading against a method, cooling, reheating, the probe check); "only when it is wrong"; the manual's limits feeding every check; Home's tasks; two dashboard widgets; the phone's diary | shell (`opsToday.js`), dashboards (`hsStatus.js`, widget types) | 2, 4 | 270 to 350 |
 | 7 | **Reviews, Read and sign, papers**: the rhythm review with what changed since; a review when the menu changes; staff reading sheets by PIN; certificates with their last day; the Training tab | core (the person's id beside `whoDid()`) | 6 | 200 to 260 |
-| 8 | **Head office**: Manuals by venue; the group's manual (sheets off, group answers, locks, stricter limits, own sheets); versions and publishing; the venue's "what changed" and signature; a new edition as an offer | | 4 | 230 to 310 |
+| 8 | **Head office**: Manuals by venue; the group's manual (sheets off, group answers, locks, stricter limits, own sheets with hazard rows, the people responsible); head office's check of each venue; versions and publishing; the venue's "what changed" and signature; a new edition as an offer | | 4, 7 | 250 to 330 |
 | 9 | **For an inspector**: the page, the PDF, the link that ends; corrections keep what they replaced | reports (`pdfBrowser.js`, `privateStore.js` as public files) | 6 | 170 to 230 |
 | 10 | **Kept on the tablet**: the inspector's pack for the last 90 days opens with the internet down | core (`admin/vite.config.js`, the service worker) | 9 | 100 to 140 |
 | 11 | **Build one by hand**, and a framework in and out as a file | | 3 | 170 to 230 |
 | 12 | **Upload one**: Pepper's reading as a job, the check page, the rights statement, usage counted | pepper (the use label) | 11 | 230 to 310, then a live run the owner starts |
 | 13 | **Languages**: a framework's words by language, Pepper's draft translation checked by a person, a person's own language on Read and sign | | 7 | 130 to 180 |
-| 14 | **The second country**: its template in Macaroonie's own words, and what only it needs (for France: cold limits by what is stored, the cooling and oil logs, label photos for traceability, the 14-hour course as a paper, French first) | | 6, 13 | 160 to 260, then an adviser's read |
+| 14 | **The second country**: its template in Macaroonie's own words, and what only it needs (for France: cold limits by what is stored, the cooling and oil logs, the written procedure for alerts and food poisoning, label photos for traceability, the 14-hour course as a paper, French first) | | 6, 13 | 160 to 260, then an adviser's read |
 | 15 | **Reports and Pepper**: report subjects and starters; Pepper says where a manual stands, what a sheet says to do, what a day needs | reports (`catalogue/safety.js`), pepper (tools) | 7 | 130 to 180 |
 | 16 | **Between groups**: a franchisor passes its manual to franchisees with a code | recipes (the pack links as a pattern, not its code) | 8 | 130 to 190 |
 
 **Waves**, each tested once as a group (the owner's consolidated testing):
 
-- **Wave A, a UK manual a restaurant can run on**: steps 1 to 6. About 820 to 1,075 minutes.
-- **Wave B, tracked and shown**: steps 7 to 10. About 700 to 940.
+- **Wave A, a UK manual a restaurant can run on**: steps 1 to 6. About 830 to 1,085 minutes.
+- **Wave B, tracked and shown**: steps 7 to 10. About 720 to 960.
 - **Wave C, any book in**: steps 11 to 13. About 530 to 720.
 - **Wave D, more markets**: steps 14 to 16. About 420 to 630, and step 14 again for each
   country after.
 
-About 2,470 to 3,375 minutes of building, 41 to 56 hours of agent time, in about sixteen pull
+About 2,500 to 3,395 minutes of building, 42 to 57 hours of agent time, in about sixteen pull
 requests. Steps 9, 11 and 13 can run beside their wave's other steps in sessions of their own.
 Before each wave its rule is written down and attacked once, as other areas' were
 (`docs/VENUE_ACCESS.md` section 9): the figures here don't include that.
@@ -1131,15 +1410,23 @@ Before each wave its rule is written down and attacked once, as other areas' wer
   every region or state.
 - The legal document is the restaurant's own plan, so a template in Macaroonie's own words is
   what the law expects there, not a substitute for a book.
-- The law's own text and figures are free to reuse, and the inspector's grid is public, so
-  the template can be laid out in the order a French inspector marks.
+- The inspector's grid is public and was read (the vade-mecum of September 2026), so each
+  sheet can carry the code of the line a French inspector marks it under. Its wording is the
+  ministry's and isn't copied; the law's duties and figures are restated.
+- **France's guide leaves chains out**, so a franchise group there has no book at all: its own
+  plan is the only route, and that is what this builds.
 - It forces what Spain and Italy need too: hazard rows, cold limits by what is stored, cooling
-  and reheating as timed records, "only what went wrong" for small sites.
+  and reheating as timed records, "only what went wrong" for small sites with the risky
+  processes still recorded.
+- It is among the best read: the guide whole, both vade-mecums and the instruction on
+  flexibility, though not the orders themselves (Légifrance refused).
 - **The exception: the Netherlands goes first if the group has venues there.** Every Dutch
   restaurant must be on the November 2026 code by 1 April 2027, and it is the smallest
-  template of the six (six critical points, records by exception). It needs the book bought
-  and read, and KHN asked about its text.
-- Then Spain (the national law first, one region at a time), the US (one state at a time, with
+  template of the six (six critical points, records by exception), and the one country whose
+  inspectorate has said in writing how it treats a chain. It needs the book bought and read,
+  and KHN asked about its text.
+- Then Spain (the national law first, now read in the BOE; AESAN's guidance may be reused;
+  one region at a time), the US (one state at a time, with
   Fahrenheit, cooking by class and nine allergens), and Italy last (regional everything, and
   national figures whose standing is argued over).
 
@@ -1173,19 +1460,25 @@ Before each wave its rule is written down and attacked once, as other areas' wer
 | An inspector doesn't accept a screen | The PDF and the printed day sheet; the manual in the country's language; each country's adviser asked what the local authority wants to see |
 | Pepper misreads an upload | Nothing counts until a person has passed each sheet; each limit is confirmed beside the words it was read from |
 | The rules differ inside a country | Region on the venue and on the framework; one region at a time; a venue with no matching framework is told so, not given its neighbour's |
-| A book changes (the Netherlands in 2026, the US in 2026, the UK after its EU agreement) | Editions with a last valid day; a new edition is an offer with what changed in words |
+| A book changes (the Netherlands in 2026, the US in 2026, the UK after its EU agreement), or its files change with no date on them (SFBB) | Editions with a last valid day; a new edition is an offer with what changed in words; the library keeps which files were copied, on what day, and their hash, and the FSA's page is looked at again at each review of the UK template |
 | PINs are shared, or a tick is made without the check | The person's id on every signature; a manager's signature is a separate act; what was typed in late says so. No software fixes a kitchen that doesn't check |
 | Asking for more than the book does | Readings on a rhythm are the group's choice where the book asks only for failures, and the page says which is which |
 | The internet is down | Step 10 for showing records; paper for making them |
 | Seventeen tables and sixteen steps is a large build | Each step ships alone; wave A stands without the rest; the generic log is one table for every country's forms |
-| SFBB is written for small caterers | A group with central production, vacuum packing or sous vide needs more than SFBB: its own sheets with hazard rows, and an adviser's view on a Primary Authority partnership |
+| The books are written for one small kitchen (SFBB) or leave chains out (France's guide), and the tenants are franchise groups | Section 3.15: the group's own sheets with hazard rows and reasons, head office's check of each venue, the frying records a franchise owes; an adviser in each country on what a chain owes beyond the book, and in the UK on a Primary Authority partnership |
+| The diary will name staff and their illness | Entries are seen only by those with the module at that venue; an inspector's link leaves them out unless chosen; a lawyer says how long they are kept |
 
 ### 11.3 What must come from an adviser or a lawyer
 
 **A food safety adviser in each country, before its template ships:**
 
-- every figure and its standing against the law's own text, and the cooking limits a
-  restaurant should set where the law gives none (France, Spain, Italy);
+- every figure and its standing against the law's own text, and the limits a restaurant
+  should set where the law gives none: cooking in France, Spain and Italy, and cooling and
+  reheating in France, where the DGAL says none binds a restaurant;
+- what a chain owes beyond the book (section 3.15): whether a franchise group is a "chaîne"
+  for France's guide; what the Dutch head office audit asks to see; whether the group meets
+  the conditions of the EU's acrylamide rule for franchises, and so owes a record of its
+  frying measures and a yearly sample;
 - which book or scheme each venue falls under (SFBB or a fuller plan; France's guide for
   restaurants or for fast food; the Spanish and Italian region's scheme; the US state and city
   code and its edition);
@@ -1201,22 +1494,25 @@ Before each wave its rule is written down and attacked once, as other areas' wer
 **A lawyer:**
 
 - the weight of the FSA's conditions on reuse (the pack's style, its icons, the credit line
-  in an app), with the FSA's own answer in writing;
+  in an app and the date in it, the pack having none), with the FSA's own answer in writing;
 - whether a group may put a bought, copyrighted book through the upload, country by country,
   and the terms Macaroonie needs for it (the uploader holds the rights; taking a file down);
 - the terms for a ready-made manual: whose responsibility it is, and what Macaroonie does and
   doesn't promise;
 - staff records under data protection law: who has read what, certificates, an illness
-  report; how long each is kept and who may see it;
+  report, and what staff write in the diary about one another; how long each is kept and who
+  may see it;
 - whether "Safer food, better business" is a registered mark, and how the book may be named.
 
 ## 12. Questions for the owner
 
 Each with a recommendation. Until they are answered nothing here is started.
 
-1. **Which countries do your groups trade in now, and in the next year?** It decides the
-   second country. *Recommended: France second; the Netherlands first if you have venues
-   there, because of 1 April 2027.*
+1. **Which countries do your groups trade in now, and in the next year, and does any group
+   have a central kitchen that supplies its venues?** The first decides the second country;
+   a central kitchen falls under other rules than the restaurants (section 3.15).
+   *Recommended: France second; the Netherlands first if you have venues there, because of
+   1 April 2027.*
 2. **What comes first: a UK manual working from end to end, or the upload?** *Recommended:
    the UK manual (wave A). An uploaded book is only useful once it can be answered, signed and
    tracked, which wave A builds. If you already hold manuals you want in, steps 11 and 12 can
@@ -1228,8 +1524,10 @@ Each with a recommendation. Until they are answered nothing here is started.
 4. **For England and Wales, ship the FSA's own words?** The FSA allows it on conditions.
    *Recommended: yes, whole and unchanged, with its credit line. Before step 5, write to the
    FSA (BusinessComplianceTeam@food.gov.uk) asking how its "keep the style" condition applies
-   to an app. A draft of that letter can be written for you to send.*
-5. **Daily temperature readings in England and Wales.** The FSA's book asks for none;
+   to an app, and which date to print in its credit line, as the pack carries none. A draft of
+   that letter can be written for you to send.*
+5. **Daily temperature readings in England and Wales.** The FSA's diary asks for none (it
+   wants fridges checked each day, and probe readings written down "regularly");
    Macaroonie's pages ask for them today. *Recommended: keep readings as your group's choice,
    switched on for the venues that have them now, and offer "only when it is wrong" to a group
    that wants the book's own way.*
@@ -1240,10 +1538,10 @@ Each with a recommendation. Until they are answered nothing here is started.
    anyone with Use on the module, PIN included. Signing the manual itself stays with Manage.*
 8. **How long are records kept?** *Recommended: never deleted while a group is a customer,
    whatever the country's minimum, with an export when it leaves.*
-9. **Allow the official sites for a second research pass?** About 26 hosts (the FSA's files,
-   the UK's, France's, Spain's and the Netherlands' law databases, EUR-Lex, the FDA and the
-   publishers). *Recommended: yes. It turns extracts into pages read, before any figure is
-   built on. They can be taken off again after.*
+Answered on 28 Dec 2026: the owner allowed twenty official sites and the research was checked
+against them the same day (section 3.1). Left out, to ask for when a country's template is
+started: the European Commission's food site and EFSA, the regional sites of Italy and Spain,
+and the US states' and cities'.
 
 ## 13. Sources
 
@@ -1258,18 +1556,31 @@ each report in `docs/manuals-research/`. The ones this plan leans on most:
   <https://www.gov.uk/government/publications/safer-food-better-business-sfbb/safer-food-better-business-sfbb> (R)
 - GOV.UK, Food hygiene for businesses (the cooking pairs, 8°C, 63°C):
   <https://www.gov.uk/food-hygiene-businesses> (R)
-- Regulation (EC) 852/2004: <https://eur-lex.europa.eu/eli/reg/2004/852/oj> (A)
+- FSA, the pack itself:
+  <https://assets.publishing.service.gov.uk/media/69c5247ecdfd19de13d0f6ca/sfbb-caterers-pack-fixed_0_3.pdf> (R)
+- Regulation (EC) 852/2004: <https://eur-lex.europa.eu/eli/reg/2004/852/oj> (R, on the UK law
+  database's copy as it stood at the end of 2020)
 - Commission Notice 2022/C 355/01:
   <https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:52022XC0916(01)> (A)
-- France, arrêté du 21 décembre 2009:
-  <https://www.legifrance.gouv.fr/loda/id/JORFTEXT000021573483> (A); the guide "Restaurateur":
-  <https://agriculture.gouv.fr/sites/default/files/gph_20165905_0001_p000.pdf> (A)
-- Italy, the ministry's validated manuals:
-  <https://www.salute.gov.it/new/it/tema/sistema-di-controllo-della-sicurezza-alimentare/manuali-ghp-buona-prassi-igienica/> (A)
-- Netherlands, KHN on the 2026 code:
-  <https://khn.nl/nieuws/nieuwe-hygienecode-horeca-komt-eraan-bereid-je-op-tijd-voor> (A); the
-  decree with the 7°C and 60°C rules: <https://wetten.overheid.nl/BWBR0005758/2025-01-01/0> (A)
-- Spain, Real Decreto 1021/2022: <https://www.boe.es/buscar/act.php?id=BOE-A-2022-21681> (A);
-  Real Decreto 1086/2020: <https://www.boe.es/buscar/act.php?id=BOE-A-2020-15872> (A)
-- US, Food Code 2026: <https://www.fda.gov/food/fda-food-code/food-code-2026> (A); the
-  operator's manual: <https://www.fda.gov/media/71976/download> (A)
+- France, the guide "Restaurateur":
+  <https://agriculture.gouv.fr/sites/default/files/gph_20165905_0001_p000.pdf> (R); the
+  inspectors' vade-mecums: <https://agriculture.gouv.fr/les-vade-mecums-dinspection> (R); the
+  instruction on flexibility: <https://info.agriculture.gouv.fr/boagri/instruction-2018-924>
+  (R); the arrêté du 21 décembre 2009:
+  <https://www.legifrance.gouv.fr/loda/id/JORFTEXT000021573483> (not read: the site refused)
+- Italy, FIPE's manual, its index:
+  <https://www.fipe.it/files/igiene-manuale/dep-corretta_prassi.pdf> (R); the law database:
+  <https://www.normattiva.it/> (R); the ministry's validated manuals:
+  <https://www.salute.gov.it/new/it/tema/sistema-di-controllo-della-sicurezza-alimentare/manuali-ghp-buona-prassi-igienica/>
+  (A: the site could not be read)
+- Netherlands, KHN on what changed in the 2026 code:
+  <https://static2.khn.nl/public/images/KHN-Wijzigingen-Hygienecode-Horeca-versie-2016-naar-2026-lang.pdf>
+  (R); the NVWA on chains:
+  <https://www.nvwa.nl/ondernemers/toezicht-maatregelen-en-boetes/toezicht-bij-formulebedrijven-levensmiddelen>
+  (R); the decree with the 7°C and 60°C rules:
+  <https://wetten.overheid.nl/BWBR0005758/2025-01-01/0> (not read: the site refused)
+- Spain, Real Decreto 1021/2022: <https://www.boe.es/buscar/act.php?id=BOE-A-2022-21681> (R);
+  Real Decreto 1086/2020: <https://www.boe.es/buscar/act.php?id=BOE-A-2020-15872> (R); Real
+  Decreto 126/2015: <https://www.boe.es/buscar/act.php?id=BOE-A-2015-2293> (R)
+- US, Food Code 2026: <https://www.fda.gov/food/fda-food-code/food-code-2026> (R); the
+  operator's manual: <https://www.fda.gov/media/71976/download> (R)
