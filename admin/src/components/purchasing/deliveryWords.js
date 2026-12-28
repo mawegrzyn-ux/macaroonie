@@ -18,6 +18,12 @@ export { itsNo, orderNo, orderNoIn }
 /** A pack as it is said: "Bag, 1 kg" for "Bag · 1 kg". */
 export const packWords = label => String(label ?? '').replace(/\s*·\s*/g, ', ')
 
+/** A pack's two parts, for a column of its own: ['Bag', '1 kg'] for "Bag · 1 kg". */
+export const packSplit = label => {
+  const [name, ...size] = String(label ?? '').split(/\s*·\s*/)
+  return [name, size.join(', ')]
+}
+
 /** A moment in full, as the device's own clock says it. */
 export const when = t => (t ? new Date(t).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '')
 

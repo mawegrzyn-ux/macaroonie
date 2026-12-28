@@ -29,7 +29,7 @@ import { money, fmtDate, QtyStepper, CodeTag, printHtml } from '@/components/pur
 import { fmtNum, nowAt } from '@shared/procurement.js'
 import { RETURN_REASONS, RETURN_SENT_VIA, CREDIT_OVERDUE_DAYS, isClaim, returnTotals, returnLinesProblem } from '@shared/returns.js'
 import { OrdersHead } from './head'
-import { ChangedMeanwhile, Spinner, changedMeanwhile } from './deliveryParts'
+import { ChangedMeanwhile, LineRow, Spinner, changedMeanwhile } from './deliveryParts'
 import { InvoiceReader } from './invoice'
 import { count, creditsBySupplier, orderNoIn, packWords, returnSays, returnsSays, when } from './deliveryWords'
 
@@ -301,15 +301,12 @@ export function ReturnModal({ id, onClose, onChanged }) {
 
       <div className="rounded-xl border bg-background divide-y">
         {ret.lines.map(l => (
-          <div key={l.id} className="flex items-start gap-3 px-4 py-2.5" data-testid="return-detail-line">
-            <span className="flex-1 min-w-0">
-              <span className="block text-sm font-semibold">{l.item_name}</span>
-              <span className="block text-[13px] text-muted-foreground">{packWords(l.pack_label)} <CodeTag code={l.supplier_code} /></span>
+          <LineRow key={l.id} data-testid="return-detail-line" qty={l.qty} label={l.pack_label} prices={prices} each={l.price != null ? money(l.price) : null} total={money(l.credit_expected)}
+            item={<>
+              <span className="block text-base font-semibold leading-snug">{l.item_name}</span>
+              <CodeTag code={l.supplier_code} />
               <span className="block text-[13px]">{l.reason_label}{l.note ? ': ' + l.note : ''}</span>
-            </span>
-            <span className="text-base font-bold tabular-nums">{fmtNum(l.qty)}</span>
-            {prices && <span className="w-20 text-right text-sm tabular-nums pt-0.5">{money(l.credit_expected)}</span>}
-          </div>
+            </>} />
         ))}
         {prices && (
           <div className="px-4 py-2.5 text-sm text-right tabular-nums space-y-0.5" data-testid="return-totals">

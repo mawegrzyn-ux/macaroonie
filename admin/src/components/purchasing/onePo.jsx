@@ -33,8 +33,8 @@ import { emailMoving, emailLate, whileEmailing, EmailState } from './orderEmail'
 import { AddPoItemsModal, SplitPoModal } from './changePo'
 import { ReceiveForm, NoOrderBadge, NotOrderedBadge, NewLineBadge, addedAsLine, notOrderedTotals } from './receive'
 import { OrdersHead } from './head'
-import { RowBtn, Rows, Spinner } from './deliveryParts'
-import { checkSays, count, itsNo, lineCame, nearTime, nextStep, orderNo, orderNoIn, orderSays, packWords, when } from './deliveryWords'
+import { LineHead, LineRow, RowBtn, Rows, Spinner } from './deliveryParts'
+import { checkSays, count, itsNo, lineCame, nearTime, nextStep, orderNo, orderNoIn, orderSays, when } from './deliveryWords'
 import { dropKept, keptFor, readKept } from './receiveKeep'
 import { gotIn } from './receiveAgain'
 
@@ -201,7 +201,6 @@ export function PoDetail({ poId, meta, metaError, phone, onBack, onOpenPo, onVen
   // An item that came without being ordered is shown as it came, at what the invoice charges.
   const shownAs = l => (l.added_on_receipt || (po.no_order && l.invoice_price != null) ? addedAsLine(l) : l)
   const noPrice = po.lines.some(l => l.price_missing)
-  const packName = l => packWords(l.pack_label).split(',')[0].toLowerCase()
 
   // The next step, and the other way when there are two (deliveryWords.js).
   const step = canOrder && !editing ? nextStep(po) : {}
@@ -350,59 +349,49 @@ export function PoDetail({ poId, meta, metaError, phone, onBack, onOpenPo, onVen
         hint={editing ? `Set an item to 0 to take it off. Add items brings in other products from ${po.supplier_name}.` : null}
         actions={editing ? <Btn disabled={saveQty.isPending} onClick={() => setWin('add')} data-testid="po-add-more"><Plus className="w-4 h-4" />Add items</Btn>
           : linesSaved && <span role="status"><Chip tone="done">Saved</Chip></span>}>
+        <LineHead prices={prices} editing={editing} />
         <div className="divide-y">
           {po.lines.map(l => (
-            <div key={l.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3" data-testid="po-line">
-              <div className="flex-1 min-w-[150px]">
-                <p className="text-sm font-semibold">{l.item_name} <StorageBadge storage={l.storage} />{l.added_on_receipt && <NotOrderedBadge />}</p>
-                {l.product_name && l.product_name !== l.item_name && <p className="text-[13px]">{l.product_name}</p>}
-                <p className="text-[13px] text-muted-foreground">{packWords(l.pack_label)} <CodeTag code={l.supplier_code} /></p>
-                {!editing && <p className="text-sm tabular-nums" data-testid="po-line-qty"><strong className="text-base">{fmtNum(shownAs(l).qty)}</strong> × {prices && l.price != null && !l.price_missing ? money(shownAs(l).price) : packName(l)}</p>}
-                {open && !l.added_on_receipt && outOfStock(l, po.delivery_date) && (
-                  <p className="mt-0.5" data-testid="po-line-stock"><StockBadge quote={l} date={po.delivery_date} /></p>
-                )}
-                {l.invoice_name && (l.invoice_name !== l.product_name || (prices && l.invoice_price != null && Math.abs(l.invoice_price - l.price) >= 0.005)) && (
-                  <p className="text-[13px]">On the invoice as {l.invoice_name}{prices && l.invoice_price != null ? ` at ${money(l.invoice_price)}` : ''}</p>
-                )}
-                {l.receive_status && l.receive_status !== 'ok' && !l.added_on_receipt && <p className="text-[13px] text-amber-800">{lineCame(l)}</p>}
-                {editing && !((editQty[l.id] ?? l.qty) > 0) && <p className="text-[13px] text-red-700">Comes off the order when you save</p>}
-                {editing && (editQty[l.id] ?? l.qty) !== l.qty && qtyProblem(editQty[l.id], l) && (
-                  <p className="text-[13px] text-amber-800" data-testid="po-line-qty-problem">
-                    {qtyProblem(editQty[l.id], l)}: will order {fmtNum(fitQty(editQty[l.id], l))}
-                  </p>
-                )}
-              </div>
-              {editing && (
+            <LineRow key={l.id} data-testid="po-line" qtyTestid="po-line-qty" prices={prices} qty={shownAs(l).qty} label={l.pack_label}
+              each={l.price != null && !l.price_missing ? money(shownAs(l).price) : null}
+              total={l.price_missing ? (editing ? null : <span className="text-sm font-normal text-muted-foreground" data-testid="po-line-no-price">No price yet</span>)
+                : l.price != null ? money(lineAmounts(editing && !l.added_on_receipt ? { ...l, qty: editedQty(l) } : shownAs(l)).net) : null}
+              stepper={editing && (
                 <QtyStepper value={editQty[l.id] ?? l.qty} onChange={v => setEditQty(e => ({ ...e, [l.id]: v }))} label={l.item_name} disabled={saveQty.isPending}
                   step={l.order_multiple || 1} min={l.min_qty || 0} />
               )}
-              {prices && l.price_missing && !editing && <span className="text-sm text-muted-foreground" data-testid="po-line-no-price">No price yet</span>}
-              {prices && l.price != null && !l.price_missing && (
-                <span className="w-24 text-right text-sm font-semibold tabular-nums">
-                  {money(lineAmounts(editing && !l.added_on_receipt ? { ...l, qty: editedQty(l) } : shownAs(l)).net)}
-                </span>
-              )}
-              {editing && added.length > 0 && <span className="hidden sm:block w-12 shrink-0" aria-hidden="true" />}
-            </div>
+              item={<>
+                <span className="block text-base font-semibold leading-snug">{l.item_name} <StorageBadge storage={l.storage} />{l.added_on_receipt && <NotOrderedBadge />}</span>
+                {l.product_name && l.product_name !== l.item_name && <span className="block text-[13px]">{l.product_name}</span>}
+                <CodeTag code={l.supplier_code} />
+                {open && !l.added_on_receipt && outOfStock(l, po.delivery_date) && (
+                  <span className="block mt-0.5" data-testid="po-line-stock"><StockBadge quote={l} date={po.delivery_date} /></span>
+                )}
+                {l.invoice_name && (l.invoice_name !== l.product_name || (prices && l.invoice_price != null && Math.abs(l.invoice_price - l.price) >= 0.005)) && (
+                  <span className="block text-[13px]">On the invoice as {l.invoice_name}{prices && l.invoice_price != null ? ` at ${money(l.invoice_price)}` : ''}</span>
+                )}
+                {l.receive_status && l.receive_status !== 'ok' && !l.added_on_receipt && <span className="block text-[13px] text-amber-800">{lineCame(l)}</span>}
+                {editing && !((editQty[l.id] ?? l.qty) > 0) && <span className="block text-[13px] text-red-700">Comes off the order when you save</span>}
+                {editing && (editQty[l.id] ?? l.qty) !== l.qty && qtyProblem(editQty[l.id], l) && (
+                  <span className="block text-[13px] text-amber-800" data-testid="po-line-qty-problem">
+                    {qtyProblem(editQty[l.id], l)}: will order {fmtNum(fitQty(editQty[l.id], l))}
+                  </span>
+                )}
+              </>} />
           ))}
           {editing && added.map(x => {
             const problem = qtyProblem(x.qty, x.quote)
             return (
-              <div key={x.quote.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 bg-emerald-50" data-testid="po-new-line">
-                <div className="flex-1 min-w-[150px]">
-                  <p className="text-sm font-semibold">{x.item.name} <StorageBadge storage={x.item.storage} /><NewLineBadge /></p>
-                  {x.quote.product_name && <p className="text-[13px]">{x.quote.product_name}</p>}
-                  <p className="text-[13px] text-muted-foreground">{packWords(x.quote.pack_label)} <CodeTag code={x.quote.supplier_code} /></p>
-                  {problem && <p className="text-[13px] text-amber-800">{problem}: will order {fmtNum(fitQty(x.qty, x.quote))}</p>}
-                </div>
-                <QtyStepper value={x.qty} step={x.quote.order_multiple || 1} min={x.quote.min_qty || 0} onChange={v => setAddedQty(x.quote.id, v)} label={x.item.name} disabled={saveQty.isPending} />
-                {prices && x.quote.price != null && (
-                  <span className="w-24 text-right text-sm tabular-nums">
-                    {money(lineAmounts({ price: x.quote.price, vat_rate: x.quote.vat_rate, qty: fitQty(x.qty, x.quote) }).net)}
-                  </span>
-                )}
-                <IconBtn icon={X} label={`Don't add ${x.item.name}`} disabled={saveQty.isPending} onClick={() => toggleAdded(x.item, x.quote)} />
-              </div>
+              <LineRow key={x.quote.id} className="bg-emerald-50" data-testid="po-new-line" prices={prices} qty={x.qty} label={x.quote.pack_label}
+                each={x.quote.price != null ? money(x.quote.price) : null}
+                total={x.quote.price != null ? money(lineAmounts({ price: x.quote.price, vat_rate: x.quote.vat_rate, qty: fitQty(x.qty, x.quote) }).net) : null}
+                stepper={<QtyStepper value={x.qty} step={x.quote.order_multiple || 1} min={x.quote.min_qty || 0} onChange={v => setAddedQty(x.quote.id, v)} label={x.item.name} disabled={saveQty.isPending} />}
+                item={<span className="flex items-start gap-2"><span className="block flex-1 min-w-0">
+                  <span className="block text-base font-semibold leading-snug">{x.item.name} <StorageBadge storage={x.item.storage} /><NewLineBadge /></span>
+                  {x.quote.product_name && <span className="block text-[13px]">{x.quote.product_name}</span>}
+                  <CodeTag code={x.quote.supplier_code} />
+                  {problem && <span className="block text-[13px] text-amber-800">{problem}: will order {fmtNum(fitQty(x.qty, x.quote))}</span>}
+                </span><IconBtn icon={X} label={`Don't add ${x.item.name}`} disabled={saveQty.isPending} onClick={() => toggleAdded(x.item, x.quote)} /></span>} />
             )
           })}
         </div>

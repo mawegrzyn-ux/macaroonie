@@ -14,11 +14,11 @@ import { Btn, ErrorNote, Field, Modal, Note, Segmented, inputCls } from '@/compo
 import { QtyStepper, DeliveryDayPicker, Toggle, money, fmtDate, IS_TOUCH, CodeTag } from '@/components/purchasing/shared'
 import {
   fmtNum, deliveryDateChoices, addDays, similarOrders, splitProblem, deliveryDayProblem, bankHolidayNote,
-  deadlineText, nowAt, slotText, outOfStock,
+  deadlineText, nowAt, slotText, outOfStock, lineAmounts,
 } from '@shared/procurement.js'
 import { StockBadge, StockNote } from '@/components/purchasing/stock'
 import { PoCard } from './deliveries'
-import { ChangedMeanwhile, changedMeanwhile } from './deliveryParts'
+import { ChangedMeanwhile, LineCells, changedMeanwhile } from './deliveryParts'
 import { orderNo, orderNoIn, packWords } from './deliveryWords'
 import { OrdersHead } from './head'
 import { whileEmailing, EmailState } from './orderEmail'
@@ -268,11 +268,12 @@ export function ReviewModal({ order, where = '', groups, prices, mode = 'place',
         const fitted = g.lines.some(l => l.qty !== l.raw)
         return (
           <SupplierPart key={s.id} name={s.name} right={<>{count(g.lines.length, 'item')}{prices && <>, <strong>{money(g.totals.total)}</strong> with VAT</>}</>}>
-            <ul className="text-sm divide-y" data-testid="review-lines">
+            <ul className="divide-y" data-testid="review-lines">
               {g.lines.map(l => (
-                <li key={l.it.item_id} className="flex items-baseline gap-3 py-1.5">
-                  <strong className="w-10 shrink-0 text-right tabular-nums text-base">{fmtNum(l.qty)}</strong>
-                  <span className="flex-1 min-w-0"><span className="font-medium">{l.it.name}</span>, <span className="text-muted-foreground">{packWords(l.q.pack_label)}</span> <CodeTag code={l.q.supplier_code} /></span>
+                <li key={l.it.item_id} className="flex py-2">
+                  <LineCells qty={l.qty} label={l.q.pack_label} prices={prices} each={l.q.price != null ? money(l.q.price) : null}
+                    total={l.q.price != null ? money(lineAmounts({ price: l.q.price, vat_rate: l.q.vat_rate, qty: l.qty }).net) : null}
+                    item={<><span className="block text-base font-semibold leading-snug">{l.it.name}</span><CodeTag code={l.q.supplier_code} /></>} />
                 </li>
               ))}
             </ul>

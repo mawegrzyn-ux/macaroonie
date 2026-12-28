@@ -14,8 +14,8 @@ import { Btn, DateButton, ErrorNote, Field, IconBtn, Modal, Note, Section, Segme
 import { CodeTag } from '@/components/purchasing/shared'
 import { fmtNum, checkoutText, supplierQuickOrder } from '@shared/procurement.js'
 import { webLink } from '@shared/links.js'
-import { RowBtn, Rows } from './deliveryParts'
-import { orderNoIn, packWords } from './deliveryWords'
+import { LineCells, RowBtn, Rows } from './deliveryParts'
+import { orderNoIn } from './deliveryWords'
 
 // label: how it went, said afterwards (an order's history); way: the same as a choice.
 export const SENT_VIA = [
@@ -240,10 +240,9 @@ export function MarkSentModal({ po, onClose, onSaved, file, busy, fileError, onQ
                 {lines.length > 0 && (
                   <ul className="rounded-xl border divide-y text-sm max-h-64 overflow-y-auto" data-testid="send-lines">
                     {lines.map(l => (
-                      <li key={l.id} className="px-3 py-2 flex items-baseline gap-3">
-                        <span className="font-semibold tabular-nums min-w-[2rem] text-right">{fmtNum(l.qty)}</span>
-                        <span className="flex-1 min-w-0">{l.product_name || l.item_name}, {packWords(l.pack_label)}</span>
-                        <CodeTag code={l.supplier_code} />
+                      <li key={l.id} className="px-3 py-2 flex">
+                        <LineCells qty={l.qty} label={l.pack_label}
+                          item={<><span className="block text-base font-semibold leading-snug">{l.product_name || l.item_name}</span><CodeTag code={l.supplier_code} /></>} />
                       </li>
                     ))}
                   </ul>

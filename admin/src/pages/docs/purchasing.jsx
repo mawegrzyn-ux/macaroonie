@@ -374,7 +374,9 @@ export function Section() {
         <Mono>po-excel</Mono>, <Mono>po-quick-order</Mono>, <Mono>po-checkout</Mono>, <Mono>po-correct</Mono> once received for
         can_order / can_approve, <Mono>po-history</Mono>, <Mono>po-cancel</Mono>). Under it the email&apos;s line
         (<Mono>EmailState</Mono>, words by <Mono>emailSays()</Mono>), then the delivery day (<Mono>DateButton</Mono> while
-        open), <Mono>SupplierRefRow</Mono> and <Mono>{'<PoStatusBadge big />'}</Mono>, then the lines.{' '}
+        open), <Mono>SupplierRefRow</Mono> and <Mono>{'<PoStatusBadge big />'}</Mono>, then the lines: <Mono>LineHead</Mono> and{' '}
+        <Mono>LineRow</Mono> (<Mono>LineCells</Mono> inside a tap target) in <Mono>deliveryParts.jsx</Mono>, the item, the quantity, the
+        unit, the price of one and the total in the same columns wherever an order, a delivery or a return is read (28 Dec 2026).{' '}
         <Mono>PoHistoryModal</Mono> has asked for (<Mono>requested_by</Mono>), ordered (<Mono>created_at</Mono>,{' '}
         <Mono>created_by</Mono>), sent (<Mono>sent_at</Mono>, <Mono>sent_via</Mono>, <Mono>sent_to</Mono>), changed after
         sending, booked in (<Mono>received_at</Mono>, <Mono>received_by</Mono>), cancelled, then the account, phone,{' '}

@@ -5,7 +5,7 @@ import { test, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   bookingLeft, creditsBySupplier, invoiceSays, readOver, bookingSays, cardWords, checkSays, deliveriesSays, deliveryGroups, emailSays, itsNo, lineCame, nearDay, nearTime,
-  nextStep, orderNo, orderSays, packWords, poLateness, returnSays, returnsSays, tempProblem,
+  nextStep, orderNo, orderSays, packSplit, packWords, poLateness, returnSays, returnsSays, tempProblem,
 } from '../../admin/src/components/purchasing/deliveryWords.js'
 import {
   beforeAgain, dropKept, formFromKept, formToKeep, keep, keepKey, keptFor, keptNew, readKept, takenSays,
@@ -25,6 +25,11 @@ test('an order and a pack are said as people say them', () => {
   assert.equal(itsNo(po({ no_order: true, number: 21 })), 'delivery 21')
   assert.equal(packWords('Bag · 1 kg'), 'Bag, 1 kg')
   assert.equal(packWords(null), '')
+  // In a column of its own: the name, and the size under it.
+  assert.deepEqual(packSplit('Box · 10 kg'), ['Box', '10 kg'])
+  assert.deepEqual(packSplit('Case · 6 × 2.95 kg'), ['Case', '6 × 2.95 kg'])
+  assert.deepEqual(packSplit('Loose'), ['Loose', ''])
+  assert.deepEqual(packSplit(null), ['', ''])
 })
 
 test('days near today have their names, a time is the venue\'s', () => {
