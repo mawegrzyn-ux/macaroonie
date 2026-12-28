@@ -1,0 +1,96 @@
+// Shapes on the floor (docs/RESTAURANT_SCENE.md 12): outlines as lists of [x, y]
+// corners, in whatever unit the caller has. Plain arithmetic, one place for it.
+
+export const cross = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+export const far = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1])
+export const along = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+export const sidesOf = pts => pts.map((p, i) => [p, pts[(i + 1) % pts.length]])
+
+export function inside(pts, [x, y]) {
+  let odd = false
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i, i += 1) {
+    const [[ax, ay], [bx, by]] = [pts[i], pts[j]]
+    if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) odd = !odd
+  }
+  return odd
+}
+
+/** How far a point is from a line between two points, the nearest spot on it, and how far along that is (0 to 1). */
+export function toLine(p, [a, b]) {
+  const long = (b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2 || 1
+  const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / long))
+  const near = along(a, b, t)
+  return { far: far(near, p), near, t }
+}
+
+/** Twice the area, over 0 when the inside is on the right as the outline is walked on the sheet (y down): the way a room's walls run. */
+export const turned = pts => pts.reduce((n, [x, y], i) => { const [a, b] = pts[(i + 1) % pts.length]; return n + x * b - a * y }, 0)
+export const areaOf = pts => Math.abs(turned(pts)) / 2
+export const rightWay = pts => (turned(pts) < 0 ? [...pts].reverse() : pts)
+
+/** Two lines that cross, more than by touching. */
+export const linesCross = ([a, b], [c, d]) => cross(a, b, c) * cross(a, b, d) < 0 && cross(c, d, a) * cross(c, d, b) < 0
+
+/** An outline whose own lines cross. */
+export function crossesItself(pts) {
+  const sides = sidesOf(pts)
+  return sides.some((s, i) => sides.some((t, j) => j > i + 1 && linesCross(s, t)))
+}
+
+/** An outline as triangles. One that crosses itself gives what can be made of it, and always ends. */
+export function triangles(outline) {
+  if (outline.length < 3) return []
+  const pts = rightWay(outline)
+  const left = pts.map((_, i) => i)
+  const out = []
+  const within = (p, a, b, c) => cross(a, b, p) >= 0 && cross(b, c, p) >= 0 && cross(c, a, p) >= 0
+  while (left.length > 3) {
+    let ear = -1
+    for (let i = 0; i < left.length && ear < 0; i += 1) {
+      const [a, b, c] = [-1, 0, 1].map(k => pts[left[(i + k + left.length) % left.length]])
+      if (cross(a, b, c) <= 1e-12) continue
+      if (left.some(k => { const p = pts[k]; return [a, b, c].every(q => far(p, q) > 1e-9) && within(p, a, b, c) })) continue
+      ear = i
+    }
+    // No ear left: a corner that is no corner goes, or whichever is first.
+    if (ear < 0) ear = Math.max(0, left.findIndex((_, i) => { const [a, b, c] = [-1, 0, 1].map(k => pts[left[(i + k + left.length) % left.length]]); return Math.abs(cross(a, b, c)) <= 1e-12 }))
+    const tri = [-1, 0, 1].map(k => pts[left[(ear + k + left.length) % left.length]])
+    if (Math.abs(cross(...tri)) > 1e-12) out.push(tri)
+    left.splice(ear, 1)
+  }
+  const last = left.map(i => pts[i])
+  if (Math.abs(cross(...last)) > 1e-12) out.push(last)
+  return out
+}
+
+/** The part of a piece with no dents that is on one side of the line a to b: `side` 1 its right on the sheet, -1 its left. */
+function half(piece, a, b, side) {
+  const out = []
+  piece.forEach((p, i) => {
+    const q = piece[(i + 1) % piece.length]
+    const [d, e] = [cross(a, b, p) * side, cross(a, b, q) * side]
+    if (d >= 0) out.push(p)
+    if ((d > 0 && e < 0) || (d < 0 && e > 0)) out.push(along(p, q, d / (d - e)))
+  })
+  return out.length > 2 && areaOf(out) > 1e-9 ? out : null
+}
+
+/** An outline with holes cut in it, as pieces with no dents. The holes may touch it, cross it or lie over one another. */
+export function cutOut(outline, holes) {
+  let pieces = triangles(outline)
+  for (const hole of holes.flatMap(triangles)) {
+    pieces = pieces.flatMap(piece => {
+      const kept = []
+      let rest = piece
+      for (const [a, b] of sidesOf(hole)) {
+        const out = half(rest, a, b, -1)
+        if (out) kept.push(out)
+        rest = half(rest, a, b, 1)
+        // Nothing of the hole in this piece after all: it stays whole.
+        if (!rest) return [piece]
+      }
+      return kept
+    })
+  }
+  return pieces
+}

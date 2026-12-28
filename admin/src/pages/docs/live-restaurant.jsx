@@ -32,6 +32,23 @@ export function Section() {
         by kind and order). Plans that come with Macaroonie are in <Mono>shared/scene/plans/index.js</Mono>
         (<Mono>READY_PLANS</Mono>).
       </P>
+      <H3>The plan&apos;s format and its levels (migration 430)</H3>
+      <P>
+        Format 2: <Mono>levels</Mono> are <Mono>{'{ id, name, up, high }'}</Mono> in millimetres from the bottom up, and every room, wall, thing and named view
+        says its <Mono>level</Mono>. Points in <Mono>spots</Mono> are <Mono>[x, y, level]</Mono>. Migration 430 turned saved plans and the versions kept from before over;{' '}
+        <Mono>checkPlan()</Mono> refuses format 1. <Mono>onLevel()</Mono> (<Mono>shared/scene/floor.js</Mono>) gives one level as it is drawn and walked on.
+      </P>
+      <DataTable
+        head={['In shared/scene/', 'What it does']}
+        rows={[
+          ['levels.js, levelEdit.js', 'Looking levels up; adding, ordering, copying and removing them (the designer).'],
+          ['shape.js, rooms.js', 'Shapes on the floor (cutOut() cuts holes in a floor); changing rooms and walls by their corners and sides, and what goes along.'],
+          ['floor.js', 'onLevel(), holesOf() (holes in a floor), wallPieces() (a wall less its doors and windows).'],
+          ['ways.js', 'Stairs, escalators and lifts: items with joins (the levels they serve). shapeOf() works out their size, steps and line; settleWays() keeps them right after a change; trouble() says what can\'t work.'],
+          ['walk.js, rides.js', 'A grid a level, and route() between levels; people on stairs, escalators and in lifts, and how those move (cast.ways).'],
+          ['ground.js', 'What is under the feet of someone walking inside the picture.'],
+        ]}
+      />
       <H3>Routes</H3>
       <DataTable
         head={['Route', 'Access', 'Gives']}
@@ -57,6 +74,7 @@ export function Section() {
         and what a thing sticks to, turning, sizing, and <Mono>problemsOf()</Mono>. What can be added is <Mono>shared/scene/things.js</Mono>.
         A hob and a wok cooker come in sorts (<Mono>sortsOf()</Mono>, <Mono>sortTo()</Mono>): <Mono>options.burners</Mono> 2, 4 or 6, and <Mono>options.front</Mono> 1 to 3 woks
         with <Mono>options.back</Mono> 0 to 2 small burners behind. <Mono>checkPlan()</Mono> refuses any other number.
+        Rooms and walls are changed by <Mono>rooms.js</Mono> and levels by <Mono>levelEdit.js</Mono> (their panels are <Mono>designer/rooms.jsx</Mono>).
         With <Mono>spots.auto</Mono> on a plan, <Mono>peopleOn()</Mono> works out the door, the queue, the collection point and the cooks after each change.
       </P>
       <H3>Drawing</H3>
@@ -67,12 +85,25 @@ export function Section() {
         The real screens lie behind the canvas, which leaves a hole at each, so whatever is in front of one hides it.
       </P>
       <P>
-        It draws at most 30 times a second and only while something moves. A device that takes over 70 ms a frame loses
-        sharpness, then shadows (<Mono>LEVELS</Mono> in <Mono>world.js</Mono>).
+        Each level is a room of its own (<Mono>buildRoom()</Mono>, <Mono>room.js</Mono>). <Mono>house.js</Mono> puts them together: one alone, all lifted apart, or all where they
+        are for who walks inside; it moves the lifts&apos; cabins and says which screens are on a level that is seen. <Mono>climbing.js</Mono> draws stairs, escalators, lifts, openings, doors and windows.
       </P>
       <P>
-        Surfaces are painted into canvases in the browser (<Mono>materials.js</Mono>), so there are no picture files to load. Steel, wood and
+        It draws at most 30 times a second and only while something moves. A device that takes over 60 ms a frame loses
+        sharpness, then the shade in corners, then shadows and steam (<Mono>LEVELS</Mono> in <Mono>world.js</Mono>).
+      </P>
+      <P>
+        Surfaces are painted into canvases in the browser (<Mono>materials.js</Mono>), so the room has no picture files to load. Steel, wood and
         stone are laid at their true size on every thing (<Mono>lay()</Mono> in <Mono>room.js</Mono>), whatever its shape.
+      </P>
+      <P>
+        <Mono>lens.js</Mono> darkens where things meet, and <Mono>air.js</Mono> draws steam, flames, bubbles, dust and the glow of lamps in one go.
+        Neither changes how see-through a spot is, so the real screens&apos; holes stay open.
+      </P>
+      <P>
+        The people are 16 modelled figures in <Mono>admin/src/components/scene/people/</Mono>, about 3.3 MB, fetched by{' '}
+        <Mono>folk()</Mono> when there is somebody to draw. <Mono>lookOf()</Mono> says which one a guest is and in which colours;{' '}
+        <Mono>person.js</Mono> moves them. They are made from MakeHuman&apos;s free (CC0) shapes with <Mono>people/make/make.py</Mono>, never by the build.
       </P>
       <H3>Devices switched on in the picture (migration 414)</H3>
       <P>

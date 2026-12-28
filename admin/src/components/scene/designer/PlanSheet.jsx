@@ -3,20 +3,31 @@
 // a drag on the floor moves the sheet, two fingers bring it closer. Where a
 // thing goes when it is let go is moveTo()'s (shared/scene/edit.js). A drag is
 // drawn here and told once, at its end, so it is one step for Undo.
+//
+// One level is on the sheet, the one under it faint below. With `mode` 'rooms' the
+// rooms are changed instead (shared/scene/rooms.js): a corner, a side, a wall or
+// a whole room is picked (`part`) and dragged. With `draw`, a list of corners,
+// each tap adds one, and a tap on the first closes the room.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Maximize, Minus, Plus } from 'lucide-react'
 import { IconBtn } from '@/components/kit'
 import { footprintOf, frameOf } from '@shared/scene/frame.js'
 import { boxOf, find, moveTo } from '@shared/scene/edit.js'
+import { onLevel, wallPieces } from '@shared/scene/floor.js'
+import { nextTo } from '@shared/scene/levels.js'
+import { addCorner, moveCorner, moveRoom, moveSide, moveWall, moveWallEnd, roomOf, stickTo, wallById } from '@shared/scene/rooms.js'
+import { along, areaOf as sizeOf, far, inside, sidesOf, toLine } from '@shared/scene/shape.js'
+import { isWay, placer, shapeOf } from '@shared/scene/ways.js'
 import { standsOn, thingOf } from '@shared/scene/things.js'
 
 const DRAG = 6      // a finger that moved less than this tapped
 const REACH = 14    // how near a thing a tap still finds it, in pixels
 const STICK = 12    // how near a line a thing sticks to it, in pixels
+const HANDLE = 24   // a corner's: half of what a finger needs
 const COLOURS = {
   'Counter and tills': '#f3cfb8', Kiosks: '#cfc8f2', Screens: '#8fa3c4', Cooking: '#f0b9a8', Preparing: '#d3dbe1',
-  'Fridges and drinks': '#b9dbe8', 'Washing and bins': '#c3dcd4', Seating: '#e6cfa4', 'Doors, signs and columns': '#d9d4c9',
+  'Fridges and drinks': '#b9dbe8', 'Washing and bins': '#c3dcd4', Seating: '#e6cfa4', 'Between levels': '#c9c2e6', 'Doors and windows': '#bcd3da', 'Signs and columns': '#d9d4c9',
 }
 const FLOORS = { stone: '#f1ece2', kitchen: '#e9ecee', green: '#e0ede4', dark: '#e2e1e6', wood: '#efe3d3' }
 
@@ -45,21 +56,47 @@ function nameAt(pts, mid) {
   }))
   return best
 }
-/** A wall as thick as it is, outside the line it is drawn by. */
-function wallShape(w) {
-  const [[ax, ay], [bx, by]] = [w.line[0], w.line[w.line.length - 1]]
-  const long = Math.hypot(bx - ax, by - ay) || 1
+/** A wall as thick as it is, outside the line it is drawn by, less its doors and windows: [{ pts, low }]. */
+function wallShapes(w, things) {
+  const [a, b] = w.line
+  const long = far(a, b) || 1
   const t = Math.min(500, Math.max(50, w.thick || 100))
-  const [nx, ny] = [(by - ay) / long * t, -(bx - ax) / long * t]
-  return [[ax, ay], [bx, by], [bx + nx, by + ny], [ax + nx, ay + ny]]
+  const [nx, ny] = [(b[1] - a[1]) / long * t, -(b[0] - a[0]) / long * t]
+  return wallPieces(w, things).map(p => { const [c, d] = [along(a, b, p.from / long), along(a, b, p.to / long)]; return { low: p.low, pts: [c, d, [d[0] + nx, d[1] + ny], [c[0] + nx, c[1] + ny]] } })
+}
+const metres = mm => (mm / 1000).toFixed(2) + ' m'
+
+/** What stairs and lifts look like from above, over their outline. */
+function WayMarks({ item, px }) {
+  const s = shapeOf(item, item.rise)
+  const put = placer(item)
+  const line = pts => pts.map(p => put(p).join(',')).join(' ')
+  if (item.kind === 'lift') { const [a, b, c, d] = [[-1, -1], [1, 1], [1, -1], [-1, 1]].map(([x, y]) => put([x * s.size[0] / 2, y * s.size[1] / 2])); return <path d={`M${a}L${b}M${c}L${d}`} stroke="#1b2026" strokeOpacity="0.5" strokeWidth={px} /> }
+  const lines = item.kind === 'escalator' ? s.lanes.map(l => (l.dir === 'up' ? l.line : [...l.line].reverse())) : [s.line]
+  return (
+    <g fill="none" stroke="#1b2026" strokeWidth={px}>
+      {item.kind === 'stairs' && s.treads.map((t, i) => <polygon key={i} points={line(t.pts)} strokeOpacity="0.4" />)}
+      {lines.map((l, i) => {
+        const [p, q] = [put(l.at(-2)), put(l.at(-1))]
+        const n = far(p, q) || 1
+        const [e, w] = [[(q[0] - p[0]) / n, (q[1] - p[1]) / n], 9 * px]
+        return <g key={i} strokeWidth={2 * px}><polyline points={line(l)} /><path d={`M${q[0] - e[0] * w - e[1] * w * 0.7} ${q[1] - e[1] * w + e[0] * w * 0.7}L${q[0]} ${q[1]}L${q[0] - e[0] * w + e[1] * w * 0.7} ${q[1] - e[1] * w - e[0] * w * 0.7}`} /></g>
+      })}
+    </g>
+  )
 }
 
-export default function PlanSheet({ plan, picked, onPick, onPlan, wrong, middle, locked }) {
+export default function PlanSheet({ plan, level, picked, onPick, onPlan, wrong, middle, locked, mode = 'things', part = null, onPart, draw = null, onDraw, fit = 0, children }) {
   const box = useRef(null)
   const [size, setSize] = useState(null)
   const [view, setView] = useState(null)      // { x, y (the middle, mm), mm: millimetres a pixel }
   const [drag, setDrag] = useState(null)      // { plan, lines } while a thing is being moved
-  const shown = drag?.plan || plan
+  const current = drag?.plan || plan
+  const shown = useMemo(() => onLevel(current, level), [current, level])
+  const here = useMemo(() => onLevel(plan, level), [plan, level])
+  const under = nextTo(plan, level, -1)?.id
+  const below = useMemo(() => (under ? onLevel(plan, under) : null), [plan, under])
+  const rooms = mode === 'rooms'
 
   const [x1, y1, x2, y2] = plan.view
   const whole = s => ({ x: (x1 + x2) / 2, y: (y1 + y2) / 2, mm: Math.max((x2 - x1) / (s.w - 24), (y2 - y1) / (s.h - 24)) })
@@ -68,13 +105,12 @@ export default function PlanSheet({ plan, picked, onPick, onPlan, wrong, middle,
     ro.observe(box.current)
     return () => ro.disconnect()
   }, [])
-  // Another floor, or the first size: the whole of it.
-  const floor = plan.view.join()
-  useEffect(() => { if (size) setView(whole(size)) }, [floor, !!size]) // eslint-disable-line react-hooks/exhaustive-deps
+  // The first size, or when the page asks (`fit`): the whole of it. Not at each change of a room, or it would run off under the finger.
+  useEffect(() => { if (size) setView(whole(size)) }, [fit, !!size]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (view) middle.current = [view.x, view.y] }, [view, middle])
 
   const closer = (by, at) => setView(v => {
-    const most = whole(size).mm * 1.3
+    const most = whole(size).mm * 2.5
     const mm = Math.max(1, Math.min(most, v.mm / by))
     if (!at) return { ...v, mm }
     // The spot between the fingers stays between them.
@@ -85,21 +121,81 @@ export default function PlanSheet({ plan, picked, onPick, onPlan, wrong, middle,
   const onFloor = ([px, py]) => [view.x + (px - size.w / 2) * view.mm, view.y + (py - size.h / 2) * view.mm]
 
   /** What is under a spot, the smallest first; the one picked already is last, so a second tap finds the next. */
-  function under(p) {
-    const hits = plan.items.map(i => { const pts = cornersOf(i); return { id: i.id, far: away(pts, p), area: areaOf(pts) } }).filter(h => h.far <= REACH * view.mm)
+  function finds(p) {
+    const hits = here.items.map(i => { const pts = cornersOf(i); return { id: i.id, far: away(pts, p), area: areaOf(pts) } }).filter(h => h.far <= REACH * view.mm)
     const on = hits.filter(h => h.far === 0)
     return (on.length ? on.sort((a, b) => a.area - b.area) : hits.sort((a, b) => a.far - b.far)).map(h => h.id)
+  }
+
+  /** What of the rooms is under a spot: a corner or the + of the picked room first, then ends of the picked wall, sides, inner walls, rooms. */
+  function partAt(p) {
+    const near = HANDLE * view.mm
+    const mine = part?.room && here.rooms.find(r => r.id === part.room)
+    if (mine) {
+      const i = mine.outline.reduce((b, q, k) => (far(q, p) < Math.min(near, b < 0 ? Infinity : far(mine.outline[b], p)) ? k : b), -1)
+      if (i >= 0) return { kind: 'corner', room: mine.id, i }
+      const k = sidesOf(mine.outline).findIndex(([a, b]) => far(a, b) > near * 4 && far(along(a, b, 0.5), p) < near)
+      if (k >= 0) return { kind: 'plus', room: mine.id, i: k }
+    }
+    const wall = part?.kind === 'wall' && here.walls.find(w => w.id === part.wall && w.inner)
+    if (wall) { const end = wall.line.findIndex(q => far(q, p) < near); if (end >= 0) return { kind: 'wall', wall: wall.id, end } }
+    const inner = here.walls.find(w => w.inner && toLine(p, w.line).far < REACH * view.mm)
+    if (inner) return { kind: 'wall', wall: inner.id }
+    for (const r of [...(mine ? [mine] : []), ...here.rooms]) { const i = sidesOf(r.outline).findIndex(s => toLine(p, s).far < REACH * view.mm); if (i >= 0) return { kind: 'side', room: r.id, i } }
+    const room = here.rooms.filter(r => inside(r.outline, p)).sort((a, b) => sizeOf(a.outline) - sizeOf(b.outline))[0]
+    return room ? { kind: 'room', room: room.id } : null
+  }
+  const samePart = (a, b) => a && b && a.kind === b.kind && a.room === b.room && a.i === b.i && a.wall === b.wall
+
+  /** The plan with a part of its rooms dragged by [dx, dy] millimetres, and the lines it stuck to. */
+  function dragged(a, by) {
+    const reach = STICK * view.mm
+    const { p } = a
+    const stick = (at, skip) => stickTo(plan, level, at, reach, { skip, below: under })
+    if (p.kind === 'corner') { const was = roomOf(plan, p.room).outline[p.i]; const { at, lines } = stick([was[0] + by[0], was[1] + by[1]], was); return { plan: moveCorner(plan, p.room, p.i, at), lines } }
+    if (p.kind === 'side') {
+      const [c, d] = sidesOf(roomOf(plan, p.room).outline)[p.i]
+      const l = far(c, d) || 1
+      const out = [(d[1] - c[1]) / l, -(d[0] - c[0]) / l]
+      // A straight side sticks to lines; a slanted one goes out by 5 cm.
+      const go = by[0] * out[0] + by[1] * out[1]
+      const flat = Math.abs(out[0]) < 0.001 || Math.abs(out[1]) < 0.001
+      if (!flat) return { plan: moveSide(plan, p.room, p.i, Math.round(go / 50) * 50), lines: [] }
+      const k = Math.abs(out[0]) > 0.5 ? 0 : 1
+      const { at, lines } = stick([c[0] + out[0] * go, c[1] + out[1] * go], c)
+      return { plan: moveSide(plan, p.room, p.i, (at[k] - c[k]) * out[k]), lines: lines.filter(x => (k ? x.y : x.x) != null) }
+    }
+    if (p.kind === 'wall') {
+      const { line } = wallById(plan, p.wall)
+      if (p.end != null) { const was = line[p.end]; const { at, lines } = stick([was[0] + by[0], was[1] + by[1]], was); return { plan: moveWallEnd(plan, p.wall, p.end, at), lines } }
+      const { at, lines } = stick([line[0][0] + by[0], line[0][1] + by[1]], line[0])
+      return { plan: moveWall(plan, p.wall, [at[0] - line[0][0], at[1] - line[0][1]]), lines }
+    }
+    const [first] = roomOf(plan, p.room).outline
+    // Its own corners are no lines to stick to.
+    const { at, lines } = stickTo({ ...plan, rooms: plan.rooms.filter(r => r.id !== p.room), walls: [] }, level, [first[0] + by[0], first[1] + by[1]], reach, { below: under })
+    return { plan: moveRoom(plan, p.room, [at[0] - first[0], at[1] - first[1]]), lines }
   }
 
   const fingers = useRef(new Map())
   const act = useRef(null)
   function down(e) {
     if (!view || (e.pointerType === 'mouse' && e.button)) return
+    // A number being typed is taken before anything else is picked.
+    if (document.activeElement?.tagName === 'INPUT') document.activeElement.blur()
     const at = spot(e)
     fingers.current.set(e.pointerId, at)
     e.currentTarget.setPointerCapture?.(e.pointerId)
     if (fingers.current.size > 1) { act.current = { kind: 'pinch' }; setDrag(null); return }
-    const hits = under(onFloor(at))
+    if (draw) { act.current = { kind: 'sheet', from: at, view, far: 0, draws: onFloor(at) }; return }
+    if (rooms) {
+      const p = partAt(onFloor(at))
+      // A finger moves only what is picked; a mouse anything but a room, which is easily taken by mistake.
+      const mine = p && p.kind !== 'plus' && !locked && (samePart({ ...p, end: undefined }, part) || p.kind === 'corner' || (e.pointerType === 'mouse' && p.kind !== 'room'))
+      act.current = { kind: mine ? 'part' : 'sheet', p, from: at, view, far: 0 }
+      return
+    }
+    const hits = finds(onFloor(at))
     const id = hits.includes(picked) ? picked : e.pointerType === 'mouse' ? hits[0] : null
     act.current = { kind: id && !locked ? 'move' : 'sheet', id, from: at, hits, mid: id ? boxOf(find(plan, id)).mid : null, view, far: 0 }
   }
@@ -121,6 +217,7 @@ export default function PlanSheet({ plan, picked, onPick, onPlan, wrong, middle,
     a.far = Math.max(a.far, Math.hypot(dx, dy))
     if (a.far <= DRAG) return
     if (a.kind === 'sheet') { setView({ ...a.view, x: a.view.x - dx * a.view.mm, y: a.view.y - dy * a.view.mm }); return }
+    if (a.kind === 'part') { a.now = dragged(a, [dx * view.mm, dy * view.mm]); setDrag(a.now); return }
     if (picked !== a.id) onPick(a.id)
     a.now = moveTo(plan, a.id, [a.mid[0] + dx * view.mm, a.mid[1] + dy * view.mm], STICK * view.mm)
     setDrag(a.now)
@@ -131,6 +228,21 @@ export default function PlanSheet({ plan, picked, onPick, onPlan, wrong, middle,
     act.current = null
     setDrag(null)
     if (!a || a.kind === 'pinch' || e.type !== 'pointerup') return
+    if (draw) {
+      if (a.far > DRAG) return
+      if (draw.length > 2 && far(draw[0], a.draws) < HANDLE * view.mm) { onDraw(draw, true); return }
+      const last = draw.at(-1)
+      const { at } = stickTo(plan, level, a.draws, STICK * view.mm, { below: under })
+      // Straight on from the corner before, or square to it, when it is nearly so.
+      const p = at.map((v, k) => (last && Math.abs(v - last[k]) < STICK * view.mm ? last[k] : v))
+      if (!last || far(last, p) > 50) onDraw([...draw, p])
+      return
+    }
+    if (rooms) {
+      if (a.far > DRAG) { if (a.now && a.now.plan !== plan) { onPlan(a.now.plan); onPart({ ...a.p, end: undefined }) } return }
+      if (a.p?.kind === 'plus' && !locked) { onPlan(addCorner(plan, a.p.room, a.p.i)); onPart({ kind: 'corner', room: a.p.room, i: a.p.i + 1 }) } else onPart(a.p && { ...(a.p.kind === 'plus' ? { ...a.p, kind: 'side' } : a.p), end: undefined })
+      return
+    }
     if (a.far <= DRAG) { const next = a.hits[(a.hits.indexOf(picked) + 1) % a.hits.length]; onPick(next || null) } else if (a.now) onPlan(a.now.plan)
   }
   // The wheel, or a pinch on a trackpad.
@@ -160,6 +272,11 @@ export default function PlanSheet({ plan, picked, onPick, onPlan, wrong, middle,
         {view && size && (
           <svg width={size.w} height={size.h} role="img" aria-label="The floor plan from above"
             viewBox={`${view.x - size.w / 2 * px} ${view.y - size.h / 2 * px} ${size.w * px} ${size.h * px}`} style={{ display: 'block' }}>
+            {below && (
+              <g opacity="0.45">
+                {below.rooms.map(r => <polygon key={r.id} points={pointsOf(r.outline)} fill="#ffffff" fillOpacity="0.5" stroke="#1b2026" strokeWidth={px} strokeDasharray={`${4 * px} ${4 * px}`} />)}
+              </g>
+            )}
             {shown.rooms.map((r, n) => (
               <g key={r.id || n}>
                 <polygon points={pointsOf(r.outline)} fill={FLOORS[r.floor] || FLOORS.stone} />
@@ -168,8 +285,9 @@ export default function PlanSheet({ plan, picked, onPick, onPlan, wrong, middle,
             ))}
             <defs><pattern id="metre" width="1000" height="1000" patternUnits="userSpaceOnUse"><path d="M1000 0H0V1000" fill="none" stroke="#1b2026" strokeOpacity="0.1" strokeWidth={px} /></pattern></defs>
             <rect x={x1} y={y1} width={x2 - x1} height={y2 - y1} fill="url(#metre)" />
-            {(shown.walls || []).map((w, n) => <polygon key={w.id || n} points={pointsOf(wallShape(w))} fill={w.finish === 'glass' ? '#9fc4d4' : '#4b4f57'} fillOpacity={(w.z?.[0] ?? 0) > 1200 ? 0.35 : 1} />)}
-            {parts.map(({ item, pts, front, wide, tall, mid }) => {
+            {shown.walls.flatMap(w => wallShapes(w, shown.items).map((p, n) => <polygon key={w.id + n} points={pointsOf(p.pts)} fill={w.finish === 'glass' ? '#9fc4d4' : '#4b4f57'} fillOpacity={p.low > 1200 ? 0.3 : 1} />))}
+            {below && below.items.filter(i => i.solid !== false && !isWay(i)).map(i => <polygon key={i.id} points={pointsOf(cornersOf(i))} fill="none" stroke="#1b2026" strokeOpacity="0.22" strokeWidth={px} strokeDasharray={`${3 * px} ${3 * px}`} />)}
+            <g opacity={rooms || draw ? 0.45 : 1}>{parts.map(({ item, pts, front, wide, tall, mid }) => {
               const on = item.id === picked
               const name = item.name || thingOf(item)?.name || ''
               const upright = tall > wide * 1.6 && wide / px < name.length * 7
@@ -179,15 +297,16 @@ export default function PlanSheet({ plan, picked, onPick, onPlan, wrong, middle,
                 <g key={item.id} data-item={item.id}>
                   <polygon points={pointsOf(pts)} fill={COLOURS[thingOf(item)?.group] || '#dedbd4'} fillOpacity={over ? 0.45 : 1}
                     stroke={wrong.has(item.id) ? '#b3261e' : '#1b2026'} strokeOpacity={wrong.has(item.id) ? 1 : 0.55} strokeWidth={(wrong.has(item.id) ? 2.5 : 1) * px} strokeDasharray={over ? `${5 * px} ${4 * px}` : undefined} />
-                  {front && <line x1={front[0][0]} y1={front[0][1]} x2={front[1][0]} y2={front[1][1]} stroke="#1b2026" strokeWidth={3 * px} strokeLinecap="round" />}
+                  {isWay(item) && <WayMarks item={item} px={px} />}
+                  {front && !isWay(item) && item.kind !== 'void' && <line x1={front[0][0]} y1={front[0][1]} x2={front[1][0]} y2={front[1][1]} stroke="#1b2026" strokeWidth={3 * px} strokeLinecap="round" />}
                   {(on || (room > name.length * 7 + 6 && (upright ? wide : tall) / px > 15)) && (
                     <text x={mid[0]} y={mid[1]} fontSize={13 * px} fontWeight={on ? 700 : 500} fill="#1b2026" textAnchor="middle" dominantBaseline="central"
                       transform={upright && !on ? `rotate(-90 ${mid[0]} ${mid[1]})` : undefined} stroke="#ffffff" strokeOpacity="0.75" strokeWidth={3 * px} paintOrder="stroke">{name}</text>
                   )}
                 </g>
               )
-            })}
-            {[['Door', spots.door], ['Collection', spots.collect]].filter(([, p]) => p).map(([name, p]) => (
+            })}</g>
+            {[['Door', spots.door], ['Collection', spots.collect]].filter(([, p]) => p && p[2] === level).map(([name, p]) => (
               <g key={name}>
                 <circle cx={p[0]} cy={p[1]} r={7 * px} fill="#17653a" stroke="#ffffff" strokeWidth={2 * px} />
                 <text x={p[0]} y={p[1] + 18 * px} fontSize={13 * px} fill="#17653a" textAnchor="middle" stroke="#ffffff" strokeOpacity="0.85" strokeWidth={3 * px} paintOrder="stroke">{name}</text>
@@ -196,15 +315,62 @@ export default function PlanSheet({ plan, picked, onPick, onPlan, wrong, middle,
             {(drag?.lines || []).map((l, n) => (l.x != null
               ? <line key={n} x1={l.x} x2={l.x} y1={y1} y2={y2} stroke="#0b6bcb" strokeWidth={px} />
               : <line key={n} y1={l.y} y2={l.y} x1={x1} x2={x2} stroke="#0b6bcb" strokeWidth={px} />))}
-            {parts.filter(p => p.item.id === picked).map(({ item, pts }) => <polygon key={item.id} points={pointsOf(pts)} fill="none" stroke="#0b6bcb" strokeWidth={3 * px} data-testid="designer-picked" />)}
+            {rooms && !draw && <RoomMarks here={shown} part={part} px={px} />}
+            {draw && draw.length > 0 && (
+              <g data-testid="designer-drawing">
+                <polyline points={pointsOf(draw)} fill="#0b6bcb" fillOpacity="0.1" stroke="#0b6bcb" strokeWidth={3 * px} />
+                {draw.map((p, i) => <circle key={i} cx={p[0]} cy={p[1]} r={(i ? 7 : 12) * px} fill={i ? '#0b6bcb' : '#ffffff'} stroke="#0b6bcb" strokeWidth={3 * px} />)}
+                {draw.length > 1 && <Label at={along(draw.at(-2), draw.at(-1), 0.5)} px={px}>{metres(far(draw.at(-2), draw.at(-1)))}</Label>}
+              </g>
+            )}
+            {!rooms && parts.filter(p => p.item.id === picked).map(({ item, pts }) => <polygon key={item.id} points={pointsOf(pts)} fill="none" stroke="#0b6bcb" strokeWidth={3 * px} data-testid="designer-picked" />)}
           </svg>
         )}
       </div>
+      {children}
       <div className="absolute right-2 bottom-2 flex rounded-lg border bg-background" role="group" aria-label="Move the plan">
         <IconBtn icon={Plus} label="Plan closer" onClick={() => closer(1.4)} />
         <IconBtn icon={Minus} label="Plan further away" onClick={() => closer(1 / 1.4)} />
         <IconBtn icon={Maximize} label="The whole floor" onClick={() => setView(whole(size))} />
       </div>
     </div>
+  )
+}
+
+const Label = ({ at, px, children }) => <text x={at[0]} y={at[1]} fontSize={14 * px} fontWeight={700} fill="#0a4f96" textAnchor="middle" dominantBaseline="central" stroke="#ffffff" strokeWidth={4 * px} paintOrder="stroke">{children}</text>
+
+/** What of the rooms is picked, with a handle at each corner of that room, a + in each side and how long each is. */
+function RoomMarks({ here, part, px }) {
+  const room = part?.room && here.rooms.find(r => r.id === part.room)
+  const wall = part?.kind === 'wall' && here.walls.find(w => w.id === part.wall)
+  if (wall) {
+    return (
+      <g data-testid="designer-part">
+        <line x1={wall.line[0][0]} y1={wall.line[0][1]} x2={wall.line[1][0]} y2={wall.line[1][1]} stroke="#0b6bcb" strokeWidth={5 * px} />
+        {wall.inner && wall.line.map((p, i) => <circle key={i} cx={p[0]} cy={p[1]} r={11 * px} fill="#ffffff" stroke="#0b6bcb" strokeWidth={3 * px} />)}
+        <Label at={along(...wall.line, 0.5)} px={px}>{metres(far(...wall.line))}</Label>
+      </g>
+    )
+  }
+  if (!room) return null
+  const sides = sidesOf(room.outline)
+  return (
+    <g data-testid="designer-part">
+      <polygon points={pointsOf(room.outline)} fill="#0b6bcb" fillOpacity={part.kind === 'room' ? 0.12 : 0.04} stroke="#0b6bcb" strokeWidth={2 * px} />
+      {part.kind === 'side' && sides[part.i] && <line x1={sides[part.i][0][0]} y1={sides[part.i][0][1]} x2={sides[part.i][1][0]} y2={sides[part.i][1][1]} stroke="#0b6bcb" strokeWidth={7 * px} strokeLinecap="round" />}
+      {sides.map(([a, b], i) => {
+        const long = far(a, b)
+        if (long / px < 64) return null
+        const m = along(a, b, 0.5)
+        const n = [-(b[1] - a[1]) / long, (b[0] - a[0]) / long]
+        return (
+          <g key={i}>
+            {long / px > HANDLE * 4 && <><circle cx={m[0]} cy={m[1]} r={11 * px} fill="#0b6bcb" /><path d={`M${m[0] - 5 * px} ${m[1]}h${10 * px}M${m[0]} ${m[1] - 5 * px}v${10 * px}`} stroke="#ffffff" strokeWidth={2 * px} /></>}
+            <Label at={[m[0] + n[0] * 44 * px, m[1] + n[1] * 22 * px]} px={px}>{metres(long)}</Label>
+          </g>
+        )
+      })}
+      {room.outline.map((p, i) => <circle key={i} cx={p[0]} cy={p[1]} r={(part.kind === 'corner' && part.i === i ? 13 : 10) * px} fill={part.kind === 'corner' && part.i === i ? '#0b6bcb' : '#ffffff'} stroke="#0b6bcb" strokeWidth={3 * px} />)}
+    </g>
   )
 }

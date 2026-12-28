@@ -8,6 +8,7 @@ import { SAMPLE_PLAN } from '../scene/plans/sample.js'
 import { ARENA_PLAN } from '../scene/plans/arena.js'
 import { GROUPS, sortOf, sortsOf, standsOn } from '../scene/things.js'
 import { addThing, boxOf, change, copyOf, degrees, edgesOf, emptyRoom, find, moveTo, peopleOn, problemsOf, sizeTo, sortTo, turnTo, without } from '../scene/edit.js'
+import { addLevel } from '../scene/levelEdit.js'
 import { placesOf } from '../scene/places.js'
 
 const THINGS = GROUPS.flatMap(g => g.things)
@@ -17,7 +18,8 @@ const put = (plan, key, at) => addThing(plan, thing(key), at)
 
 test('everything in the list can be added to any floor, moved, turned, sized, copied and taken off', () => {
   assert.equal(new Set(THINGS.map(t => t.key)).size, THINGS.length)
-  for (const start of [room(), SAMPLE_PLAN, ARENA_PLAN]) {
+  // Stairs and lifts need somewhere to go.
+  for (const start of [room(), SAMPLE_PLAN, ARENA_PLAN].map(p => addLevel(p, 'over').plan)) {
     const was = JSON.stringify(start)
     let plan = start
     for (const t of THINGS) {

@@ -74,11 +74,13 @@ test('the camera stands as near as it can with the whole floor in the picture', 
 test('a plan that can\'t be drawn says why', () => {
   const plan = over => ({ ...SAMPLE_PLAN, ...over })
   assert.match(checkPlan(null), /floor plan/)
-  assert.match(checkPlan(plan({ format: 2 })), /floor plan/)
+  assert.match(checkPlan(plan({ format: 3 })), /floor plan/)
+  assert.match(checkPlan(plan({ format: 1 })), /before plans had levels/)
   assert.match(checkPlan(plan({ view: [0, 0, 900000, 10] })), /which piece of floor/)
   assert.match(checkPlan(plan({ view: [0, 0, 50000, 5000] })), /40 metres/)
   assert.match(checkPlan(plan({ rooms: [] })), /room/)
-  assert.match(checkPlan(plan({ items: [{ id: 'a', kind: 'till' }] })), /no place/)
+  assert.match(checkPlan(plan({ items: [{ id: 'a', kind: 'till' }] })), /on no level/)
+  assert.match(checkPlan(plan({ items: [{ id: 'a', kind: 'till', level: 'ground' }] })), /no place/)
   assert.match(checkPlan(plan({ items: [SAMPLE_PLAN.items[0], SAMPLE_PLAN.items[0]] })), /id of its own/)
   assert.match(checkPlan(plan({ items: Array(401).fill(SAMPLE_PLAN.items[0]) })), /at most 400/)
   // Saved plans are drawn in other people's browsers: nothing that stops the page gets in.
@@ -89,13 +91,16 @@ test('a plan that can\'t be drawn says why', () => {
   assert.match(checkPlan(plan({ name: { a: 1 } })), /name/)
   assert.match(checkPlan(plan({ items: [{ ...screens, name: ['x'] }] })), /name/)
   assert.match(checkPlan(plan({ items: [null] })), /id of its own/)
-  assert.match(checkPlan(plan({ high: 1e5 })), /high/)
+  const level = over => plan({ levels: [{ ...SAMPLE_PLAN.levels[0], ...over }] })
+  assert.match(checkPlan(level({ high: 1e5 })), /high/)
+  assert.match(checkPlan(level({ name: '' })), /name/)
+  assert.match(checkPlan(level({ id: 'other' })), /level/)
   assert.match(checkPlan(plan({ looks: [{ name: 'A' }] })), /look at closer/)
   assert.match(checkPlan(plan({ spots: { wait: [1] } })), /stand/)
-  assert.match(checkPlan(plan({ walls: [{ line: [[0, 0], [1, 1]], z: 'high' }] })), /wall/)
+  assert.match(checkPlan(plan({ walls: [{ id: 'w', level: 'ground', line: [[0, 0], [1, 1]], z: 'high' }] })), /wall/)
   assert.match(checkPlan(plan({ rooms: [{ ...SAMPLE_PLAN.rooms[0], zones: [{}] }] })), /room/)
   // Only what a plan needs: the rest may be left out, and an odd kind is a plain box.
-  const bare = { format: 1, view: [0, 0, 3000, 3000], rooms: [{ outline: [[0, 0], [3000, 0], [3000, 3000]], floor: 'constructor' }], items: [{ id: 'a', kind: 'constructor', at: [0, 0, 500, 500] }] }
+  const bare = { format: 2, levels: [{ id: 'g', name: 'G', up: 0, high: 3000 }], walls: [], view: [0, 0, 3000, 3000], rooms: [{ id: 'r', level: 'g', outline: [[0, 0], [3000, 0], [3000, 3000]], floor: 'constructor' }], items: [{ id: 'a', level: 'g', kind: 'constructor', at: [0, 0, 500, 500] }] }
   assert.equal(checkPlan(bare), null)
   assert.deepEqual([slotsOf(bare), placesOf(bare)], [[], []])
   makeCast(bare, makeWalk(bare)).tick(0.1)
@@ -193,13 +198,13 @@ test('a two sided kiosk is two kiosks: a place and a screen on each side, and th
   assert.ok(front.o[0] < 2 && front.u[0] > 0 && back.o[0] > 2 && back.u[0] < 0)
   assert.deepEqual(lostPlaces({ items: [two] }, [{ place: 'k', takes: 'kiosk' }]), [])
   assert.deepEqual(lostPlaces({ items: [one] }, [{ place: 'k:back', takes: 'kiosk' }]), ['k:back'])
-  const sided = n => ({ ...SAMPLE_PLAN, items: [{ ...one, options: { sides: n } }] })
+  const sided = n => ({ ...SAMPLE_PLAN, items: [{ ...one, level: 'ground', options: { sides: n } }] })
   assert.equal(checkPlan(sided(2)), null)
   assert.match(checkPlan(sided(3)), /one side or two/)
 })
 
 test('stairs are in the way only where they stand, and flights that make no sense are refused', () => {
-  const stairs = { id: 's', kind: 'staircase', spot: [5000, 5000], size: [6000, 1000], z: [0, 4000], faces: 'south', options: { flights: [{ from: 0, to: 3000, steps: 12, up: [0, 2000] }], base: { spot: [3000, 5000], size: [2000, 1000] } } }
+  const stairs = { id: 's', level: 'ground', kind: 'staircase', spot: [5000, 5000], size: [6000, 1000], z: [0, 4000], faces: 'south', options: { flights: [{ from: 0, to: 3000, steps: 12, up: [0, 2000] }], base: { spot: [3000, 5000], size: [2000, 1000] } } }
   assert.deepEqual(footprintOf(stairs).map(p => p.map(v => Math.round(v * 10) / 10)), [[2, 5.5], [4, 5.5], [4, 4.5], [2, 4.5]])
   const plan = o => ({ ...SAMPLE_PLAN, items: [{ ...stairs, options: o }] })
   assert.equal(checkPlan(plan(stairs.options)), null)
@@ -279,10 +284,11 @@ test('in a full restaurant nobody walks through a thing or stands in another, an
       list = list.map(o => (t - o.born > 60 ? { ...o, status: 'ready' } : o)).filter(o => t - o.born < 90)
       if (k % 90 === 0) cast.orders(list)
       cast.tick(1 / 30)
-      const here = cast.people.filter(p => !p.hidden)
+      // Whoever is on stairs or in a lift isn't on a floor: scene-levels.test.mjs has those.
+      const here = cast.people.filter(p => !p.hidden && !p.ride)
       seen = Math.max(seen, here.length)
-      for (const p of here) assert.ok(walk.isFree(...p.pos), plan.name + ': ' + p.id + ' in a thing at ' + p.pos)
-      for (let i = 0; i < here.length; i += 1) for (let j = i + 1; j < here.length; j += 1) if (Math.hypot(here[i].pos[0] - here[j].pos[0], here[i].pos[1] - here[j].pos[1]) < 0.3) close += 1
+      for (const p of here) assert.ok(walk.isFree(...p.pos, p.level), plan.name + ': ' + p.id + ' in a thing at ' + p.pos)
+      for (let i = 0; i < here.length; i += 1) for (let j = i + 1; j < here.length; j += 1) if (here[i].level === here[j].level && Math.hypot(here[i].pos[0] - here[j].pos[0], here[i].pos[1] - here[j].pos[1]) < 0.3) close += 1
     }
     assert.ok(seen > 9, 'a full restaurant: ' + seen)
     // Past each other in a narrow kitchen now and then, a second or two in four minutes.
@@ -313,7 +319,8 @@ test('two who meet step round each other; one who is in the way of another\'s on
 test('people look different, and each always the same', () => {
   const looks = Array.from({ length: 60 }, (_, i) => lookOf('order-' + i))
   assert.deepEqual(lookOf('order-7'), looks[7])
-  for (const k of ['skin', 'cut', 'top', 'wears', 'legs', 'shoes', 'idles']) assert.ok(new Set(looks.map(l => l[k])).size >= 4, k)
+  for (const k of ['figure', 'top', 'legs', 'shoes', 'idles']) assert.ok(new Set(looks.map(l => l[k])).size >= 4, k)
+  assert.equal(new Set(looks.map(l => l.woman)).size, 2)
 })
 
 const floorOf = plan => { const [x1, y1, x2, y2] = plan.view.map(v => v / 1000); return { box: [x1, y1, x2, y2], corners: [[x1, y1], [x2, y1], [x2, y2], [x1, y2]].flatMap(([x, y]) => [[x, y, 0], [x, y, 3]]) } }
@@ -345,8 +352,8 @@ test('from above: all of the floor to begin with; closer keeps what is pointed a
 })
 
 test('inside: in at the door at the height of eyes, looking in; forward is where you look, and never far from the room', () => {
-  const door = SAMPLE_PLAN.spots.door.map(v => v / 1000)
-  const cam = makeCamera(floorOf(SAMPLE_PLAN), door)
+  const door = SAMPLE_PLAN.spots.door.slice(0, 2).map(v => v / 1000)
+  const cam = makeCamera(floorOf(SAMPLE_PLAN), { at: door, up: 0 })
   cam.shape(1.6)
   cam.walkIn(true); settle(cam)
   const { eye, axes } = cam.pose

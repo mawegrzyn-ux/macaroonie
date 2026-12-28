@@ -52,10 +52,18 @@ a lit 3D room seen from above at an angle, and chose it from a trial picture.
   CSS `matrix3d` worked out from the camera, and the canvas has a hole at each screen. Whatever stands
   in front of a screen is painted over the hole, from any side.
 - **Any side.** Drag sideways or use the buttons. A wall is left out while the camera is behind it.
-- **Surfaces are painted in code** (tiles, planks, plaster, steel): no picture or model files.
-- **Cost**: about 200 draws and 120,000 triangles a frame with eight people and shadows, at most 30
-  times a second, and nothing while nothing moves. A device that can't keep up loses sharpness, then
-  shadows. A browser with no 3D says so and keeps the list of screens.
+- **Surfaces are painted in code** (tiles, planks, plaster, steel, each with its own bumps and wear, laid at their true size):
+  the only picture and model files are the people's (section 10).
+- **Shade where things meet** (28 Dec 2026, `three/lens.js`): everything solid is drawn once more, small, for how far off it is
+  and which way it faces, and from that corners, the floor under a table and the gap behind a fryer are darkened. It is laid
+  over the picture as a mesh that only makes colours darker and never changes how see-through a spot is, so the holes stay holes.
+- **Steam, flames, bubbles, sparks, dust and glow** (`three/air.js`): one draw for all of them, and one more for the light lamps
+  throw on what is under them. A builder in `kinds.js` or `cooking.js` says where: `t.steam`, `t.air`, `t.glow`, `t.beam`, `t.pool`.
+- **Cost**: at most 30 frames a second, 20 while nobody walks, and nothing at all two minutes after the last thing moved.
+  Shadows are drawn again only when something that throws one moved. A frame takes about 1.7 times as long as before the
+  shade and the people of 28 Dec 2026 (measured without a graphics card). A device that can't keep up loses sharpness, then
+  the shade, then shadows and steam (`LEVELS` in `world.js`); the last of these costs about what the full picture did before.
+  A browser with no 3D says so and keeps the list of screens.
 
 ## 4. The plan
 
@@ -64,8 +72,9 @@ A plan is JSON in millimetres: x to the right, y down the sheet, z up (`checkPla
 
 | Key | Holds |
 |---|---|
-| `format`, `name` | 1, and the plan's name |
-| `view`, `high` | The piece of floor to draw, up to 40 m each way, and the height of the room in metres |
+| `format`, `name` | 2, and the plan's name |
+| `view` | The piece of floor to draw, up to 40 m each way, the same for every level |
+| `levels` | The levels from the bottom up (section 12): everything below says which it is on |
 | `accent` | The colour of the counter, caps and aprons |
 | `rooms` | Outlines with a floor finish, and zones of another finish in them |
 | `walls` | A line, its heights and its finish |
@@ -205,7 +214,7 @@ and customers (section 7, step 4) then use the same seats.
 
 ## 9. The store designer
 
-**First version built 26 Dec 2026** (migration 417): `/live-restaurant/designer`. The second version and Later below are not (outstanding 781).
+**First version built 26 Dec 2026** (migration 417): `/live-restaurant/designer`. Rooms, walls, doors and levels came on 28 Dec (section 12); what is left of the second version, and Later, are outstanding 781.
 
 The designer makes and changes a floor plan on the page, for Store tech at Manage. It edits the same plan (section 4) and saves through the
 same route, so everything that reads plans stays as it is.
@@ -227,31 +236,38 @@ change. A list of things to add on the left, what is chosen on the right.
 
 **Second version: the room itself**
 
-- Rooms by their corners, floors and zones; walls with height and finish; doors and windows (new kinds).
+- *Built 28 Dec 2026 (section 12), but for zones:* rooms by their corners, floors and zones; walls with height and finish; doors and windows (new kinds).
 - Where people stand: the door, the wait, the collection point, each cook's round, and the named views.
 - A drawing or photo laid under the grid and scaled by one known length, to trace over.
 
-**Later**: several floors, the till's table plan (`/pos/floor`) drawn from the same tables, and reading a
+**Later**: the till's table plan (`/pos/floor`) drawn from the same tables, and reading a
 drawing with Pepper.
 
 **Kept in mind**: the last ten plans that were replaced are kept, to go back to. A plan has at most 400 things. On a tablet a finger must do everything a mouse does.
 
 ## 10. The people
 
-The owner, 27 Dec 2026: "can we improve quality of characters and animations, and a bit of collision logic?" Built the same
-day, in code, with no models or licences to look after.
+The owner, 27 Dec 2026: "can we improve quality of characters and animations, and a bit of collision logic?" How they move was
+built that day. The owner, 28 Dec 2026: "can make people more realistic more, my goal is SiMs level quality": the drawn figures
+made way for modelled ones.
 
-- **How they look** (`lookOf()` in `shared/scene/people.js`, `three/body.js`): a skin over 17 bones with a face, eight cuts of
-  hair, tee, shirt, hoodie, coat or dress, shorts, glasses, beard, backpack, and a build and height of their own, always the
-  same for the same order. One mesh a person, about 8,000 triangles, 3 ms to make.
-- **How they move** (`three/person.js`): hands and feet are given places and the limbs bend to reach them, so a foot on the
+- **Who they are** (`admin/src/components/scene/people/`): 12 guests and 4 staff, women and men of several ages and
+  backgrounds, each with a face, hair, clothes and a height of their own. They are nobody: each is mixed from MakeHuman's
+  shapes, which are free for any use (CC0). `make/make.py` makes them on a developer's computer and writes `people.bin`
+  (2.5 MB), three pictures (0.7 MB) and `layers.json`; `make/README.md` says where the shapes come from and how to run it.
+- **How they are told apart** (`lookOf()` in `shared/scene/people.js`, `three/body.js`): `woman` and `figure` pick the shape and
+  one of the colours that person's hair may have; top, legs and shoes are dyed. Always the same for the same order. One mesh
+  a person, 12,000 to 16,000 triangles, one draw: every picture is a layer of one texture.
+- **Fetched only when there is somebody to draw** (`people/folk.js`): the room is there first, the store designer never asks,
+  and if they can't be fetched the page works without them.
+- **How they move** (`three/person.js`): 25 bones, with eyelids that blink, lips that move while ordering and fingers that close round what is held. Hands and feet are given places and the limbs bend to reach them, so a foot on the
   floor stays put while the body passes over it. `doing` says what: ordering, tapping a kiosk, paying, taking the food, on
   the phone, looking round, at the till, frying, chopping, packing, washing, carrying. Each pose is eased into.
 - **Not into each other** (`shared/scene/crowd.js`): everyone has their own pace, starts and stops gently, keeps right of who
   comes towards them, slows down behind who walks ahead and stands at least 0.46 m from the next. Guests wait in line at a
   till, a kiosk and the collection point, and come through the door one at a time. Cooks never take the same station.
 - Someone who gets nowhere looks for another way after 1.2 seconds and slips past after 4, so an order's guest is never stuck.
-- With nobody walking the picture goes on at about 12 frames a second for two minutes, for those who stand and breathe, then
+- With nobody walking the picture goes on at about 20 frames a second for two minutes, for those who stand and breathe, then
   rests. Not on a device that was slow.
 
 ## 11. Moving the view
@@ -266,3 +282,57 @@ The owner, 27 Dec 2026: "can you give more freedom to camera pls, need zoom, fly
   is clicked, and on a touch page one finger up and down is still the page's.
 - Full screen takes the picture with its card, not the page. Where a browser has none (an iPhone) it fills the window.
 - You walk through things and people: nothing stops the camera.
+
+## 12. Rooms of any shape, and levels
+
+The owner, 28 Dec 2026: "modify the builder to allow unusual floor plan shapes, and multiple levels (introduce
+lifts and stairs, escalators)".
+
+**The plan, format 2.** One list each of rooms, walls and things as before, and each says its `level`. Format 1 is gone:
+migration 430 turned the saved plans over.
+
+| Key | Holds |
+|---|---|
+| `levels` | `{ id, name, up, high }`: how far its floor is over the ground floor's, and how high its rooms are, in millimetres. Kept from the bottom up |
+| `rooms`, `walls`, `items`, `looks` | Each with `level`; rooms and walls have an `id`. A thing's `z` is from its own level's floor |
+| `spots` | Each point is `[x, y, level]` |
+
+- **A wall is a line of two points with its own finish**, and stays apart from the room: one side of a room may hold several,
+  side by side or one over another. So a part of a wall is a wall of its own and can name its own finish, as a room and a
+  zone name a floor. A wall that lies on a side of a room goes with that side when its corners move, and so does what
+  hangs on it (`shared/scene/rooms.js`).
+- **Rounded and bowed walls** are short straight pieces, made once from a radius or a bow.
+- **Doors, doorways, hatches and windows are things on a wall.** Where one is, the wall has a hole (`wallPieces()`, `floor.js`): the
+  drawing and the walking read the same pieces.
+- **An opening in a floor** is a thing too (`void`). It has a rail round it, and nobody walks over it.
+- **Levels are kept by how high they are.** Changing their order stacks them again, a floor's thickness (300 mm) between
+  them, with the ground floor's place staying at 0.
+
+**Ways between levels** (`shared/scene/ways.js`) are things of kind `stairs`, `escalator` and `lift` with `joins`, the levels they
+serve from the bottom up; `level` is the lowest. Placed once, each is on every level it serves and makes its own opening in
+the floors it goes through. Its size on the floor is worked out from how far it climbs:
+
+| | Usual size | Can't work, or worth a look |
+|---|---|---|
+| Stairs: straight, with a landing, L, U, spiral | 120 cm wide, steps 28 cm deep and about 17 cm high | Steps over 22 cm high or under 22 cm deep, narrower than 80 cm, more than 18 steps without a landing |
+| Escalator: up, down, or a pair | 30 degrees, a 80 cm step, 2.2 m of flat at each end, half a metre a second | Climbs over 13 m, or doesn't fit in the room |
+| Lift | A cabin of 110 by 140 cm, a door of 90 cm, a metre a second | A cabin under 90 by 110 cm, a level lower than its 2.3 m |
+
+For each it says when nobody can step on or off, or when it comes out where there is no floor.
+
+**People** walk on one level at a time, on a grid of its own. To somewhere on another level they take the way that gets them
+there soonest (`route()`, `walk.js`), some of them the lift where they could climb. `rides.js` moves whoever is on one: on
+stairs they keep right and behind who is ahead; on an escalator they stand; the lift comes when it is called, opens, lets
+people out, then in, and goes. Where nothing joins two levels a person is simply there: an order's guest is never lost.
+
+**The picture.** Each level is a room of its own (`buildRoom()`), and `world.js` puts them together: one level alone; all of them,
+lifted apart so that each can be seen; or, walking inside, all where they really are, where stairs and escalators carry you and
+a level's button takes you there. The page of a real screen on a level that isn't shown is hidden. A lift or an escalator moves
+only while the picture is being drawn for another reason, so nothing is drawn when nobody moves.
+
+**The designer** changes one level at a time, the one below drawn faint. It works on the things or on the rooms: a room starts
+from a shape (rectangle, L, T, U, wedge, many sided, round) or is drawn corner by corner, and its corners are dragged, or a
+side's length and angle typed. Rooms that share a corner move together.
+
+**Decided without asking** (say so to change it): a new level starts as a copy of the rooms next to it, with nothing in them;
+the picture opens on the level with the door; a plan's file from before (format 1) can't be opened any more.

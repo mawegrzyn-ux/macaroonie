@@ -2,8 +2,8 @@
 //
 // The store designer (/live-restaurant/designer, docs/RESTAURANT_SCENE.md 9),
 // for Store tech at Manage: the venue's floor plan changed on the page. The
-// floor from above (PlanSheet) with the room in 3D beside it, the things to add
-// on the left, what is picked on the right. Nothing changes for others until
+// floor from above (PlanSheet), one level at a time, with it in 3D beside it, the
+// things or the rooms to add on the left, what is picked on the right. Nothing changes for others until
 // Save, which goes through the route a plan's file does and says which version
 // this one was made from, so a colleague's save is never written over unseen.
 
@@ -15,15 +15,21 @@ import { useApi } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
 import { DesignerBar, useUndo } from '@/components/layout/designer'
 import { useUnsavedWork } from '@/components/layout/leaveGuard'
-import { Btn, EmptyPage, ErrorNote, Note } from '@/components/kit'
+import { Ask, Btn, EmptyPage, ErrorNote, Note, Segmented } from '@/components/kit'
 import { usePosVenue } from '@/components/pos/shared'
 import PlanSheet from '@/components/scene/designer/PlanSheet'
 import Room3d from '@/components/scene/designer/Room3d'
-import { AddThings, Floor, Picked, StartFrom } from '@/components/scene/designer/panels'
+import { AddThings, Floor, Picked, Problems, StartFrom } from '@/components/scene/designer/panels'
+import { AddRooms, Levels, PickedPart, ROOM_FULL } from '@/components/scene/designer/rooms'
+import { LevelButtons } from '@/components/scene/View'
 import { addThing, copyOf, find, moveTo, boxOf, peopleOn, problemsOf, without } from '@shared/scene/edit.js'
+import { groundOf } from '@shared/scene/levels.js'
 import { lostPlaces } from '@shared/scene/places.js'
+import { MAX_THINGS } from '@shared/scene/sizes.js'
+import { addRoom, moveCorner, moveRoom, moveWall, roomOf, wallById } from '@shared/scene/rooms.js'
+import { crossesItself, far } from '@shared/scene/shape.js'
 
-const MAX_THINGS = 400
+const WAYS_GROUP = 'Between levels'
 
 export default function StoreDesigner() {
   const { venueId, venue, isLoading } = usePosVenue()
@@ -51,14 +57,48 @@ function Designer({ venueId, venue, live, saved }) {
   const [base, setBase] = useState({ version: saved?.version ?? null, plan: saved?.plan ?? null })
   const [plan, setPlan] = useState(base.plan)
   const [picked, setPicked] = useState(null)
+  const [at, setAt] = useState(null)               // the level on the page
+  const [mode, setMode] = useState('things')       // what is changed: the 'things' or the 'rooms'
+  const [part, setPart] = useState(null)           // what of the rooms is picked (PlanSheet)
+  const [drawing, setDrawing] = useState(null)     // a room being drawn: its corners so far
+  const [fit, setFit] = useState(0)                // the sheet shows the whole floor when this changes
   const [starting, setStarting] = useState(!saved && !locked)
-  const history = useUndo(plan, setPlan, { key: venueId, off: locked })
+  const [group, setGroup] = useState(undefined)    // the things offered, when something points to them
+  const [says, setSays] = useState(null)           // why the last change wasn't made
+  const [dropping, setDropping] = useState(false)  // asks before a room half drawn goes
+  const history = useUndo(plan, setPlan, { key: venueId, off: locked || !!drawing })
   const middle = useRef([0, 0])
   const dirty = !locked && !!plan && JSON.stringify(plan) !== JSON.stringify(base.plan)
   useUnsavedWork(dirty)
 
   // Where people stand follows each change, while it is left to (spots.auto).
-  const put = next => setPlan(peopleOn(next))
+  const put = next => { setSays(null); setPlan(peopleOn(next)) }
+  /** A change made with a button or a number: one that couldn't be made says so. */
+  const tryPut = next => (next === plan ? setSays(ROOM_FULL) : put(next))
+  const letGo = () => { setPicked(null); setPart(null); setSays(null) }
+  const level = plan && (plan.levels.some(l => l.id === at) ? at : groundOf(plan))
+  // Undo may have taken away what was picked.
+  const mine = plan && part && (part.kind === 'wall' ? wallById(plan, part.wall) : roomOf(plan, part.room) && (part.i == null || part.i < roomOf(plan, part.room).outline.length)) ? part : null
+  function toLevel(id) { setAt(id); letGo(); setFit(n => n + 1) }
+  function change(to) { setMode(to); letGo() }
+  const takeBack = () => { setDropping(false); setDrawing(d => (d ? d.slice(0, -1) : d)) }
+  function dropDrawing() { if (drawing.length > 2 && !dropping) return setDropping(true); setDropping(false); setDrawing(null) }
+  /** What a problem is about, shown on its level. */
+  function show(p) {
+    if (p.level !== level) toLevel(p.level)
+    // A level nobody can get to wants stairs or a lift; one with no room, a room.
+    if (!p.id && !p.room && !p.wall) { if (plan.rooms.some(r => r.level === p.level)) { setMode('things'); setGroup(WAYS_GROUP) } else setMode('rooms'); return }
+    if (p.room || p.wall) { setMode('rooms'); setPicked(null); setPart(p.room ? { kind: 'room', room: p.room } : { kind: 'wall', wall: p.wall }) } else if (p.id) { setMode('things'); setPicked(p.id) }
+  }
+  function draw(corners, done) {
+    setDropping(false)
+    if (!done || crossesItself(corners)) return setDrawing(corners)
+    const { plan: next, id } = addRoom(plan, level, corners, { at: [0, 1].map(k => Math.min(...corners.map(p => p[k]))) })
+    if (!id) { setDrawing(corners); return setSays(ROOM_FULL) }
+    setDrawing(null)
+    put(next)
+    setPart({ kind: 'room', room: id })
+  }
   const calm = useDeferredValue(plan)
   const problems = useMemo(() => (calm ? problemsOf(calm) : []), [calm])
   const wrong = useMemo(() => new Set(problems.map(p => p.id)), [problems])
@@ -85,7 +125,8 @@ function Designer({ venueId, venue, live, saved }) {
   })
 
   function add(thing) {
-    const { plan: next, id } = addThing(plan, thing, middle.current)
+    const { plan: next, id } = addThing(plan, thing, middle.current, level)
+    if (!id) return
     put(next)
     setPicked(id)
   }
@@ -94,10 +135,24 @@ function Designer({ venueId, venue, live, saved }) {
 
   const keys = useRef(null)
   keys.current = e => {
-    if (locked || !item || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target?.tagName) || document.querySelector('[role="dialog"], [role="alertdialog"]')) return
+    const elsewhere = /^(INPUT|SELECT|TEXTAREA)$/.test(e.target?.tagName) || document.querySelector('[role="dialog"], [role="alertdialog"]')
+    if (drawing && !elsewhere) {
+      if (e.key === 'Escape') dropDrawing()
+      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); takeBack() }
+      return
+    }
+    if (e.key === 'Escape' && !elsewhere) return letGo()
+    if (locked || !(item || mine) || e.ctrlKey || e.metaKey || e.altKey || elsewhere) return
     const step = { ArrowLeft: [-50, 0], ArrowRight: [50, 0], ArrowUp: [0, -50], ArrowDown: [0, 50] }[e.key]
-    if (!step && e.key !== 'Delete') return
+    if (!step && (e.key !== 'Delete' || !item)) return
     e.preventDefault()
+    if (!item) {
+      const by = p => [p[0] + step[0], p[1] + step[1]]
+      if (mine.kind === 'corner') put(moveCorner(plan, mine.room, mine.i, by(roomOf(plan, mine.room).outline[mine.i])))
+      else if (mine.kind === 'room') put(moveRoom(plan, mine.room, step))
+      else if (mine.kind === 'wall') put(moveWall(plan, mine.wall, step))
+      return
+    }
     if (!step) return remove()
     const { mid } = boxOf(item)
     put(moveTo(plan, item.id, [mid[0] + step[0], mid[1] + step[1]], 0).plan)
@@ -112,10 +167,10 @@ function Designer({ venueId, venue, live, saved }) {
   const full = plan?.items.length >= MAX_THINGS
   return (
     <div className="h-full flex flex-col overflow-hidden" data-testid="store-designer">
-      <DesignerBar name={plan?.name || 'Floor plan'} back="Live restaurant" onBack={back} dirty={dirty} history={history} perm={perm}
-        save={clash ? { ...save, isError: false } : save} onSave={() => save.mutate({ sent: plan })} saveTestid="designer-save" saveOff={!plan}
+      <DesignerBar name={plan?.name || 'Floor plan'} back="Live restaurant" onBack={back} dirty={dirty} history={drawing ? { undo: takeBack, redo: () => {}, canUndo: drawing.length > 0, canRedo: false } : history} perm={perm}
+        save={clash ? { ...save, isError: false } : save} onSave={() => save.mutate({ sent: plan })} saveTestid="designer-save" saveOff={!plan || !!drawing}
         onDiscard={base.plan ? () => { setPicked(null); setPlan(base.plan) } : null}>
-        {!locked && plan && <Btn onClick={() => setStarting(true)}>Start from another</Btn>}
+        {!locked && plan && <Btn disabled={!!drawing} onClick={() => setStarting(true)}>Start from another</Btn>}
       </DesignerBar>
       {clash && (
         <div className="px-4 pb-2 office:px-6 shrink-0">
@@ -133,17 +188,43 @@ function Designer({ venueId, venue, live, saved }) {
       {!plan && !starting && <div className="p-6"><EmptyPage icon={Store} title="No floor plan yet" text={`Nobody has drawn ${venue?.name || 'this venue'} yet.`} /></div>}
       {plan && (
         <div className="flex-1 min-h-0 flex flex-col min-[960px]:flex-row gap-4 px-4 pb-4 office:px-6 overflow-y-auto min-[960px]:overflow-hidden">
-          {!locked && <div className="min-[960px]:w-40 lg:w-48 xl:w-56 shrink-0 flex flex-col min-h-0">{full ? <Note>A plan holds {MAX_THINGS} things at most.</Note> : <AddThings onAdd={add} />}</div>}
-          <PlanSheet plan={plan} picked={picked} onPick={setPicked} onPlan={put} wrong={wrong} middle={middle} locked={locked} />
+          {!locked && (
+            <div className="min-[960px]:w-40 lg:w-48 xl:w-56 shrink-0 flex flex-col gap-3 min-h-0">
+              <Segmented label="What to change" value={mode} onChange={change} disabled={!!drawing} testid="designer-mode" options={[{ value: 'things', label: 'Things' }, { value: 'rooms', label: 'Rooms' }]} />
+              {mode === 'rooms' ? <AddRooms plan={plan} level={level} busy={!!drawing} onFull={() => setSays(ROOM_FULL)} onAdded={(next, p) => { put(next); setPart(p); setFit(n => n + 1) }} onDraw={() => { setPart(null); setDrawing([]) }} />
+                : full ? <Note>A plan holds {MAX_THINGS} things at most.</Note> : <AddThings key={group} first={group} onAdd={add} onLevels={letGo} alone={plan.levels.length < 2} />}
+            </div>
+          )}
+          <PlanSheet plan={plan} level={level} picked={picked} onPick={setPicked} onPlan={put} wrong={wrong} middle={middle} locked={locked} mode={mode} part={mine} onPart={setPart} draw={drawing} onDraw={draw} fit={fit}>
+            {plan.levels.length > 1 && !drawing && <LevelButtons levels={plan.levels} value={level} onPick={toLevel} single />}
+            {drawing && (
+              <div className="absolute inset-x-2 bottom-16 mx-auto w-fit max-w-[calc(100%-1rem)] rounded-xl border bg-background shadow-lg p-3 space-y-2" data-testid="designer-draw">
+                <p className="text-sm">{!drawing.length ? 'Tap the plan where the first corner goes.' : drawing.length < 3 ? 'Tap where the next corner goes.' : crossesItself(drawing) ? 'Its walls cross each other. Take the last corner back.' : 'Tap the next corner, or the first one to finish.'}</p>
+                {dropping ? (
+                  <Ask title="Drop this room?" text={`Its ${drawing.length} corners go.`} yes="Yes, drop it" no="Keep drawing" onYes={dropDrawing} onNo={() => setDropping(false)} />
+                ) : <div className="flex flex-wrap gap-2">
+                  <Btn kind="next" disabled={drawing.length < 3 || crossesItself(drawing) || far(drawing[0], drawing.at(-1)) < 50} onClick={() => draw(drawing, true)}>Finish the room</Btn>
+                  <Btn disabled={!drawing.length} onClick={takeBack}>Take the last one back</Btn>
+                  <Btn onClick={dropDrawing}>Cancel</Btn>
+                </div>}
+              </div>
+            )}
+          </PlanSheet>
           <div className="min-[960px]:w-72 lg:w-80 xl:w-96 shrink-0 flex flex-col gap-4 min-[960px]:overflow-y-auto min-h-0 [&>*]:shrink-0">
-            <Room3d plan={plan} onPick={setPicked} />
-            {item && !locked
-              ? <Picked key={item.id} plan={plan} item={item} onPlan={put} onCopy={copy} onRemove={remove} />
-              : <Floor plan={plan} problems={problems} onPlan={put} onPick={setPicked} locked={locked} />}
+            <Room3d plan={plan} level={level} onPick={id => { setMode('things'); setPart(null); setPicked(id) }} />
+            {says && !locked && <Note testid="designer-says">{says}</Note>}
+            {item && !locked && <Picked key={item.id} plan={plan} item={item} onPlan={put} onCopy={copy} onRemove={remove} onDone={letGo} />}
+            {mine && !locked && <PickedPart key={[mine.kind, mine.room, mine.i, mine.wall].join()} plan={plan} part={mine} onPlan={tryPut} onPart={setPart} onDone={letGo} />}
+            {(!(item || mine) && !drawing) || locked ? <>
+              {problems.length > 0 && <Problems problems={problems} onPick={show} />}
+              <Levels plan={plan} level={level} onPlan={tryPut} onLevel={toLevel} locked={locked} />
+              {!problems.length && <Problems problems={problems} onPick={show} />}
+              <Floor plan={plan} onPlan={put} locked={locked} />
+            </> : null}
           </div>
         </div>
       )}
-      {starting && <StartFrom venueId={venueId} first={!plan} onStart={p => { setPicked(null); setStarting(false); put(p) }} onClose={() => (plan ? setStarting(false) : back())} />}
+      {starting && <StartFrom venueId={venueId} first={!plan} onStart={p => { setPicked(null); setPart(null); setDrawing(null); setAt(null); setFit(n => n + 1); setStarting(false); put(p) }} onClose={() => (plan ? setStarting(false) : back())} />}
     </div>
   )
 }

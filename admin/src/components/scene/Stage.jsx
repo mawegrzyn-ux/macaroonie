@@ -15,10 +15,10 @@ import { makeWalk } from '@shared/scene/walk.js'
 import { makeCast } from '@shared/scene/people.js'
 import { Board, KITCHEN_SIZE, KitchenScreen, useBoardNow } from './live'
 import { SEAT_WIDE, SeatFrame } from './Seat'
-import { Stick, ViewButtons, useView } from './View'
+import { LevelButtons, Stick, ViewButtons, useView } from './View'
 import { makeWorld } from './three/world.js'
 
-const REST_MS = 80 // between two frames while nobody walks
+const REST_MS = 50 // between two frames while nobody walks: steam and flames go on
 const RESTS_MS = 120_000 // and for how long
 const FRAME_MS = 32
 const REACH = 26 // how far from a screen, in page pixels, a tap still finds it
@@ -54,7 +54,8 @@ function LaidBoard({ data, ...at }) {
 
 const middle = s => s.o.map((v, i) => v + (s.u[i] + s.v[i]) / 2)
 
-export default function Stage({ plan, orders, taken, asking, shown, on, kitchenLink, look, using, full = false, onFull, onPick }) {
+/** `level`: the level seen, an id or 'all'. onLevel(id): another is picked, or someone walking inside has come to it. */
+export default function Stage({ plan, level, onLevel, orders, taken, asking, shown, on, kitchenLink, look, using, full = false, onFull, onPick }) {
   const host = useRef(null)
   const glass = useRef(null)
   const tags = useRef(null)
@@ -67,6 +68,16 @@ export default function Stage({ plan, orders, taken, asking, shown, on, kitchenL
   const [again, setAgain] = useState(0)
   const view = useView({ host, world, wake, full, onFull, onTap: e => tap(e) })
   const { fresh } = view
+  const [here, setHere] = useState(null)    // the level someone walking inside is on
+  // Out again, the page sees the level they walked to, as the picture does.
+  const wasInside = useRef(false)
+  useEffect(() => {
+    if (wasInside.current && !view.inside && here && level !== 'all' && here !== level) onLevel(here)
+    wasInside.current = view.inside
+    if (!view.inside) setHere(null)
+  }, [view.inside]) // eslint-disable-line react-hooks/exhaustive-deps
+  const levels = useRef(level)
+  levels.current = level
 
   useEffect(() => {
     const measure = () => setSize(old => {
@@ -96,6 +107,8 @@ export default function Stage({ plan, orders, taken, asking, shown, on, kitchenL
     setFailed(false)
     glass.current.appendChild(canvas)
     world.current = w
+    w.setLevel(levels.current)
+    w.onLevel = setHere
     setSlots(w.slots)
     fresh()
     const holder = tags.current
@@ -143,7 +156,7 @@ export default function Stage({ plan, orders, taken, asking, shown, on, kitchenL
           labels.set(p.id, el)
         }
         el.dataset.ready = p.ready ? 'yes' : p.asks ? 'asks' : ''
-        const spot = w.project([p.pos[0], p.pos[1], 1.92])
+        const spot = w.over(p, 1.92)
         el.style.display = spot ? '' : 'none'
         if (!spot) continue
         const [x, y] = spot
@@ -163,20 +176,22 @@ export default function Stage({ plan, orders, taken, asking, shown, on, kitchenL
       // With motion turned down nobody is seen walking: they are simply where they were going.
       if (calm) for (let i = 0; i < 40; i += 1) cast.tick(0.25)
       else cast.tick(dt)
+      w.ways(cast.ways)
       w.cast(cast.people, cast.clock, calm ? 0 : dt)
-      w.draw(drawn ? gap : 0)
+      w.draw(drawn ? gap : 0, calm ? 0 : cast.clock)
       place()
       numbers()
       drawn = true
       ahead = Math.max(0, ahead - 1)
       if (!calm && (moving || cast.busy || ahead)) { until = t + RESTS_MS; frame = requestAnimationFrame(step) }
-      // Nobody goes anywhere: those standing still breathe and look round, on fewer frames, and after a while not at all.
+      // Nobody goes anywhere: those standing still breathe and look round and the kitchen steams, on fewer frames, and after a while not at all.
       else if (!calm && t < until && !w.slow) { drawn = false; rest = setTimeout(() => { if (!frame) frame = requestAnimationFrame(step) }, REST_MS) }
       else { last = 0; drawn = false }
     }
     // A few frames more than asked: a page laid just now has its size in the next one.
     const start = () => { ahead = 3; clearTimeout(rest); if (!frame) frame = requestAnimationFrame(step) }
     wake.current = start
+    w.onCrowd = start
     w.start = (wide, tall) => { ready = true; w.resize(wide, tall); start() }
     const lost = e => { e.preventDefault(); ready = false }
     const back = () => setAgain(n => n + 1)
@@ -201,6 +216,7 @@ export default function Stage({ plan, orders, taken, asking, shown, on, kitchenL
     world.current?.show(live, on)
     wake.current()
   }, [shown, on, kitchenLink, slots])
+  useEffect(() => { world.current?.setLevel(level); wake.current() }, [level, slots])
   useEffect(() => { world.current?.lookAt(look?.at || null); wake.current() }, [look, slots])
 
   const keep = useRef((key, el, w, h) => {
@@ -231,7 +247,7 @@ export default function Stage({ plan, orders, taken, asking, shown, on, kitchenL
     const hit = w.pick(x, y)
     const person = cast.people.find(p => {
       if (p.hidden || p.role !== 'guest') return false
-      const [low, high] = [w.project([...p.pos, 0]), w.project([...p.pos, 1.8])]
+      const [low, high] = [w.over(p, 0), w.over(p, 1.8)]
       if (!low || !high) return false
       const [[px, foot], [, head]] = [low, high]
       return Math.abs(x - px) < Math.max(24, (foot - head) / 5) && y < foot + 8 && y > head - 30
@@ -282,6 +298,7 @@ export default function Stage({ plan, orders, taken, asking, shown, on, kitchenL
       </div>
       {!failed && !front && <ViewButtons view={view} full={full} onFull={onFull} />}
       {!failed && !front && view.inside && <Stick cam={view.cam} />}
+      {!failed && !front && plan.levels.length > 1 && <LevelButtons levels={plan.levels} value={view.inside ? here || (level === 'all' ? null : level) : level} inside={view.inside} onPick={id => { if (view.inside) { world.current?.setLevel(id); setHere(id); wake.current() } else onLevel(id) }} />}
     </div>
   )
 }

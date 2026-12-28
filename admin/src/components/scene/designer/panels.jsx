@@ -8,20 +8,25 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { format } from 'date-fns'
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Copy, Plus, RotateCcw, RotateCw, Trash2 } from 'lucide-react'
 import { useApi } from '@/lib/api'
-import { Btn, ErrorNote, Field, IconBtn, Modal, NumberBox, Pick, Section, Segmented, Tabs, inputCls } from '@/components/kit'
-import { boxOf, change, degrees, emptyRoom, moveTo, sizeTo, sortTo, turnTo } from '@shared/scene/edit.js'
+import { Btn, Check, ErrorNote, Field, IconBtn, Modal, NumberBox, Pick, Section, Segmented, Tabs, inputCls } from '@/components/kit'
+import { boxOf, change, changeWay, degrees, emptyRoom, moveTo, sizeTo, sortTo, turnTo } from '@shared/scene/edit.js'
+import { ROOM_SHAPES } from '@shared/scene/rooms.js'
+import { levelOf } from '@shared/scene/levels.js'
+import { cabinOf, escalatorOf, isWay, riseOf, shapeOf, stairsOf } from '@shared/scene/ways.js'
 import { GROUPS, sortOf, sortsOf, standsOn, thingOf } from '@shared/scene/things.js'
 import { READY_PLANS } from '@shared/scene/plans/index.js'
 import { SAMPLE_PLAN } from '@shared/scene/plans/sample.js'
 import { MAX_IN_A_ROW } from '@shared/scene/plan.js'
 
-export function AddThings({ onAdd }) {
-  const [group, setGroup] = useState(GROUPS[0].name)
+/** `alone`: the plan has one level, so stairs and lifts have nowhere to go. */
+export function AddThings({ onAdd, alone, first = GROUPS[0].name, onLevels }) {
+  const [group, setGroup] = useState(first)
   return (
     <div className="flex flex-col min-h-0 gap-3" data-testid="designer-things">
       <Pick label="What to add" value={group} onChange={setGroup} className="w-full shrink-0" options={GROUPS.map(g => ({ value: g.name, label: g.name }))} />
+      {alone && GROUPS.find(g => g.name === group).things.some(isWay) && <><p className="text-sm">Add a second level first.</p><Btn onClick={onLevels}>Show the levels</Btn></>}
       <div className="flex flex-wrap gap-2 min-[960px]:flex-col min-[960px]:flex-nowrap overflow-y-auto min-h-0">
-        {GROUPS.find(g => g.name === group).things.map(t => <Btn key={t.key} onClick={() => onAdd(t)} className="justify-start text-left"><Plus className="w-4 h-4" /> {t.name}</Btn>)}
+        {GROUPS.find(g => g.name === group).things.map(t => <Btn key={t.key} disabled={alone && isWay(t)} onClick={() => onAdd(t)} className="justify-start text-left"><Plus className="w-4 h-4 shrink-0" /> {t.name}</Btn>)}
       </div>
     </div>
   )
@@ -32,7 +37,63 @@ const Cm = ({ label, value, min = 1, max = 2000, onChange }) => <Field label={la
 // What the sorts of a thing are counted in.
 const SORTS = { gasHob: 'Burners', wokCooker: 'Woks' }
 
-export function Picked({ plan, item, onPlan, onCopy, onRemove }) {
+const SHAPE_NAMES = { straight: 'Straight', landing: 'With a landing', l: 'L turn', u: 'U turn', spiral: 'Spiral' }
+const RUN_NAMES = { up: 'Up', down: 'Down', pair: 'Both' }
+/** Stairs, an escalator or a lift: its shape and sizes, and the levels it joins. */
+function Way({ plan, item, onPlan }) {
+  const set = more => onPlan(changeWay(plan, item.id, more))
+  const opt = options => set({ options })
+  const rise = riseOf(plan, item)
+  const s = shapeOf(item, rise)
+  const [x, y] = s.size.map(v => (v / 1000).toFixed(1))
+  const joins = (
+    item.kind === 'lift'
+      ? <Field label="Where it stops" group>{[...plan.levels].reverse().map(l => { const on = item.joins.includes(l.id); return <Check key={l.id} label={l.name} checked={on} disabled={on && item.joins.length < 3} onChange={v => set({ joins: v ? [...item.joins, l.id] : item.joins.filter(j => j !== l.id) })} /> })}</Field>
+      : (
+        <div className="grid grid-cols-2 gap-3">
+          {['From', 'To'].map((label, i) => <Field key={label} label={label}><Pick className="w-full" value={item.joins[i]} onChange={v => set({ joins: i ? [item.joins[0], v] : [v, item.joins[1]] })} options={plan.levels.filter(l => l.id !== item.joins[1 - i]).map(l => ({ value: l.id, label: l.name }))} /></Field>)}
+        </div>
+      )
+  )
+  return (
+    <>
+      {joins}
+      {item.kind === 'stairs' && (() => {
+        const { shape, turn, wide, going } = stairsOf(item)
+        return (
+          <>
+            <Field label="Their shape"><Pick className="w-full" value={shape} onChange={v => opt({ shape: v })} options={Object.entries(SHAPE_NAMES).map(([value, label]) => ({ value, label }))} /></Field>
+            {['l', 'u', 'spiral'].includes(shape) && <Field label="Which way they turn, going up" group><Segmented label="Which way they turn" value={turn} onChange={v => opt({ turn: v })} options={[{ value: 'left', label: 'Left' }, { value: 'right', label: 'Right' }]} /></Field>}
+            <div className="grid grid-cols-2 gap-3">
+              <Cm label="Width, cm" value={wide} min={50} max={500} onChange={v => v >= 500 && opt({ wide: v })} />
+              {shape !== 'spiral' && <Cm label="Step depth, cm" value={going} min={15} max={60} onChange={v => v >= 150 && opt({ going: v })} />}
+              <Field label="How many steps"><NumberBox value={s.steps} min={2} max={80} className="w-full" onChange={v => v >= 2 && opt({ steps: v })} /></Field>
+            </div>
+            <p className="text-sm">Each step is {(s.riser / 10).toFixed(1)} cm high.{item.options?.steps ? '' : ' As many steps as make them easy to climb.'}</p>
+            {item.options?.steps && <Btn onClick={() => opt({ steps: null })}>Work the steps out again</Btn>}
+          </>
+        )
+      })()}
+      {item.kind === 'escalator' && (
+        <>
+          <Field label="Which way it runs" group><Segmented label="Which way it runs" value={escalatorOf(item).runs} onChange={v => opt({ runs: v })} options={Object.entries(RUN_NAMES).map(([value, label]) => ({ value, label }))} /></Field>
+          <Field label="Step width" group><Segmented label="Step width" value={escalatorOf(item).step} onChange={v => opt({ step: v })} options={[{ value: 600, label: '60 cm' }, { value: 800, label: '80 cm' }, { value: 1000, label: '1 m' }]} /></Field>
+          <p className="text-sm">It climbs at 30 degrees, so its length follows from the height.</p>
+        </>
+      )}
+      {item.kind === 'lift' && (() => { const c = cabinOf(item); return (
+        <div className="grid grid-cols-2 gap-3">
+          <Cm label="Cabin width, cm" value={c.wide} min={60} max={400} onChange={v => v >= 600 && opt({ wide: v })} />
+          <Cm label="Cabin depth, cm" value={c.deep} min={60} max={400} onChange={v => v >= 600 && opt({ deep: v })} />
+          <Cm label="Door width, cm" value={c.door} min={50} max={300} onChange={v => v >= 500 && opt({ door: v })} />
+        </div>
+      ) })()}
+      <p className="text-sm">It takes {x} by {y} metres of floor and climbs {(rise / 1000).toFixed(2)} metres, from {levelOf(plan, item.joins[0]).name} to {levelOf(plan, item.joins.at(-1)).name}.</p>
+    </>
+  )
+}
+
+export function Picked({ plan, item, onPlan, onCopy, onRemove, onDone }) {
   const { id } = item
   const { mid, wide, deep } = boxOf(item)
   const [z1, z2] = item.z || [0, 900]
@@ -42,7 +103,7 @@ export function Picked({ plan, item, onPlan, onCopy, onRemove }) {
   const sorts = sortsOf(item.kind)
   const opt = options => onPlan(change(plan, id, { options }))
   return (
-    <Section title={thingOf(item)?.called || thingOf(item)?.name || item.name || 'Thing'} testid="designer-picked-panel">
+    <Section title={thingOf(item)?.called || thingOf(item)?.name || item.name || 'Thing'} testid="designer-picked-panel" actions={<Btn onClick={onDone}>Done</Btn>}>
       <div className="flex flex-wrap gap-2"><Btn onClick={onCopy}><Copy className="w-4 h-4" /> Copy</Btn><Btn onClick={onRemove}><Trash2 className="w-4 h-4" /> Remove</Btn></div>
       <Field label="Name"><input value={item.name || ''} maxLength={120} onChange={e => onPlan(change(plan, id, { name: e.target.value }))} className={inputCls} /></Field>
       {item.kind === 'till' && <Field label="Its stand" group><Segmented label="Its stand" value={item.options?.stand || 'low'} onChange={v => opt({ stand: v === 'low' ? null : v })} options={[{ value: 'low', label: 'Low' }, { value: 'tall', label: 'Tall' }]} /></Field>}
@@ -51,7 +112,7 @@ export function Picked({ plan, item, onPlan, onCopy, onRemove }) {
       {item.kind === 'menuScreens' && <Field label="Screens in the row"><NumberBox value={item.options?.count || 3} min={1} max={MAX_IN_A_ROW} onChange={v => v && opt({ count: v })} /></Field>}
       {sorts.length > 0 && <Field label={SORTS[item.kind]} group hint={item.kind === 'wokCooker' ? '2+1 is two woks with one small burner behind them.' : null}>
         <Segmented label={SORTS[item.kind]} value={sortOf(item)?.sort} onChange={v => onPlan(sortTo(plan, id, sorts.find(s => s.sort === v)))} options={sorts.map(s => ({ value: s.sort, label: s.sort }))} /></Field>}
-      <Field label="Which way it looks" group hint="The thick line on the plan is its front.">
+      <Field label="Which way it looks" group hint={item.kind === 'void' ? null : isWay(item) ? 'People step on at the bottom from the side it faces.' : 'The thick line on the plan is its front.'}>
         <div className="flex flex-wrap items-center gap-1">
           <IconBtn icon={RotateCcw} label="Turn it left" onClick={() => onPlan(turnTo(plan, id, turn + 15))} />
           <NumberBox value={turn} max={360} decimals={1} ariaLabel="Degrees" className="w-20" onChange={v => v != null && onPlan(turnTo(plan, id, v))} />
@@ -59,12 +120,13 @@ export function Picked({ plan, item, onPlan, onCopy, onRemove }) {
           <Btn onClick={() => onPlan(turnTo(plan, id, turn + 90))}>Quarter turn</Btn>
         </div>
       </Field>
-      <div className="grid grid-cols-2 gap-3">
+      {isWay(item) && <Way plan={plan} item={item} onPlan={onPlan} />}
+      {!isWay(item) && <div className="grid grid-cols-2 gap-3">
         <Cm label="Width, cm" value={wide} onChange={v => onPlan(sizeTo(plan, id, { wide: v }))} />
         <Cm label="Depth, cm" value={deep} onChange={v => onPlan(sizeTo(plan, id, { deep: v }))} />
         <Cm label="Height, cm" value={z2 - z1} max={1000} onChange={v => onPlan(sizeTo(plan, id, { z: [z1, z1 + v] }))} />
         {hangs && <Cm label="Off the floor, cm" value={z1} min={0} max={1000} onChange={v => onPlan(sizeTo(plan, id, { z: [v, v + z2 - z1] }))} />}
-      </div>
+      </div>}
       <Field label="Move it 5 cm" group>
         <div className="flex">
           <IconBtn icon={ArrowLeft} label="Left" onClick={() => nudge(-50, 0)} /><IconBtn icon={ArrowUp} label="Up" onClick={() => nudge(0, -50)} />
@@ -77,13 +139,18 @@ export function Picked({ plan, item, onPlan, onCopy, onRemove }) {
 
 const hex = n => '#' + (n ?? 0x9a3222).toString(16).padStart(6, '0')
 
-export function Floor({ plan, problems, onPlan, onPick, locked }) {
+export function Problems({ problems, onPick }) {
+  return (
+    <Section title="Worth a look" testid="designer-problems" hint={problems.length ? 'You can save with these.' : null}>
+      {!problems.length && <p className="text-sm">Nothing is in the way.</p>}
+      {problems.length > 0 && <ul className="space-y-2">{problems.map(p => <li key={(p.id || p.room || p.wall || p.level) + p.text} className="space-y-1"><p className="text-sm">{p.text}</p><Btn onClick={() => onPick(p)}>Show it</Btn></li>)}</ul>}
+    </Section>
+  )
+}
+
+export function Floor({ plan, onPlan, locked }) {
   return (
     <>
-      <Section title="Worth a look" testid="designer-problems" hint={problems.length ? 'You can save with these.' : null}>
-        {!problems.length && <p className="text-sm">Nothing is in the way.</p>}
-        {problems.length > 0 && <ul className="space-y-2">{problems.map(p => <li key={p.id + p.text} className="space-y-1"><p className="text-sm">{p.text}</p><Btn onClick={() => onPick(p.id)}>Show it</Btn></li>)}</ul>}
-      </Section>
       {!locked && (
         <Section title="The floor">
           <Field label="Name"><input value={plan.name || ''} maxLength={120} onChange={e => onPlan({ ...plan, name: e.target.value })} className={inputCls} /></Field>
@@ -103,6 +170,7 @@ export function StartFrom({ venueId, first, onStart, onClose }) {
   const [tab, setTab] = useState('new')
   const [wide, setWide] = useState(8)
   const [deep, setDeep] = useState(6)
+  const [shape, setShape] = useState('rect')
   const kept = useQuery({ queryKey: ['scene-plan-versions', venueId], queryFn: () => api.get(`/scene/venues/${venueId}/plan/versions`), staleTime: 0 })
   const versions = kept.data?.versions || []
   const open = useMutation({ mutationFn: id => api.get(`/scene/venues/${venueId}/plan/versions/${id}`), onSuccess: r => onStart(r.plan) })
@@ -113,10 +181,12 @@ export function StartFrom({ venueId, first, onStart, onClose }) {
       {tab === 'new' && <>
         <Section title="An empty room">
           <div className="flex flex-wrap items-end gap-3">
+            <Field label="Shape"><Pick value={shape} onChange={setShape} options={ROOM_SHAPES} data-testid="start-shape" /></Field>
             <Field label="Width, metres"><NumberBox value={wide} decimals={2} min={2} max={38} onChange={setWide} /></Field>
             <Field label="Depth, metres"><NumberBox value={deep} decimals={2} min={2} max={38} onChange={setDeep} /></Field>
-            <Btn kind={first ? 'main' : 'plain'} disabled={!wide || !deep} onClick={() => onStart(emptyRoom({ wide: wide * 1000, deep: deep * 1000 }))}>Start with this room</Btn>
+            <Btn kind={first ? 'main' : 'plain'} disabled={!wide || !deep} onClick={() => onStart(emptyRoom({ wide: wide * 1000, deep: deep * 1000, shape }))}>Start with this room</Btn>
           </div>
+          <p className="text-sm">Every corner and side can be changed after, and more rooms and levels added.</p>
         </Section>
         <Section title="A ready made plan">
           <div className="flex flex-wrap gap-2">{[...READY_PLANS, SAMPLE_PLAN].map(p => <Btn key={p.name} onClick={() => onStart(p)}>{p.name}</Btn>)}</div>
