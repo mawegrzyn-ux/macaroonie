@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 // Claude Code PreToolUse guard for this project (.claude/settings.json, hooks).
-// It refuses, before the tool runs, four mistakes that CLAUDE.md's rules name:
+// It refuses, before the tool runs, five mistakes that CLAUDE.md's rules name:
 //   1. A new migration with a bad name or number, an edit to a migration already on main,
 //      or BEGIN / COMMIT in a migration (rule 8).
 //   2. A byte order mark or a no-break space added to a file (rule 25).
 //   3. A model id in a commit message or a pull request's text (macaroonie-feature-step, section 6).
 //   4. rm (or Remove-Item, del) given a variable: an empty one deletes the wrong folder.
+//   5. A row added to docs/claude/estimates.md, closed since 28 Dec 2026: one file for each piece.
 // Plain Node with no dependencies, so it runs the same on Linux, macOS and Windows.
 // Anything unexpected (bad input, no git) lets the call through: the guard never blocks on its own error.
 
@@ -98,6 +99,9 @@ function checkFile (projectDir, toolName, input) {
       return `${rel}: the new text adds a byte order mark (U+FEFF) or a no-break space (U+00A0). Write a plain space, or the character as its escape (\\u00A0) in code (CLAUDE.md rule 25).`
     }
   }
+  if (rel === 'docs/claude/estimates.md') {
+    return `${rel} is closed: every pull request added a row to it, so each merge made the next one clash. Write a file of its own, docs/claude/estimates/YYYY-MM-DD-<area>-<slug>.md (docs/claude/estimates/README.md says how). Merge times are not written down: GitHub has them.`
+  }
   if (rel.startsWith('migrations/')) return checkMigration(projectDir, rel, toolName, input, absPath)
   return null
 }
@@ -159,7 +163,7 @@ function modelIdIn (projectDir, command) {
   }
   const hit = MODEL_ID.exec(text)
   if (hit) {
-    return `"${hit[0]}" is a model id: keep it out of commit messages and pull request text (macaroonie-feature-step, section 6). The attribution lines name the model, and the estimate row is the one place for the id.`
+    return `"${hit[0]}" is a model id: keep it out of commit messages and pull request text (macaroonie-feature-step, section 6). The attribution lines name the model, and the estimate file is the one place for the id.`
   }
   return null
 }

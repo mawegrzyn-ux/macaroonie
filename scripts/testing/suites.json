@@ -75,7 +75,7 @@
       "globs": ["api/test/*.test.mjs"],
       "parts": {
         "total": 4, "alone": ["api/test/tenant-sweep.test.mjs"],
-        "notes": ["api/test/areas-and-jobs.test.mjs", "api/test/platform-site.test.mjs"],
+        "notes": ["api/test/areas-and-jobs.test.mjs", "api/test/platform-site.test.mjs", "api/test/testing-estimates.test.mjs"],
         "slow": {
           "api/test/pepper-eval.test.mjs": 115,
           "api/test/reports-build.test.mjs": 144,

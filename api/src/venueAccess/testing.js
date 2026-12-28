@@ -7,6 +7,7 @@ export const answers = {
   // Not ready for a limited person: refused.
   ...later(
     'DELETE /api/platform/testing/github-key',
+    'GET /api/platform/testing/estimates',
     'GET /api/platform/testing/github-key',
     'PUT /api/platform/testing/github-key',
     'GET /api/platform/testing/manual',
