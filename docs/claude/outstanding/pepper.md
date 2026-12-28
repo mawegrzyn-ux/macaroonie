@@ -413,4 +413,4 @@ Built: cooking checks, a checklist, the cash-up, the wages, sold out and the rot
 - **A guest's phone is wiped from their customer record** when they book again on the website or in the chat without giving one: `afterNewBooking()` hands `upsertCustomer()` a null, which it writes (only `undefined` keeps the stored one, as the staff bookings do). The bookings area's (`services/holdBooking.js`, `routes/customers.js`).
 - **Guests can use up the staff's Pepper**: both count in one monthly allowance (`monthUsage()`), and there is no limit per guest (see also Fair use, above).
 - **Nothing for someone having an allergic reaction now**: no fixed line and no instruction. The general allergy warning is left to the model to add; the code doesn't check that it did.
-- **No evaluation tasks for the guest chat in other languages** were seen; allergy words in another language rest on the model turning them into the menu's tag words.
+- **No evaluation tasks for the guest chat at all**: `api/eval` covers the staff assistant only, so what the live model says to a guest about an allergy, or in another language, is measured nowhere.
