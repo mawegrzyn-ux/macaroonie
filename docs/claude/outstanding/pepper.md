@@ -396,10 +396,9 @@ Built: cooking checks, a checklist, the cash-up, the wages, sold out and the rot
 **790. Pepper doesn't change kiosk, menu screen, till or printed designs from the chat** *(28 Dec 2026)*
 - `tools/brand.js` covers the brand and the website's look and layout, the owner's choice of what "layouts" meant. Putting the brand on other designs is the page's own (Brand & theme, Other designs), worked out in the browser in `components/brand/ApplyBrand.jsx`: a tool needs that moved to `shared/` or a route first. Kiosk designs have their own assist in the designer; till layouts and boards have none.
 
-**800. WhatsApp for guests: planned, not built** *(28 Dec 2026, `docs/WHATSAPP.md`)*
-- Waits on the owner's answers (its section 11) and their jobs (section 12: a number, a Meta business account, the papers, a card).
-- The steps are in section 10; 1a and 1b together are the first thing real guests can try.
-- Before any code on a new guest channel: the guest tools limit themselves to one group by `ctx.channel === 'guest_chat'` and otherwise serve every group (section 3.8). That test changes first.
+**800. WhatsApp for guests: steps 2 to 6** *(28 Dec 2026; 1a and 1b built 29 Dec 2026, migration 433, `docs/WHATSAPP.md`)*
+- Left: 2 a person takes over in the chat; 3 a guest known by their number; 4 confirmations and reminders; 5 the present number and other groups (Tech Provider); 6 voice notes and pictures. Section 10 has each with its estimate.
+- The trial waits on the owner's jobs (section 12): a number, a Meta business account and app, the keys typed into Guest chats, the allergens checked, the privacy notice.
 - Staff using Pepper on WhatsApp is left for later, as a plan of its own.
 
 **801. WhatsApp for guests: what the research could not confirm** *(28 Dec 2026, `docs/whatsapp-research/README.md`)*
@@ -407,10 +406,19 @@ Built: cooking checks, a checklist, the cash-up, the wages, sold out and the rot
 - For a lawyer or data protection adviser: section 7.4 of the plan (allergy notes, the DPIA, the privacy notices, transfers).
 - The AI's cost per chat is worked out, not measured: measure it in the trial.
 
-**802. The website chat: what reading it for the WhatsApp plan turned up** *(28 Dec 2026, read in the code, not run; nothing changed)*
-- **One-off closed days aren't told**: `get_restaurant` gives the weekly hours only (`loadOpeningHours()`), so "are you open on New Year's Day?" can be answered with an ordinary day's hours. `check_availability` offers no times then, so nothing is booked wrongly. A venue with no hours set reads as closed every day.
-- **"Tomorrow" in a chat carried on another day**: guests' messages carry no date (`contextNote()` is staff only), and the browser keeps the chat. The only date in it is the one `get_restaurant` gave earlier. The Confirm window does show the real date.
+**802. The website chat: what reading it for the WhatsApp plan turned up** *(28 Dec 2026, read in the code, not run)*
+- ~~**One-off closed days aren't told**~~ (done 29 Dec 2026 with WhatsApp: `different_days` in `get_restaurant`; no hours set now reads as not known): `get_restaurant` gives the weekly hours only (`loadOpeningHours()`), so "are you open on New Year's Day?" can be answered with an ordinary day's hours. `check_availability` offers no times then, so nothing is booked wrongly. A venue with no hours set reads as closed every day.
+- ~~**"Tomorrow" in a chat carried on another day**~~ (done 29 Dec 2026 with WhatsApp: `nowNote()` goes with guests' messages too): guests' messages carry no date (`contextNote()` is staff only), and the browser keeps the chat. The only date in it is the one `get_restaurant` gave earlier. The Confirm window does show the real date.
 - **A guest's phone is wiped from their customer record** when they book again on the website or in the chat without giving one: `afterNewBooking()` hands `upsertCustomer()` a null, which it writes (only `undefined` keeps the stored one, as the staff bookings do). The bookings area's (`services/holdBooking.js`, `routes/customers.js`).
 - **Guests can use up the staff's Pepper**: both count in one monthly allowance (`monthUsage()`), and there is no limit per guest (see also Fair use, above).
 - **Nothing for someone having an allergic reaction now**: no fixed line and no instruction. The general allergy warning is left to the model to add; the code doesn't check that it did.
 - **No evaluation tasks for the guest chat at all**: `api/eval` covers the staff assistant only, so what the live model says to a guest about an allergy, or in another language, is measured nowhere.
+
+**803. WhatsApp for guests, steps 1a and 1b: limits and follow-ups** *(29 Dec 2026, migration 433)*
+- **Tested only against stand-ins** for Meta and the model. Meta's API version (`WHATSAPP_API_URL`), the send field for a guest with no phone (`recipient`) and the webhook's shapes come from an index of Meta's pages, not from the pages: the first real message, sent by the owner, is the check. The allergy questions of section 6.2 haven't been run on the real model.
+- **Nobody is told**: a chat that needs a person shows first on Guest chats, with no push notice, Today task or phone page (step 2). Nor is anyone told at 80% of the month's messages: the page shows the count.
+- **A message Meta can't be reached for** is tried 3 times within seconds, then marked Not sent and the chat shown to staff; the plan's hour of retries isn't built.
+- **A text goes to the model again after a failed try**, so the conversation holds it twice; the guest gets one answer.
+- **The month's limits** go by UTC months, count staff-visible sends whether or not Meta charged them (its free 1,000 included), and the assistant's allowance (`MONTHLY_UNITS`) is a constant: no setting per group.
+- **The fixed lines are English**; the assistant answers in the guest's language, so the allergy line may be in another language than the answer. `reactionNow()`, `wantsPerson()` and `saysYes()` read English only; in another language those messages go to the assistant.
+- **Report subject**: the chats aren't reported, only counted (`pepper.chats`, `pepper.usage`, a booking's source WhatsApp).

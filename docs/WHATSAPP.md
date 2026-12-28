@@ -1,9 +1,9 @@
 # WhatsApp for restaurant guests (plan)
 
-**Status: plan, 28 Dec 2026, its eight decisions accepted by the owner the same day (section 11). No account is
-opened and nothing was sent to Meta or any provider.** Written from `main` at 1b20a9e (highest migration 432). Area: pepper. The research,
+**Status: plan, 28 Dec 2026, its eight decisions accepted by the owner the same day (section 11). Steps 1a and 1b were built on 29 Dec
+2026 (migration 433) against stand-ins. No account is opened and nothing was sent to Meta or any provider.** Written from `main` at 1b20a9e (highest migration 432). Area: pepper. The research,
 with every source and how it was read, is `docs/whatsapp-research/README.md`. Open items are in
-`docs/claude/outstanding/pepper.md`, 800 to 802. **This is not legal advice**: section 7.4 lists what
+`docs/claude/outstanding/pepper.md`, 800 to 803. **This is not legal advice**: section 7.4 lists what
 a lawyer or Meta must confirm.
 
 How a claim about the outside world is known is marked beside it:
