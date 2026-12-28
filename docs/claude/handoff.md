@@ -237,8 +237,8 @@ Questions put to the owner with no answer yet, and the work that stops until the
     What a limited login can't use yet is in core item 552 (gift vouchers, loyalty, allergen checks, some set-up): say
     which to open first. They see every guest's name and contact details if their role has Customers: say if that is wrong.
     Terms 5.1(b) now holds; its words weren't changed;
-  - from the central kitchen (26 Dec, stock item 553): food goes to a venue at what it cost the kitchen. Say if a charge or
-    mark-up between venues, or the kitchen's labour, is wanted. To use it: keep the sauces and bases as stock (Stock, Prep),
+  - from the central kitchen (26 Dec, stock item 553): food goes to a venue at what it cost the kitchen, with no
+    charge between venues: answered on 28 Dec, "Cost is enough". To use it: keep the sauces and bases as stock (Stock, Prep),
     set the kitchen up at its venue (Stock, Settings, Central kitchen), and count there once what it supplies;
   - from recipe packs (26 Dec, recipes item 554): should a franchisor be able to lock a recipe, see who has which version,
     let a master franchisee pass a pack on, or cover several packs with one code? All no today, and the franchisee is told
