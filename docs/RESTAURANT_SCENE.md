@@ -69,7 +69,7 @@ A plan is JSON in millimetres: x to the right, y down the sheet, z up (`checkPla
 | `accent` | The colour of the counter, caps and aprons |
 | `rooms` | Outlines with a floor finish, and zones of another finish in them |
 | `walls` | A line, its heights and its finish |
-| `items` | Each thing: `id`, `kind` (the builders in `admin/src/components/scene/three/kinds.js`; one without a builder is a plain steel box), where it is (`at`, or `spot` and `size` and `turn`, or `outline`), `z`, and which way it `faces` |
+| `items` | Each thing: `id`, `kind` (the builders in `admin/src/components/scene/three/kinds.js` and `cooking.js`; one without a builder is a plain steel box), where it is (`at`, or `spot` and `size` and `turn`, or `outline`), `z`, and which way it `faces` |
 | `spots` | Where people stand: the door, the tills' staff side, the wait, the collection point, the cooks |
 | `looks` | The places the page can bring closer |
 

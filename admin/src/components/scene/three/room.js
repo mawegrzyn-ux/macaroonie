@@ -14,7 +14,43 @@ const ON_LEGS = new Set(['roundTable', 'slatStool', 'rack', 'drinksTower'])
 const ON_WALLS = new Set(['accentPanel', 'wallSign', 'videoWall', 'insectKiller', 'plainDoor', 'electricCupboard'])
 const CUT = 1.1 // a wall between two rooms is cut to this height, or it would hide the room behind it
 const POSTS = 2.1 // metres between a window's posts
+const FOOT = 0.55 // metres of floor in a wall's shade
 const FLAT_UP = 0.012 // a zone's floor above its room's, so neither shows through
+
+/**
+ * Lays a finish's picture on a shape at its true size, whatever the shape's own: from the front,
+ * the side or above as each triangle faces, along the shape's longer way (`way`, an angle, for an outline
+ * that lies any way it likes). No two start at the same spot.
+ */
+function lay(g, { across, tall }, start, way) {
+  const [p, n] = [g.attributes.position, g.attributes.normal]
+  g.computeBoundingBox()
+  const long = g.boundingBox.getSize(new THREE.Vector3()).toArray()
+  const uv = new Float32Array(p.count * 2)
+  for (let i = 0; i < p.count; i += 3) {
+    const [nx, ny, nz] = [0, 1, 2].map(a => n.getComponent(i, a) + n.getComponent(i + 1, a) + n.getComponent(i + 2, a))
+    if (way != null) {
+      // Along its longest side on top, along each side round it.
+      const flat = Math.abs(ny) > Math.hypot(nx, nz)
+      const a = flat ? way : Math.atan2(nx, -nz)
+      const [c, s] = [Math.cos(a), Math.sin(a)]
+      for (let k = i; k < i + 3; k += 1) {
+        const [x, z] = [p.getX(k), p.getZ(k)]
+        uv[k * 2] = (x * c + z * s) / across + start
+        uv[k * 2 + 1] = (flat ? z * c - x * s : p.getY(k)) / across * tall + start * 3.7
+      }
+      continue
+    }
+    const off = Math.abs(nx) > Math.abs(ny) && Math.abs(nx) > Math.abs(nz) ? 0 : Math.abs(ny) > Math.abs(nz) ? 1 : 2
+    let [u, v] = [[2, 1], [0, 2], [0, 1]][off]
+    if (long[v] > long[u]) [u, v] = [v, u]
+    for (let k = i; k < i + 3; k += 1) {
+      uv[k * 2] = p.getComponent(k, u) / across + start
+      uv[k * 2 + 1] = p.getComponent(k, v) / across * tall + start * 3.7
+    }
+  }
+  g.setAttribute('uv', new THREE.BufferAttribute(uv, 2))
+}
 
 /** Joins a group's shapes by material, each in its own tint. The group is emptied. */
 function bake(group, { cast = true } = {}) {
@@ -26,6 +62,7 @@ function bake(group, { cast = true } = {}) {
     m.geometry.dispose()
     for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(name)) g.deleteAttribute(name)
     g.clearGroups()
+    if (m.material.userData.across) { const at = m.matrixWorld.elements; lay(g, m.material.userData, Math.abs(at[12] * 3.17 + at[13] * 1.31 + at[14] * 7.73) % 1, m.userData.way) }
     g.applyMatrix4(m.matrixWorld)
     const tint = m.userData.tint === undefined ? WHITE : new THREE.Color(m.userData.tint)
     const n = g.attributes.position.count
@@ -64,21 +101,23 @@ function block(pts, bottom, top, grow = 0) {
   return g
 }
 const metres = pts => pts.map(p => p.map(v => v / 1000))
+/** Which way an outline's longest side runs. */
+const wayOf = pts => pts.map((p, i) => { const q = pts[(i + 1) % pts.length]; return [Math.hypot(q[0] - p[0], q[1] - p[1]), Math.atan2(q[1] - p[1], q[0] - p[0])] }).sort((a, b) => b[0] - a[0])[0][1]
 
 function floors(plan, mats, into) {
   for (const room of plan.rooms) {
     const up = (room.z || 0) / 1000
     const pts = metres(room.outline)
     mesh(into, block(pts, -0.26, up - 0.001), mats.finish('matte'), 0x33271f)
-    const lay = (outline, name, y) => {
+    const put = (outline, name, y) => {
       const material = mats.floor(name)
       const g = new THREE.ShapeGeometry(outlineShape(outline))
       g.rotateX(-Math.PI / 2)
       g.translate(0, y, 0)
-      mesh(into, scaleUv(g, 1 / material.userData.metres, 1 / material.userData.metres), material)
+      mesh(into, scaleUv(g, 1 / material.userData.metres, material.userData.tall / material.userData.metres), material)
     }
-    lay(pts, room.floor, up)
-    for (const zone of room.zones || []) lay(metres(zone.outline), zone.floor, up + FLAT_UP)
+    put(pts, room.floor, up)
+    for (const zone of room.zones || []) put(metres(zone.outline), zone.floor, up + FLAT_UP)
   }
 }
 
@@ -96,7 +135,7 @@ const inside = (pts, [x, y]) => {
  * behind it. One with another room behind it is cut low. `hang(thing)` puts a
  * thing on it: true when it is taken.
  */
-function wallOf(wall, mats, rooms) {
+function wallOf(wall, mats, rooms, foot) {
   const [p, q] = metres(wall.line)
   const [ex, ey] = [q[0] - p[0], q[1] - p[1]]
   const long = Math.hypot(ex, ey)
@@ -125,6 +164,10 @@ function wallOf(wall, mats, rooms) {
   out.finish = () => { if (between) things.clear(); else if (things.children.length) out.group.add(bake(things)) }
   if (hi - lo < 0.02) return done()
   const material = mats.wall(wall.finish)
+  if (here >= 0 && lo < 0.1 && !material.userData.glass) {
+    const dark = new THREE.PlaneGeometry(long, FOOT).rotateX(-Math.PI / 2)
+    mesh(g, dark, foot, 0x000000).position.set(0, lo + FLAT_UP + 0.003, FOOT / 2)
+  }
   if (material.userData.glass) {
     const pane = mesh(g, new THREE.BoxGeometry(long, hi - lo, 0.02), material)
     pane.position.set(0, (lo + hi) / 2, -thick / 2)
@@ -168,6 +211,19 @@ function softShadow() {
   return new THREE.CanvasTexture(c)
 }
 
+/** The shade along the foot of a wall: darkest where the floor ends. */
+function wallShadow() {
+  const c = document.createElement('canvas')
+  c.width = 4
+  c.height = 64
+  const g = c.getContext('2d')
+  const fade = g.createLinearGradient(0, 0, 0, 64)
+  for (const [at, a] of [[0, 0.5], [0.12, 0.34], [0.4, 0.13], [1, 0]]) fade.addColorStop(at, `rgba(0,0,0,${a})`)
+  g.fillStyle = fade
+  g.fillRect(0, 0, 4, 64)
+  return new THREE.CanvasTexture(c)
+}
+
 /**
  * Builds the room: { group, walls, slots, devices, lights, picks, corners, dispose() }.
  * `slots` are the real screens' faces by place, `devices` the tills' (each its list of faces) by item id;
@@ -183,10 +239,10 @@ export function buildRoom(plan, mats) {
   const pick = (geometry, data) => { const m = new THREE.Mesh(geometry); m.userData = data; picks.push(m); return m }
 
   floors(plan, mats, fixed)
-  const shade = new THREE.MeshBasicMaterial({ map: softShadow(), transparent: true, depthWrite: false, vertexColors: true })
+  const [shade, foot] = [softShadow(), wallShadow()].map(map => new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, vertexColors: true }))
   const dark = new THREE.Group()
   const outlines = plan.rooms.map(r => metres(r.outline))
-  const walls = (plan.walls || []).map(w => wallOf(w, mats, outlines)).filter(Boolean)
+  const walls = (plan.walls || []).map(w => wallOf(w, mats, outlines, foot)).filter(Boolean)
 
   for (const item of plan.items || []) {
     const f = frameOf(item)
@@ -199,7 +255,7 @@ export function buildRoom(plan, mats) {
     const t = toolsFor(own, mats, item, f, [z1, Math.min(z2, item.kind === 'staircase' ? plan.high || 3 : z2)], accent)
     const pts = footprintOf(item)
     builderOf(item.kind)(t, {
-      flat: (finish, tint, top, bottom = 0, grow = 0) => mesh(fixed, block(pts, bottom, top, grow), mats.finish(finish), tint),
+      flat: (finish, tint, top, bottom = 0, grow = 0) => { mesh(fixed, block(pts, bottom, top, grow), mats.finish(finish), tint).userData.way = wayOf(pts) },
       // Boards along every side of an outline, on both faces of the line: only the outer ones show.
       panels: ([finish, tint]) => pts.forEach((a, i) => {
         const b = pts[(i + 1) % pts.length]
@@ -261,8 +317,7 @@ export function buildRoom(plan, mats) {
     dispose() {
       group.traverse(m => m.geometry?.dispose())
       for (const m of picks) m.geometry.dispose()
-      shade.map.dispose()
-      shade.dispose()
+      for (const m of [shade, foot]) { m.map.dispose(); m.dispose() }
     },
   }
 }

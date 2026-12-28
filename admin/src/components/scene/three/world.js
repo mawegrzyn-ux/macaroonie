@@ -7,7 +7,6 @@
 // Whatever stands in front of the screen is painted over the hole as usual.
 
 import * as THREE from 'three'
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { makeCamera } from '@shared/scene/camera.js'
 import { screenMatrix } from '@shared/scene/frame.js'
 import { BACK, makeMaterials } from './materials.js'
@@ -35,11 +34,9 @@ export function makeWorld(canvas, first) {
   scene.background = new THREE.Color(BACK)
   scene.add(room.group)
 
-  const pmrem = new THREE.PMREMGenerator(renderer)
-  const surroundings = pmrem.fromScene(new RoomEnvironment(), 0.04)
-  pmrem.dispose()
+  const surroundings = reflected(renderer)
   scene.environment = surroundings.texture
-  scene.environmentIntensity = 0.42
+  scene.environmentIntensity = 0.5
   scene.add(new THREE.HemisphereLight(0x93a6cc, 0x4a3020, 0.42))
   let mid
   const sun = new THREE.DirectionalLight(0xffd29a, 2.4)
@@ -223,4 +220,32 @@ function litScreen() {
   const t = new THREE.CanvasTexture(c)
   t.colorSpace = THREE.SRGBColorSpace
   return t
+}
+
+/**
+ * What steel, glass and a wiped floor give back: a kitchen's ceiling with its
+ * long lamps, warm walls, a window's cool light on one side and a dark floor.
+ */
+function reflected(renderer) {
+  const scene = new THREE.Scene()
+  const made = []
+  const put = (geometry, colours, x = 0, y = 0, z = 0) => {
+    const materials = colours.map(([colour, times = 1]) => new THREE.MeshBasicMaterial({ color: new THREE.Color(colour).multiplyScalar(times), side: THREE.DoubleSide }))
+    const m = new THREE.Mesh(geometry, materials.length > 1 ? materials : materials[0])
+    m.position.set(x, y, z)
+    scene.add(m)
+    made.push(geometry, ...materials)
+  }
+  const [wall, ceiling, floor] = [[0xdcd9d4, 1.1], [0xeae8e4, 1.2], [0xb0aba5]]
+  put(new THREE.BoxGeometry(16, 7, 16), [wall, [0xcfd5de, 1.1], ceiling, floor, wall, [0xd0cac2]], 0, 1.5, 0)
+  for (const x of [-4.5, -1.5, 1.5, 4.5]) put(new THREE.BoxGeometry(0.5, 0.1, 12), [[0xfff0d8, 7]], x, 4.85, 0)
+  put(new THREE.BoxGeometry(0.1, 3, 9), [[0xb9d0ff, 3.2]], 7.9, 2, 0)
+  put(new THREE.BoxGeometry(9, 2.4, 0.1), [[0xffd0a4, 2.4]], 0, 1.8, 7.9)
+  // Doorways and what stands about: without something dark a flat side of steel is one grey.
+  for (const [x, z] of [[-7.8, -3], [-7.8, 4], [3, -7.8], [-5, -7.8], [7.7, -6.5]]) put(new THREE.BoxGeometry(1.6, 3.2, 1.6), [[0x3a3836]], x, -0.4, z)
+  const pmrem = new THREE.PMREMGenerator(renderer)
+  const out = pmrem.fromScene(scene, 0.03)
+  pmrem.dispose()
+  for (const m of made) m.dispose()
+  return out
 }

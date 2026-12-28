@@ -9,8 +9,8 @@ import { format } from 'date-fns'
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Copy, Plus, RotateCcw, RotateCw, Trash2 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { Btn, ErrorNote, Field, IconBtn, Modal, NumberBox, Pick, Section, Segmented, Tabs, inputCls } from '@/components/kit'
-import { boxOf, change, degrees, emptyRoom, moveTo, sizeTo, turnTo } from '@shared/scene/edit.js'
-import { GROUPS, standsOn, thingOf } from '@shared/scene/things.js'
+import { boxOf, change, degrees, emptyRoom, moveTo, sizeTo, sortTo, turnTo } from '@shared/scene/edit.js'
+import { GROUPS, sortOf, sortsOf, standsOn, thingOf } from '@shared/scene/things.js'
 import { READY_PLANS } from '@shared/scene/plans/index.js'
 import { SAMPLE_PLAN } from '@shared/scene/plans/sample.js'
 import { MAX_IN_A_ROW } from '@shared/scene/plan.js'
@@ -21,13 +21,16 @@ export function AddThings({ onAdd }) {
     <div className="flex flex-col min-h-0 gap-3" data-testid="designer-things">
       <Pick label="What to add" value={group} onChange={setGroup} className="w-full shrink-0" options={GROUPS.map(g => ({ value: g.name, label: g.name }))} />
       <div className="flex flex-wrap gap-2 min-[960px]:flex-col min-[960px]:flex-nowrap overflow-y-auto min-h-0">
-        {GROUPS.find(g => g.name === group).things.map(t => <Btn key={t.key} onClick={() => onAdd(t)} className="justify-start"><Plus className="w-4 h-4" /> {t.name}</Btn>)}
+        {GROUPS.find(g => g.name === group).things.map(t => <Btn key={t.key} onClick={() => onAdd(t)} className="justify-start text-left"><Plus className="w-4 h-4" /> {t.name}</Btn>)}
       </div>
     </div>
   )
 }
 
 const Cm = ({ label, value, min = 1, max = 2000, onChange }) => <Field label={label}><NumberBox value={Math.round(value) / 10} decimals={1} min={min} max={max} className="w-full" onChange={v => v != null && onChange(Math.round(v * 10))} /></Field>
+
+// What the sorts of a thing are counted in.
+const SORTS = { gasHob: 'Burners', wokCooker: 'Woks' }
 
 export function Picked({ plan, item, onPlan, onCopy, onRemove }) {
   const { id } = item
@@ -36,15 +39,18 @@ export function Picked({ plan, item, onPlan, onCopy, onRemove }) {
   const turn = degrees(item)
   const hangs = standsOn(item) === 'wall' || z1 > 0
   const nudge = (dx, dy) => onPlan(moveTo(plan, id, [mid[0] + dx, mid[1] + dy], 0).plan)
+  const sorts = sortsOf(item.kind)
   const opt = options => onPlan(change(plan, id, { options }))
   return (
-    <Section title={thingOf(item)?.name || item.name || 'Thing'} testid="designer-picked-panel">
+    <Section title={thingOf(item)?.called || thingOf(item)?.name || item.name || 'Thing'} testid="designer-picked-panel">
       <div className="flex flex-wrap gap-2"><Btn onClick={onCopy}><Copy className="w-4 h-4" /> Copy</Btn><Btn onClick={onRemove}><Trash2 className="w-4 h-4" /> Remove</Btn></div>
       <Field label="Name"><input value={item.name || ''} maxLength={120} onChange={e => onPlan(change(plan, id, { name: e.target.value }))} className={inputCls} /></Field>
       {item.kind === 'till' && <Field label="Its stand" group><Segmented label="Its stand" value={item.options?.stand || 'low'} onChange={v => opt({ stand: v === 'low' ? null : v })} options={[{ value: 'low', label: 'Low' }, { value: 'tall', label: 'Tall' }]} /></Field>}
       {item.kind === 'kiosk' && <Field label="Screens" group hint={item.options?.sides === 2 ? 'Two kiosks back to back: each side has a device of its own.' : null}>
         <Segmented label="Screens" value={item.options?.sides === 2 ? '2' : '1'} onChange={v => opt({ sides: v === '2' ? 2 : null })} options={[{ value: '1', label: 'One side' }, { value: '2', label: 'Two sides' }]} /></Field>}
       {item.kind === 'menuScreens' && <Field label="Screens in the row"><NumberBox value={item.options?.count || 3} min={1} max={MAX_IN_A_ROW} onChange={v => v && opt({ count: v })} /></Field>}
+      {sorts.length > 0 && <Field label={SORTS[item.kind]} group hint={item.kind === 'wokCooker' ? '2+1 is two woks with one small burner behind them.' : null}>
+        <Segmented label={SORTS[item.kind]} value={sortOf(item)?.sort} onChange={v => onPlan(sortTo(plan, id, sorts.find(s => s.sort === v)))} options={sorts.map(s => ({ value: s.sort, label: s.sort }))} /></Field>}
       <Field label="Which way it looks" group hint="The thick line on the plan is its front.">
         <div className="flex flex-wrap items-center gap-1">
           <IconBtn icon={RotateCcw} label="Turn it left" onClick={() => onPlan(turnTo(plan, id, turn + 15))} />

@@ -55,6 +55,8 @@ export function Section() {
         <Mono>/live-restaurant/designer</Mono> (<Mono>pages/StoreDesigner.jsx</Mono>, <Mono>components/scene/designer/</Mono>) changes the
         plan on the page and saves it through the same route. Every rule is in <Mono>shared/scene/edit.js</Mono>: adding to a free spot, moving
         and what a thing sticks to, turning, sizing, and <Mono>problemsOf()</Mono>. What can be added is <Mono>shared/scene/things.js</Mono>.
+        A hob and a wok cooker come in sorts (<Mono>sortsOf()</Mono>, <Mono>sortTo()</Mono>): <Mono>options.burners</Mono> 2, 4 or 6, and <Mono>options.front</Mono> 1 to 3 woks
+        with <Mono>options.back</Mono> 0 to 2 small burners behind. <Mono>checkPlan()</Mono> refuses any other number.
         With <Mono>spots.auto</Mono> on a plan, <Mono>peopleOn()</Mono> works out the door, the queue, the collection point and the cooks after each change.
       </P>
       <H3>Drawing</H3>
@@ -67,6 +69,10 @@ export function Section() {
       <P>
         It draws at most 30 times a second and only while something moves. A device that takes over 70 ms a frame loses
         sharpness, then shadows (<Mono>LEVELS</Mono> in <Mono>world.js</Mono>).
+      </P>
+      <P>
+        Surfaces are painted into canvases in the browser (<Mono>materials.js</Mono>), so there are no picture files to load. Steel, wood and
+        stone are laid at their true size on every thing (<Mono>lay()</Mono> in <Mono>room.js</Mono>), whatever its shape.
       </P>
       <H3>Devices switched on in the picture (migration 414)</H3>
       <P>

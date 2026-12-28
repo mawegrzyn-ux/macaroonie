@@ -57,6 +57,7 @@ export function Section() {
         <li><strong>Add</strong>: pick a group on the left, then tap a thing. It goes to the nearest free spot: a till on a counter, a screen on a wall.</li>
         <li><strong>Move</strong>: tap a thing, then drag it. It sticks to walls and to its neighbours. With a mouse you can drag it straight away.</li>
         <li><strong>Change</strong>: tap a thing for its name, size, height, which way it looks, a copy of it, or to remove it. A till&apos;s stand is low or tall, a kiosk has one side or two, and you say how many menu screens hang in a row.</li>
+        <li><strong>Kitchen equipment</strong>: under <strong>Cooking</strong> are gas hobs with 2, 4 or 6 burners, wok cookers with 1, 2 or 3 woks, or 2 or 3 with smaller burners behind, fryers, a rice cooker and a microwave. A hot cupboard is under <strong>Keeping warm</strong>. Tap a hob or a wok cooker on your floor to change how many it has. Every size can be changed to match yours.</li>
         <li><strong>Look around</strong>: drag the floor to move it, pinch or tap plus and minus to come closer. Drag the 3D room to turn it.</li>
         <li><strong>Worth a look</strong> says what is outside the room, on top of something else, or a till or kiosk nobody can stand at. You can save anyway.</li>
         <li><strong>Undo</strong> takes back each step. Nobody else sees anything until you tap <strong>Save changes</strong>.</li>

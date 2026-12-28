@@ -224,6 +224,16 @@ export function change(plan, id, { options, ...patch }) {
   })
 }
 
+/** Another sort of the same kind (things.js, `sort`), at its usual size: a hob with 6 burners for one with 4. Its back stays where it is. */
+export function sortTo(plan, id, thing) {
+  const item = find(plan, id)
+  if (!item || item.kind !== thing.kind) return plan
+  const { deep } = boxOf(item)
+  const next = sizeTo(swap(plan, id, i => ({ ...i, options: { ...thing.options } })), id, { wide: thing.size[0], deep: thing.size[1] })
+  const { n } = frameOf(item)
+  return swap(next, id, i => shifted(i, ...[0, 1].map(a => round(n[a] * (thing.size[1] - deep) / 2))))
+}
+
 const newId = (plan, stem) => { const ids = new Set(plan.items.map(i => i.id)); let n = 1; while (ids.has(stem + '-' + n)) n += 1; return stem + '-' + n }
 /** 'Till 3' for a third till: the first number none of them has. */
 function newName(plan, name) {
@@ -316,7 +326,7 @@ function onFreeWall(plan, item, mid) {
 export function addThing(plan, thing, at) {
   const id = newId(plan, thing.key)
   const mid = at.map(round)
-  const item = { id, kind: thing.kind, name: newName(plan, thing.name), spot: mid, size: [...thing.size], z: [...thing.z], faces: 'south', ...(thing.solid === false ? { solid: false } : {}), ...(thing.options ? { options: { ...thing.options } } : {}) }
+  const item = { id, kind: thing.kind, name: newName(plan, thing.called || thing.name), spot: mid, size: [...thing.size], z: [...thing.z], faces: 'south', ...(thing.solid === false ? { solid: false } : {}), ...(thing.options ? { options: { ...thing.options } } : {}) }
   const to = (thing.on === 'wall' ? onFreeWall : thing.on === 'top' ? onCounter : thing.solid === false ? () => null : onFloor)(plan, item, mid)
   const put = { ...item, ...(to ? { spot: to.mid.map(round) } : {}), ...(to?.faces != null ? { faces: typeof to.faces === 'string' ? to.faces : turnOf(to.faces) } : {}) }
   return { plan: { ...plan, items: [...plan.items, settled(plan, put)] }, id }
@@ -330,7 +340,7 @@ export function copyOf(plan, id) {
   const next = newId(plan, stem)
   const { wide } = boxOf(item)
   const { right } = frameOf(item)
-  const name = newName(plan, (item.name || thingOf(item)?.name || 'Thing').replace(/ \d+$/, ''))
+  const name = newName(plan, (item.name || thingOf(item)?.called || thingOf(item)?.name || 'Thing').replace(/ \d+$/, ''))
   const copy = shifted({ ...item, id: next, name }, right[0] * wide, right[1] * wide)
   return { plan: { ...plan, items: [...plan.items, copy] }, id: next }
 }
@@ -354,7 +364,7 @@ export function emptyRoom({ wide, deep, name = 'My restaurant' }) {
 
 // ── Where people stand ───────────────────────────────────────────
 
-const COOKING = ['fryer', 'fryBin', 'sauceTable', 'drawerBench', 'drawerWarmer']
+const COOKING = ['wokCooker', 'gasHob', 'fryer', 'fryBin', 'sauceTable', 'drawerBench', 'drawerWarmer']
 /** With `spots.auto`, the door, the queue, the collection point and the cooks follow what is on the plan. */
 export function peopleOn(plan) {
   if (!plan.spots?.auto) return plan
