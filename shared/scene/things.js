@@ -6,7 +6,8 @@
 //   on: 'wall'  hangs on a wall, its back to it
 //   on: 'top'   stands on a counter or a bench: its height comes from it
 //   solid: false  nobody walks round it
-//   on: 'ceiling'  hangs from its level's ceiling
+//   on: 'ceiling'  hangs from its level's ceiling, on a cable, or right under it (flush: true)
+//   seats       a table takes them (seats.js): 'round' it, 'round about' its sides, or at its 'front' alone
 //   sort: '4'   one of several sorts of a kind, with `called` the name they share
 //   words       what else people call it, for the search (findThings())
 //   parts       what can have a colour of its own: { key: [what it is called, 'wood' when woods suit it] },
@@ -65,10 +66,26 @@ export const GROUPS = [
   { name: 'Fridges and drinks', short: 'Drinks', things: [
     { key: 'fridge', kind: 'fridge', words: 'freezer refrigerator cold', name: 'Fridge', size: [750, 800], z: [0, 2000] },
     { key: 'bottle-fridge', kind: 'bottleFridge', words: 'drinks cooler display chiller', name: 'Bottle fridge', size: [600, 600], z: [0, 1900] },
-    { key: 'coffee-machine', kind: 'coffeeMachine', name: 'Coffee machine', words: 'espresso barista cafe latte', size: [740, 520], z: [900, 1450], parts: { body: ['Colour'] }, ...top },
     { key: 'drinks-machine', kind: 'drinksMachine', words: 'soda fountain post mix soft drinks', name: 'Drinks machine', size: [500, 550], z: [900, 1620], ...top },
-    { key: 'drinks-tower', kind: 'drinksTower', words: 'beer tap draught pump', name: 'Drinks tower', size: [230, 260], z: [900, 1420], ...top },
     { key: 'shake-machine', kind: 'shakeMachine', words: 'ice cream soft serve milkshake', name: 'Milkshake machine', size: [420, 500], z: [900, 1660], ...top },
+  ] },
+  { name: 'Bar and coffee', short: 'Bar', things: [
+    { key: 'coffee-machine', kind: 'coffeeMachine', name: 'Coffee machine', words: 'espresso barista cafe latte', size: [740, 520], z: [900, 1450], parts: { body: ['Colour'] }, ...top },
+    { key: 'coffee-grinder', kind: 'coffeeGrinder', name: 'Coffee grinder', words: 'beans espresso barista', size: [200, 380], z: [900, 1480], ...top },
+    { key: 'bean-machine', kind: 'beanMachine', name: 'Bean to cup machine', words: 'coffee self service automatic', size: [320, 480], z: [900, 1600], ...top },
+    { key: 'filter-coffee', kind: 'filterCoffee', name: 'Filter coffee machine', words: 'jug drip americano', size: [200, 400], z: [900, 1350], ...top },
+    { key: 'cups', kind: 'cupStack', name: 'Cups and saucers', words: 'coffee crockery mugs', size: [400, 300], z: [900, 1080], ...top },
+    { key: 'blender', kind: 'blender', name: 'Blender', words: 'smoothie juice', size: [200, 230], z: [900, 1350], ...top },
+    { key: 'juicer', kind: 'juicer', name: 'Juicer', words: 'orange juice press squeezer', size: [400, 400], z: [900, 1600], ...top },
+    { key: 'tea-sealer', kind: 'teaSealer', name: 'Cup sealer', words: 'bubble tea boba', size: [360, 420], z: [900, 1480], ...top },
+    { key: 'bar-counter', kind: 'barCounter', name: 'Bar counter', words: 'pub drinks foot rail', size: [2400, 700], z: [0, 1100], parts: { front: ['Front', 'wood'], top: ['Top', 'wood'] } },
+    { key: 'back-bar', kind: 'backBar', name: 'Back bar with bottles', words: 'spirits shelves pub drinks', size: [2400, 400], z: [0, 2200], parts: { frame: ['Frame', 'wood'] } },
+    { key: 'beer-taps', kind: 'beerTaps', name: 'Beer taps', words: 'draught pump lager pub font', size: [420, 200], z: [1100, 1600], ...top },
+    { key: 'drinks-tower', kind: 'drinksTower', words: 'beer tap draught pump', name: 'Drinks tower', size: [230, 260], z: [900, 1420], ...top },
+    { key: 'bar-sink', kind: 'barSink', name: 'Bar sink', words: 'speed rail ice well cocktail', size: [1000, 550], z: [0, 850] },
+    { key: 'wine-rack', kind: 'wineRack', name: 'Wine rack', words: 'bottles shelf', size: [1000, 300], z: [500, 2300], ...wall, parts: { frame: ['Frame', 'wood'] } },
+    { key: 'wine-bottles', kind: 'wineBottles', name: 'Wine bottles', words: 'red white drinks', size: [300, 90], z: [900, 1230], ...top },
+    { key: 'glass-rack', kind: 'glassRack', name: 'Hanging glasses', words: 'wine glass rack bar', size: [1200, 350], z: [2000, 3000], on: 'ceiling', solid: false },
   ] },
   { name: 'Washing and bins', short: 'Washing', things: [
     { key: 'sink', kind: 'sinkTable', words: 'wash basin tap', name: 'Sink', size: [1800, 700], z: [0, 900] },
@@ -77,6 +94,18 @@ export const GROUPS = [
     { key: 'pedal-bin', kind: 'pedalBin', words: 'rubbish trash waste', name: 'Bin', size: [400, 400], z: [0, 800] },
     { key: 'round-bin', kind: 'roundBin', words: 'rubbish trash waste', name: 'Round bin', size: [420, 420], z: [0, 800] },
   ] },
+  { name: 'Tables', things: [
+    { key: 'table', kind: 'roundTable', words: 'round', name: 'Round table', called: 'Table', size: [700, 700], z: [0, 750], options: { seats: 2, chair: 'paddedChair' }, seats: 'round', parts: { top: ['Top', 'wood'], base: ['Base'] } },
+    { key: 'square-table', kind: 'diningTable', name: 'Square table', called: 'Table', words: 'small two four', size: [700, 700], z: [0, 750], options: { seats: 2, chair: 'paddedChair' }, seats: 'round about', parts: { top: ['Top', 'wood'], base: ['Base'] } },
+    { key: 'long-table', kind: 'diningTable', name: 'Long table', called: 'Table', words: 'dining rectangle four six', size: [1200, 750], z: [0, 750], options: { seats: 4, chair: 'paddedChair' }, seats: 'round about', parts: { top: ['Top', 'wood'], base: ['Base'] } },
+    { key: 'shared-table', kind: 'diningTable', name: 'Shared table', called: 'Table', words: 'communal big large group eight', size: [2400, 900], z: [0, 750], options: { seats: 8, chair: 'woodenChair' }, seats: 'round about', parts: { top: ['Top', 'wood'], base: ['Base'] } },
+    { key: 'high-table', kind: 'highTable', name: 'High table', words: 'bar poseur standing', size: [700, 700], z: [0, 1070], options: { seats: 2, chair: 'highStool' }, seats: 'round', parts: { top: ['Top', 'wood'], base: ['Base'] } },
+    { key: 'window-bar', kind: 'windowBar', name: 'Window bar', words: 'counter ledge shelf stools eat', size: [2000, 400], z: [0, 1050], options: { seats: 3, chair: 'roundStool' }, seats: 'front', parts: { top: ['Top', 'wood'], base: ['Base'] } },
+    { key: 'low-table', kind: 'lowTable', name: 'Low table', words: 'coffee lounge', size: [1200, 600], z: [0, 390], parts: { top: ['Top', 'wood'], base: ['Base'] } },
+    { key: 'picnic-table', kind: 'picnicTable', name: 'Picnic table', words: 'outdoor garden terrace patio bench', size: [1800, 1500], z: [0, 750], parts: { all: ['Wood', 'wood'] } },
+    { key: 'parasol', kind: 'parasol', name: 'Parasol', words: 'umbrella outdoor garden terrace patio shade', size: [2600, 2600], z: [0, 2500], solid: false, parts: { cloth: ['Cloth'] } },
+    { key: 'patio-heater', kind: 'patioHeater', name: 'Patio heater', words: 'outdoor garden terrace warm gas', size: [500, 500], z: [0, 2200] },
+  ] },
   { name: 'Seating', things: [
     { key: 'padded-chair', kind: 'paddedChair', name: 'Padded chair', words: 'dining upholstered leather seat', size: [430, 580], z: [0, 970], file: true, ...seat },
     { key: 'wooden-chair', kind: 'woodenChair', name: 'Wooden chair', words: 'dining seat', size: [430, 540], z: [0, 960], file: true, parts: { all: ['Colour'] } },
@@ -84,14 +113,30 @@ export const GROUPS = [
     { key: 'armchair', kind: 'armchair', name: 'Armchair', words: 'lounge sofa easy waiting seat', size: [820, 990], z: [0, 1020], file: true, parts: { seat: ['Cushions'], frame: ['Frame', 'wood'] } },
     { key: 'high-stool', kind: 'highStool', name: 'High stool', words: 'bar chair counter seat', size: [460, 470], z: [0, 1020], file: true, ...seat },
     { key: 'round-stool', kind: 'roundStool', name: 'Round high stool', words: 'bar chair counter seat', size: [350, 350], z: [0, 880], file: true, ...seat },
+    { key: 'metal-chair', kind: 'metalChair', name: 'Metal chair', words: 'bistro industrial cafe seat', size: [450, 500], z: [0, 850], parts: { all: ['Colour'] } },
+    { key: 'moulded-chair', kind: 'mouldedChair', name: 'Moulded chair', words: 'plastic shell cafe seat', size: [470, 520], z: [0, 800], parts: { seat: ['Seat'], frame: ['Legs', 'wood'] } },
     { key: 'booth', kind: 'booth', name: 'Booth', words: 'banquette sofa bench diner padded seat', size: [1300, 620], z: [0, 1150], parts: { seat: ['Seat'], frame: ['Frame', 'wood'] } },
-    { key: 'table', kind: 'roundTable', words: 'round', name: 'Table', size: [700, 700], z: [0, 750], parts: { top: ['Top', 'wood'], base: ['Base'] } },
+    { key: 'booth-pair', kind: 'boothPair', name: 'Booth with its table', words: 'banquette sofa bench diner four', size: [1300, 1800], z: [0, 1150], parts: { seat: ['Seat'], frame: ['Frame', 'wood'], top: ['Table', 'wood'], base: ['Table leg'] } },
+    { key: 'corner-booth', kind: 'cornerBooth', name: 'Corner booth', words: 'banquette sofa bench table', size: [1800, 1800], z: [0, 1150], parts: { seat: ['Seat'], frame: ['Frame', 'wood'], top: ['Table', 'wood'], base: ['Table leg'] } },
+    { key: 'banquette', kind: 'banquette', name: 'Wall bench', words: 'banquette padded long sofa booth seat', size: [3000, 620], z: [0, 1050], parts: { seat: ['Seat'], frame: ['Frame', 'wood'] } },
+    { key: 'sofa', kind: 'sofa', name: 'Sofa', words: 'couch settee lounge waiting', size: [1800, 820], z: [0, 750], parts: { seat: ['Cushions'], frame: ['Legs', 'wood'] } },
+    { key: 'child-chair', kind: 'childChair', name: 'High chair for a child', words: 'baby toddler kid', size: [500, 500], z: [0, 900], parts: { all: ['Wood', 'wood'] } },
     { key: 'stool', kind: 'slatStool', words: 'seat', name: 'Stool', size: [380, 380], z: [0, 460], parts: { seat: ['Seat', 'wood'], frame: ['Legs', 'wood'] } },
     { key: 'long-bench', kind: 'windowBench', words: 'bench window seat', name: 'Long seat', size: [2000, 500], z: [0, 450], parts: { seat: ['Seat', 'wood'], base: ['Base', 'wood'] } },
     { key: 'round-seat', kind: 'ringBench', words: 'bench ring', name: 'Round seat', size: [2000, 2000], z: [0, 450], parts: { seat: ['Seat'], base: ['Base'] } },
   ] },
   { name: 'Lights and plants', short: 'Decor', things: [
     { key: 'globe-lamp', kind: 'globeLamp', name: 'Globe lamp', words: 'light pendant hanging ceiling glass', size: [430, 430], z: [1900, 3000], on: 'ceiling', solid: false, parts: { frame: ['Metal'] } },
+    { key: 'cone-lamp', kind: 'shadeLamp', called: 'Lamp', sort: 'Cone', name: 'Cone lamp', words: 'light pendant hanging ceiling metal shade', size: [350, 350], z: [1900, 3000], options: { shade: 'cone' }, on: 'ceiling', solid: false, parts: { shade: ['Shade'] } },
+    { key: 'dome-lamp', kind: 'shadeLamp', called: 'Lamp', sort: 'Dome', name: 'Dome lamp', words: 'light pendant hanging ceiling metal shade', size: [350, 350], z: [1900, 3000], options: { shade: 'dome' }, on: 'ceiling', solid: false, parts: { shade: ['Shade'] } },
+    { key: 'bell-lamp', kind: 'shadeLamp', called: 'Lamp', sort: 'Bell', name: 'Bell lamp', words: 'light pendant hanging ceiling metal shade', size: [350, 350], z: [1900, 3000], options: { shade: 'bell' }, on: 'ceiling', solid: false, parts: { shade: ['Shade'] } },
+    { key: 'lamp-row', kind: 'lampRow', name: 'Row of lamps', words: 'light pendant bar hanging ceiling counter', size: [1500, 220], z: [1900, 3000], on: 'ceiling', solid: false, parts: { shade: ['Shades'] } },
+    { key: 'spot-track', kind: 'spotTrack', name: 'Spots on a track', words: 'light spotlight rail ceiling', size: [2000, 100], z: [2800, 3000], on: 'ceiling', flush: true, solid: false, parts: { all: ['Colour'] } },
+    { key: 'ceiling-panel', kind: 'ceilingPanel', name: 'Ceiling light', words: 'panel led office kitchen lamp', size: [600, 600], z: [2960, 3000], on: 'ceiling', flush: true, solid: false },
+    { key: 'tube-light', kind: 'tubeLight', name: 'Long light', words: 'tube strip fluorescent led kitchen lamp ceiling', size: [1500, 100], z: [2910, 3000], on: 'ceiling', flush: true, solid: false },
+    { key: 'wall-lamp', kind: 'wallLamp', name: 'Wall lamp', words: 'light sconce', size: [220, 200], z: [1700, 2000], ...wall, parts: { shade: ['Shade'] } },
+    { key: 'table-lamp', kind: 'tableLamp', name: 'Table lamp', words: 'light', size: [200, 200], z: [750, 1100], ...top, parts: { shade: ['Shade'], base: ['Base'] } },
+    { key: 'festoon', kind: 'festoon', name: 'String of lights', words: 'festoon fairy bulbs outdoor garden terrace', size: [4000, 60], z: [2300, 2700], solid: false },
     { key: 'tall-plant', kind: 'tallPlant', name: 'Tall plant', words: 'pot tree leaves green', size: [590, 630], z: [0, 1340], file: true, parts: { pot: ['Pot'] } },
     { key: 'leafy-plant', kind: 'leafyPlant', name: 'Leafy plant', words: 'pot leaves green', size: [700, 660], z: [0, 840], file: true, parts: { pot: ['Pot'] } },
     { key: 'small-plant', kind: 'smallPlant', name: 'Small plant', words: 'pot succulent cactus table', size: [170, 180], z: [750, 1020], file: true, parts: { pot: ['Pot'] }, ...top },
@@ -122,11 +167,13 @@ export const GROUPS = [
 /** The sorts of a kind to choose between, such as a hob's 2, 4 and 6 burners. */
 export const sortsOf = kind => GROUPS.flatMap(g => g.things).filter(t => t.kind === kind && t.sort)
 /** Which of them an item on a plan is: the one with its options. */
-export const sortOf = item => sortsOf(item?.kind).find(t => ['burners', 'front', 'back'].every(k => (t.options[k] || 0) === (item.options?.[k] || 0)))
+export const sortOf = item => sortsOf(item?.kind).find(t => ['burners', 'front', 'back', 'shade'].every(k => (t.options[k] || 0) === (item.options?.[k] || 0)))
 const BY_KIND = new Map(GROUPS.flatMap(g => g.things.map(t => [t.kind, { ...t, group: g.name }])).reverse())
 
 /** The catalogue's thing for an item on a plan (undefined for a kind it doesn't offer). */
 export const thingOf = item => BY_KIND.get(item?.kind)
+/** From how high to how high one hangs from a ceiling at `top`: right under it as tall as it was, or down to where it hung. */
+export const hangFrom = (thing, z, top) => (thing.flush ? [Math.max(0, top - (z[1] - z[0])), top] : [Math.max(0, Math.min(z[0], top - 600)), top])
 /** 'wall', 'top', 'ceiling' or null: a kitchen screen on an arm or a stand is as its plan says. */
 export const standsOn = item => thingOf(item)?.on || null
 

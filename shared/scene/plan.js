@@ -6,9 +6,11 @@
 
 import { MAX_LOOKS, isColour, isDressed, isFinish, looksOn } from './finishes.js'
 import { MAX_LEVELS } from './levels.js'
+import { CHAIRS } from './seats.js'
 import { MAX_PARTS, MAX_ROOMS, MAX_THINGS, MAX_WALLS } from './sizes.js'
 
 export const MAX_IN_A_ROW = 20 // menu screens side by side in one row
+const SHADES = ['cone', 'dome', 'bell']
 const MAX_OPENINGS = 40 // each cuts every floor it is on into more pieces
 
 const num = v => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 200000
@@ -83,6 +85,8 @@ export function checkPlan(plan) {
     if (!heights(i.z)) return what + ' has no proper height.'
     if (!plain(i.options) || !list(i.options?.bowls, 20, () => true)) return what + ' has options that can\'t be read.'
     if (!plain(i.options?.look) || Object.keys(i.options?.look || {}).length > MAX_PARTS || !Object.values(i.options?.look || {}).every(isColour)) return what + ' has a colour that isn\'t one.'
+    if (!whole(i.options?.seats, 0, 24) || !oneOf(i.options?.chair, CHAIRS)) return what + ' has seats that can\'t be drawn.'
+    if (!oneOf(i.options?.shade, SHADES)) return what + ' has a shade that can\'t be drawn.'
     if (i.kind === 'staircase' && !checkStairs(i.options)) return what + ' has flights that can\'t be read.'
     if (i.kind === 'kiosk' && !whole(i.options?.sides, 1, 2)) return what + ' must have one side or two.'
     if (i.kind === 'gasHob' && ![undefined, null, 2, 4, 6].includes(i.options?.burners)) return what + ' must have 2, 4 or 6 burners.'

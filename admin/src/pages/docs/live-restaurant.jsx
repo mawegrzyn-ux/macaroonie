@@ -96,6 +96,11 @@ export function Section() {
         Ten things come from files (<Mono>scene/things/files</Mono>, about 1 MB in all, free CC0 models from Poly Haven listed in <Mono>register.json</Mono>). <Mono>three/models.js</Mono> fetches only
         those on the open plan, once a page; a plain box stands in until then. Files and pictures are made by hand with the scripts in <Mono>scene/things/make</Mono>.
       </P>
+      <P>
+        A table keeps <Mono>options.seats</Mono> and <Mono>options.chair</Mono>; its size on the plan is the table&apos;s alone. <Mono>shared/scene/seats.js</Mono> says how many
+        fit, where each stands and which kinds suit its height, and <Mono>footprintOf()</Mono> covers both, so nothing is put on the chairs and people walk round them.
+        What hangs from a ceiling follows it (<Mono>hangFrom()</Mono>). Tables and seats are drawn by <Mono>three/furniture.js</Mono>, lamps by <Mono>lamps.js</Mono>, the bar by <Mono>bar.js</Mono>.
+      </P>
       <H3>Drawing</H3>
       <P>
         three.js, loaded with this page only. <Mono>shared/scene/frame.js</Mono> has the arithmetic, with no 3D library

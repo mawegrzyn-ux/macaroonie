@@ -29,6 +29,7 @@ Key files and mistakes to avoid for this area: read it before changing code here
 - Building in the 3D room (section 13): `designer/Room3d.jsx` (the large and the small picture, the hand, the marks), `loose` in `three/house.js` (`setPlan(plan, apart)`, `try(item)`), `grab()`, `wallAt()`, `planeAt()`, `yOf()` in `three/world.js`, `shared/scene/hand.js` (`stepSeen()`, `turnedTo()`, `reachOf()`; tests `shared/test/scene-hand.test.mjs`).
 - Tiles, panels and paint (section 14): `shared/scene/finishes.js` (sorts, ideas, `isFinish()`, `isDressed()`, `lookIn()`, `repeatOf()`, `layersOf()`; tests `shared/test/scene-finishes.test.mjs`), `three/looks.js` (`paintLook()`), `three/paint.js` (canvas helpers), `look()` in `three/materials.js`, `designer/finishes.jsx` (`FinishPick`, `WallLook`), `roomAt()` in `three/world.js`. Brand colours come from `brandColours()` with the venue.
 - The list and things from files (section 15): `designer/things.jsx` (`AddThings`, `PartColours`), `findThings()` and `parts` in `shared/scene/things.js`, `colourPart()` and `limitsOf()` in `edit.js`, `three/models.js` (`fetchModels()`), `model()` and `wanted()` in `three/materials.js`, `t.model()` and `t.look()` in `three/kinds.js`, `three/furniture.js` (booth, combi oven, coffee machine, lamp), `came()` in `three/house.js`, `scene/things/` (files, register, pictures, `make/README.md`). Tests: `shared/test/scene-things.test.mjs`.
+- Tables with seats, lamps, the bar (section 16): `shared/scene/seats.js` (`seatsOf()`, `mostSeats()`, `chairOf()`, `partsOf()`), `tableOf()` in `frame.js`, `hangFrom()` in `things.js`, `hungAgain()` in `levelEdit.js`, `t.put()` and `t.seats()` in `three/kinds.js`, `three/furniture.js`, `three/lamps.js`, `three/bar.js`. Tests: `shared/test/scene-seats.test.mjs`.
 
 ## Mistakes to avoid
 
@@ -114,3 +115,6 @@ Key files and mistakes to avoid for this area: read it before changing code here
 - **What a model needs may not be here while a room is built**: `mats.model()` gives null and remembers the name; `callThings()` in `world.js` fetches and builds only those levels again. A new place that builds rooms must ask `mats.wanted()` after.
 - **A colour picked for a part is on `options.look`**, so a builder draws it with `t.look(part, asItComes)`, never with a finish of its own, or the colour does nothing.
 - **`frameOf`'s and `onLevel()`'s heights are metres, an item's `z` is millimetres.**
+- **A table's size isn't what it covers**: `frameOf()` and `boxOf()` are the table alone, `footprintOf()` has its seats in it. What asks whether something is free, in the way or tapped takes the footprint.
+- **A thing's files may be another's**: a table needs its chair's. `needs()` in `house.js` says which things are built again when a file comes; a new kind made of others goes there too.
+- **An item's parts are `partsOf(item)`, not `thingOf(item).parts`**: a table has its seats' as well.

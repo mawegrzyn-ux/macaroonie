@@ -4,10 +4,11 @@
 // things/make/pictures.mjs.
 
 import { useMemo, useState } from 'react'
-import { Btn, Pick, Segmented, inputCls } from '@/components/kit'
+import { Btn, Field, Pick, Segmented, inputCls } from '@/components/kit'
 import { cn } from '@/lib/utils'
 import { colourPart } from '@shared/scene/edit.js'
 import { GROUPS, findThings, sortOf, thingOf } from '@shared/scene/things.js'
+import { partsOf } from '@shared/scene/seats.js'
 import { isWay } from '@shared/scene/ways.js'
 import sheet from '../things/pictures.webp'
 import pictures from '../things/pictures.json'
@@ -58,10 +59,18 @@ export function AddThings({ plan, onAdd, alone, first = GROUPS[0].name, onLevels
   )
 }
 
-/** The colours of what is picked: a part each, as it comes or one's own. */
+/** The colours of what is picked, as it comes or one's own: a part each, or with many one part at a time. */
 export function PartColours({ plan, item, onPlan }) {
-  const parts = Object.entries(thingOf(item)?.parts || {})
-  return parts.map(([key, [label, wood]]) => (
-    <Colour key={key} few label={label} woods={wood === 'wood' ? 'too' : false} value={item.options?.look?.[key] ?? null} onChange={v => onPlan(colourPart(plan, item.id, key, v))} />
-  ))
+  const parts = Object.entries(partsOf(item))
+  const [at, setAt] = useState(null)
+  const many = parts.length > 2
+  const now = parts.some(([key]) => key === at) ? at : parts[0]?.[0]
+  return (
+    <>
+      {many && <Field label="Colour of"><Pick className="w-full" value={now} onChange={setAt} options={parts.map(([value, [label]]) => ({ value, label }))} data-testid="part-pick" /></Field>}
+      {parts.filter(([key]) => !many || key === now).map(([key, [label, wood]]) => (
+        <Colour key={key} few label={many ? 'Its colour' : label} woods={wood === 'wood' ? 'too' : false} value={item.options?.look?.[key] ?? null} onChange={v => onPlan(colourPart(plan, item.id, key, v))} />
+      ))}
+    </>
+  )
 }
