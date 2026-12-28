@@ -130,12 +130,14 @@ def pieces_of(tri, n):
 
 
 # ---------- the apron and the cap, wrapped round what the body wears
-def cloud(parts, n=160000, seed=4):
+def cloud(parts, n=160000, seed=4, only=None):
+    """Points all over some shapes; `only`: which points of the (one) shape count."""
     R = np.random.default_rng(seed)
     pts = []
     for at, tri in parts:
         a, b, c = (at[tri[:, k]] for k in range(3))
         area = np.linalg.norm(np.cross(b - a, c - a), axis=1)
+        if only is not None: area = area * only[tri].all(1)
         pick = R.choice(len(tri), n // len(parts), p=area / area.sum())
         u, v = R.random((2, len(pick)))
         flip = u + v > 1
@@ -288,6 +290,202 @@ def cap(skull, k):
         # Nor does a fringe come out over the brow.
         return c + q * by[:, None], inside & (h > lim + 0.22) | (np.abs(a) < 0.95) & (h > lim - 0.8)
     return out, tuck
+
+
+# ---------- glasses, a beard, a coat and a backpack: each person's own, worn only by some
+def tube(line, r, ref, sides=6, closed=False):
+    """A rod along a line; `ref` is a way that is never along it."""
+    line = np.array(line, float)
+    if closed: line = np.concatenate([line, line[:1]])
+    along = np.gradient(line, axis=0)
+    if closed: along[0] = along[-1] = line[1] - line[-2]
+    along = unit(along)
+    ref = np.broadcast_to(np.array(ref, float), line.shape) if np.ndim(ref) == 1 else np.concatenate([ref, ref[:1]]) if closed else np.array(ref)
+    a = unit(np.cross(along, ref))
+    b = np.cross(a, along)
+    turn = np.linspace(0, 2 * np.pi, sides + 1)
+    return grid(line[:, None] + (a[:, None] * np.cos(turn)[None, :, None] + b[:, None] * np.sin(turn)[None, :, None]) * r)
+
+
+def pillow(mid, size, tilt=0, square=0.42, across=22, up=12):
+    """A soft box: its middle, half its size each way, leaning forward by `tilt`."""
+    p = lambda v: np.sign(v) * np.abs(v) ** square
+    rows = [[[p(np.cos(b)) * p(np.sin(a)) * size[0], p(np.sin(b)) * size[1], p(np.cos(b)) * p(np.cos(a)) * size[2]] for a in np.linspace(-np.pi, np.pi, across + 1)] for b in np.linspace(np.pi / 2, -np.pi / 2, up + 1)]
+    at, tri, uv = grid(rows)
+    c, n = np.cos(tilt), np.sin(tilt)
+    return at @ np.array([[1, 0, 0], [0, c, n], [0, -n, c]]) + mid, tri, uv
+
+
+def seen_from(at, way, cloud):
+    """How far each point of a cloud is from each of some points: along its way, and beside it (squared)."""
+    a, w, c = at.astype('f8'), way.astype('f8'), cloud.astype('f8')
+    high = w @ c.T - (a * w).sum(1)[:, None]
+    return high, (a ** 2).sum(1)[:, None] + (c ** 2).sum(1)[None] - 2 * a @ c.T - high ** 2
+
+
+def clear(at, cloud, skin, out, gap, most):
+    """Cloth moved away from the body until it lies over what is under it. What lies close together moves as one, so a lapel stays on its front."""
+    near = lambda a, b: np.sqrt(np.maximum(0, ((a[:, None].astype('f4') - b[None].astype('f4')) ** 2).sum(2)))
+    way = np.zeros_like(at)
+    for i in range(0, len(at), 400):
+        pick = np.argpartition(near(at[i:i + 400], skin), 14, 1)[:, :14]
+        way[i:i + 400] = out[pick].sum(1)
+    apart = near(at, at)
+    soft = np.exp(-(apart / 0.03) ** 2)
+    way = unit(soft @ unit(way))
+    by = np.zeros(len(at))
+    for i in range(0, len(at), 400):
+        high, side = seen_from(at[i:i + 400], way[i:i + 400], cloud)
+        by[i:i + 400] = np.where((side < 0.014 ** 2) & (np.abs(high) < most[i:i + 400, None]), high, -1).max(1)
+    need = np.maximum(0, by + gap)
+    need = (np.exp(-(apart / 0.03) ** 2) * need[None]).max(1)
+    wide = np.exp(-(apart / 0.025) ** 2)
+    return at + way * (wide @ need / wide.sum(1))[:, None]
+
+
+def glasses(face, eyes, ear, k):
+    """Round the eyes, over the nose and back to the ears; `face` is points all over the head."""
+    y0, cx = eyes[1] - 0.003 * k, max(0.032 * k, eyes[0] + 0.002)
+    a, b, bend = 0.0245 * k, 0.019 * k, 4.2
+    t = np.linspace(0, 2 * np.pi, 33)[:-1]
+    p = lambda v: np.sign(v) * np.abs(v) ** 0.72
+    x, y = cx + a * p(np.cos(t)), y0 + b * p(np.sin(t)) - 0.0015 * np.cos(t)
+    front = face[face[:, 2] > eyes[2] - 0.03]
+    deep = lambda px, py: front[np.hypot(np.abs(front[:, 0]) - px, front[:, 1] - py) < 0.005][:, 2].max(initial=0)
+    z0 = max(deep(px, py) + 0.0028 + bend * px * px for px, py in zip(x, y) if px > 0.014 * k)
+    out = []
+    for s in (1, -1):
+        rim = np.stack([s * x, y, z0 - bend * x * x], 1)
+        out.append((*tube(rim, 0.0019 * k, unit(rim - [s * cx, y0, z0 - bend * cx * cx]), closed=True), 1.0))
+        # Back past the temple, over the ear and down behind it.
+        start = np.array([s * (cx + a), y0 + 0.007 * k, z0 - bend * (cx + a) ** 2])
+        end = np.array([s * (ear[0] - 0.008), ear[1] + 0.017 * k, ear[2] + 0.004])
+        line = []
+        for q in np.linspace(0, 1, 9):
+            at = start + (end - start) * q
+            near = face[(np.abs(face[:, 1] - at[1]) < 0.009) & (np.abs(face[:, 2] - at[2]) < 0.007) & (face[:, 0] * s > 0) & (face[:, 2] > ear[2] + 0.016)]
+            line.append([s * max(abs(at[0]), np.abs(near[:, 0]).max(initial=0) + 0.0022), at[1], at[2]])
+        line += [[s * (ear[0] - 0.009), ear[1] + 0.012 * k, ear[2] - 0.008], [s * (ear[0] - 0.012), ear[1] - 0.008 * k, ear[2] - 0.016]]
+        out.append((*tube(line, 0.0017 * k, [0.0, 1.0, 0.1]), 0.9))
+    q = np.linspace(-1, 1, 7)
+    inner = cx - a
+    out.append((*tube(np.stack([q * inner, y0 + 0.005 * k + 0.003 * k * (1 - q * q), z0 - bend * inner ** 2 + 0.0015 * (1 - q * q)], 1), 0.0019 * k, [0.0, 1.0, 0.1]), 1.0))
+    return out
+
+
+ramp = lambda v, a, b: np.clip((v - a) / (b - a), 0, 1) ** 2 * (3 - 2 * np.clip((v - a) / (b - a), 0, 1))
+
+
+def beard(skin, J, ear, k, kind):
+    """0 to 1: how full a beard is at each point of the skin."""
+    x, y, z = np.abs(skin[:, 0]), skin[:, 1], skin[:, 2]
+    lip, low, chin = J['oris06'][1], J['oris02'][1], J['special04'][1]
+    mouth = (lip + low) / 2 - 0.004 * k
+    nose = J['levator06.L'][1] - 0.004 * k
+    # Its upper edge: from before the ear down the cheek to beside the mouth.
+    edge = np.interp(x, [0, 0.018 * k, 0.03 * k, 0.05 * k, 0.066 * k, 0.09 * k], [nose, nose - 0.002 * k, mouth + 0.012 * k, mouth + 0.012 * k, mouth + 0.03 * k, ear[1] + 0.004])
+    out = ramp(edge - y, -0.002, 0.009 * k)
+    # Under the chin it ends at the throat, and at the ear.
+    out *= ramp(y, chin - 0.028 * k, chin + 0.004 * k) * ramp(z, ear[2] + 0.02, ear[2] + 0.036)
+    # Not the lips, and only a little right under them.
+    far = np.hypot(x / (0.0285 * k), (y - mouth) / (0.0125 * k))
+    out *= ramp(far, 1.0, 1.35)
+    if kind == 'chin': out *= 1 - ramp(x, 0.022 * k, 0.036 * k) * 0.93
+    return out
+
+
+def coat(name, flesh, M, under, skin, k):
+    """A jacket made longer: to the middle of the thigh, clear of the clothes under it. [(at, held, tri, uvi, uvs)]"""
+    at, held, tri, uvi, uvs, _ = worn('outfit_' + name, flesh)
+    of = pieces_of(tri, len(at))
+    at = M(at)
+    out = []
+    for p in np.unique(of):
+        t = of[tri[:, 0]] == p
+        u, a = uvs[uvi[t].ravel()], at[of == p]
+        cloth = u[:, 0].min() < 0.05 and u[:, 1].max() > 0.9
+        button = u[:, 0].min() > 0.8 and np.abs(a[:, 0]).max() < 0.1
+        if not (cloth or button): continue
+        used, back = np.unique(tri[t], return_inverse=True)
+        out.append([at[used], held[used], back.reshape(-1, 3), uvi[t], uvs, cloth])
+    body = next(o for o in out if o[5])
+    waist, hem = 1.04 * k, 0.66 * k
+    low = body[0][:, 1].min()
+    was = body[0].copy()
+    torso = body[1][:, [BONES.index(b + s) for b in ('upper', 'fore', 'hand') for s in 'LR']].sum(1) < 0.5
+    t = np.clip((waist - body[0][:, 1]) / (waist - low), 0, 1) * torso
+    mid = np.median(was[torso][:, 2])
+    body[0][:, 1] -= t * ((waist - hem) - (waist - low))
+    wide = 1 + 0.1 * t
+    body[0][:, 0] *= wide
+    body[0][:, 2] = mid + (body[0][:, 2] - mid) * wide
+    body[0] = clear(body[0], under, *skin, 0.009 + 0.011 * t, 0.03 + 0.03 * t)
+    body[1][torso] = hung(body[0][torso], body[1][torso], k)
+    # The slits at the back are sewn shut: with the clothes under it left out, an open one shows right through.
+    sides = body[2][:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2)
+    _, first, many = np.unique(np.sort(sides, 1), axis=0, return_index=True, return_counts=True)
+    slit = np.array([i for i in np.unique(sides[first[many == 1]]) if torso[i] and was[i, 1] < waist + 0.1 * k and was[i, 2] < mid and np.abs(was[i, 0]) > 0.04 * k])
+    for i in slit:
+        j = slit[np.linalg.norm(was[slit] - was[i], axis=1) < 0.012 * k]
+        body[0][j], body[1][j] = body[0][j].mean(0), body[1][j].mean(0)
+    # Its buttons go where the cloth went, one more row of them lower down.
+    for o in out:
+        if o[5]: continue
+        c = o[0].mean(0)
+        near = np.argsort(np.linalg.norm(was - c, axis=1))[:4]
+        o[0] = o[0] - c + body[0][near].mean(0) + (body[0][near] - body[0][near].mean(0)).max(0) * [0, 0, 1] + [0, 0, 0.002]
+        o[1] = np.repeat(body[1][near[:1]], len(o[0]), 0)
+    return [o[:5] for o in out]
+
+
+def backpack(pts, k):
+    """On the back, its straps over the shoulders and under the arms: [(at, tri, uv, shade, rigid)]."""
+    back = pts[np.abs(pts[:, 0]) < 0.11 * k]
+    at = lambda y: np.percentile(back[np.abs(back[:, 1] - y) < 0.02][:, 2], 2)
+    top, low = 1.36 * k, 0.98 * k
+    lean = np.arctan2(at(1.3 * k) - at(1.1 * k), 0.2 * k) * 0.7
+    deep = min(at(y) for y in np.linspace(1.1 * k, 1.34 * k, 7))
+    mid = np.array([0, (top + low) / 2, deep - 0.072 * k])
+    turn = lambda dy, dz: mid + [0, dy * np.cos(lean) - dz * np.sin(lean), dy * np.sin(lean) + dz * np.cos(lean)]
+    out = [(*pillow(mid, (0.145 * k, (top - low) / 2, 0.075 * k), -lean), 1.0, True)]
+    out.append((*pillow(turn(-0.075 * k, -0.07 * k), (0.112 * k, 0.095 * k, 0.034 * k), -lean, across=18, up=10), 0.9, True))
+    # The flap's edge and the pocket's zip.
+    out.append((*pillow(turn(0.082 * k, -0.002), (0.1495 * k, 0.004 * k, 0.0795 * k), -lean, across=18, up=4), 0.5, True))
+    out.append((*pillow(turn(-0.022 * k, -0.071 * k), (0.113 * k, 0.003 * k, 0.036 * k), -lean, across=14, up=4), 0.4, True))
+    q = np.linspace(0, np.pi, 9)
+    out.append((*tube([turn((top - low) / 2 - 0.006 + np.sin(a) * 0.035 * k, 0.03 * k) + [np.cos(a) * 0.035 * k, 0, 0] for a in q], 0.006 * k, [0.0, 0.0, 1.0]), 0.7, True))
+    for s in (1, -1):
+        x0 = 0.098 * k
+        cut = pts[(np.abs(pts[:, 0] * s - x0) < 0.014) & (pts[:, 1] > 1.0 * k)]
+        c = np.array([1.24 * k, np.median(cut[:, 2])])
+        turnof, r = np.arctan2(cut[:, 0] * 0 + cut[:, 2] - c[1], cut[:, 1] - c[0]), np.hypot(cut[:, 1] - c[0], cut[:, 2] - c[1])
+        line = []
+        for a in np.linspace(-0.75, 1.72, 15):
+            hit = r[np.abs(turnof - a) < 0.09]
+            far = (np.percentile(hit, 96) if len(hit) else 0.12 * k) + 0.005
+            line.append([s * x0, c[0] + np.cos(a) * far, c[1] + np.sin(a) * far])
+        # From the front round the side, under the arm, to the bag's foot.
+        y1, z1 = line[-1][1], line[-1][2]
+        for t in np.linspace(0.14, 1, 9):
+            y = y1 + (1.03 * k - y1) * t
+            ring = pts[np.abs(pts[:, 1] - y) < 0.013]
+            zc = np.median(ring[:, 2])
+            a0 = np.arctan2(x0, z1 - zc)
+            a = a0 + (np.pi - 0.62 - a0) * t
+            hit = np.hypot(ring[:, 0], ring[:, 2] - zc)[np.abs(np.arctan2(ring[:, 0] * s, ring[:, 2] - zc) - a) < 0.1]
+            far = (np.percentile(hit, 96) if len(hit) else 0.13 * k) + 0.005
+            line.append([s * np.sin(a) * far, y, zc + np.cos(a) * far])
+        line = np.array(line)
+        for _ in range(3): line[1:-1] = (line[1:-1] * 2 + line[:-2] + line[2:]) / 4
+        along = unit(np.gradient(line, axis=0))
+        outward = unit(line - np.stack([s * np.interp(np.arange(len(line)), [14, 20], [x0, 0.02]), np.interp(np.arange(len(line)), [14, 15], [1.24 * k, 0]) + (np.arange(len(line)) > 14) * line[:, 1], np.full(len(line), c[1])], 1))
+        across = unit(np.cross(along, outward))
+        outward = np.cross(across, along)
+        half = np.interp(np.arange(len(line)), [0, 14, 17, 23], [0.024, 0.024, 0.012, 0.011])[:, None] * k
+        thick = np.interp(np.arange(len(line)), [0, 14, 17, 23], [0.009, 0.009, 0.003, 0.003])[:, None] * k
+        rows = np.stack([line - across * half, line - across * half * 0.8 + outward * thick, line + across * half * 0.8 + outward * thick, line + across * half], 1)
+        out.append((*grid(rows), 0.78, False))
+    return out
 
 
 # ---------- how a bone lies in the shape as it was made
@@ -465,6 +663,22 @@ def bits_picture():
     return shade, veil
 
 
+def beard_picture():
+    """Four tiles of strands hanging down, each thinner than the one under it: a beard is four skins one over the other."""
+    shade, veil = np.zeros((512, 512)), np.zeros((512, 512))
+    R = np.random.default_rng(11)
+    for j, full in enumerate((0.8, 0.62, 0.45, 0.28)):
+        a = R.random((256, 256))
+        for _ in range(2): a = (a + np.roll(a, 1, 1)) / 2
+        b = np.zeros_like(a)
+        for q in range(-9, 10): b += np.roll(np.roll(a, q, 0), int(round(q * 0.22 * np.sin(j * 2.1 + 1))), 1)
+        rank = b.ravel().argsort().argsort().reshape(b.shape) / b.size
+        box = np.s_[j // 2 * 256:j // 2 * 256 + 256, j % 2 * 256:j % 2 * 256 + 256]
+        veil[box] = np.clip((rank - (1 - full)) / 0.16 + 0.5, 0, 1) * 255
+        shade[box] = 176 + 62 * rank + 6 * j
+    return shade, veil
+
+
 # ---------- the people
 PALE, EAST, DARK = {'caucasian': 1}, {'asian': 1}, {'african': 1}
 MIX = lambda **k: k
@@ -492,9 +706,14 @@ TALL = dict(ana=1.68, mei=1.62, ada=1.69, jo=1.65, rosa=1.66, lin=1.59, tom=1.8,
 BLOND, BROWN, BLACK, RED, GREY = ['#b08a52', '#8a6236'], ['#4a2f1e', '#5e3c24', '#33211a'], ['#17120f', '#221a16'], ['#8a4322'], ['#8d8a86', '#5d5750']
 HUES = dict(ana=BLOND + BROWN, mei=BLACK + BROWN[:1], ada=BLACK, jo=BROWN + GREY[1:] + RED, rosa=BROWN + BLACK, lin=BLACK + GREY, tom=BROWN + BLOND + RED, ken=BLACK, kofi=BLACK, bill=GREY + BROWN[:1], omar=BLACK + BROWN[2:], eli=BLACK + GREY[1:], staff1=BLACK + BROWN[:1], staff2=BROWN + BLOND, staff3=BLACK, staff4=BLOND + RED + BROWN[:1])
 SKIRTS = {'female_elegantsuit01'}
+JACKETS = {'male_casualsuit05'}  # a coat of its own: none goes over it
+# Each man's beard, for when he has one: all of it or round the chin, and how long its hairs are.
+BEARDS = dict(tom=('full', 0.004), ken=('chin', 0.004), kofi=('full', 0.003), bill=('full', 0.008), omar=('full', 0.006), eli=('full', 0.004), staff2=('full', 0.003), staff3=('chin', 0.004))
+# What a person's shape comes in: what is always drawn, what a coat hides, and what only some wear.
+GROUPS = ['base', 'under', 'coat', 'pack', 'glasses', 'beard']
 # What can be told apart in a face, and by how much at most.
 FEATURES = [('nose/nose-scale-horiz-', 'incr', 'decr', 0.5), ('nose/nose-hump-', 'incr', 'decr', 0.5), ('nose/nose-point-', 'up', 'down', 0.45), ('nose/nose-volume-', 'incr', 'decr', 0.4), ('mouth/mouth-scale-horiz-', 'incr', 'decr', 0.4), ('mouth/mouth-lowerlip-volume-', 'incr', 'decr', 0.4), ('mouth/mouth-upperlip-volume-', 'incr', 'decr', 0.3), ('chin/chin-width-', 'incr', 'decr', 0.5), ('chin/chin-height-', 'incr', 'decr', 0.35), ('chin/chin-prominent-', 'incr', 'decr', 0.4), ('head/head-scale-horiz-', 'incr', 'decr', 0.3), ('head/head-scale-vert-', 'incr', 'decr', 0.25), ('head/head-fat-', 'incr', 'decr', 0.4), ('forehead/forehead-scale-vert-', 'incr', 'decr', 0.3)]
-DYES = dict(none=0, top=1, legs=2, hair=3, shoes=4, apron=5, cap=6, skin=7, dark=8, brow=9)
+DYES = dict(none=0, top=1, legs=2, hair=3, shoes=4, apron=5, cap=6, skin=7, dark=8, brow=9, coat=10, pack=11, frame=12)
 STUFF = dict(skin=0, cloth=1, hair=2, shoes=3, eyes=4, cap=5)
 
 
@@ -538,7 +757,7 @@ def build(name):
     parts, gone = [], np.zeros(len(flesh), bool)
     bits = layer('bits', bits_picture)
 
-    def add(at, held, tri, uvi, uvs, lay, dye, stuff, keep, slack=0.02, box=None, shade=None, twist=None):
+    def add(at, held, tri, uvi, uvs, lay, dye, stuff, keep, slack=0.02, box=None, shade=None, twist=None, group='base', rough=None):
         """Points told apart by where they are and where in the picture they are."""
         n = normals(at, tri) if twist is None else twist
         flat = tri.ravel() * 100000 + uvi.ravel()
@@ -547,7 +766,7 @@ def build(name):
         uv = np.stack([uvs[u, 0], 1 - uvs[u, 1]], 1)
         if box: uv = (np.array(box[:2]) + 0.5 + uv.clip(0, 1) * (box[2] - 1)) / 512
         d = dye[v] if isinstance(dye, np.ndarray) else np.full(len(v), DYES[dye])
-        parts.append(dict(at=at[v], n=n[v], uv=uv, held=held[v], tri=back.reshape(-1, 3), layer=np.full(len(v), lay) if np.isscalar(lay) else lay[v], dye=d, stuff=np.full(len(v), STUFF[stuff]), shade=np.ones(len(v)) if shade is None else shade[v], keep=keep, slack=slack))
+        parts.append(dict(at=at[v], n=n[v], uv=uv, held=held[v], tri=back.reshape(-1, 3), layer=np.full(len(v), lay) if np.isscalar(lay) else lay[v], dye=d, stuff=np.full(len(v), STUFF[stuff]), shade=np.ones(len(v)) if shade is None else shade[v], keep=keep, slack=slack, group=group, rough=np.zeros(len(v)) if rough is None else rough[v]))
 
     foot = worn('shoes_' + shoes, flesh)[0][:, 1].min()
     M = lambda p: (p - [0, foot, 0]) * size
@@ -573,6 +792,11 @@ def build(name):
                 gone |= (y > hem) & (HELD[:, [BONES.index(b) for b in ('thighL', 'thighR', 'pelvis')]].sum(1) > 0.5)
             add(at, held, tri, uvi, uvs, layer('cloth:' + item, lambda: cloth_picture(item)), dye, 'cloth', 1500)
         else:
+            # A boot stops just inside the trouser leg, or it comes through it.
+            legs, p = M(dressed[0][0][dye == DYES['legs']]), M(at)
+            hem = np.array([legs[np.hypot(legs[:, 0] - q[0], legs[:, 2] - q[2]) < 0.035][:, 1].min(initial=9) for q in p])
+            keep = ~(p[:, 1] > hem + 0.02)[tri].all(1)
+            tri, uvi = tri[keep], uvi[keep]
             add(at, held, tri, uvi, uvs, layer('shoes:' + item, lambda: np.asarray(picture(f'outfit_{item}.jpg', 'L').resize((512, 512), Image.LANCZOS), float) * 1.0), 'shoes', 'shoes', 420)
         dressed.append((at, tri))
 
@@ -595,8 +819,14 @@ def build(name):
     under[high] = np.maximum(under[high], 0.75 * covered(M(flesh[high]), whole[high], strands, 0.008))
     under[show] = np.maximum(under[show], 0.6 * covered(M(flesh[show]), whole[show], M(dressed[0][0])))
     skin_at = flesh - whole * (under * 0.012 / size)[:, None]
+    rough = np.zeros(len(flesh))
+    face_at = {k: M(v) for k, v in J.items()}
+    head = M(flesh[:13380])
+    side = head[(head[:, 1] > tall - 0.2) & (head[:, 0] > 0)]
+    ear, k = side[np.argmax(side[:, 0])], tall / 1.73
+    if name in BEARDS: rough[:13380] = beard(head, face_at, ear, k, BEARDS[name][0])
     for here, key, make, fit, keep in [(face & ok & ~inner, 'face', face_picture, lambda u: np.stack([warp(u[:, 0], FACE_X), 1 - warp(1 - u[:, 1], FACE_Y)], 1), 2300), (~face & ok & ~inner, 'limbs', limb_picture, lambda u: np.stack([u[:, 0] / 0.77, u[:, 1]], 1), 1300)]:
-        add(skin_at, HELD, halves(quads[here]), halves(quv[here]), fit(uvs), layer(f'{key}:{skin}', lambda: make(skin)), 'skin', 'skin', keep, 0.01, twist=whole, shade=roots)
+        add(skin_at, HELD, halves(quads[here]), halves(quv[here]), fit(uvs), layer(f'{key}:{skin}', lambda: make(skin)), 'skin', 'skin', keep, 0.01, twist=whole, shade=roots, rough=rough)
 
     at, held, tri, uvi, uvs, _ = worn('eyes_low-poly', flesh)
     add(at, np.eye(len(BONES))[np.full(len(at), BONES.index('head'))], tri, uvi, uvs, bits, 'none', 'eyes', 0, box=BITS['eye:' + eyes])
@@ -604,6 +834,50 @@ def build(name):
     add(at, held, tri, uvi, uvs, bits, 'brow', 'hair', 0, box=BITS[f'eyebrows_eyebrow{brow:03d}'], twist=np.tile([0, 0.35, 0.94], (len(at), 1)))
     at, held, tri, uvi, uvs, _ = worn('eyelashes_eyelashes02', flesh)
     add(at, held, tri, uvi, uvs, bits, 'dark', 'hair', 0, box=BITS['eyelashes_eyelashes02'], twist=np.tile([0, 0.35, 0.94], (len(at), 1)))
+
+    # What only some wear.
+    rest = lambda p: p / size + [0, foot, 0]
+    if name in BEARDS:
+        tri = halves(quads[ok & ~inner])
+        tri = tri[rough[tri].max(1) > 0.04]
+        turn = np.arctan2(head[:, 0], head[:, 2] - ear[2])
+        spots = np.stack([turn / 4.4 + 0.5, 1 - (ear[1] + 0.02 - head[:, 1]) / 0.19], 1).clip(0.002, 0.998)
+        for j in range(4):
+            out = np.zeros((len(flesh), 1))
+            out[:13380, 0] = -0.0007 + rough[:13380] * (0.0016 + BEARDS[name][1] * (j + 1) / 4)
+            drop = np.zeros((len(flesh), 3))
+            drop[:, 1] = -out[:, 0] * 0.35 * (j / 3)
+            used, back = np.unique(tri, return_inverse=True)
+            add(rest(M(skin_at) + whole * out + drop)[used], HELD[used], back.reshape(-1, 3), back.reshape(-1, 3), spots[used], layer('beard', beard_picture), 'hair', 'hair', 420, 0.03, box=(j % 2 * 256, j // 2 * 256, 256), twist=whole[used], group='beard')
+    skins = M(cloud([(flesh, halves(quads[ok & ~inner]))], 90000, 6))
+    one_hot = lambda bone, n: np.eye(len(BONES))[np.full(n, BONES.index(bone))]
+    for at, tri, uv, shade in glasses(skins[skins[:, 1] > tall - 0.22], face_at['eye.L'], ear, k):
+        add(rest(at), one_hot('head', len(at)), tri, tri, uv, bits, 'frame', 'shoes', 0, box=BITS['plain'], shade=np.full(len(at), shade), group='glasses')
+    if not staff:
+        beneath = M(cloud([dressed[0], (flesh, halves(quads[ok]))], 36000, 7))
+        jacket = 'toigo_' + ('male' if look['man'] > 0.5 else 'female') + '_double-breasted_suit'
+        made = coat(jacket, flesh, M, beneath, (head, whole[:13380]), k)
+        for at, held, tri, uvi, uvs in made if suit not in JACKETS else []:
+            add(rest(at), held, tri, uvi, uvs, layer('cloth:coat', lambda: cloth_picture('toigo_male_double-breasted_suit')), 'coat', 'cloth', 1700 if len(tri) > 1000 else 48, 0.03, group='coat')
+        src, src_held = M(dressed[0][0]), worn('outfit_' + suit, flesh)[1]
+        arms = [BONES.index(b + s) for b in ('upper', 'fore', 'hand') for s in 'LR']
+        pts = M(cloud([dressed[0]], 90000, 8, src_held[:, arms].sum(1) < 0.45))
+        for at, tri, uv, shade, rigid in backpack(pts, k):
+            held = one_hot('chest', len(at))
+            if not rigid:
+                d = np.linalg.norm(at[:, None] - src[None], axis=2)
+                pick = np.argsort(d, 1)[:, :6]
+                w = 1 / (np.take_along_axis(d, pick, 1) + 0.01)
+                held = (src_held[pick] * w[..., None]).sum(1) / w.sum(1)[:, None]
+                for s in 'LR':
+                    for b in ('upper', 'fore'): held[:, BONES.index('yoke' + s)] += held[:, BONES.index(b + s)]; held[:, BONES.index(b + s)] = 0
+            add(rest(at), held, tri, tri, uv, bits, 'pack', 'cloth', 0, box=BITS['plain'], shade=np.full(len(at), shade), group='pack')
+        # What the coat hides isn't drawn with it, but for a hand's breadth inside its edges.
+        shell = max(made, key=lambda o: len(o[2]))
+        lines = np.sort(np.concatenate([shell[2][:, [0, 1]], shell[2][:, [1, 2]], shell[2][:, [2, 0]]]), 1)
+        _, first, many = np.unique(lines[:, 0] * 100000 + lines[:, 1], return_index=True, return_counts=True)
+        rim = shell[0][np.unique(lines[first[many == 1]])]
+        over = cloud([(shell[0], shell[2])], 15000, 9)
 
     # Staff: a cap over the skull and an apron over the clothes.
     tuck = None
@@ -638,19 +912,32 @@ def build(name):
     n = unit(unit(at - mid) * 0.75 + normals(at, tri) * np.sign((normals(at, tri) * (at - mid)).sum(1, keepdims=True)) * 0.45)
     add(at, held, tri, uvi, uvs, layer('hair:' + hair, lambda: hair_picture(hair)), 'hair', 'hair', 1500 if len(tri) > 3400 else 0, 0.02, twist=n)
 
-    for p in parts: p['at'] = M(p['at'])
+    for p in parts:
+        p['at'] = M(p['at'])
+        p['hid'] = np.zeros(len(p['at']), bool)
+        if not staff and suit not in JACKETS and p['group'] == 'base' and p['stuff'][0] in (STUFF['cloth'], STUFF['skin']):
+            far = np.concatenate([np.linalg.norm(p['at'][i:i + 500, None].astype('f4') - rim[None].astype('f4'), axis=2).min(1) for i in range(0, len(p['at']), 500)])
+            arms = p['held'][:, [BONES.index(b + s) for b in ('upper', 'fore', 'hand') for s in 'LR']].sum(1)
+            skirt = (p['at'][:, 1] < 1.12 * k) & (p['at'][:, 1] > 0.73 * k) & (arms < 0.3)
+            p['hid'] = skirt | (covered(p['at'], p['n'], over, 0.02, 0.07) == 1) & (far > np.where(p['at'][:, 1] < 1.12 * k, 0.012, 0.075))
     done = simplify([(p['at'], p['n'], p['uv'], p['tri'], p['keep'], p['slack']) for p in parts])
-    out = {k: [] for k in ('at', 'n', 'uv', 'held', 'layer', 'dye', 'stuff', 'shade', 'tri')}
-    count = 0
+    out = {k: [] for k in ('at', 'n', 'uv', 'held', 'layer', 'dye', 'stuff', 'shade', 'rough', 'tri')}
+    count, kinds = 0, []
     for p, tri in zip(parts, done):
         used, back = np.unique(tri, return_inverse=True)
-        for k in ('at', 'n', 'uv', 'held', 'layer', 'dye', 'stuff', 'shade'): out[k].append(p[k][used])
+        for k in ('at', 'n', 'uv', 'held', 'layer', 'dye', 'stuff', 'shade', 'rough'): out[k].append(p[k][used])
+        kinds.append(np.where(p['hid'][tri].all(1), GROUPS.index('under'), GROUPS.index(p['group'])))
         out['tri'].append(back.reshape(-1, 3) + count)
         count += len(used)
     out = {k: np.concatenate(v) for k, v in out.items()}
+    # Each kind's faces together, so a person is drawn with just those they wear.
+    kinds = np.concatenate(kinds)
+    out['tri'] = out['tri'][np.argsort(kinds, kind='stable')]
+    many = np.bincount(kinds, minlength=len(GROUPS))
+    groups = {g: [int(many[:i].sum()), int(many[i])] for i, g in enumerate(GROUPS) if many[i]}
     at, way = bones_of({k: M(v) for k, v in J.items()})
-    print(name, 'tall', round(tall, 3), 'points', count, 'faces', len(out['tri']), {k: round(float(np.linalg.norm(at[a] - at[b])), 3) for k, a, b in [('thigh', 'thighL', 'shinL'), ('shin', 'shinL', 'footL'), ('upper', 'upperL', 'foreL'), ('fore', 'foreL', 'handL')]}, 'shoulder', at['upperL'].round(3))
-    return dict(name=name, woman=look['man'] < 0.5, staff=staff, tall=round(tall, 4), at={b: at[b].round(5).tolist() for b in BONES}, way={b: way[b].round(6).ravel().tolist() for b in BONES}), out
+    print(name, 'tall', round(tall, 3), 'points', count, 'faces', len(out['tri']), {k: round(float(np.linalg.norm(at[a] - at[b])), 3) for k, a, b in [('thigh', 'thighL', 'shinL'), ('shin', 'shinL', 'footL'), ('upper', 'upperL', 'foreL'), ('fore', 'foreL', 'handL')]}, groups)
+    return dict(name=name, woman=look['man'] < 0.5, staff=staff, tall=round(tall, 4), groups=groups, at={b: at[b].round(5).tolist() for b in BONES}, way={b: way[b].round(6).ravel().tolist() for b in BONES}), out
 
 
 def hung(at, held, k):
@@ -679,14 +966,12 @@ def scalp(skin, hair, tall):
     return out, deep
 
 
-def covered(skin, out, cloth, wide=0.025):
+def covered(skin, out, cloth, wide=0.025, most=0.03):
     """0 to 1: how surely a point of skin has cloth right over it."""
     found = np.zeros(len(skin))
     for i in range(0, len(skin), 500):
-        way = cloth[None].astype('f4') - skin[i:i + 500, None].astype('f4')
-        high = (way * out[i:i + 500, None]).sum(2)
-        side = np.sqrt(np.maximum(0, (way ** 2).sum(2) - high ** 2))
-        found[i:i + 500] = ((high > -0.012) & (high < 0.03) & (side < wide)).sum(1)
+        high, side = seen_from(skin[i:i + 500], out[i:i + 500], cloth)
+        found[i:i + 500] = ((high > -0.012) & (high < most) & (side < wide * wide)).sum(1)
     return np.clip(found / 4, 0, 1)
 
 
@@ -708,7 +993,7 @@ def main():
         w = np.take_along_axis(o['held'], top, 1)
         w = np.round(w / w.sum(1, keepdims=True) * 255)
         w[:, 0] += 255 - w.sum(1)
-        cols = [((o['at'] - low) / (high - low) * 65535).round().astype('<u2'), (octa(o['n']) * 127).round().astype('i1'), (o['uv'].clip(0, 1) * 65535).round().astype('<u2'), top.astype('u1'), w.astype('u1'), np.stack([o['layer'], o['dye'], o['stuff'], (o['shade'] * 255).round()], 1).astype('u1'), o['tri'].astype('<u2')]
+        cols = [((o['at'] - low) / (high - low) * 65535).round().astype('<u2'), (octa(o['n']) * 127).round().astype('i1'), (o['uv'].clip(0, 1) * 65535).round().astype('<u2'), top.astype('u1'), w.astype('u1'), np.stack([o['layer'], o['dye'], o['stuff'], (o['shade'] * 255).round()], 1).astype('u1'), (o['rough'] * 255).round().astype('u1'), o['tri'].astype('<u2')]
         assert n < 65536
         info.update(hues=HUES[name], points=n, faces=len(o['tri']), low=low.round(5).tolist(), size=(high - low).round(5).tolist(), start=len(blob))
         # Each kind of figure together, and even in length: it packs smaller.
