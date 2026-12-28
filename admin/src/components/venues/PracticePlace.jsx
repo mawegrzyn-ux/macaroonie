@@ -1,13 +1,14 @@
 // A venue's practice copy, in a window from its row on the Venues page
 // (docs/PRACTICE_LOCATION.md): made by an owner or admin, opened, brought up to
-// date, taken away. What it is and the PIN are shown to everyone who has the venue.
+// date, taken away, or straight into its live restaurant. What it is and the PIN are shown to everyone who has the venue.
 
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { GraduationCap, RefreshCw, Trash2 } from 'lucide-react'
+import { GraduationCap, RefreshCw, Store, Trash2 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { usePracticePlace } from '@/components/layout/venue'
 import { Ask, Btn, ErrorNote, Modal, Note } from '@/components/kit'
+import { usePermission } from '@/hooks/usePermission'
 
 const many = (n, one, more = one + 's') => (n === 1 ? '1 ' + one : n + ' ' + more)
 const day = at => new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })
@@ -18,22 +19,25 @@ function useMay() {
   return (!!me?.is_platform_admin || ['owner', 'admin'].includes(me?.role)) && !me?.venues_limited
 }
 
-/** The Practice button of a venue's row; none where there is no copy and the person can't make one. */
+/** The Practice button of a venue's row, none where there is no copy and the person can't make one; and once there is a copy, Live practice. */
 export function PracticeButton({ venue, tenantId }) {
   const place = usePracticePlace()
   const may = useMay()
+  const scene = usePermission('pos_setup')   // the Live restaurant page's
   const [open, setOpen] = useState(false)
   const copy = place.practices.find(p => p.copied_from === venue.id || p.id === venue.id)
   if (!place.ready || (!copy && !may)) return null
+  const live = copy && scene.canView ? () => place.go(copy.id, tenantId, '/live-restaurant') : null
   return (
     <>
       <Btn onClick={() => setOpen(true)} data-testid="venue-practice"><GraduationCap className="w-4 h-4" /> Practice</Btn>
-      {open && <PracticeWindow place={place} mine={copy} may={may} venueId={copy?.copied_from ?? venue.id} name={copy?.copied ?? venue.name} tenantId={tenantId} onClose={() => setOpen(false)} />}
+      {live && <Btn onClick={live} aria-label={'Live practice: open the live restaurant of the practice copy of ' + (copy.copied ?? venue.name)} data-testid="venue-practice-live"><Store className="w-4 h-4" /> Live practice</Btn>}
+      {open && <PracticeWindow place={place} mine={copy} may={may} onLive={live} venueId={copy?.copied_from ?? venue.id} name={copy?.copied ?? venue.name} tenantId={tenantId} onClose={() => setOpen(false)} />}
     </>
   )
 }
 
-function PracticeWindow({ place, mine, may, venueId, name, tenantId, onClose }) {
+function PracticeWindow({ place, mine, may, onLive, venueId, name, tenantId, onClose }) {
   const api = useApi()
   const qc = useQueryClient()
   const [asking, setAsking] = useState(null)
@@ -72,6 +76,7 @@ function PracticeWindow({ place, mine, may, venueId, name, tenantId, onClose }) 
         {!mine && <Btn kind="main" busy={copy.isPending} onClick={() => copy.mutate()} data-testid="practice-make">Make a practice copy</Btn>}
         {mine && !place.here && <Btn kind="main" onClick={() => place.go(mine.id, tenantId)} data-testid="practice-go">Go to it</Btn>}
         {mine && place.here && <Btn kind="main" onClick={() => place.go(venueId, tenantId)} data-testid="practice-back">Back to {name}</Btn>}
+        {onLive && <Btn onClick={onLive} data-testid="practice-live"><Store className="w-4 h-4" /> Open its live restaurant</Btn>}
         {mine && may && !asking && <>
           <Btn busy={copy.isPending} onClick={() => { copy.reset(); setAsking('copy') }} data-testid="practice-update"><RefreshCw className="w-4 h-4" /> Bring it up to date</Btn>
           <Btn onClick={() => { copy.reset(); setAsking('remove') }} data-testid="practice-remove"><Trash2 className="w-4 h-4" /> Remove it</Btn>

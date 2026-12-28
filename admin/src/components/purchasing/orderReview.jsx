@@ -14,7 +14,7 @@ import { Btn, ErrorNote, Field, Modal, Note, Segmented, inputCls } from '@/compo
 import { QtyStepper, DeliveryDayPicker, Toggle, money, fmtDate, IS_TOUCH, CodeTag } from '@/components/purchasing/shared'
 import {
   fmtNum, deliveryDateChoices, addDays, similarOrders, splitProblem, deliveryDayProblem, bankHolidayNote,
-  orderDay, deadlineText, nowAt, slotText, outOfStock,
+  deadlineText, nowAt, slotText, outOfStock,
 } from '@shared/procurement.js'
 import { StockBadge, StockNote } from '@/components/purchasing/stock'
 import { PoCard } from './deliveries'
@@ -22,7 +22,7 @@ import { ChangedMeanwhile, changedMeanwhile } from './deliveryParts'
 import { orderNo, orderNoIn, packWords } from './deliveryWords'
 import { OrdersHead } from './head'
 import { whileEmailing, EmailState } from './orderEmail'
-import { count, orderLabel, placedSays, reviewWaits, sendHint, shortOf } from './orderWords'
+import { count, orderLabel, partDetails, placedSays, reviewWaits, sendHint, shortOf } from './orderWords'
 
 /**
  * Under a picked delivery day: when to order by for it, or why the
@@ -76,16 +76,6 @@ export function dayBlocked(s, date, now, agreed, asking = false) {
   const p = deliveryDayProblem(s, date, now, s.name)
   if (!p) return false
   return p.code === 'past' || (!asking && !agreed)
-}
-
-/**
- * Where an order's note for a supplier starts: what the request wrote
- * (empty when it cleared it), else the venue's driver instructions for that
- * supplier (migration 233), the same rule the API uses on placing.
- */
-function noteFor(asked, supplier) {
-  if (asked && Object.prototype.hasOwnProperty.call(asked, 'notes')) return asked.notes || ''
-  return supplier.driver_instructions || ''
 }
 
 /**
@@ -145,7 +135,7 @@ function OpenPoChoice({ po, supplier: s, asking, value, onChange }) {
 }
 
 /** One supplier's part of an order, in a window. */
-function SupplierPart({ name, right, children }) {
+export function SupplierPart({ name, right, children }) {
   return (
     <section className="rounded-xl border p-4 space-y-3">
       <div className="flex flex-wrap items-baseline gap-x-3">
@@ -177,25 +167,22 @@ export function ReviewModal({ order, where = '', groups, prices, mode = 'place',
   const [overValue, setOverValue] = useState(false)
   const request = order.can_place && !overValue ? false : order.can_request || overValue ? true : mode === 'request'
   const switched = request && (mode === 'place' || order.place_up_to != null)
-  const asked = order.supplier_options || {}
   const now = nowAt(order.timezone)
   const suggestedFor = sid => order.suggested_for?.[sid] ?? null
-  // A note never written starts as the venue's driver instructions for the
-  // supplier; one a request cleared stays empty (noteFor()).
-  // Agreed when the request was split for its day: it stands here.
+  // Each starts from what the order says (partDetails()): the day, agreed or not, and the note.
   const optOf = g => {
     const sid = g.supplier.id
-    const a = asked[sid]
+    const start = partDetails(order, g.supplier)
     const kept = answers.suppliers?.[sid] || {}
     // What was said about a day stands only with that day.
     const mine = kept.delivery_date && kept.for === suggestedFor(sid) ? kept : null
     return {
-      delivery_date: mine?.delivery_date || orderDay({ suggested: suggestedFor(sid), asked: a?.delivery_date, next: g.supplier.next_delivery }, order.today) || order.today,
-      agreed: mine ? mine.agreed : a?.agreed ? { with: a.agreed.day_agreed_with || '' } : null,
+      delivery_date: mine?.delivery_date || start.day,
+      agreed: mine ? mine.agreed : start.agreed,
       // An order already open from a supplier for the picked day: add to it, or make a separate
       // one ('add' | 'separate'), asked again when the day changes.
       existing: mine?.existing,
-      notes: kept.notes ?? noteFor(a, g.supplier),
+      notes: kept.notes ?? start.notes,
     }
   }
   const opts = Object.fromEntries(groups.map(g => [g.supplier.id, optOf(g)]))
@@ -277,7 +264,7 @@ export function ReviewModal({ order, where = '', groups, prices, mode = 'place',
         const s = g.supplier
         const o = opts[s.id]
         const short = prices ? shortOf(g) : 0
-        const wanted = asked[s.id]?.delivery_date
+        const wanted = partDetails(order, s).asked
         const fitted = g.lines.some(l => l.qty !== l.raw)
         return (
           <SupplierPart key={s.id} name={s.name} right={<>{count(g.lines.length, 'item')}{prices && <>, <strong>{money(g.totals.total)}</strong> with VAT</>}</>}>

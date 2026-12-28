@@ -8,7 +8,7 @@ Each section is replaced, not added to; git keeps the earlier ones. Check a clai
 code before acting on it, as with a compacted summary. Names and where things live only, never a
 credential or secret value.
 
-Last written: 28 Dec 2026 at about 11:35Z. Merged since the file before this one, on the owner's word and with every
+Last written: 28 Dec 2026 at about 16:50Z. Merged since the file before this one, on the owner's word and with every
 check green on the merged head:
 - The hub's printer test on an address of its own, and the file before this one (#774).
 - The live restaurant's view moves freely: walk and fly inside, full screen (#775, no migration).
@@ -19,9 +19,15 @@ check green on the merged head:
 - Gas hobs, wok cookers, a hot cupboard, a microwave and a rice cooker in the store designer, and better
   surfaces in the live restaurant (#779, no migration).
 - Better graphics and people that look real in the live restaurant (#780, no migration, `docs/RESTAURANT_SCENE.md` 3 and 10;
-  the owner's aim is "SiMs level quality"). With this file: some of them with glasses, a beard, a coat or a backpack. Not seen on a real tablet yet (`docs/claude/outstanding/scene.md` 792).
+  the owner's aim is "SiMs level quality"), some of them with glasses, a beard, a coat or a backpack (#782). Not seen on a real tablet yet (`docs/claude/outstanding/scene.md` 792).
 - Rooms of any shape and several levels, with stairs, lifts and escalators, in the live restaurant and its store designer
   (#781, migration 430, `docs/RESTAURANT_SCENE.md`).
+- With this file: an approver changes the delivery day and note of an order before ordering it, and **Live practice** on
+  the Venues page opens the live restaurant of a venue's practice copy (no migration).
+
+In other sessions on 28 Dec: building in the 3D room in the store designer, with the asset library's plan (#783, on the
+owner's word to merge when green), and a plan for digital food safety manuals such as SFBB (`docs/FOOD_SAFETY_MANUALS.md`
+once it is in; research and plan only, nothing to be built without the owner).
 
 Main's highest migration is 430 (two each of 406, 407, 408, 410 and 414; the runner tracks names).
 The next session starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be started

@@ -401,9 +401,17 @@ export function Section() {
         head={['Who', 'What they can do with an order waiting for approval']}
         rows={[
           ['The person who asked', 'See it under Waiting on the Order tab, and Take it back to change (it is theirs to fill in again).'],
-          ['Someone with Order approval', 'Open it from Waiting. Change any quantity: an item you change says what was asked for. Then Review and order (the days asked for are picked already), Split for another day, Send it back with a reason, or Delete it.'],
+          ['Someone with Order approval', 'Open it from Waiting. Change any quantity: an item you change says what was asked for. Change the day or note. Then Review and order (the days are picked already), Split for another day, Send it back with a reason, or Delete it.'],
         ]}
       />
+      <P>
+        <strong>Changing the delivery day before you order.</strong> The top of an order waiting for approval says each
+        supplier&apos;s delivery day and the note for them. Tap <strong>Change the day or note</strong>, pick another day or
+        write the note, then <strong>Save changes</strong>. Nothing is ordered yet: the order keeps waiting, with your day on
+        it, and says which day was asked for and who changed it. A day the supplier can&apos;t make needs{' '}
+        <strong>Agreed with</strong> the supplier, and a day gone by can&apos;t be picked. If the amounts were suggested for
+        another day, suggest again or check them. You can still change both in Review and order.
+      </P>
       <P>
         An order that was sent back is marked <strong>Sent back</strong> on the Order tab, with the reason:
         change it and send it for approval again. An order records who asked for it and

@@ -856,7 +856,8 @@ function requestView(order) {
   return {
     ...(order.status === 'requested' ? {
       asked_by: order.requested_by ?? 'unknown',
-      ...(days.length ? { delivery_wanted: Object.fromEntries(days.map(([sid, o]) => [order.suppliers?.[sid]?.name || sid, longDate(o.delivery_date)])) } : {}),
+      ...(days.length ? { delivery_wanted: Object.fromEntries(days.map(([sid, o]) => [order.suppliers?.[sid]?.name || sid,
+        longDate(o.delivery_date) + (o.asked_date ? ' (' + longDate(o.asked_date) + ' was asked for, ' + (o.day_set_by || 'an approver') + ' changed it)' : '')])) } : {}),
     } : {}),
     ...(order.return_note ? { sent_back: (order.returned_by || 'an approver') + ': ' + order.return_note } : {}),
     ...(order.split_from ? { split_from_order: order.split_from } : {}),

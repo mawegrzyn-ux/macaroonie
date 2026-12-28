@@ -238,6 +238,74 @@ test('splitting an order the supplier already has sends it back to To send as am
   assert.deepEqual(res2.results.map(r => r.id).sort(), [poId, res2.new_po.id].sort())
 })
 
+test('the approver changes the delivery day and the note of a request without ordering it', async () => {
+  const ask = async (qty, delivery_date) => {
+    const d = await ok(operator.post('/api/purchasing/orders', { venue_id: V, list_id: list.id }))
+    await ok(operator.put(`/api/purchasing/orders/${d.id}/lines`, { lines: [{ item_id: rice.id, qty }] }))
+    return ok(operator.post(`/api/purchasing/orders/${d.id}/request`, { suppliers: { [supplier.id]: { delivery_date, notes: 'Back door' } } }))
+  }
+  const path = id => `/api/purchasing/orders/${id}`
+  const set = (id, c, who = owner) => who.patch(path(id), { suppliers: { [supplier.id]: c } })
+  const detailsOf = o => o.supplier_options[supplier.id]
+  const draft = await ok(operator.post('/api/purchasing/orders', { venue_id: V, list_id: null }))
+  assert.equal(draft.can_details, false, 'a draft picks its days in the review')
+  assert.equal((await set(draft.id, { delivery_date: day(20) })).status, 409)
+
+  const r = await ask(3, day(20))
+  assert.equal(r.can_details, false, 'not the person who asked')
+  assert.equal((await set(r.id, { delivery_date: day(21) }, operator)).status, 403)
+  assert.equal((await set(r.id, { delivery_date: day(21) }, otherOwner)).status, 404)
+  assert.equal((await set(r.id, { delivery_date: day(-1) })).status, 422, 'a past day')
+  const others = await ok(owner.post('/api/suppliers', { name: 'Not on it', send_method: 'print' }))
+  assert.equal((await owner.patch(path(r.id), { suppliers: { [others.id]: { notes: 'Hello' } } })).status, 422, 'nothing on it comes from them')
+
+  // The day alone: the note stays, and the day asked for is kept beside it.
+  const moved = await ok(set(r.id, { delivery_date: day(22) }))
+  assert.equal(moved.status, 'requested')
+  assert.equal(moved.can_details, true)
+  assert.deepEqual([detailsOf(moved).delivery_date, detailsOf(moved).asked_date, detailsOf(moved).day_set_by, detailsOf(moved).notes], [day(22), day(20), A.owner + '@test.local', 'Back door'])
+  const again = await ok(set(r.id, { delivery_date: day(23) }))
+  assert.equal(detailsOf(again).asked_date, day(20), 'still the day first asked for')
+  // The note alone leaves the day, and the order's own note stays too.
+  const noted = await ok(set(r.id, { notes: 'Side door' }))
+  assert.deepEqual([detailsOf(noted).delivery_date, detailsOf(noted).notes], [day(23), 'Side door'])
+  assert.equal(noted.notes, r.notes)
+  // Back to what was asked for: nothing to say about it any more.
+  assert.equal(detailsOf(await ok(set(r.id, { delivery_date: day(20) }))).asked_date, undefined)
+
+  // A suggestion made before the day was picked gives way to it; one made after wins, as everywhere.
+  await ok(owner.put(`/api/purchasing/lists/${list.id}/pars`, { pars: [{ item_id: rice.id, venue_id: V, par_base: 60000 }] }))
+  await ok(owner.post(`${path(r.id)}/suggest`, { supplier_id: supplier.id, delivery_date: day(25) }))
+  assert.equal((await ok(owner.get(path(r.id)))).suggested_for[supplier.id], day(25))
+  const picked = await ok(set(r.id, { delivery_date: day(24) }))
+  assert.equal(picked.suggested_for[supplier.id], undefined)
+
+  // Ordered with nothing said again: the day and the note saved.
+  const placed = await ok(owner.post(`${path(r.id)}/submit`, {}))
+  assert.equal(placed.purchase_orders[0].delivery_date, day(24))
+  assert.equal((await ok(owner.get(`/api/purchasing/pos/${placed.purchase_orders[0].id}`))).notes, 'Side door')
+  assert.equal((await set(r.id, { delivery_date: day(26) })).status, 409, 'ordered already')
+})
+
+test('a day the supplier can\'t make needs their agreement, which goes onto the order', async () => {
+  const s = await ok(owner.post('/api/suppliers', { name: 'One Day Dairy', send_method: 'print', lead_days: 1, delivery_days: [new Date(day(28) + 'T12:00:00Z').getUTCDay()] }), 'supplier')
+  const milk = await ok(owner.post('/api/inventory/items', { name: 'Milk for approval', base_unit: 'ml' }), 'milk')
+  await ok(owner.post(`/api/inventory/items/${milk.id}/quotes`, { supplier_id: s.id, pack_name: 'Crate', pack_qty: 10, pack_unit: 'l', price: 9 }), 'milk price')
+  const d = await ok(operator.post('/api/purchasing/orders', { venue_id: V, list_id: null }))
+  await ok(operator.put(`/api/purchasing/orders/${d.id}/lines`, { lines: [{ item_id: milk.id, qty: 2 }] }))
+  await ok(operator.post(`/api/purchasing/orders/${d.id}/request`, { suppliers: { [s.id]: { delivery_date: day(28) } } }))
+  const set = c => owner.patch(`/api/purchasing/orders/${d.id}`, { suppliers: { [s.id]: c } })
+  const refused = await set({ delivery_date: day(29) })
+  assert.equal(refused.status, 422)
+  assert.equal(refused.json.code, 'delivery_day')
+  const agreed = await ok(set({ delivery_date: day(29), agreed: true, agreed_with: 'Sam' }))
+  assert.equal(agreed.supplier_options[s.id].agreed.day_agreed_with, 'Sam')
+  assert.equal((await ok(set({ delivery_date: day(29) }))).supplier_options[s.id].agreed.day_agreed_with, 'Sam', 'the agreement stands for its day')
+  const placed = await ok(owner.post(`/api/purchasing/orders/${d.id}/submit`, {}), 'ordered without asking again')
+  const po = await ok(owner.get(`/api/purchasing/pos/${placed.purchase_orders[0].id}`))
+  assert.deepEqual([po.delivery_date, po.day_agreed_with, po.day_agreed_by], [day(29), 'Sam', A.owner + '@test.local'])
+})
+
 test('the other tenant can see none of it', async () => {
   assert.equal((await otherOwner.get(`/api/purchasing/orders/${splitId}`)).status, 404)
   assert.equal((await otherOwner.post(`/api/purchasing/orders/${splitId}/return`, { note: 'x' })).status, 404)
