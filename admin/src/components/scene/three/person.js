@@ -130,7 +130,7 @@ export function makePerson(p, folk, finish) {
       const off = Math.atan2(Math.sin(want - group.rotation.y), Math.cos(want - group.rotation.y))
       const spin = Math.abs(off) < TURN * dt || !dt ? off : Math.sign(off) * TURN * dt
       group.rotation.y += Math.abs(off) < 0.6 && dt ? off * ease(8) : spin
-      const speed = q.path.length ? q.speed : 0
+      const speed = q.path.length || q.ride?.walks ? q.speed : 0
       const walking = speed > 0.06
       now.walk += ((walking ? 1 : 0) - now.walk) * ease(walking ? 9 : 7)
       const as = q.carry ? 'carry' : walking ? null : q.doing

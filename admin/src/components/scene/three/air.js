@@ -43,7 +43,7 @@ const BITS = `
     sort = at.w;
     float high = how.x, size = how.y, own = how.z;
     float t = fract(now * how.w + own), round = floor(now * how.w + own);
-    vec3 p = at.xyz;
+    vec3 p = (modelMatrix * vec4(at.xyz, 1.)).xyz;
     float a = tone.a, turn = 0.;
     vec2 q = position.xy;
     cell = step(.5, fract(own * 7.3));
@@ -132,7 +132,7 @@ const SPILL = `
   attribute vec4 tone; attribute vec4 half_; attribute vec2 spot; attribute float sort, power;
   varying vec4 ink; varying vec4 box; varying vec2 at; varying float what;
   void main() {
-    vec4 eye = viewMatrix * vec4(position, 1.);
+    vec4 eye = modelViewMatrix * vec4(position, 1.);
     // Seen from its side or from behind, a screen throws no light at you; a cone fades at its edges.
     float facing = dot(normalize((viewMatrix * vec4(normal, 0.)).xyz), normalize(-eye.xyz));
     ink = vec4(tone.rgb, tone.a * power * (sort < .5 ? smoothstep(0., .45, facing) : sort < 1.5 ? facing * facing : 1.));

@@ -9,8 +9,9 @@
 import * as THREE from 'three'
 import { makeCamera } from '@shared/scene/camera.js'
 import { screenMatrix } from '@shared/scene/frame.js'
+import { groundOf } from '@shared/scene/levels.js'
 import { BACK, makeMaterials } from './materials.js'
-import { buildRoom } from './room.js'
+import { makeHouse } from './house.js'
 import { folk } from '../people/folk.js'
 import { makePerson } from './person.js'
 import { SOLID, makeLens } from './lens.js'
@@ -37,10 +38,10 @@ export function makeWorld(canvas, first) {
   renderer.shadowMap.type = THREE.PCFSoftShadowMap
   renderer.shadowMap.autoUpdate = false // only when something that throws one moved: moved()
   const mats = makeMaterials(renderer)
-  let room = buildRoom(plan, mats)
+  const house = makeHouse(plan, mats)
   const scene = new THREE.Scene()
   scene.background = new THREE.Color(BACK)
-  scene.add(room.group)
+  scene.add(house.group)
 
   const surroundings = reflected(renderer)
   scene.environment = surroundings.texture
@@ -56,17 +57,19 @@ export function makeWorld(canvas, first) {
   scene.add(lamps)
   /** The sun over this floor, and the strongest lamps in it. */
   function light() {
-    const [x1, y1, x2, y2] = room.box
+    const { box: [x1, y1, x2, y2], corners, base } = house.frame
     mid = [(x1 + x2) / 2, (y1 + y2) / 2, 0.6]
-    const wide = Math.hypot(x2 - x1, y2 - y1) / 2 + 0.5
-    sun.position.set(mid[0] - wide * 0.75, wide * 2 + 4, mid[1] + wide * 0.8)
-    sun.target.position.set(mid[0], 0, mid[1])
+    const ups = corners.map(c => c[2])
+    const wide = Math.hypot(x2 - x1, y2 - y1, Math.max(...ups) - Math.min(...ups) - 3) / 2 + 0.5
+    sun.position.set(mid[0] - wide * 0.75, base + wide * 2 + 4, mid[1] + wide * 0.8)
+    sun.target.position.set(mid[0], base, mid[1])
     Object.assign(sun.shadow.camera, { left: -wide, right: wide, top: wide, bottom: -wide, near: 1, far: wide * 4 + 12 })
     sun.shadow.camera.updateProjectionMatrix()
     lamps.clear()
-    for (const l of [...room.lights].sort((a, b) => b.power - a.power).slice(0, MAX_LIGHTS)) {
+    for (const l of house.shown.flatMap(f => f.room.lights.map(o => ({ ...o, up: f.y }))).sort((a, b) => b.power - a.power).slice(0, MAX_LIGHTS)) {
       const lamp = new THREE.PointLight(l.colour, l.power, l.reach)
       lamp.position.copy(l.at)
+      lamp.position.y += l.up
       lamps.add(lamp)
     }
   }
@@ -77,8 +80,8 @@ export function makeWorld(canvas, first) {
   const off = new THREE.MeshStandardMaterial({ color: 0x101117, roughness: 0.2 })
   const lit = new THREE.MeshBasicMaterial({ map: litScreen() })
   const dark = () => {
-    for (const s of room.slots) s.face.material = off
-    for (const face of [...room.devices.values()].flat()) face.material = off
+    for (const s of house.slots) s.face.material = off
+    for (const f of house.floors) for (const face of [...f.room.devices.values()].flat()) face.material = off
   }
   dark()
 
@@ -97,14 +100,15 @@ export function makeWorld(canvas, first) {
     }, e => console.warn(e.message))
   }
   const people = new Map()
-  const door = plan.spots?.door?.map(v => v / 1000)
-  const cam = makeCamera(room, door)
+  const cam = makeCamera(house.frame, house.door(house.show))
+  let here = house.show // the level someone walking inside is on
   const combined = new THREE.Matrix4()
   const ray = new THREE.Raycaster()
   const spots = new THREE.Vector2()
   let [W, H] = [1, 1]
   let level = 0
   let late = 0
+  let wanted = house.show // the level picked to see
   let stale = 2 // the shadows: 2 now, 1 with the next picture
 
   function apply() {
@@ -113,7 +117,7 @@ export function makeWorld(canvas, first) {
     renderer.setPixelRatio(ratio)
     renderer.setSize(W, H, false)
     lens.fit(W, H, ratio, shade)
-    room.air.group.visible = air
+    for (const f of house.floors) f.room.air.group.visible = air
     stale = 2
     sun.castShadow = shadow > 0
     if (shadow && sun.shadow.mapSize.x !== shadow) {
@@ -135,31 +139,40 @@ export function makeWorld(canvas, first) {
     camera.updateMatrixWorld(true)
     combined.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
     const faces = (n, at) => n[0] * (eye[0] - at[0]) + n[1] * (eye[1] - at[1]) + (n[2] ? n[2] * (eye[2] - at[2]) : 0) > 0
-    for (const w of room.walls) {
-      const seen = faces(w.n, w.mid)
+    for (const w of house.walls) {
+      const seen = w.inner || faces(w.n, w.mid)
       if (w.group.visible !== seen) { w.group.visible = seen; stale = 2 }
     }
     // A screen partly behind the camera can't be laid as a page: it is dark until all of it is ahead.
     const ahead = p => p.reduce((d, v, i) => d + (v - eye[i]) * forward[i], 0) > NEAREST
-    for (const s of room.slots) s.seen = faces(s.n, s.o) && [s.o, s.o.map((v, i) => v + s.u[i]), s.o.map((v, i) => v + s.v[i]), s.o.map((v, i) => v + s.u[i] + s.v[i])].every(ahead)
+    const shown = new Set(house.shown.map(f => f.id))
+    for (const s of house.slots) s.seen = shown.has(s.level) && faces(s.n, s.o) && [s.o, s.o.map((v, i) => v + s.u[i]), s.o.map((v, i) => v + s.v[i]), s.o.map((v, i) => v + s.u[i] + s.v[i])].every(ahead)
+  }
+
+  /** Another level seen, or all of them, or from inside: the camera, the light and the screens follow. */
+  function seeAs(level) {
+    if (!house.look(level, cam.inside)) return
+    cam.setRoom(house.frame, cam.inside ? null : house.door(house.show === 'all' ? groundOf(plan) : house.show))
+    light()
+    stale = 2
+    aim()
   }
 
   const onScreen = v => [(v.x + 1) / 2 * W, (1 - v.y) / 2 * H]
   const world = {
-    cam, get slots() { return room.slots },
+    cam, get slots() { return house.slots },
     /** Told when people can be drawn. */
     onCrowd: null,
+    /** Told when someone inside has come to another level. */
+    onLevel: null,
     /** This device couldn't keep up. */
     get slow() { return level > 0 },
     /** Another plan in the same picture, seen from where it was (the store designer). */
     setPlan(next) {
       plan = next
-      scene.remove(room.group)
-      room.dispose()
-      room = buildRoom(plan, mats)
-      scene.add(room.group)
-      cam.setRoom(room)
-      room.air.group.visible = LEVELS[level].air
+      house.setPlan(plan)
+      cam.setRoom(house.frame, house.door(house.show === 'all' ? groundOf(plan) : house.show))
+      for (const f of house.floors) f.room.air.group.visible = LEVELS[level].air
       light()
       dark()
       stale = 2
@@ -168,19 +181,39 @@ export function makeWorld(canvas, first) {
     resize(w, h) { [W, H] = [Math.max(1, w), Math.max(1, h)]; apply(); aim() },
     /** Which places show a real page, and which tills and kiosks are on. */
     show(live, on) {
-      for (const s of room.slots) s.face.material = live.has(s.key) ? hole : on.has(s.key) ? lit : off
-      for (const [id, faces] of room.devices) for (const face of faces) face.material = on.has(id) || live.has(id) ? lit : off
-      room.air.show(new Set([...live, ...on]))
+      for (const s of house.slots) s.face.material = live.has(s.key) ? hole : on.has(s.key) ? lit : off
+      for (const { room } of house.floors) {
+        for (const [id, faces] of room.devices) for (const face of faces) face.material = on.has(id) || live.has(id) ? lit : off
+        room.air.show(new Set([...live, ...on]))
+      }
     },
+    /** The level seen: an id, or 'all' for all of them lifted apart. Someone inside goes to it. */
+    setLevel(want) {
+      if (cam.inside && want !== 'all') { const { at, up } = house.door(want); cam.rise(up, house.ground, at); here = wanted = want; return }
+      wanted = want
+      seeAs(want)
+    },
+    /** The level someone inside is on; null from above. */
+    get inside() { return cam.inside ? here : null },
     turnBy: cam.turnBy,
     closer: cam.closer,
     /** A named place on the plan (millimetres), or null for the whole floor. */
     lookAt: at => cam.lookAt(at && at.map(v => v / 1000)),
+    /** How the lifts and escalators are now (rides.js). */
+    ways(states) { if (house.ways(states)) stale += 1 },
     /** Moves the camera towards where it should be; true while it is on its way. */
     move(dt) {
       const moved = cam.move(dt)
-      if (moved) aim()
-      return moved
+      const lifted = house.move(dt)
+      if (moved && cam.inside) {
+        const now = house.levelAt(cam.feet)
+        // Out again they see the level they were on.
+        if (now !== here) { here = now; if (wanted !== 'all') wanted = now; world.onLevel?.(now) }
+      }
+      seeAs(wanted)
+      if (lifted) stale = 2
+      if (moved || lifted) aim()
+      return moved || lifted
     },
     cast(list, clock, dt) {
       if (!crowd) { if (list.length && !asked) callCrowd(); return }
@@ -196,6 +229,9 @@ export function makeWorld(canvas, first) {
           figure.pose(p, clock, 0)
         }
         figure.pose(p, clock, dt)
+        const feet = house.feetOf(p)
+        if (feet == null) figure.group.visible = false
+        else figure.group.position.y = feet
       }
       for (const [p, figure] of people) if (!here.has(p)) { scene.remove(figure.group); figure.dispose(); people.delete(p) }
       if (list.length) stale += 1
@@ -207,7 +243,8 @@ export function makeWorld(canvas, first) {
     draw(gap, clock = 0) {
       lens.look()
       if (stale > 1) { renderer.shadowMap.needsUpdate = true; stale = 0 }
-      room.air.at(clock, renderer.getDrawingBufferSize(spots), lens)
+      renderer.getDrawingBufferSize(spots)
+      for (const f of house.shown) f.room.air.at(clock, spots, lens)
       renderer.render(scene, camera)
       if (!gap) return
       late = Math.max(0, late + (gap > SLOW_MS ? 1 : -0.5))
@@ -226,18 +263,20 @@ export function makeWorld(canvas, first) {
       const v = new THREE.Vector3(x, z, y).applyMatrix4(camera.matrixWorldInverse)
       return v.z > -NEAREST ? null : onScreen(v.applyMatrix4(camera.projectionMatrix))
     },
+    /** A place `high` metres over a person's feet in the picture; null when they can't be seen. */
+    over(p, high) { const feet = house.feetOf(p); return feet == null ? null : world.project([p.pos[0], p.pos[1], feet + high]) },
     /** A spot of the picture (pixels) as the camera counts it: each -1 to 1, up being 1. */
     spot: (x, y) => [x / W * 2 - 1, 1 - y / H * 2],
     /** The thing at a spot of the picture: { item, screen } or null. */
     pick(x, y) {
       ray.setFromCamera(new THREE.Vector2(x / W * 2 - 1, 1 - y / H * 2), camera)
-      return ray.intersectObjects(room.picks.filter(({ userData: { wall } }) => !wall || (wall.group.visible && !wall.between)), false)[0]?.object.userData || null
+      return ray.intersectObjects(house.shown.flatMap(f => f.room.picks).filter(({ userData: { wall } }) => !wall || (wall.group.visible && wall.whole)), false)[0]?.object.userData || null
     },
     dispose() {
       gone = true
       crowd?.all.pictures.dispose()
       for (const f of people.values()) f.dispose()
-      room.dispose()
+      house.dispose()
       mats.dispose()
       surroundings.dispose()
       lens.dispose()

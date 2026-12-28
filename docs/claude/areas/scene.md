@@ -1,6 +1,6 @@
 # The live restaurant (3D scene)
 
-Covers: `/live-restaurant`, a venue in 3D, seen from above, with its real menu boards and kitchen screens on the walls and a guest for each counter order. The floor plan is saved for the venue and each device linked to its place (step 1, 25 Dec 2026). It only watches, but in a practice group its tills, kiosks and kitchen screens can be switched on and used. The design, and what the rest would be, is `docs/RESTAURANT_SCENE.md`.
+Covers: `/live-restaurant`, a venue in 3D, on as many levels as it has, seen from above, with its real menu boards and kitchen screens on the walls and a guest for each counter order. The floor plan is saved for the venue and each device linked to its place (step 1, 25 Dec 2026). It only watches, but in a practice group its tills, kiosks and kitchen screens can be switched on and used. The design, and what the rest would be, is `docs/RESTAURANT_SCENE.md`.
 
 Key files and mistakes to avoid for this area: read it before changing code here. What shipped and when is in `docs/claude/history/scene.md`, what is left in `docs/claude/outstanding/scene.md`.
 
@@ -23,6 +23,8 @@ Key files and mistakes to avoid for this area: read it before changing code here
 
 - The people (section 10 of the design): `shared/scene/people.js` (`lookOf()`, who does what: `doing`, `carry`, lines), `shared/scene/crowd.js` (`makeCrowd()`: walking among each other), `admin/src/components/scene/people/` (`folk.js`: `folk()` fetches the 16 shapes and their pictures; `make/make.py` makes them, see `make/README.md`), `three/body.js` (`makeBody()`: one of them in this person's colours over bones), `three/person.js` (`DOING`: the poses).
 - Moving the view (section 11): `shared/scene/camera.js` (`makeCamera()`, pure), `admin/src/components/scene/View.jsx` (`useView()`, `ViewButtons`, `Stick`); the store designer's room uses the same camera.
+
+- Rooms of any shape and levels (section 12, migration 430; format 2): `shared/scene/levels.js` (`groundOf()`, `oneLevel()` for a plan written with one), `floor.js` (`onLevel()`: one level as it is drawn and walked on; `holesOf()`, `wallPieces()`, `CUTS`, `PASSES`), `shape.js` (`cutOut()`), `rooms.js` (corners, sides, walls: `follow()` takes walls and what hangs on them along), `levelEdit.js` (`addLevel()`, `orderLevels()`, `removeLevel()`), `ways.js` (stairs, escalators, lifts: `shapeOf()`, `lanesOf()`, `settleWays()`, `trouble()`), `walk.js` (`route()`), `rides.js` (`makeRides()`), `ground.js`. Drawn by `three/house.js` (`makeHouse()`: the levels together) and `three/climbing.js`; designed in `designer/rooms.jsx`. The made-up two level plan is `plans/corner.js`. Tests: `shared/test/scene-levels.test.mjs`.
 
 ## Mistakes to avoid
 
@@ -80,3 +82,16 @@ Key files and mistakes to avoid for this area: read it before changing code here
 - **A point of a shape isn't always body**: MakeHuman's list goes on after 13,380 with helpers, eyes and teeth. Measuring a head over all of them put its middle in the face.
 - **A person's shape is shared**: `letGo()` in `body.js` takes it off the mesh before the mesh is let go, or everyone else's is sent to the graphics card again.
 - `.bin` and `.webp` aren't in the service worker's list, so the people cost nobody else anything: keep new files for this page to those kinds.
+- **Ask about one level through `onLevel()`, never the whole plan's lists**: what is near, on top or in the way on another level isn't. Ids are the whole plan's, so a new one is looked for in all of it (`newId(whole, ...)`).
+- **A place is `[x, y, level]`** for walking and for `spots`; a person has `pos` (two numbers), `level` and `up` (over that level's floor). Compare distances only on the same level. Whoever has `takes` (waiting to step on) or `ride` isn't standing still: ask `going()`, never `path.length` alone.
+- **Someone on a way is `rides.js`'s**, not `crowd.js`'s: a new rule for walkers leaves out those with `ride`. Their `level` there is the way's lowest, or a lift's nearest stop, as that is where they are drawn.
+- **A way's size is worked out, never typed** (`settleWays()`): after anything that changes how high it climbs, or its options, the plan goes through it. `sizeTo()` leaves ways alone.
+- **A wall's inside is on the right of its line** as walked on the sheet, and so is a room's outline (`rightWay()`): an outline the other way round has its walls hidden from inside.
+- **A level's group is moved, not its shapes**: a shader that uses `viewMatrix` alone leaves its things on the ground floor (steam did). Use the model's matrix too. Slots keep `low`, their height on their own level, and `place()` in `house.js` sets `o[2]`.
+- **Two flat faces a millimetre apart flicker once the camera stands further off** (a floor and its slab did, in stripes, with all levels in view). Keep 2 cm or leave the hidden one out.
+- **A cut floor is made of pieces**: they are drawn a hair larger than they are, and nothing upright stands between them, or a dark line shows at each join.
+- **What moves in a thing is apart from what is joined** (`t.apart()`, `t.within()`, `t.repeat()`, `t.moves` in `kinds.js`): left in the thing's own group it is baked in and stays still.
+- **The kitchen's frames ask for the real site in a browser check**: answer `*.macaroonie.com` with a stand-in page (`ctx.route`), never let it through.
+- **To see many seconds of the picture without a graphics card**, give `requestAnimationFrame` a clock of 240 ms a frame, and read pixels back in the same task as the draw.
+- **A change to rooms or levels that can't be made gives the same plan back** (`settled()` and `holds()` in `sizes.js`), and the designer says so (`tryPut()`, `ROOM_FULL`): a new one goes through them, or a plan grows past what can be saved.
+- **What moves is told only while its level is seen**: `look()` in `house.js` tells it again, or a lift's doors stand open where nobody saw them shut.

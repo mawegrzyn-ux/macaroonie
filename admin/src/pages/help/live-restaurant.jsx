@@ -25,6 +25,7 @@ export function Section() {
         <li>A <strong>till</strong> or <strong>kiosk</strong> that is on has a lit screen. One that is off is dark, and so is one
           with no device of yours linked. A <strong>two sided kiosk</strong> is two kiosks: its front and its back each take a device.</li>
         <li><strong>Whole floor</strong>, <strong>Counter</strong> and <strong>Kitchen</strong> bring the picture closer.</li>
+        <li>A restaurant with <strong>several levels</strong> has a button for each at the top left of the picture. <strong>All levels</strong> lifts them apart, so you see them at once. Guests and staff take the stairs, the escalator or the lift, and the lift comes when they call it.</li>
         <li>Tap a screen, in the picture or in the list below it, to see it large. Tap a guest to see how much of their order is made.</li>
       </ul>
 
@@ -33,7 +34,7 @@ export function Section() {
         <li><strong>Turn and tilt</strong>: drag the picture, or use the round arrows and the double arrows. You can look from straight above down to almost level.</li>
         <li><strong>Closer</strong>: click the picture, then roll the mouse wheel over what you want to see. On a tablet, pinch. Tap a spot twice to go straight to it.</li>
         <li><strong>Slide along</strong>: hold the right mouse button and drag, or drag with two fingers.</li>
-        <li><strong>Walk inside</strong>: tap the footprints. You come in through the door and look round by dragging. Walk with the stick, or with W, A, S and D; hold Shift to go faster. Q and E take you down and up, so you can fly over the counter. Tap the footprints again to see it from above.</li>
+        <li><strong>Walk inside</strong>: tap the footprints. You come in through the door and look round by dragging. Walk with the stick, or with W, A, S and D; hold Shift to go faster. Q and E take you down and up, so you can fly over the counter. Tap the footprints again to see it from above. Walk onto stairs or an escalator and you go up or down with them, or tap a level&apos;s button to go straight there.</li>
         <li><strong>Full screen</strong>: the last button. On a tablet one finger then tilts the picture too; on the page it scrolls.</li>
         <li><strong>Put the view back</strong>: the house.</li>
       </ul>
@@ -43,15 +44,17 @@ export function Section() {
         The page starts with a made-up restaurant. With Manage on Store tech, scroll down to <strong>Floor
         plan</strong> and tap <strong>Draw a floor plan</strong> (below), or <strong>Open one from a file</strong> to pick your plan&apos;s file. Only you see it at
         first. Tap <strong>Save this floor plan</strong> and everyone who can open this page sees it, or{' '}
-        <strong>Don&apos;t use it</strong> to go back. <strong>Use the Arena
-        plan</strong> does the same with a floor plan that comes with Macaroonie. <strong>Open another from a file</strong> replaces it,
+        <strong>Don&apos;t use it</strong> to go back. <strong>Use the Corner house
+        plan</strong> and <strong>Use the Arena plan</strong> do the same with floor plans that come with Macaroonie; the Corner house
+        is a made-up one on two levels. <strong>Open another from a file</strong> replaces it,
         and <strong>Remove</strong> brings the made-up restaurant back.
       </P>
 
       <H3>Draw or change your floor</H3>
       <P>
         <strong>Draw a floor plan</strong>, or <strong>Change the floor plan</strong> once there is one, opens the store designer: your
-        floor from above, with the room in 3D beside it. Start from an empty room of your size, or from a ready made plan.
+        floor from above, with the room in 3D beside it. Start from an empty room of your size and shape, or from a ready made plan.
+        Above the list on the left you pick what you change: <strong>Things</strong> or <strong>Rooms</strong>.
       </P>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
         <li><strong>Add</strong>: pick a group on the left, then tap a thing. It goes to the nearest free spot: a till on a counter, a screen on a wall.</li>
@@ -64,9 +67,42 @@ export function Section() {
         <li><strong>Start from another</strong>, then <strong>Saved before</strong>, has the last ten plans that were replaced or removed.</li>
       </ul>
       <P>
-        Devices keep their places when you move things. If you remove a till that has a device, the page says so before you save. The
-        shape of the room, its walls and its floor can&apos;t be changed here yet.
+        Devices keep their places when you move things. If you remove a till that has a device, the page says so before you save.
       </P>
+
+      <H3>Change the shape of a room</H3>
+      <P>Tap <strong>Rooms</strong> on the left, then tap a room on the floor. Its corners, its sides and how long they are show in blue.</P>
+      <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li><strong>Move a corner</strong>: drag it. The walls on both sides go with it, and so do the screens, doors and windows on them. A room that shares the corner moves too.</li>
+        <li><strong>Add a corner</strong>: tap the plus in the middle of a side. <strong>Take a corner out</strong>: tap it, then <strong>Take this corner out</strong>.</li>
+        <li><strong>Type a length or an angle</strong>: tap a side. Drag it to push the wall in or out.</li>
+        <li><strong>Curved walls</strong>: tap a corner and <strong>Round it</strong>, or tap a side and <strong>Curve</strong> it. They are made of short straight walls.</li>
+        <li><strong>Another room</strong>: pick a shape on the left (rectangle, L, T, U, wedge, many sides or round), or tap <strong>Draw a room</strong> and tap the floor where each corner goes. Tap the first corner again to finish.</li>
+        <li><strong>A wall in a room</strong>: add it on the left, then drag it or either end of it. It is drawn low from above, so you see over it, and whole when you walk inside.</li>
+        <li><strong>What walls and floors are made of</strong>: tap the room for its floor and all its walls, or a side for its own wall. <strong>Split it in two</strong> gives each part a look of its own.</li>
+        <li><strong>Doors and windows</strong>: under <strong>Things</strong>, <strong>Doors and windows</strong>. Each makes its own hole in the wall. People walk through doors and doorways, not windows.</li>
+      </ul>
+
+      <H3>Add an upstairs, a basement or a mezzanine</H3>
+      <P><strong>Levels</strong> is on the right while nothing is picked: tap <strong>Done</strong> on what is picked to see it. You work on one level at a time, and the one under it shows faintly.</P>
+      <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li><strong>Add one</strong>: <strong>Level above</strong>, <strong>Level below</strong> or <strong>Mezzanine</strong>. It starts with the same rooms and nothing in them.</li>
+        <li><strong>Change it</strong>: its name, how high its ceiling is, and how far its floor is over the street. Drag the levels to put them in another order.</li>
+        <li><strong>Copy this level</strong> makes the same again on top, with its things but not its stairs or lifts. <strong>Remove this level</strong> says what goes with it and asks first.</li>
+        <li><strong>Look down from one level to the next</strong>: add an <strong>Opening in the floor</strong>, under <strong>Between levels</strong>. It has a rail round it.</li>
+      </ul>
+
+      <H3>Add stairs, an escalator or a lift</H3>
+      <P>
+        They are under <strong>Things</strong>, <strong>Between levels</strong>, once there are two levels. Add one once and it is on both levels, with the hole it needs in
+        the floor above. Its length follows from how high it climbs.
+      </P>
+      <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li><strong>Stairs</strong>: straight, with a landing, an L or U turn, or a spiral. Say how wide they are and how deep each step is. Macaroonie works out how many steps make them easy to climb.</li>
+        <li><strong>Escalator</strong>: up, down, or both side by side. It climbs at 30 degrees, so it needs about 10 metres of floor for one level.</li>
+        <li><strong>Lift</strong>: tick every level it stops at, and give the size of its cabin and its door.</li>
+        <li><strong>Worth a look</strong> says when it can&apos;t work: steps too high, a cabin too small, something in front of it, no floor where it comes out, or a level nobody can get to.</li>
+      </ul>
 
       <H3>Say where each device is</H3>
       <P>

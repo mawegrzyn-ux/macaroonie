@@ -24,11 +24,11 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - The room is built with a sun and at most 3 lamps, whatever the plan has.
 - Every group is offered the Arena plan, not only the one whose restaurant it is.
 
-**781. The store designer's second version** *(25 Dec 2026; first version built 26 Dec)*
-- The room itself (`docs/RESTAURANT_SCENE.md` section 9): its corners, floors and zones, walls, doors and windows, the named views, and a drawing laid under the grid to trace. An empty room is a rectangle for now.
+**781. The store designer's second version** *(25 Dec 2026; the room itself and levels built 28 Dec, section 12)*
+- Not built of it: zones (another floor in part of a room), the named views, and a drawing laid under the grid to trace.
 - Where people stand is worked out by itself or left as the plan came; it can't be dragged.
 - One thing is moved at a time: no picking several.
-- A thing the list doesn't offer (stairs, the light ring, wall cupboards) can be moved, turned and copied, not added.
+- A thing the list doesn't offer (the light ring, wall cupboards) can be moved, turned and copied, not added.
 - Not tried on a real tablet. On the Arena, adding a till takes about a quarter of a second, and the 3D room is built again after each change.
 - The Arena plan's heights are mostly estimates, and its tables and kiosks stand where they were placed by eye. A venue that saved the first, half plan keeps it until Use the Arena plan is saved again; its links hold.
 
@@ -64,3 +64,15 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - Nobody sits down: the seats stay empty.
 - They need a browser from about 2023 (`DecompressionStream` with `deflate-raw`, Safari 16.4). An older one shows the room with nobody in it.
 - Faces blink, smile a little and move their lips while ordering; they show no mood.
+
+**793. What rooms of any shape and levels left** *(28 Dec 2026)*
+- Not tried on a real tablet or phone. All levels at once draws every one of them, so a large restaurant on several levels may be slow there; one level costs what it did.
+- A curve is made once: to change it, take its corners out or Undo. A room can't be turned as a whole.
+- Things already on a floor don't move when a corner passes over them: Worth a look says they are outside.
+- Nobody walks under stairs: all of the floor they cover counts as taken, on both levels.
+- An escalator's handrails don't run, a lift has one door, and nobody presses its button. People stand on an escalator and never walk on it.
+- With all levels lifted apart, someone who takes the stairs is seen on the lower level until the top, then on the upper one.
+- Walking inside, a lift doesn't carry you: a level's button does. Walls and the sky show where a level has no roof over it.
+- Walls hide while you look at them from behind, inside too.
+- The Arena's stairs are drawing only: its upper floor isn't in its plan (it is the owner's to allow).
+- A plan's file in the format before (format 1) can't be opened; one saved at a venue was turned over by the migration.
