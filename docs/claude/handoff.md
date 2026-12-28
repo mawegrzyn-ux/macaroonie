@@ -26,11 +26,14 @@ check green on the merged head:
   its step 2, tiles, panels and paint, waits for the owner's word).
 - An approver changes the delivery day and note of an order before ordering it, and **Live practice** on the Venues page
   opens the live restaurant of a venue's practice copy (#784, no migration).
+- Estimates: one file for each piece of work (#785), and the Testing page's Estimates tab that shows them against how long
+  the work took (migration 431).
 
-In another session on 28 Dec: a plan for digital food safety manuals such as SFBB (`docs/FOOD_SAFETY_MANUALS.md` once it is
-in; research and plan only, waiting for the owner's answers there, nothing to be built without them).
+In another session on 28 Dec: a plan for digital food safety manuals such as SFBB (session_01N2DW2zLkhMb4VusekVb2nW, pushed on
+`claude/food-safety-manuals-plan` without a pull request; `docs/FOOD_SAFETY_MANUALS.md` there, outstanding 795 and 796). Research
+and plan only: it waits for the owner's answers to its eight questions, asked in that session, and nothing is built without them.
 
-Main's highest migration is 430 (two each of 406, 407, 408, 410 and 414; the runner tracks names).
+Main's highest migration is 431 (two each of 406, 407, 408, 410 and 414; the runner tracks names).
 The next session starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be started
 without them.
 
