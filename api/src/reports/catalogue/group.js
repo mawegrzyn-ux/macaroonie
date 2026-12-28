@@ -63,6 +63,8 @@ export const decisions = {
       'test_runs', 'test_github', 'test_file_results', 'test_failures',
       // Manual checks' recorded runs and each check's changes since its last run (migration 376).
       'test_manual_runs', 'test_manual_due',
+      // Each piece of work's estimate and how long it took (migration 431).
+      'test_estimates',
     ],
   },
 }

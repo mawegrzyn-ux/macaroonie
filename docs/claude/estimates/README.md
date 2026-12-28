@@ -59,5 +59,5 @@ tests, browser check and notes:
 | A large one: many screens, a new kind of rule, or measuring a big group | 50 to 85 min |
 
 Estimates in those days came out between two and three times too high, so start from this table and not from a
-feeling. A piece with nothing to copy goes one row down. Add 20 to 35 minutes to merge (one round
+feeling. The Testing page's Estimates tab shows how the latest ones did, by week and by area. A piece with nothing to copy goes one row down. Add 20 to 35 minutes to merge (one round
 of checks), and as much again for each more round.

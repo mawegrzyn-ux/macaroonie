@@ -108,8 +108,8 @@ what order, what is not to be touched.
 - **Estimates are one file for each piece of work** since 28 Dec 2026: `docs/claude/estimates/` (its README
   has the lines and the scale). `docs/claude/estimates.md` is closed, and the session guard refuses an edit
   to it: every pull request added a row there, so each merge made the next one clash and run its checks
-  again. Never write a merge time or a size: GitHub has them. The owner also said yes to a table and a page
-  for them in Macaroonie, beside Testing, filled from these files and from GitHub.
+  again. Never write a merge time or a size: GitHub has them. The Testing page's **Estimates**
+  tab shows them, filled from these files after each deploy (migration 431).
 - **The office's new look is Counter** (the owner's choice, 23 Dec, from the deep dive page "Office UX
   deep dive"): a rail of labelled keys, one venue bar at the top left, 48 px keys and the Figtree
   typeface. The design is `docs/OFFICE_UI.md`, and CLAUDE.md's design rule 12 follows it. All 13 steps are
