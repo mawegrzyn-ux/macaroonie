@@ -1066,6 +1066,8 @@
   },
   "pepper": {
    "paths": [
+    "docs/WHATSAPP.md",
+    "docs/whatsapp-research/**",
     "api/test/pepper-new-venue-words.test.mjs",
     "api/test/pepper-pages-words.test.mjs",
     "admin/src/components/ai/**",

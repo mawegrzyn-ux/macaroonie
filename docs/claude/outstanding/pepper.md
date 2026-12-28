@@ -395,3 +395,22 @@ Built: cooking checks, a checklist, the cash-up, the wages, sold out and the rot
 
 **790. Pepper doesn't change kiosk, menu screen, till or printed designs from the chat** *(28 Dec 2026)*
 - `tools/brand.js` covers the brand and the website's look and layout, the owner's choice of what "layouts" meant. Putting the brand on other designs is the page's own (Brand & theme, Other designs), worked out in the browser in `components/brand/ApplyBrand.jsx`: a tool needs that moved to `shared/` or a route first. Kiosk designs have their own assist in the designer; till layouts and boards have none.
+
+**800. WhatsApp for guests: planned, not built** *(28 Dec 2026, `docs/WHATSAPP.md`)*
+- Waits on the owner's answers (its section 11) and their jobs (section 12: a number, a Meta business account, the papers, a card).
+- The steps are in section 10; 1a and 1b together are the first thing real guests can try.
+- Before any code on a new guest channel: the guest tools limit themselves to one group by `ctx.channel === 'guest_chat'` and otherwise serve every group (section 3.8). That test changes first.
+- Staff using Pepper on WhatsApp is left for later, as a plan of its own.
+
+**801. WhatsApp for guests: what the research could not confirm** *(28 Dec 2026, `docs/whatsapp-research/README.md`)*
+- Meta's, WhatsApp's and the ICO's sites don't open from the cloud environment, so what is said of them comes from a search index or from reports. Before an account is opened somebody reads: the UK rate card and the free 1,000, the messaging policy (ways to a person, health information), terms paragraph 4.7 after the CMA's order of 14 Dec 2026, and the coexistence page.
+- For a lawyer or data protection adviser: section 7.4 of the plan (allergy notes, the DPIA, the privacy notices, transfers).
+- The AI's cost per chat is worked out, not measured: measure it in the trial.
+
+**802. The website chat: what reading it for the WhatsApp plan turned up** *(28 Dec 2026, read in the code, not run; nothing changed)*
+- **One-off closed days aren't told**: `get_restaurant` gives the weekly hours only (`loadOpeningHours()`), so "are you open on New Year's Day?" can be answered with an ordinary day's hours. `check_availability` offers no times then, so nothing is booked wrongly. A venue with no hours set reads as closed every day.
+- **"Tomorrow" in a chat carried on another day**: guests' messages carry no date (`contextNote()` is staff only), and the browser keeps the chat. The only date in it is the one `get_restaurant` gave earlier. The Confirm window does show the real date.
+- **A guest's phone is wiped from their customer record** when they book again on the website or in the chat without giving one: `afterNewBooking()` hands `upsertCustomer()` a null, which it writes (only `undefined` keeps the stored one, as the staff bookings do). The bookings area's (`services/holdBooking.js`, `routes/customers.js`).
+- **Guests can use up the staff's Pepper**: both count in one monthly allowance (`monthUsage()`), and there is no limit per guest (see also Fair use, above).
+- **Nothing for someone having an allergic reaction now**: no fixed line and no instruction. The general allergy warning is left to the model to add; the code doesn't check that it did.
+- **No evaluation tasks for the guest chat in other languages** were seen; allergy words in another language rest on the model turning them into the menu's tag words.

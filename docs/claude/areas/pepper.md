@@ -4,6 +4,8 @@ Covers: the staff AI assistant, its tools and chat loop, the MCP connectors, the
 
 Key files and mistakes to avoid for this area: read it before changing code here. What shipped and when is in `docs/claude/history/pepper.md`; the index of all areas is in `CLAUDE.md`.
 
+Planned, not built: WhatsApp for guests (`docs/WHATSAPP.md`, outstanding 800 to 802). Its section 3.8 names the places that tell the website chat from the public connector by `'guest_chat'`: a new guest channel not added to them would reach every group.
+
 ## Key files
 
 Under **API**, `src/...` means `api/src/...`; under **Admin portal**, `src/...` means `admin/src/...`. Other paths are from the repo root.
