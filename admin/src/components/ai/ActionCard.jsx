@@ -19,6 +19,7 @@ import { format } from 'date-fns'
 import { Loader2, Check, X, CircleAlert, Pencil, Undo2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
+import { lineColour } from '@shared/brandLook.js'
 
 const STATUS_TEXT = {
   done:      'Done',
@@ -30,6 +31,17 @@ const STATUS_TEXT = {
 
 const sameWord = (a, b) => String(a ?? '').replace(/\s+/g, ' ').trim().toLowerCase() === String(b ?? '').replace(/\s+/g, ' ').trim().toLowerCase()
 
+/** A line of a card, with the colour it names drawn beside it ("Main colour: #630812"). */
+function Line({ text, className }) {
+  const colour = lineColour(text)
+  return (
+    <div className={cn('break-words', className)}>
+      {colour && <span aria-hidden="true" data-testid="card-colour" className="inline-block w-4 h-4 mr-1.5 rounded border align-[-3px]" style={{ background: colour }} />}
+      {text}
+    </div>
+  )
+}
+
 /** The card's before and after lines side by side (stacked when narrow): "Now" while it waits, "Before" once it is done. */
 export function BeforeAfter({ before, after, done, className }) {
   if (!before?.length && !after?.length) return null
@@ -38,13 +50,13 @@ export function BeforeAfter({ before, after, done, className }) {
       {before?.length > 0 && (
         <div className="rounded-md border bg-muted/30 px-2.5 py-1.5" data-testid="card-before">
           <div className="text-xs font-medium text-muted-foreground">{done ? 'Before' : 'Now'}</div>
-          {before.map((l, i) => <div key={i} className="break-words">{l}</div>)}
+          {before.map((l, i) => <Line key={i} text={l} />)}
         </div>
       )}
       {after?.length > 0 && (
         <div className="rounded-md border border-primary/40 bg-primary/5 px-2.5 py-1.5" data-testid="card-after">
           <div className="text-xs font-medium text-muted-foreground">After</div>
-          {after.map((l, i) => <div key={i} className="break-words font-medium">{l}</div>)}
+          {after.map((l, i) => <Line key={i} text={l} className="font-medium" />)}
         </div>
       )}
     </div>

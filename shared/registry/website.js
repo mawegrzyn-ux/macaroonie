@@ -9,6 +9,12 @@ export const objects = [
     actions: ['publish_website', 'set_website_banner'],
   },
   {
+    key: 'website.brand', label: 'Brand', plural: 'Brands', words: ['theme', 'logo', 'colours', 'fonts', 'look', 'layout'],
+    table: 'tenant_site', subjects: [],
+    page: '/brand',
+    actions: ['change_brand', 'change_look', 'set_own_look'],
+  },
+  {
     key: 'website.reviews', label: 'Review', plural: 'Reviews', words: ['rating', 'google review'],
     table: 'reviews', subjects: ['website.reviews'],
     page: '/reviews',

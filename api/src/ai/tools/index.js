@@ -95,6 +95,7 @@
 // reports.js (the report builder: figures from the data, saved reports,
 // past runs), reportSchedules.js (report schedules and sends), site.js
 // (website, promotions, reviews, menu screens, booking emails, support),
+// brand.js (the brand, the theme and the website's look and layout),
 // general.js (open_page, how_do_i, what_can_i_do), forms.js (open_form), briefing.js
 // (day_briefing) and artifacts.js (make_picture, and the tables, charts,
 // diagrams, slide decks and handouts shown in the chat), roles.js (a role's description and pages

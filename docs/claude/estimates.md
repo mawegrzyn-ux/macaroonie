@@ -792,3 +792,9 @@ next edit). Cost is estimated from each message's tokens at list prices; cached 
 | Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Spec rounds | Notes |
 |---|---|---|---|---|---|---|---|---|
 | Use on Supplier orders marks a product out of stock (inventory.purchasing-use-scope), and what is done on a shared device is recorded as the PIN person (inventory.shared-device-person) (purchasing; core `config/modules.js`, shell `docs/ai-assistant.jsx`) | none written: two small pieces the owner's answer let go (the wave plan had S, 45 to 75 min, for the second) | about 8 min (23:51Z to 23:59Z), the tests and the browser check in it | not known when this was written | | S: about 15 files, no migration | claude-opus-5-6 / xhigh | None; no review round | The guard was one word. Finding who is recorded where took longer: Food safety keeps a name, purchasing an email |
+
+### Pepper: brand, theme, and look and layout (28 Dec 2026)
+
+| Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Spec rounds | Notes |
+|---|---|---|---|---|---|---|---|---|
+| Pepper reads and changes the brand from the chat: name, tagline, pictures, colours, fonts, corners, page width and spaces, a venue's own look (website; pepper's `context.js`, `files.js`, `ActionCard.jsx`, shared/pepperActions.js) | own figure before the first line of code (2026-12-28T00:10Z): 50 to 75 min of agent time, then CI | about 32 min (00:08Z to 00:40Z), the tests and the browser check included | | | about 35 files, no migration | claude-opus-5-6 / xhigh | None | To 00:36Z: model 21 min, tools 22 min (tests 8, build and sweeps 5), 80 tool calls, 97k tokens out. One test run hung 5 min on missing runner flags (`npm test`'s own), and a 280 s limit of my own cut the sweeps off once: give the tenant sweep a command of its own |

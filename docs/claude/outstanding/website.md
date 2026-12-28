@@ -285,3 +285,12 @@ The blocks took over from these long ago, so filling them in changed nothing gue
 - A printed gift voucher finds the logo in Media by its address (`mediaRowsFor()`, `api/src/services/voucherPrint.js`), so after Replace original it prints without the logo, with no warning, until the logo is picked again on Brand. Help says so. Find it by its item, or read a file that is still in storage by its address.
 - Before a delete, Media asks but can't say what uses the picture: that needs the same search, as a route.
 - The sharing picture can be set under On Google and under Look and layout: one of the two should go.
+
+**788. Pepper and the brand: what it can't do yet** *(28 Dec 2026)*
+- The owner chose Brand & theme and Look and layout for `tools/brand.js`. Pages and their blocks aren't changed from the chat: Pepper does that inside the Page builder (page assist).
+- Button padding and weight, and the logo's height, are parts of the theme that neither the tools nor `lookLines()` name.
+- A font file can't be added from the chat: it needs the licence tick on Brand & theme, Your own fonts.
+- A picture attached in the chat stays in the Media library after Undo.
+
+**789. The space above and below each section has no box on Look and layout** *(28 Dec 2026)*
+- `spacing.section_y_px` and `section_y_mobile_px` are in the theme and the templates read them, but only Pepper's `change_look` sets them. A page that shows them would belong beside How wide your pages are.

@@ -366,10 +366,38 @@ GET /robots.txt`}</Code>
       </P>
       <InfoBox type="tip">
         To add a new theme knob: update <Mono>ThemeSchema</Mono> in
-        <Mono>routes/website.js</Mono>, the <Mono>DEFAULT_THEME</Mono> constant in
-        <Mono>admin/src/pages/Website.jsx</Mono>, and the CSS-variable block in
-        <Mono>shared/head.eta</Mono> together.
+        <Mono>routes/website.js</Mono>, <Mono>STANDARD_LOOK</Mono> and <Mono>lookLines()</Mono> in{' '}
+        <Mono>shared/brandLook.js</Mono>, and the CSS-variable block in
+        <Mono>shared/head.eta</Mono> together (and <Mono>change_look</Mono> in{' '}
+        <Mono>ai/tools/brand.js</Mono> for Pepper to change it).
       </InfoBox>
+
+      <H3>Pepper and the brand</H3>
+      <P>
+        <Mono>api/src/ai/tools/brand.js</Mono> (area <Mono>brand</Mono>, module website) covers Brand &amp; theme
+        and Look and layout, through the pages&apos; own routes as the person. Its rules are{' '}
+        <Mono>shared/brandLook.js</Mono>, which the two pages read as well: the seven colours and{' '}
+        <Mono>colourProblems()</Mono>, <Mono>STANDARD_LOOK</Mono>, <Mono>READY_LOOKS</Mono>, the five spaces,{' '}
+        <Mono>lookColumns()</Mono> (what a save writes, the older colour and font columns too),{' '}
+        <Mono>ownLookCopy()</Mono> and <Mono>changeTheme()</Mono>, which changes part of a theme, keeps the rest
+        (a theme is saved whole) and says what changed in words.
+      </P>
+      <DataTable
+        head={['Tool', 'Does', 'Detail']}
+        rows={[
+          ['brand_look (read, website view)', 'The group\'s brand or a venue\'s own look in words', 'Name in use, tagline, pictures by their Media names, every line of lookLines(), hard_to_read, venues with a look of their own, what waits for Publish, the fonts (the group\'s own first) and READY_LOOKS'],
+          ['change_brand (confirm, reversible)', 'Name, tagline, logo, browser icon, sharing picture', 'A picture is { attached }, { media } or { remove }: found by name (attachedPictures(), mediaPictures() in tools/util.js, make_picture\'s too). pictureUrl() puts an attached one in the Media library on Confirm (callApi() with file, POST /api/media/items/upload), unless the same file (hash) is there already'],
+          ['change_look (confirm, reversible)', 'Colours, fonts, sizes, corners, picture behind the page, page width, side and section spaces', 'start_from: standard or a READY_LOOKS key, then what else was given. A font must be on the list or the group\'s own. The card warns with colourProblems() when a colour changes'],
+          ['set_own_look (confirm, reversible)', 'Gives a venue its own look, or takes it back', 'ownLookCopy() of the group\'s brand; needs two venues. Undo of giving puts back what an earlier look of its own had left in the row'],
+        ]}
+      />
+      <P>
+        Undo (<Mono>putBack()</Mono>) writes the old columns back, and refuses when they aren&apos;t what the
+        change saved. A venue with no look of its own has nothing to change: the tool says to change the
+        group&apos;s, or to give it one first; naming a group&apos;s only venue is the group&apos;s brand. A login
+        limited to certain venues has View at most, so it reads and never gets a card. Tests:{' '}
+        <Mono>api/test/pepper-brand.test.mjs</Mono>, <Mono>shared/test/brandLook.test.mjs</Mono>.
+      </P>
 
       <H3>Pluggable storage</H3>
       <P>

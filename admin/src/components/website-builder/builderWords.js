@@ -6,6 +6,8 @@
 //                               what else people call it (its old name too)
 //   findBlocks(list, typed)     the blocks that fit what was typed, best first
 
+import { SPACE_WORDS } from '../../../../shared/brandLook.js'
+
 /** The groups in the Add a block window, in the order they show. */
 export const BLOCK_GROUPS = [
   { key: 'words', label: 'Words and pictures' },
@@ -130,8 +132,7 @@ export function pageHolds(types) {
 
 // ── Sizes in words ──────────────────────────────────────────
 
-/** The spaces' names, by step: 0 none, 1 to 5 the group's own sizes. */
-export const SPACE_WORDS = ['None', 'Very small', 'Small', 'Medium', 'Large', 'Very large']
+export { SPACE_WORDS }
 const size = s => s.value + (s.unit === '%' ? '%' : ' ' + (s.unit || 'px'))
 
 /**

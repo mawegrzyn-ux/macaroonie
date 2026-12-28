@@ -35,7 +35,7 @@
 import { z } from 'zod'
 import { ToolError, callApi, staffPermissionLevels } from '../context.js'
 import { permissionAtLeast } from '../../config/modules.js'
-import { audited, tenantVenueList, pickByName } from './util.js'
+import { attachedPictures, audited, mediaPictures, tenantVenueList } from './util.js'
 import { withTenant } from '../../config/db.js'
 import { ASSISTANT_NAME } from '../../../../shared/assistant.js'
 import {
@@ -89,31 +89,7 @@ async function referencesFor(ctx, input) {
   if (attached.length + media.length > REFERENCES_MAX) {
     throw new ToolError('A picture can be made from at most ' + REFERENCES_MAX + ' others. Pick the ones that matter most.', 422)
   }
-  const out = []
-  if (attached.length) {
-    if (ctx.channel !== 'staff_chat' || !ctx.conversationId) {
-      throw new ToolError('Pictures can only be attached in ' + ASSISTANT_NAME + '\'s own chat. Name a Media library picture to work from instead.', 422)
-    }
-    const files = await withTenant(ctx.tenantId, tx => tx`
-      SELECT id, filename FROM ai_attachments
-       WHERE tenant_id = ${ctx.tenantId} AND conversation_id = ${ctx.conversationId}
-         AND user_sub = ${ctx.principal?.sub ?? ''} AND kind = 'image'
-       ORDER BY created_at DESC`)
-    for (const n of attached) {
-      const f = pickByName(files, n, x => x.filename, 'picture attached in this chat', 'No pictures are attached in this chat. Attach one with the paper clip, then ask again.')
-      out.push({ kind: 'attached', id: f.id, name: f.filename })
-    }
-  }
-  if (media.length) {
-    const items = await withTenant(ctx.tenantId, tx => tx`
-      SELECT id, filename FROM media_items
-       WHERE tenant_id = ${ctx.tenantId} AND mimetype LIKE 'image/%'
-       ORDER BY created_at DESC LIMIT 2000`)
-    for (const n of media) {
-      const m = pickByName(items, n, x => x.filename, 'Media library picture', 'There are no pictures in the Media library yet.')
-      out.push({ kind: 'media', id: m.id, name: m.filename })
-    }
-  }
+  const out = [...await attachedPictures(ctx, attached), ...await mediaPictures(ctx, media)]
   const seen = new Set()
   return out.filter(r => !seen.has(r.id) && seen.add(r.id))
 }

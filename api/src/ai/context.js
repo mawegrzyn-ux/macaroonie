@@ -80,10 +80,21 @@ export const isPlatformAdminPerson = principal =>
 export const isChat  = ctx => ctx.channel === 'staff_chat' || ctx.channel === 'guest_chat'
 
 /** In-process call to one of our own routes. Throws ToolError on 4xx/5xx
- *  with the route's own message. */
-export async function callApi(ctx, method, url, { body, headers: extra } = {}) {
+ *  with the route's own message. `file` ({ name, type, data }) sends a file
+ *  as an upload form's `file` instead of a JSON body. */
+export async function callApi(ctx, method, url, { body, file, headers: extra } = {}) {
   const headers = { ...extra, [INTERNAL_CALL_HEADER]: INTERNAL_CALL_SECRET }
-  if (body !== undefined) headers['content-type'] = 'application/json'
+  let payload
+  if (file) {
+    const form = new FormData()
+    form.append('file', new Blob([file.data], { type: file.type }), file.name)
+    const sent = new Response(form)   // writes the form out, with its boundary
+    headers['content-type'] = sent.headers.get('content-type')
+    payload = Buffer.from(await sent.arrayBuffer())
+  } else if (body !== undefined) {
+    headers['content-type'] = 'application/json'
+    payload = JSON.stringify(body)
+  }
   if (isStaff(ctx) && ctx.auth?.authorization) {
     headers.authorization = ctx.auth.authorization
     if (ctx.tenantId) headers['x-tenant-id'] = ctx.tenantId
@@ -92,8 +103,7 @@ export async function callApi(ctx, method, url, { body, headers: extra } = {}) {
   }
   // Outside this request's venue limit: the call signs in and gets its own.
   const res = await outsideRequest(() => ctx.app.inject({
-    method, url, headers,
-    payload: body !== undefined ? JSON.stringify(body) : undefined,
+    method, url, headers, payload,
   }))
   let data = null
   try { data = res.json() } catch { data = null }

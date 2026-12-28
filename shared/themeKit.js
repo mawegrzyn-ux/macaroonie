@@ -352,6 +352,11 @@ const KIOSK_RADIUS = { square: 4, soft: 18, round: 30 }
 
 const shapeOfRadius = (px, soft, round) => (px <= 2 ? 'square' : px < round ? 'soft' : 'round')
 
+/** The website's corners for a shape, as its theme holds them: cards' and buttons'. */
+export const websiteCorners = shape => ({ radii: WEBSITE_RADII[shape], buttons: { radius_px: WEBSITE_BUTTON_RADIUS[shape] } })
+/** The shape a website theme's corners are nearest to: 'square' | 'soft' | 'round'. */
+export const cornersOf = theme => shapeOfRadius(theme?.buttons?.radius_px ?? 4, 6, 16)
+
 /**
  * The website's buttons are always white text on the primary colour and its
  * headings sit in the primary colour on the page, so the primary carries
@@ -387,8 +392,8 @@ export function websiteThemeFromKit(kit, current = {}) {
       text: c.text, muted: c.muted, border: c.border,
     },
     typography: { ...(cur.typography || {}), heading_font: k.fonts.heading, body_font: k.fonts.body, script_font: k.fonts.script },
-    radii: { ...(cur.radii || {}), ...WEBSITE_RADII[k.shape] },
-    buttons: { ...(cur.buttons || {}), radius_px: WEBSITE_BUTTON_RADIUS[k.shape] },
+    radii: { ...(cur.radii || {}), ...websiteCorners(k.shape).radii },
+    buttons: { ...(cur.buttons || {}), ...websiteCorners(k.shape).buttons },
   }
 }
 
@@ -472,7 +477,7 @@ export function kitFromWebsiteTheme(theme = {}) {
     name: 'Your website', about: 'The website\'s Brand & theme now.',
     colors: { ...c, primary_text: '#ffffff' },
     fonts: { heading: websiteFont(t.heading_font, 'Inter'), body: websiteFont(t.body_font, 'Inter'), script: websiteFont(t.script_font, ACCENT_FONT_DEFAULT) },
-    shape: shapeOfRadius(theme.buttons?.radius_px ?? 4, 6, 16),
+    shape: cornersOf(theme),
     heading_case: 'normal',
   }, { source: 'current' })
 }

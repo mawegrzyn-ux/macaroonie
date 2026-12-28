@@ -97,7 +97,7 @@ export function Section() {
           ['Reports and figures', '"What were net sales by server last week?", "Which dishes sold most on Fridays?", "Run Sales by day for October", "Save that as a report", "Share it with the managers"', 'Reports, and the area a report is about'],
           ['Menus', '"Which dishes are free from peanuts?", "Pad Thai is £11.75 now", "Publish the menu on Monday at 9am"', 'Menus'],
           ['Supplier orders', '"Order 3 boxes of tomatoes and fill in the usual amounts of the rest", "Which deliveries are due today?"', 'Supplier orders, Supplier orders setup'],
-          ['Website and marketing', '"Is the website up to date?", "Publish the website", "Put a banner up: closed today", "Switch off the lunch deal", "Any new reviews?", "Which menu screens are offline?"', 'Website, Promotions, Menu screens, Guest emails'],
+          ['Website and marketing', '"Is the website up to date?", "Publish the website", "Put a banner up: closed today", "Switch off the lunch deal", "Any new reviews?", "Make our main colour a darker red", "Which menu screens are offline?"', 'Website, Promotions, Menu screens, Guest emails'],
           ['Support', '"Log an issue: the card machine keeps disconnecting", "Ask for a feature: split bills by seat"', 'Reported problems, Feature requests'],
           ['Finding a page', '"Where do I change the opening times?"', 'The pages you can open'],
           ['How the app works', '"How do I set up tip pots?", "Where do I add a fridge?", "What does variance mean?"', 'Everyone who can use Pepper'],
@@ -232,7 +232,7 @@ export function Section() {
       <DataTable
         head={['Kind of change', 'Examples', 'What the card asks']}
         rows={[
-          ['Can be undone', 'Sold out, pausing online orders, the website banner, ticking a checklist, a local event, a supplier out of stock, logging a check', 'One tap on Confirm. Afterwards the card offers Undo for 10 minutes where the change can be put back'],
+          ['Can be undone', 'Sold out, pausing online orders, the website banner, the brand\'s logo, colours and layout, ticking a checklist, a local event, a supplier out of stock, logging a check', 'One tap on Confirm. Afterwards the card offers Undo for 10 minutes where the change can be put back'],
           ['Checked before it runs', 'Bookings, the rota, prices, menus, orders and refunds, cash-ups and expenses, reports that are sent', 'One tap on Confirm, with the before and after where there is one. No Undo: change it back yourself if needed'],
           ['Signed off with a typed word', 'Anything deleted, a guest\'s or customer\'s details, staff details, pay, tips and wages, allergen information', 'Type the word the card shows (a guest\'s surname, or CONFIRM) before Confirm works. Never by voice'],
         ]}
@@ -250,7 +250,7 @@ export function Section() {
       <P>
         After a change that can be undone, its card shows <strong>Undo</strong> with the time it is open until,
         10 minutes after you confirmed. Undo puts things back as they were straight away, with no second card:
-        the dish back on (or still sold out, if it was before), online orders taking again, the old banner,
+        the dish back on (or still sold out, if it was before), online orders taking again, the old banner, the brand&apos;s old colours,
         the tasks unticked, the event off the calendar. The card then says <strong>Undone</strong>, and Pepper
         knows. Only the person who confirmed a change can undo it. After 10 minutes, ask Pepper to change it
         back or change it on its page. A logged reading has no Undo: a food safety record can only be
@@ -596,6 +596,7 @@ export function Section() {
         rows={[
           ['Website status and publishing', 'Website view, manage to publish', 'Whether it is live, when it was last published and by whom, the last three publishes (when, how, who and what changed) and what is waiting to go live. Publishing puts every saved change live now; when nothing has changed, Pepper says the live site already matched and nothing is published. A publish by Pepper shows in History as Pepper, for you. Pepper doesn\'t go back to an earlier version: it points you to Website, Publish, History, where Bring it back and Put it live now are.'],
           ['Notice across the site', 'Website manage', 'A strip at the top of every page, there straight away with nothing to publish: news, a change or something urgent, with a link if you like; or off.'],
+          ['Brand, theme and layout', 'Website view, manage to change', 'What the brand looks like now and which colours are hard to read; change the name, logo and other pictures, colours, fonts, corners, page width and spaces, for the group or for a venue with its own look. A card shows it before and after, and the website shows it once you publish. More in Brand & Theme.'],
           ['Promotions', 'Promotions view, manage to switch', 'What each gives, when, uses and discount given; turn one on or off.'],
           ['Reviews', 'Website view, manage to change', 'Recent reviews with the average; the newest held per review site; put one on the website, take it off, put it before the others, or save your answer to it. With Claude in Chrome connected, record the reviews a venue\'s Google, TripAdvisor, Deliveroo or Just Eat page shows: they wait under To check.'],
           ['Menu screens', 'Menu screens view, manage to reload', 'Which screens are online and what they show; reload one that looks stuck.'],

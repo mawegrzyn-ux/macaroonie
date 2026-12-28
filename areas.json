@@ -2450,6 +2450,10 @@
     "api/test/website-scrolling-text-accent.test.mjs",
     "api/test/website-site-matches-builder.test.mjs",
     "scripts/nginx-custom-domain.sh",
+    "shared/brandLook.js",
+    "shared/test/brandLook.test.mjs",
+    "api/src/ai/tools/brand.js",
+    "api/test/pepper-brand.test.mjs",
     "shared/blockDefaults.js",
     "shared/brandFonts.js",
     "shared/pageAssist.js",
@@ -2532,6 +2536,8 @@
     "admin/src/pages/docs/business-names.jsx"
    ],
    "public": [
+    "api/src/ai/tools/brand.js",
+    "shared/brandLook.js",
     "shared/pageAssist.js",
     "admin/src/components/website-builder/pages/formParts.jsx",
     "admin/src/components/media/mediaWords.js",

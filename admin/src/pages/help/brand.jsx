@@ -54,6 +54,24 @@ export function Section() {
         own (Website, Look and layout).
       </P>
 
+      <H3>Changing the brand with Pepper</H3>
+      <P>
+        Ask Pepper what the brand looks like now, or to change it: <em>"Make our main colour a darker red"</em>,{' '}
+        <em>"Use Lora for headings"</em>, <em>"Give the website rounder corners and more space between
+        sections"</em>, <em>"Start again from Fresh greens"</em>, or attach your logo and say{' '}
+        <em>"Use this as our logo and pick colours to match"</em>. Pepper can change the name, tagline, logo,
+        browser icon and sharing picture, the seven colours, the fonts, the sizes and corners, and how wide the
+        website&apos;s pages are with the space round them. A picture you attach is kept in Media too.
+      </P>
+      <P>
+        You see a card first, with how it is now and how it will be, the colours drawn beside their codes and a
+        warning when words would be hard to read. Nothing changes until you confirm, and <strong>Undo</strong> on
+        the card puts it back for 10 minutes. The website shows it once you publish; ask Pepper to, when you are
+        ready. It needs Manage on Website and a login that has every venue. Pepper doesn&apos;t put the brand on
+        your kiosk, menu screen or printed menu designs (Other designs does), and you add a font of your own
+        on this page.
+      </P>
+
       <H3>Putting the brand on other designs</H3>
       <P>
         <strong>Other designs</strong> lists your kiosk designs, menu screens and printed menus (the ones your
