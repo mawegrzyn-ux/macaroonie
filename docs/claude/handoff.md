@@ -28,12 +28,15 @@ check green on the merged head:
   opens the live restaurant of a venue's practice copy (#784, no migration).
 - Estimates: one file for each piece of work (#785), and the Testing page's Estimates tab that shows them against how long
   the work took (migration 431).
+- The live restaurant opens again at practice copies made before 28 Dec: migration 430 had not seen their floor plans
+  (migration 432; the runner now asks for practice rows, `docs/claude/areas/core.md`).
 
 In another session on 28 Dec: a plan for digital food safety manuals such as SFBB (session_01N2DW2zLkhMb4VusekVb2nW, pushed on
 `claude/food-safety-manuals-plan` without a pull request; `docs/FOOD_SAFETY_MANUALS.md` there, outstanding 795 and 796). Research
-and plan only: it waits for the owner's answers to its eight questions, asked in that session, and nothing is built without them.
+and plan only. The owner answered its eight questions there on 28 Dec (section 12): the UK first, then France, the Netherlands,
+Spain and Italy; records kept 7 years by default. Building it has not been asked for.
 
-Main's highest migration is 431 (two each of 406, 407, 408, 410 and 414; the runner tracks names).
+Main's highest migration is 432 (two each of 406, 407, 408, 410 and 414; the runner tracks names).
 The next session starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be started
 without them.
 
