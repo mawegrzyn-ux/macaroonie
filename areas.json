@@ -511,7 +511,9 @@
     "api/src/services/legacyImportSvc.js",
     "api/src/services/readingRange.js",
     "api/test/hs-reading-range.test.mjs",
-    "api/src/utils/checklistPeriod.js"
+    "api/src/utils/checklistPeriod.js",
+    "docs/FOOD_SAFETY_MANUALS.md",
+    "docs/manuals-research/**"
    ],
    "public": [
     "admin/src/components/foodSafety/oldRecordsWords.js",
