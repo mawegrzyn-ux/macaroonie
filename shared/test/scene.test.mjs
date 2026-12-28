@@ -320,6 +320,9 @@ test('people look different, and each always the same', () => {
   const looks = Array.from({ length: 60 }, (_, i) => lookOf('order-' + i))
   assert.deepEqual(lookOf('order-7'), looks[7])
   for (const k of ['figure', 'top', 'legs', 'shoes', 'idles']) assert.ok(new Set(looks.map(l => l[k])).size >= 4, k)
+  // Some wear glasses, a beard, a coat or a backpack: never most of them, a beard only men, a bag never over a coat.
+  for (const k of ['glasses', 'beard', 'coat', 'pack']) { const n = looks.filter(l => l[k]).length; assert.ok(n >= 4 && n <= 30, k + ' ' + n) }
+  assert.ok(looks.every(l => !(l.beard && l.woman) && !(l.coat && l.pack)))
   assert.equal(new Set(looks.map(l => l.woman)).size, 2)
 })
 

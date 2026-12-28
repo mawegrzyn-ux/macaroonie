@@ -36,7 +36,7 @@ function read(buffer) {
       at += -(at - from) & 3
       return out
     }
-    const [v, n, uv, bones, shares, mark, faces] = [take(Uint16Array, p.points, 3), take(Int8Array, p.points, 2), take(Uint16Array, p.points, 2), take(Uint8Array, p.points, 4), take(Uint8Array, p.points, 4), take(Uint8Array, p.points, 4), take(Uint16Array, p.faces, 3)]
+    const [v, n, uv, bones, shares, mark, rough, faces] = [take(Uint16Array, p.points, 3), take(Int8Array, p.points, 2), take(Uint16Array, p.points, 2), take(Uint8Array, p.points, 4), take(Uint8Array, p.points, 4), take(Uint8Array, p.points, 4), take(Uint8Array, p.points, 1), take(Uint16Array, p.faces, 3)]
     const place = new Float32Array(p.points * 3)
     const normal = new Float32Array(p.points * 3)
     for (let i = 0; i < p.points; i += 1) {
@@ -52,7 +52,7 @@ function read(buffer) {
       position: new THREE.BufferAttribute(place, 3), normal: new THREE.BufferAttribute(normal, 3), uv: new THREE.BufferAttribute(uv, 2, true),
       skinIndex: new THREE.BufferAttribute(bones, 4), skinWeight: new THREE.BufferAttribute(shares, 4, true), mark: new THREE.BufferAttribute(mark, 4),
     }
-    return { ...p, attributes, mark, index: new THREE.BufferAttribute(faces, 1) }
+    return { ...p, attributes, mark, rough, faces, worn: new Map() }
   })
   return { bones: head.bones, people }
 }
