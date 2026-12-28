@@ -8,7 +8,7 @@ Each section is replaced, not added to; git keeps the earlier ones. Check a clai
 code before acting on it, as with a compacted summary. Names and where things live only, never a
 credential or secret value.
 
-Last written: 28 Dec 2026 at about 11:35Z. Merged since the file before this one, on the owner's word and with every
+Last written: 28 Dec 2026 at about 16:50Z. Merged since the file before this one, on the owner's word and with every
 check green on the merged head:
 - The hub's printer test on an address of its own, and the file before this one (#774).
 - The live restaurant's view moves freely: walk and fly inside, full screen (#775, no migration).
@@ -19,11 +19,24 @@ check green on the merged head:
 - Gas hobs, wok cookers, a hot cupboard, a microwave and a rice cooker in the store designer, and better
   surfaces in the live restaurant (#779, no migration).
 - Better graphics and people that look real in the live restaurant (#780, no migration, `docs/RESTAURANT_SCENE.md` 3 and 10;
-  the owner's aim is "SiMs level quality"). With this file: some of them with glasses, a beard, a coat or a backpack. Not seen on a real tablet yet (`docs/claude/outstanding/scene.md` 792).
+  the owner's aim is "SiMs level quality"), some of them with glasses, a beard, a coat or a backpack (#782). Not seen on a real tablet yet (`docs/claude/outstanding/scene.md` 792).
 - Rooms of any shape and several levels, with stairs, lifts and escalators, in the live restaurant and its store designer
   (#781, migration 430, `docs/RESTAURANT_SCENE.md`).
+- Building in the 3D room in the store designer, with the asset library's plan (#783, no migration, `docs/SCENE_ASSETS.md`;
+  its step 2, tiles, panels and paint, waits for the owner's word).
+- An approver changes the delivery day and note of an order before ordering it, and **Live practice** on the Venues page
+  opens the live restaurant of a venue's practice copy (#784, no migration).
+- Estimates: one file for each piece of work (#785), and the Testing page's Estimates tab that shows them against how long
+  the work took (migration 431).
+- The live restaurant opens again at practice copies made before 28 Dec: migration 430 had not seen their floor plans
+  (migration 432; the runner now asks for practice rows, `docs/claude/areas/core.md`).
 
-Main's highest migration is 430 (two each of 406, 407, 408, 410 and 414; the runner tracks names).
+In another session on 28 Dec: a plan for digital food safety manuals such as SFBB (session_01N2DW2zLkhMb4VusekVb2nW, pushed on
+`claude/food-safety-manuals-plan` without a pull request; `docs/FOOD_SAFETY_MANUALS.md` there, outstanding 795 and 796). Research
+and plan only. The owner answered its eight questions there on 28 Dec (section 12): the UK first, then France, the Netherlands,
+Spain and Italy; records kept 7 years by default. Building it has not been asked for.
+
+Main's highest migration is 432 (two each of 406, 407, 408, 410 and 414; the runner tracks names).
 The next session starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be started
 without them.
 
@@ -98,10 +111,11 @@ what order, what is not to be touched.
   504 to 514. Outstanding numbers given out on 23 Dec: Pepper 620 to 699, kiosk 700 to 739, the
   office look 740 to 769 (used up), food safety 770, infra 771 and 772, stock 773, testing 774, sim 775 (24 Dec). A new session checks main and the open branches
   before taking a number.
-- **Timing rows in parallel sessions**: nearly every pull request adds a row to
-  `docs/claude/estimates.md`, so each merge made the next one clash there and run its checks again.
-  A session that runs beside others puts its row on a small branch of its own, and one handoff pull
-  request takes them all in.
+- **Estimates are one file for each piece of work** since 28 Dec 2026: `docs/claude/estimates/` (its README
+  has the lines and the scale). `docs/claude/estimates.md` is closed, and the session guard refuses an edit
+  to it: every pull request added a row there, so each merge made the next one clash and run its checks
+  again. Never write a merge time or a size: GitHub has them. The Testing page's **Estimates**
+  tab shows them, filled from these files after each deploy (migration 431).
 - **The office's new look is Counter** (the owner's choice, 23 Dec, from the deep dive page "Office UX
   deep dive"): a rail of labelled keys, one venue bar at the top left, 48 px keys and the Figtree
   typeface. The design is `docs/OFFICE_UI.md`, and CLAUDE.md's design rule 12 follows it. All 13 steps are
@@ -320,7 +334,7 @@ Branches, worktrees, pull requests and background runs still open when the sessi
   `ccr-8a02ce1e-6lipav`. Two sessions started for the owner that day: a plan for a large asset library (`docs/SCENE_ASSETS.md`)
   (session_01N2DW2zPBnrUvDpZHHadRS7, `claude/scene-asset-library-plan`), and unusual floor shapes with several levels
   (session_01N2DW33AVtoxobtinRzfWUh, `claude/scene-levels`): done, #781 merged 15:54Z as b3df8318. The first then built designing in
-  3D in the store designer on its branch, on top of #781; its pull request waits for the owner's yes in that session. What is left: scene items 776 to 783 and 791, core 785 and 786.
+  3D in the store designer: done, #783 merged 17:14Z as d1d090a2. What is left: scene items 776 to 783 and 791, core 785 and 786.
 - **Petty cash receipts** (session_01N2DW32qfKdmArsVtX9WrRv): done, #768 merged 17:15Z as 130c7f74.
 - **Table bookings** (session_01N2DW31DF3ULXMWWLv6EoE2): done. All five waves merged on 23 Dec
   (#670, #672 to #675), with their estimate rows complete; its branches and worktrees are removed.

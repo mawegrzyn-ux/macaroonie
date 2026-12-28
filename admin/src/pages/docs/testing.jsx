@@ -195,8 +195,8 @@ export function Section() {
       <H3>The page</H3>
       <P>
         <Mono>admin/src/pages/Testing.jsx</Mono>, loaded lazily from
-        <Mono> admin/src/routes/testing.jsx</Mono>, began as four tabs (Trends and Manual checks
-        came later, in their own sections): Tools (<Mono>/testing</Mono>{' '}
+        <Mono> admin/src/routes/testing.jsx</Mono>, began as four tabs (Trends, Manual checks
+        and Estimates came later, in their own sections): Tools (<Mono>/testing</Mono>{' '}
         and <Mono>/testing/tools</Mono>), Runs, Tests and Settings (the first, second and last
         in the section Test runs from GitHub). The Tests tab (<Mono>TestsTab.jsx</Mono>) is at
         <Mono> /testing/tests</Mono>, <Mono>/testing/tests/:suite</Mono> and

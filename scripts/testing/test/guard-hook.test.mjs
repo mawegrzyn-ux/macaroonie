@@ -77,6 +77,14 @@ test('an added no-break space or byte order mark is refused, one already there i
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
+test('a row in the closed estimates file is refused, a file of its own is not', () => {
+  const dir = project()
+  try {
+    assert.match(decide({ tool_name: 'Edit', tool_input: { file_path: path.join(dir, 'docs/claude/estimates.md'), old_string: '## Steps', new_string: '## Steps\n| a | b |' } }, dir), /is closed.*docs\/claude\/estimates\/YYYY-MM-DD/)
+    assert.equal(write(dir, 'docs/claude/estimates/2026-12-28-core-x.md', '---\nestimate: 20 min\n---\n# X\n'), null)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
 test('a model id in a commit message or pull request text is refused, the attribution lines are not', () => {
   assert.match(bash('git commit -m "Stock: returns (claude-opus-5-5)"'), /model id/)
   assert.match(bash("gh api repos/o/r/pulls -f title=x -f body='built on claude-sonnet-4-5'"), /model id/)

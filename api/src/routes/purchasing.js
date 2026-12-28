@@ -226,6 +226,7 @@ function orderActions(order, who, ctx = null) {
     can_place:    (draft && who.order && (who.approve || mayPlace(who, ctx))) || (requested && who.approve),
     can_return:   requested && who.approve,
     can_split:    requested && who.approve,
+    can_details:  requested && who.approve,
     can_withdraw: requested && (who.approve || (who.order && asker)),
     can_delete:   (draft && who.order) || (requested && who.approve),
   }
@@ -236,6 +237,46 @@ const mayPlace = (who, ctx) => !!who.manage && ctx?.limit != null && ctx.total >
 
 /** An order's value: its lines ex VAT after minimums and steps, delivery charges apart. lines: [{ qty, quote }]. */
 const orderValue = (lines, venueId) => orderTotals(lines.map(l => ({ price: quotePrice(l.quote, venueId), qty: fitQty(l.qty, l.quote), vat_rate: 0 }))).subtotal
+
+/**
+ * A request's supplier_options with an approver's changes: { [supplier_id]: { delivery_date, notes, agreed,
+ * asked_date, day_set_by, day_set_at } }. A new day is checked as ordering checks it (checkDeliveryDay());
+ * asked_date is the day the request asked for, kept while the day is another one. changes: OrderDetailsBody's suppliers.
+ */
+async function changedOptions(tx, tenantId, o, changes, who) {
+  if (o.status !== 'requested') throw httpError(409, 'The delivery days of an order being filled in are picked in its review')
+  const on = new Set((await tx`
+    SELECT DISTINCT q.supplier_id FROM supply_order_lines l
+      JOIN inv_quotes q ON q.id = l.quote_id AND q.tenant_id = l.tenant_id
+     WHERE l.order_id = ${o.id} AND l.tenant_id = ${tenantId} AND l.qty > 0`).map(r => r.supplier_id))
+  const ids = Object.keys(changes)
+  if (ids.some(id => !on.has(id))) throw httpError(422, 'Nothing on this order comes from that supplier any more. Look at the order again.', { code: 'order_changed' })
+  const venue = await loadVenue(tx, tenantId, o.venue_id)
+  const suppliers = await loadSuppliersForVenue(tx, tenantId, venue, ids)
+  const now = venueNow(venue)
+  const [{ at }] = await tx`SELECT now() AS at`
+  const out = { ...(o.supplier_options || {}) }
+  for (const sid of ids) {
+    const s = suppliers[sid]
+    const c = changes[sid]
+    const next = { ...(out[sid] || {}) }
+    if (c.delivery_date) {
+      const before = next.delivery_date === c.delivery_date ? next.agreed : null
+      const problem = checkDeliveryDay(s, c.delivery_date, now, c.agreed || !!before)
+      const asked = next.asked_date || next.delivery_date
+      const agreed = !problem ? null : before && c.agreed_with === undefined ? before : dayAgreed(problem, who.by, c.agreed_with)
+      delete next.asked_date
+      delete next.agreed
+      Object.assign(next, {
+        delivery_date: c.delivery_date, day_set_by: who.by, day_set_at: at,
+        ...(asked && asked !== c.delivery_date ? { asked_date: asked } : {}), ...(agreed ? { agreed } : {}),
+      })
+    }
+    if (c.notes !== undefined) next.notes = c.notes
+    out[sid] = next
+  }
+  return out
+}
 
 async function ownPo(tx, tenantId, id, { lock = false } = {}) {
   const [po] = lock
@@ -622,12 +663,13 @@ async function loadSuggestions(tx, tenantId, orderId) {
 /**
  * The day each supplier was last suggested for, while it can still come (its
  * order deadline hasn't passed): { [supplier_id]: day }. One suggested before the order was last sent for
- * approval gives way to the day asked for then. orderDay() (shared/
- * procurement.js) says which day an order is for.
+ * approval gives way to the day asked for then, and one before an approver picked another day
+ * (changedOptions()) to that day. orderDay() (shared/procurement.js) says which day an order is for.
  */
 const suggestedDays = (suggestions, order, suppliers, now) => Object.fromEntries(suggestions
   .filter(s => suppliers[s.supplier_id] && s.delivery_date >= now.date && !deadlinePassed(suppliers[s.supplier_id], s.delivery_date, now) &&
-    !(order.requested_at && new Date(s.suggested_at) < new Date(order.requested_at)))
+    !(order.requested_at && new Date(s.suggested_at) < new Date(order.requested_at)) &&
+    !(new Date(s.suggested_at) < new Date(order.supplier_options?.[s.supplier_id]?.day_set_at ?? 0)))
   .map(s => [s.supplier_id, s.delivery_date]))
 
 /** A line's latest suggestion (supply_order_suggestions) as the order form shows it. */
@@ -1193,6 +1235,14 @@ const MarkSentBody = z.object({
   via:          z.enum(['email', 'print', 'excel', 'pdf', 'phone', 'website', 'other']),
   supplier_ref: optText(100),
   sent_at:      z.string().datetime({ offset: true }).optional(),
+})
+// A request's delivery days and notes to the suppliers, changed by an approver before it is ordered
+// (changedOptions()); a supplier or a field left out stays as it is.
+const OrderDetailsBody = z.object({
+  notes:     optText(2000),
+  suppliers: z.record(uuid, z.object({
+    delivery_date: date.optional(), notes: optText(2000), agreed: z.boolean().optional(), agreed_with: optText(200),
+  })).optional(),
 })
 const RequestBody = z.object({
   lines:     ShownLines,
@@ -1974,14 +2024,22 @@ export default async function purchasingRoutes(app) {
     })
   })
 
+  // The order's own note; and, on a request waiting for approval, its delivery days and the notes to the
+  // suppliers, changed by an approver without ordering it yet (changedOptions()).
   app.patch('/orders/:id', { preHandler: canDraftOrApprove }, async req => {
-    const b = z.object({ notes: optText(2000) }).parse(req.body || {})
+    const b = OrderDetailsBody.parse(req.body || {})
     const who = await accessOf(req)
     return withTenant(req.tenantId, async tx => {
-      const o = await ownOrder(tx, req.tenantId, req.params.id)
+      const o = await ownOrder(tx, req.tenantId, req.params.id, { lock: true })
       assertEditable(o, who)
-      await tx`UPDATE supply_orders SET notes = ${b.notes ?? null}, updated_at = now() WHERE id = ${o.id} AND tenant_id = ${req.tenantId}`
-      return { ok: true }
+      const changes = {
+        ...(b.notes !== undefined ? { notes: b.notes } : {}),
+        ...(b.suppliers ? { supplier_options: tx.json(await changedOptions(tx, req.tenantId, o, b.suppliers, who)) } : {}),
+      }
+      if (!Object.keys(changes).length) return loadOrder(tx, req.tenantId, o, who)
+      const [u] = await tx`
+        UPDATE supply_orders SET ${tx(changes)}, updated_at = now() WHERE id = ${o.id} AND tenant_id = ${req.tenantId} RETURNING *`
+      return loadOrder(tx, req.tenantId, u, who)
     })
   })
 

@@ -85,6 +85,7 @@ Built: a barcode (GTIN, check digit checked) on inventory items and supplier pri
 - **Orders whose email failed before migration 408** have no email row, so their old message no longer shows (they stay under To send).
 - **An unsure email** can't be checked with the provider: a person asks the supplier.
 - **The similar order hint** compares with the orders coming when the form was read, not with other drafts or requests.
+- **Changing a request's delivery day or note before ordering it** (28 Dec 2026) is on the page only: Pepper sets the day as it places the order (`place_order`), it can't save one on a request. The person who asked isn't told of the new day; the request says it. The note on an order already placed can't be changed on its page (the API takes it: `PATCH /pos/:id` `notes`).
 
 **768. Delivery checks on the wrong day, from before 23 Dec 2026, and what orders and deliveries left for later**
 - **The old checks stay as they are**: the owner's decision, 24 Dec 2026. No count and no change on the live data. The next two lines say what they are.

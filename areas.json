@@ -29,6 +29,7 @@
   "scripts/check-areas.mjs",
   "scripts/check-rules.mjs",
   "docs/claude/estimates.md",
+  "docs/claude/estimates/**",
   "docs/claude/handoff.md",
   "scripts/session-timings.mjs",
   ".claude/skills/**",
@@ -354,6 +355,7 @@
     "api/src/services/vault.js",
     "api/test/core-access-asks.test.mjs",
     "api/test/core-listen-host.test.mjs",
+    "api/test/core-migrate-practice.test.mjs",
     "api/test/core-moves.test.mjs",
     "api/test/core-office-colours.test.mjs",
     "api/test/core-role-description.test.mjs",
@@ -1938,6 +1940,7 @@
     "api/test/testing-*.test.mjs",
     "docs/TESTING.md",
     "scripts/testing/**",
+    "shared/test/estimates.test.mjs",
     "shared/test/testingLinks.test.mjs",
     "shared/testing/**"
    ],

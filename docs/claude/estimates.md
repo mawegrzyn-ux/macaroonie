@@ -1,9 +1,9 @@
-# Estimates against actuals
+# Estimates against actuals, to 28 Dec 2026
 
-The owner asked (22 Nov 2026) to record, for every feature step, the estimate made before it
-and what it actually took, with the model and effort used, so estimates get more accurate over
-the next 50 or so backlog items. Revise the scale after each feature, and compare the next
-feature's estimates with its actuals.
+**Closed: add no rows here.** Since 28 Dec 2026 each piece of work has a file of its own in
+`docs/claude/estimates/` (its README says how, and has the scale). This one file was in 73 of the 97
+merges that clashed between 20 and 28 December, and each clash ran a pull request's checks again.
+What is below is the record from 22 Nov to 28 Dec 2026, as it was written.
 
 ## How each step is recorded
 
@@ -808,7 +808,13 @@ next edit). Cost is estimated from each message's tokens at list prices; cached 
 | Gas hobs, wok cookers, hot cupboard, microwave, rice cooker, and better textures (scene) | 60 to 90 min of agent time, then CI (before the first line of code) | about 12 min (03:23Z to 03:35Z), pictures, browser check and notes included | 24 min (#779, 1 CI round) | about 36 min | 20 files, no migration | claude-opus-5-6 / xhigh | None | Built while #777's checks ran. Drawing the Arena takes about 3% longer a frame |
 | Better graphics: shade where things meet, steam, flames, bubbles and dust, light from lamps and lit screens, more textures (scene) | 40 to 60 min of agent time, then CI (before the first line of code, 2026-12-28T10:42Z) | about 50 min together with the row below (10:42Z to 11:32Z), pictures, browser check and notes included | #780: opened 11:39Z, merged 12:06Z (27 min), one CI round, live 12:08Z | about 1 h 25 min with the row below | 30 files with the row below, no migration | claude-opus-5-6 / xhigh | None | Built in one go with the people. A frame of the Arena takes about 1.7 times as long at full quality (no graphics card) |
 | People that look real: modelled bodies, skins, hair and clothes in place of the drawn ones, moved by the same poses (scene) | 90 to 150 min of agent time, then CI (before the first line of code, 2026-12-28T10:58Z) | see the row above | | | see the row above | claude-opus-5-6 / xhigh | None | Most of the time went into the offline maker (`people/make/make.py`): seams, cloth over skin, haircuts |
-| Glasses, beards, coats and backpacks for the modelled guests and staff (scene) | 40 to 60 min of agent time, then CI (before the first line of code, 2026-12-28T11:52Z) | about 25 min (11:52Z to 12:15Z), pictures, browser check and notes included | | | 18 files, no migration | claude-opus-5-6 / xhigh | None | The coat took three goes: lapels torn by moving each point alone, then trousers through the hem, then gaps seen only from behind. Twelve people take about 8% longer to draw (no graphics card) |
+| Glasses, beards, coats and backpacks for the modelled guests and staff (scene) | 40 to 60 min of agent time, then CI (before the first line of code, 2026-12-28T11:52Z) | about 25 min (11:52Z to 12:15Z), pictures, browser check and notes included | 28 min (16:14Z to 16:42Z, 1 CI round) | about 53 min | 18 files, no migration | claude-opus-5-6 / xhigh | None | The coat took three goes: lapels torn by moving each point alone, then trousers through the hem, then gaps seen only from behind. Twelve people take about 8% longer to draw (no graphics card) |
+
+### Supplier orders: change the day while approving; Live practice on Venues (28 Dec 2026)
+
+| Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Spec rounds | Notes |
+|---|---|---|---|---|---|---|---|---|
+| An approver changes a request's delivery day and note without ordering it (purchasing; `ai/tools/purchasing.js`), and Live practice on the Venues page (core, shell's `layout/venue.jsx`) | none written before starting | about 15 min (16:25Z to 16:40Z), the tests and the browser check included | | | 18 files, no migration | claude-opus-5-6 / xhigh | None; no review round | The day could already be changed in the last window before ordering: nobody found it there. A suggestion made earlier had to give way to the day saved |
 
 ### Live restaurant: rooms of any shape and several levels (28 Dec 2026)
 
