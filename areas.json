@@ -1936,6 +1936,7 @@
     "api/test/testing-*.test.mjs",
     "docs/TESTING.md",
     "scripts/testing/**",
+    "shared/test/estimates.test.mjs",
     "shared/test/testingLinks.test.mjs",
     "shared/testing/**"
    ],

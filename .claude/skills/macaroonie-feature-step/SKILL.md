@@ -1,6 +1,6 @@
 ---
 name: macaroonie-feature-step
-description: Build one Macaroonie feature step end to end, from the area notes to a branch ready to commit or open a pull request (code, migration, tests, fixtures, Help, Docs, notes, changelog, estimate row, checks), or a group of related steps built back to back and tested once as a group (consolidated testing). Use when asked to build, add or change a feature, a backlog item, a phase of a design document in docs/, or a follow-up from docs/claude/outstanding/.
+description: Build one Macaroonie feature step end to end, from the area notes to a branch ready to commit or open a pull request (code, migration, tests, fixtures, Help, Docs, notes, changelog, estimate file, checks), or a group of related steps built back to back and tested once as a group (consolidated testing). Use when asked to build, add or change a feature, a backlog item, a phase of a design document in docs/, or a follow-up from docs/claude/outstanding/.
 ---
 
 # Build one feature step
@@ -19,9 +19,10 @@ names the note that has the detail. Don't copy rules here: link to them.
 3. Read `docs/claude/areas/<area>.md` in full for every area you will change. Read
    `docs/claude/outstanding/<area>.md` when the task is a follow-up, and the design document in
    `docs/` when there is one (`INVENTORY.md`, `REPORTS.md`, `POS.md`...).
-4. Write the estimate row in `docs/claude/estimates.md` before starting (the scale is in that
-   file) and note the start time: `date -u +%FT%TZ`. The estimate includes writing the step's
-   rule down and attacking it (the spec rounds), not only the build.
+4. Write the estimate before starting, in a file of its own:
+   `docs/claude/estimates/YYYY-MM-DD-<area>-<slug>.md`, with `started` from `date -u +%FT%RZ` (the
+   lines and the scale are in the README there). The estimate includes writing the step's rule down
+   and attacking it (the spec rounds), not only the build. Never add to `docs/claude/estimates.md`.
 5. Search before writing a rule. Each figure has one implementation (rule 12): grep `shared/`
    and `docs/claude/areas` for the function, the table and the route.
 
@@ -55,14 +56,13 @@ notes in `till.md`, `kitchen.md`, `kiosk.md`, `screens.md`, `hub.md` and `shell.
   across every file:
   `grep -ho '^\*\*[0-9]\+\.' docs/claude/outstanding/*.md | tr -dc '0-9\n' | sort -n | tail -1`.
 - `changes/YYYY-MM-DD-<area>-<slug>.md` (`changes/README.md`).
-- Fill in the estimate row's actuals, with Model / effort from `get_session`
+- Fill in the rest of the estimate file: `built`, and the model and effort from `get_session`
   (`session_context.model`, `effort_level`). The detail comes from `node scripts/session-timings.mjs
   --log <session.jsonl> --from <ISO> --to <ISO> --commits <a>..<b>`, with `--with-agents` when a
   workflow's agents did the work (it totals the lead, the agents and both).
-- Fill in the row's Spec rounds when the step closes: the rounds of attack on the written rule
-  before building with the confirmed findings in each, then the review and fix rounds after. Write
-  **Spec revised after build** when a fix round changed the rule itself (`estimates.md`, How each
-  step is recorded).
+- Fill in its `spec rounds`, `review rounds` and `findings` when the step closes. Write **Spec
+  revised after build** in its notes when a fix round changed the rule itself. Leave the merge time,
+  the rounds of checks and the size out: GitHub has them.
 
 ## 4. Checks before the commit
 
@@ -109,7 +109,7 @@ the confirmed and fixed counts in the pull request. For a group of steps, review
 - Write the subject as `<Feature>: <what> (<area>; <shared files touched>)`, for example
   `Stock: returns to suppliers (purchasing; shared/stock.js, areas.json)`. End the message with
   the session's attribution lines. Keep the model id out of commit messages, PR text and code.
-  The estimate row's Model / effort column is the one place it goes.
+  The estimate file's `model` line is the one place it goes.
 - If the user did not ask for a pull request, hand off as in the EOS protocol: say "ready to
   commit", list the files and suggest a subject line. Print no git commands for them to run.
 - If they asked for a PR or a merge, follow macaroonie-pr-merge.
@@ -123,13 +123,13 @@ per step. Website S3 parts 2 and 3 were the first group (`docs/claude/estimates.
 - **What groups.** Steps in one area (rule 29) that build on each other or share screens and
   services: the parts of one plan or design-document phase, or one wave of a feature. Keep out
   a change another area needs first (its own small pull request, rule 30) and anything unrelated.
-- **One branch and one estimate row for the group,** standing for each step's row that CLAUDE.md
+- **One branch and one estimate file for the group,** standing for each step's file that CLAUDE.md
   asks for, written before the first build: each part's estimate and their sum, as S3.2's row
   gives them.
 - **While building each step,** run only the tests of what it adds or changes: its new test
   file and the existing files it edits or that cover the functions it changes, one at a time;
   the admin build when the admin changed; `check-areas`. No whole suite and no browser check yet.
-  Each step is committed with its own docs (section 3), except the estimate row's actuals, filled
+  Each step is committed with its own docs (section 3), except the estimate file's actuals, filled
   in once after the last fix round.
 - **Then one pass over the whole group** (its diff from `git merge-base origin/main HEAD`):
   section 4's checks 1 to 7 once, with the whole API suite in place of the touched files, on a

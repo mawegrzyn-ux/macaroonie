@@ -1,9 +1,9 @@
-# Estimates against actuals
+# Estimates against actuals, to 28 Dec 2026
 
-The owner asked (22 Nov 2026) to record, for every feature step, the estimate made before it
-and what it actually took, with the model and effort used, so estimates get more accurate over
-the next 50 or so backlog items. Revise the scale after each feature, and compare the next
-feature's estimates with its actuals.
+**Closed: add no rows here.** Since 28 Dec 2026 each piece of work has a file of its own in
+`docs/claude/estimates/` (its README says how, and has the scale). This one file was in 73 of the 97
+merges that clashed between 20 and 28 December, and each clash ran a pull request's checks again.
+What is below is the record from 22 Nov to 28 Dec 2026, as it was written.
 
 ## How each step is recorded
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Where the time went in a Claude Code session, between two moments, from the
-// session's own log (docs/claude/estimates.md): every tool call with when it
+// session's own log (docs/claude/estimates/README.md): every tool call with when it
 // started and ended, the model's own time between calls, tokens and an
 // estimate of what they cost, the context each request sent, the compactions,
 // and what the commits in the window changed.
