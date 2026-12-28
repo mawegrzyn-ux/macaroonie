@@ -94,7 +94,7 @@ export function slotsOf(plan) {
       // `way` -1 is the back: seen from behind, left and right change places.
       const [n, right] = [f.n, f.right].map(d => d.map(v => v * way))
       const at = [f.mid[0] + right[0] * a1 + n[0] * depth, f.mid[1] + right[1] * a1 + n[1] * depth, hi]
-      out.push({ key, item: item.id, wide: a2 - a1, tall: hi - lo, o: at, u: [right[0] * (a2 - a1), right[1] * (a2 - a1), 0], v: [0, 0, lo - hi], n: [n[0], n[1], 0] })
+      out.push({ key, item: item.id, level: item.level, wide: a2 - a1, tall: hi - lo, o: at, u: [right[0] * (a2 - a1), right[1] * (a2 - a1), 0], v: [0, 0, lo - hi], n: [n[0], n[1], 0] })
     }
     if (item.kind === 'till') {
       const { scale: s, ridge, front, wide, edge, lift } = tillOf(item)
@@ -105,7 +105,7 @@ export function slotsOf(plan) {
       const [ahead, high] = [(ridge[0] + along * edge + down * lift) * s, z1 + (ridge[1] - down * edge + along * lift) * s]
       const at = [0, 1].map(i => f.mid[i] + f.n[i] * ahead - f.right[i] * wide * s / 2)
       out.push({
-        key: item.id, item: item.id, wide: wide * s, tall: tall * s, o: [...at, high],
+        key: item.id, item: item.id, level: item.level, wide: wide * s, tall: tall * s, o: [...at, high],
         u: [f.right[0] * wide * s, f.right[1] * wide * s, 0], v: [f.n[0] * along * tall * s, f.n[1] * along * tall * s, -down * tall * s],
         n: [f.n[0] * down, f.n[1] * down, along],
       })

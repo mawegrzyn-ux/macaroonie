@@ -18,19 +18,19 @@ const len = (x, y) => Math.hypot(x, y)
 const moving = p => p.path.length > 0
 
 export function makeCrowd(walk) {
-  const free = (x, y) => walk.isFree(x, y)
-  const clear = p => !p.hidden && !(p.slips > 0)
+  // Whoever is on stairs, an escalator or in a lift is rides.js's.
+  const clear = p => !p.hidden && !p.ride && !(p.slips > 0)
 
   /** A place near [x, y] where nobody stands: the place itself when it is empty. */
-  function room([x, y], people, self = null) {
-    const taken = people.filter(p => p !== self && !p.hidden).map(p => (moving(p) ? p.path.at(-1) : p.pos))
+  function room([x, y, level], people, self = null) {
+    const taken = people.filter(p => p !== self && !p.hidden && !p.ride && p.level === level).map(p => (moving(p) ? p.path.at(-1) : p.pos))
     const empty = (a, b) => taken.every(t => len(t[0] - a, t[1] - b) >= APART + 0.04)
-    const at = walk.near([x, y])
-    if (empty(...at)) return at
+    const at = walk.near([x, y, level])
+    if (empty(at[0], at[1])) return at
     for (let r = 0.5; r < 2.6; r += 0.25) {
       for (let i = 0; i < 16; i += 1) {
         const [a, b] = [at[0] + Math.cos(i * Math.PI / 8) * r, at[1] + Math.sin(i * Math.PI / 8) * r]
-        if (free(a, b) && empty(a, b)) return [a, b]
+        if (walk.isFree(a, b, level) && empty(a, b)) return [a, b, level]
       }
     }
     return at
@@ -42,7 +42,7 @@ export function makeCrowd(walk) {
     p.since = 0
     p.slips = 0
     p.tried = false
-    if (p.arrive) p.look = p.arrive
+    if (p.arrive && !p.takes) p.look = p.arrive
   }
 
   function one(p, people, dt) {
@@ -58,7 +58,7 @@ export function makeCrowd(walk) {
     let aside = 0
     if (!(p.slips > 0)) {
       for (const q of people) {
-        if (q === p || !clear(q)) continue
+        if (q === p || q.level !== p.level || !clear(q)) continue
         const [rx, ry] = [q.pos[0] - p.pos[0], q.pos[1] - p.pos[1]]
         const far = len(rx, ry)
         if (far > SEES || far < 1e-6) continue
@@ -86,7 +86,7 @@ export function makeCrowd(walk) {
     h = [h[0] / l, h[1] / l]
     const far = Math.min(go, d)
     const tries = [h, dir, [Math.sign(h[0]) || 1, 0], [0, Math.sign(h[1]) || 1]]
-    const next = tries.map(v => [p.pos[0] + v[0] * far, p.pos[1] + v[1] * far]).find(v => free(...v))
+    const next = tries.map(v => [p.pos[0] + v[0] * far, p.pos[1] + v[1] * far]).find(v => walk.isFree(...v, p.level))
     if (next) p.pos = next
     else p.speed = 0
     const turn = 1 - Math.exp(-9 * dt)
@@ -101,7 +101,7 @@ export function makeCrowd(walk) {
     if (p.since > STUCK && !p.tried) {
       p.tried = true
       p.near = Infinity
-      p.path = walk.path(p.pos, p.path.at(-1), people.filter(q => q !== p && !q.hidden && !moving(q)).map(q => q.pos))
+      p.path = walk.path([...p.pos, p.level], p.path.at(-1), people.filter(q => q !== p && q.level === p.level && !q.hidden && !q.ride && !moving(q)).map(q => q.pos))
     } else if (p.since > SLIPS) { p.slips = 1.6; p.since = 0; p.tried = false }
   }
 
@@ -112,17 +112,18 @@ export function makeCrowd(walk) {
       if (!clear(p)) continue
       for (let j = i + 1; j < people.length; j += 1) {
         const q = people[j]
-        if (!clear(q)) continue
+        if (q.level !== p.level || !clear(q)) continue
         let [dx, dy] = [q.pos[0] - p.pos[0], q.pos[1] - p.pos[1]]
         let d = len(dx, dy)
         if (d >= APART) continue
         const [mp, mq] = [moving(p), moving(q)]
         if (!mp && !mq) continue
         if (d < 1e-3) { [dx, dy, d] = [1e-3, 0, 1e-3] }
-        const by = (APART - d) / d
+        // A step at a time: whoever gets off an escalator among others isn't thrown aside.
+        const by = Math.min(APART - d, 0.08) / d
         const shift = (o, share) => {
           const at = [o.pos[0] + dx * by * share, o.pos[1] + dy * by * share]
-          if (free(...at)) o.pos = at
+          if (walk.isFree(...at, o.level)) o.pos = at
         }
         if (mp) shift(p, mq ? -0.5 : -1)
         if (mq) shift(q, mp ? 0.5 : 1)
@@ -137,7 +138,7 @@ export function makeCrowd(walk) {
       while (left > 1e-6) {
         const dt = Math.min(STEP, left)
         left -= dt
-        const walkers = people.filter(p => !p.hidden && moving(p))
+        const walkers = people.filter(p => !p.hidden && !p.ride && moving(p))
         if (!walkers.length) return
         const from = walkers.map(p => p.pos)
         for (const p of walkers) one(p, people, dt)

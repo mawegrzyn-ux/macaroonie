@@ -806,3 +806,9 @@ next edit). Cost is estimated from each message's tokens at list prices; cached 
 | A device opens with one tap at a practice copy; the card's spacing; the clock test (scene; till's `deviceSeats.js`, `linkCodes.js`, `posApi.js`, `pos/src/`) | none made before starting | about 20 min (02:47Z to 03:08Z), the browser check with two people included | 31 min (#777, 1 CI round) | about 52 min | 22 files, no migration | claude-opus-5-6 / xhigh | None | Reading it over found that another API process would have refused a taken over device its new key for up to 30 seconds (`verifyDevice()`) |
 | A real device switched on at a live location (scene; till, core, shell, `shared/techBoard.js`) | 40 to 60 min of agent time, then CI (before the first line of code) | about 15 min (03:08Z to 03:24Z), browser check and notes included | 31 min (#778, 1 CI round) | about 47 min | 32 files, migration 429 | claude-opus-5-6 / xhigh | None | Built while #777's checks ran |
 | Gas hobs, wok cookers, hot cupboard, microwave, rice cooker, and better textures (scene) | 60 to 90 min of agent time, then CI (before the first line of code) | about 12 min (03:23Z to 03:35Z), pictures, browser check and notes included | | | 20 files, no migration | claude-opus-5-6 / xhigh | None | Built while #777's checks ran. Drawing the Arena takes about 3% longer a frame |
+
+### Live restaurant: rooms of any shape and several levels (28 Dec 2026)
+
+| Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Spec rounds | Notes |
+|---|---|---|---|---|---|---|---|---|
+| Rooms by their corners, inner walls, doors and windows; levels; stairs, lifts and escalators that people use (scene) | 100 to 150 min of agent time, then CI (before the first line of code, 2026-12-28T12:05Z) | | | | | claude-opus-5-6 | | Built beside #780 (people as models), merged in once it was on `main` |

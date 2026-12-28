@@ -13,12 +13,12 @@ import { MAX_IN_A_ROW } from './plan.js'
 const TAKES = { till: 'terminal', kiosk: 'kiosk', screen: 'kds', menuScreens: 'screen', statusScreen: 'screen' }
 const NAMES = { till: 'Till', kiosk: 'Kiosk', screen: 'Kitchen screen', menuScreens: 'Menu screens', statusScreen: 'Order number screen' }
 
-/** [{ place, item, kind, takes, name, faces }], in the plan's order. */
+/** [{ place, item, kind, takes, name, faces, level }], in the plan's order. */
 export function placesOf(plan) {
   const out = []
   for (const i of plan.items || []) {
     if (!Object.hasOwn(TAKES, i.kind)) continue
-    const at = { item: i.id, kind: i.kind, takes: TAKES[i.kind], name: i.name || NAMES[i.kind], faces: i.faces }
+    const at = { item: i.id, kind: i.kind, takes: TAKES[i.kind], name: i.name || NAMES[i.kind], faces: i.faces, level: i.level }
     if (i.kind === 'kiosk' && i.options?.sides === 2) {
       out.push({ ...at, place: i.id, name: at.name + ', front' }, { ...at, place: backOf(i.id), name: at.name + ', back' })
       continue

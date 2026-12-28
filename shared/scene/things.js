@@ -77,12 +77,25 @@ export const GROUPS = [
     { key: 'round-seat', kind: 'ringBench', name: 'Round seat', size: [2000, 2000], z: [0, 450] },
     { key: 'plant', kind: 'plant', name: 'Plant', size: [400, 400], z: [0, 1100] },
   ] },
-  { name: 'Doors, signs and columns', things: [
+  { name: 'Between levels', things: [
+    { key: 'stairs', kind: 'stairs', name: 'Stairs', size: [1200, 4760], z: [0, 3300], options: { shape: 'straight' } },
+    { key: 'escalator', kind: 'escalator', name: 'Escalator', size: [1360, 10100], z: [0, 3300], options: { runs: 'up' } },
+    { key: 'escalators', kind: 'escalator', called: 'Escalators', name: 'Escalators, up and down', size: [2720, 10100], z: [0, 3300], options: { runs: 'pair' } },
+    { key: 'lift', kind: 'lift', name: 'Lift', size: [1550, 1820], z: [0, 3300], options: {} },
+    { key: 'void', kind: 'void', name: 'Opening in the floor', size: [2000, 2000], z: [0, 1100] },
+  ] },
+  { name: 'Doors and windows', things: [
     { key: 'sliding-doors', kind: 'slidingDoors', name: 'Sliding doors', size: [2000, 140], z: [0, 2300], ...wall },
     { key: 'door', kind: 'plainDoor', name: 'Door', size: [900, 50], z: [0, 2100], ...wall },
+    { key: 'doorway', kind: 'doorway', name: 'Doorway', size: [1000, 100], z: [0, 2100], ...wall },
+    { key: 'window', kind: 'window', name: 'Window', size: [1500, 100], z: [900, 2100], ...wall },
+    { key: 'hatch', kind: 'hatch', name: 'Serving hatch', size: [1200, 100], z: [950, 1600], ...wall },
+  ] },
+  { name: 'Signs and columns', things: [
     { key: 'sign', kind: 'wallSign', name: 'Sign', size: [1000, 50], z: [2100, 2350], ...wall },
     { key: 'panel', kind: 'accentPanel', name: 'Coloured panel', size: [1200, 40], z: [0, 2600], ...wall },
     { key: 'column', kind: 'plainColumn', name: 'Column', size: [300, 300], z: [0, 3000] },
+    { key: 'round-column', kind: 'roundColumn', name: 'Round column', size: [400, 400], z: [0, 3000] },
     { key: 'mat', kind: 'mat', name: 'Door mat', size: [1800, 1200], z: [0, 8], solid: false },
   ] },
 ]

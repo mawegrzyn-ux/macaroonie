@@ -4,11 +4,12 @@
 // staff passage, the cold rooms and the upper floor are left out. Walls are off the
 // drawing; most heights, the tables and the kiosks' exact spots are estimates.
 
-export const ARENA_PLAN = {
-  "format": 1,
+import { oneLevel } from '../levels.js'
+
+export const ARENA_PLAN = oneLevel({
   "name": "Arena",
   "accent": 2062924,
-  "high": 3.4,
+  "high": 3400,
   "view": [-250, 2050, 18915, 16500],
   "rooms": [
     {"id": "restaurant", "floor": "stone", "outline": [[12290, 4754], [13402, 5205], [13643, 4612], [15546, 5385], [15546, 14866], [12169, 14866], [12169, 16414], [-221, 11385], [10816, 2184], [12510, 2184], [12510, 3470], [12190, 3470], [12034, 3547], [12500, 4380]], "zones": [{"floor": "dark", "outline": [[-221, 11385], [10816, 2184], [12510, 2184], [12510, 3470], [12190, 3470], [12034, 3547], [12500, 4329], [5191, 10453], [4232, 12880], [4131, 13152]]}, {"floor": "green", "outline": [[14781, 11267], [14100, 11330], [13300, 11400], [12130, 11500], [11000, 11930], [10200, 12650], [9780, 13350], [9620, 14200], [9496, 15329], [12169, 16414], [12169, 14866], [15546, 14866], [15546, 11267]]}]},
@@ -147,4 +148,4 @@ export const ARENA_PLAN = {
     {"id": "stairs-up", "kind": "staircase", "name": "Stairs up", "z": [0, 4584], "spot": [7050, 7605], "size": [7264, 1100], "faces": 39.96, "options": {"flights": [{"from": 0, "to": 3126, "steps": 13, "up": [0, 2207]}, {"from": 4014, "to": 7264, "steps": 14, "up": [2207, 4584]}], "base": {"spot": [5799, 8653], "size": [4120, 1120]}}},
     {"id": "light-ring", "kind": "lightRing", "name": "Light ring", "z": [2700, 3230], "spot": [11014, 9884], "size": [4100, 4100], "faces": "south", "solid": false},
   ],
-}
+})
