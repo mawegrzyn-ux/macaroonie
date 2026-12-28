@@ -27,6 +27,7 @@ Key files and mistakes to avoid for this area: read it before changing code here
 - Rooms of any shape and levels (section 12, migration 430; format 2): `shared/scene/levels.js` (`groundOf()`, `oneLevel()` for a plan written with one), `floor.js` (`onLevel()`: one level as it is drawn and walked on; `holesOf()`, `wallPieces()`, `CUTS`, `PASSES`), `shape.js` (`cutOut()`), `rooms.js` (corners, sides, walls: `follow()` takes walls and what hangs on them along), `levelEdit.js` (`addLevel()`, `orderLevels()`, `removeLevel()`), `ways.js` (stairs, escalators, lifts: `shapeOf()`, `lanesOf()`, `settleWays()`, `trouble()`), `walk.js` (`route()`), `rides.js` (`makeRides()`), `ground.js`. Drawn by `three/house.js` (`makeHouse()`: the levels together) and `three/climbing.js`; designed in `designer/rooms.jsx`. The made-up two level plan is `plans/corner.js`. Tests: `shared/test/scene-levels.test.mjs`.
 
 - Building in the 3D room (section 13): `designer/Room3d.jsx` (the large and the small picture, the hand, the marks), `loose` in `three/house.js` (`setPlan(plan, apart)`, `try(item)`), `grab()`, `wallAt()`, `planeAt()`, `yOf()` in `three/world.js`, `shared/scene/hand.js` (`stepSeen()`, `turnedTo()`, `reachOf()`; tests `shared/test/scene-hand.test.mjs`).
+- Tiles, panels and paint (section 14): `shared/scene/finishes.js` (sorts, ideas, `isFinish()`, `isDressed()`, `lookIn()`, `repeatOf()`, `layersOf()`; tests `shared/test/scene-finishes.test.mjs`), `three/looks.js` (`paintLook()`), `three/paint.js` (canvas helpers), `look()` in `three/materials.js`, `designer/finishes.jsx` (`FinishPick`, `WallLook`), `roomAt()` in `three/world.js`. Brand colours come from `brandColours()` with the venue.
 
 ## Mistakes to avoid
 
@@ -104,3 +105,6 @@ Key files and mistakes to avoid for this area: read it before changing code here
 - **`keyOf()` in `house.js` says when a thing drawn apart is built again**: a new field that changes how a thing looks (a colour, a part) must be in it, or the change shows only once another thing is picked. `options` already is.
 - **A mark over the 3D picture needs its level's height in the picture** (`world.yOf(level)`), not the plan's: with all levels in view they are lifted apart.
 - **Keys pressed on the 3D picture reach the page's own listener too** (`window`): what the picture answers itself stops them there (`key()` in `Room3d.jsx`), or a thing moves twice.
+- **A finish may be an object** (section 14): never compare one with `===` or use it as a key; `JSON.stringify` it, and draw its colours through `lookIn(f, brand)`.
+- **A new field on a wall** must be in `joined()`'s key and in `wallOff()` (`rooms.js`), or two walls that differ are made one, or it is lost when a wall is.
+- **A finish's repeat is whole tiles** (`repeatOf()`): a new pattern gives its own `wide` and `tall`, or the joints don't meet where it begins again.

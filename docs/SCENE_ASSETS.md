@@ -335,6 +335,10 @@ its things come first in the list.
 
 ## 4. Tiles, wall panels and other finishes
 
+The kinds painted from numbers are built (28 Dec 2026; `docs/RESTAURANT_SCENE.md` 14). Different from below: a wall has one
+`band` by height and is split for a part of its length, not up to 6 parts; a plan has at most 16 finishes of its own; tiles start
+at a corner only. Not built: zellige, penny round, patterned cement, chevron, dark block, corner guards (outstanding 795).
+
 ### 4.1 The finishes
 
 | Kind | Choices | Usual sizes (mm) | Made |
@@ -614,7 +618,7 @@ Agent time with checks, by what the last scene steps took (`docs/claude/estimate
 | Step | What ships | Agent time |
 |---|---|---|
 | 1. Design in 3D (built 28 Dec 2026) | Section 2: Plan, 3D or Both; add, drag, turn and copy in the 3D room, with people. After several floors is merged | 60 to 90 min |
-| 2. Tiles, panels and paint | 4.1's kinds that come from numbers, for a room's floor, a wall and part of a wall; brand colours; trims. No files at all | 75 to 120 min |
+| 2. Tiles, panels and paint (built 28 Dec 2026) | 4.1's kinds that come from numbers, for a room's floor, a wall and part of a wall; brand colours; trims. No files at all | 75 to 120 min |
 | 3. The library itself | The list with pictures and search, looks to choose, the loader, the script, the register and its test, and the first 10 files: chairs, stools, plants, lamps. Timed on a modern tablet | 75 to 120 min |
 | 4. Seating, lighting and coffee | Booths, banquettes, tables with their seats, pendants, the coffee bar | 75 to 120 min |
 | 5. Finishes from pictures | Wood, terrazzo, leather, fabric; worktops and seats; ceilings; a group's own pictures and logo | 60 to 90 min |

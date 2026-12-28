@@ -155,6 +155,18 @@ test('a plan that can\'t be drawn or kept is refused and changes nothing', async
   assert.equal((await now()).version, version)
 })
 
+test('floors and walls of its own are kept as written, and the brand colours come with the venue', async () => {
+  const [room, ...rest] = SAMPLE_PLAN.rooms
+  const tiles = { sort: 'tiles', size: [150, 75], joint: 2, bond: 'brick', colour: 'brand:primary', grout: 0xffffff, shine: 'gloss' }
+  const dressed = finish => plan({ rooms: [{ ...room, floor: finish }, ...rest] })
+  await ok(savePlan(dressed(tiles)))
+  assert.deepEqual((await ok(owner.get(`/api/scene/venues/${V}/plan`))).plan.rooms[0].floor, tiles)
+  const { brand } = await ok(owner.get('/api/scene/venues/' + V))
+  assert.match(brand.primary, /^#[0-9a-f]{6}$/i)
+  const res = await savePlan(dressed({ ...tiles, size: [0, 75] }))
+  assert.equal(res.status, 422, JSON.stringify(res.json))
+})
+
 test('a device is linked to its place, moves to another, and is unlinked; places not named stay', async () => {
   await ok(savePlan())
   await ok(link([{ place: 'till-2', device_id: till }, { place: 'pass-screen', device_id: kitchen }, { place: 'menu-screens:3', screen_id: screen }, { place: 'order-status', screen_id: numbers }]))

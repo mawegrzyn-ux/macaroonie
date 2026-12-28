@@ -9,7 +9,8 @@
 //                          the kitchen's orders now with the last few minutes'
 //                          finished ones: numbers and progress only, never a
 //                          guest's name or what they ordered; the saved floor
-//                          plan's version (null: none) and the links to it
+//                          plan's version (null: none), the links to it and the
+//                          brand's colours, which floors and walls may be made in
 //   GET    /venues/:venueId/plan    the saved floor plan
 //   PUT    /venues/:venueId/plan    saves one, checked by checkPlan(); a link
 //                          the new plan has no fitting place for goes
@@ -51,6 +52,7 @@ import { kitchenLiveToken, readKitchenLiveToken, boardFor } from '../services/ki
 import { screenConfig } from '../services/screenSvc.js'
 import { deviceAt, lockPlaces, pictureDevices, saveLinks, sceneDevices, standAt, whoPlays } from '../services/sceneSvc.js'
 import { deviceOrigin } from '../services/platformHost.js'
+import { brandColours } from '../services/themeColours.js'
 import { makeSeat } from '../services/deviceSeats.js'
 import { PACES, beat, crewView, seenNow, setCrew } from '../services/practiceCrew.js'
 import { atPracticeLocation, isPractice } from '../services/practice.js'
@@ -146,6 +148,8 @@ export default async function sceneRoutes(app) {
       return {
         plan_version: plan?.version ?? null,
         links: links.filter(l => canScreens || !l.screen_id),
+        // What floors and walls made in the brand's colours are drawn in.
+        brand: await brandColours(tx, req.tenantId, venueId),
         can_screens: canScreens,
         practice,
         can_play: mayPlay,

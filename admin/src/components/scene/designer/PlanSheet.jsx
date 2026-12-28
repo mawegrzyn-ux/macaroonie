@@ -9,7 +9,7 @@
 // a whole room is picked (`part`) and dragged. With `draw`, a list of corners,
 // each tap adds one, and a tap on the first closes the room.
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Maximize, Minus, Plus } from 'lucide-react'
 import { IconBtn } from '@/components/kit'
 import { footprintOf, frameOf } from '@shared/scene/frame.js'
@@ -20,6 +20,7 @@ import { addCorner, moveCorner, moveRoom, moveSide, moveWall, moveWallEnd, roomO
 import { along, areaOf as sizeOf, far, inside, sidesOf, toLine } from '@shared/scene/shape.js'
 import { isWay, placer, shapeOf } from '@shared/scene/ways.js'
 import { standsOn, thingOf } from '@shared/scene/things.js'
+import { Brand, paleFloor } from './finishes'
 
 const DRAG = 6      // a finger that moved less than this tapped
 const REACH = 14    // how near a thing a tap still finds it, in pixels
@@ -87,6 +88,8 @@ function WayMarks({ item, px }) {
 }
 
 export default function PlanSheet({ plan, level, picked, onPick, onPlan, wrong, middle, locked, mode = 'things', part = null, onPart, draw = null, onDraw, fit = 0, children }) {
+  const brand = useContext(Brand)
+  const tint = f => (f && typeof f === 'object' ? paleFloor(f, brand) : FLOORS[f] || FLOORS.stone)
   const box = useRef(null)
   const [size, setSize] = useState(null)
   const [view, setView] = useState(null)      // { x, y (the middle, mm), mm: millimetres a pixel }
@@ -279,8 +282,8 @@ export default function PlanSheet({ plan, level, picked, onPick, onPlan, wrong, 
             )}
             {shown.rooms.map((r, n) => (
               <g key={r.id || n}>
-                <polygon points={pointsOf(r.outline)} fill={FLOORS[r.floor] || FLOORS.stone} />
-                {(r.zones || []).map((z, k) => <polygon key={k} points={pointsOf(z.outline)} fill={FLOORS[z.floor] || FLOORS.stone} />)}
+                <polygon points={pointsOf(r.outline)} fill={tint(r.floor)} />
+                {(r.zones || []).map((z, k) => <polygon key={k} points={pointsOf(z.outline)} fill={tint(z.floor)} />)}
               </g>
             ))}
             <defs><pattern id="metre" width="1000" height="1000" patternUnits="userSpaceOnUse"><path d="M1000 0H0V1000" fill="none" stroke="#1b2026" strokeOpacity="0.1" strokeWidth={px} /></pattern></defs>
