@@ -77,6 +77,12 @@ export function Section() {
         Rooms and walls are changed by <Mono>rooms.js</Mono> and levels by <Mono>levelEdit.js</Mono> (their panels are <Mono>designer/rooms.jsx</Mono>).
         With <Mono>spots.auto</Mono> on a plan, <Mono>peopleOn()</Mono> works out the door, the queue, the collection point and the cooks after each change.
       </P>
+      <P>
+        It is built in from above (<Mono>PlanSheet.jsx</Mono>) and in 3D (<Mono>Room3d.jsx</Mono>), both through the same rules. The thing that is
+        picked is drawn apart from its room (<Mono>setPlan(plan, apart)</Mono> and <Mono>try(item)</Mono> in <Mono>world.js</Mono>, <Mono>loose</Mono> in <Mono>house.js</Mono>),
+        so a drag builds nothing again. <Mono>grab()</Mono>, <Mono>wallAt()</Mono> and <Mono>planeAt()</Mono> say what is under a finger;
+        <Mono>shared/scene/hand.js</Mono> has the arithmetic of arrows and the turn handle. The marks over the picture are an SVG drawn with it.
+      </P>
       <H3>Drawing</H3>
       <P>
         three.js, loaded with this page only. <Mono>shared/scene/frame.js</Mono> has the arithmetic, with no 3D library

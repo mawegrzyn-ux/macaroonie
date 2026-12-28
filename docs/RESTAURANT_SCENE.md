@@ -219,8 +219,7 @@ and customers (section 7, step 4) then use the same seats.
 The designer makes and changes a floor plan on the page, for Store tech at Manage. It edits the same plan (section 4) and saves through the
 same route, so everything that reads plans stays as it is.
 
-**The screen.** The floor from straight above on a grid, with the 3D room beside it following each
-change. A list of things to add on the left, what is chosen on the right.
+**The screen.** The floor from straight above on a grid, the 3D room to build in (section 13), or both. A list of things to add on the left, what is chosen on the right.
 
 **First version: the things in the room**
 
@@ -336,3 +335,21 @@ side's length and angle typed. Rooms that share a corner move together.
 
 **Decided without asking** (say so to change it): a new level starts as a copy of the rooms next to it, with nothing in them;
 the picture opens on the level with the door; a plan's file from before (format 1) can't be opened any more.
+
+## 13. Building in the 3D room
+
+The owner, 28 Dec 2026: "can you make the designer look like the simulation, in addition to the simple plan." Built the same
+day (no migration), as step 1 of `docs/SCENE_ASSETS.md`.
+
+- **Plan, 3D or Both**, at the top of the designer, kept by each browser; 3D the first time. Plan is the sheet alone. 3D is the
+  live restaurant's own picture over the page's middle, with its camera, walking inside and levels. Both is the sheet with the
+  small 3D room beside it, as before. Rooms and walls are changed on the sheet, so **Rooms** brings it back.
+- **What is picked is drawn apart** from the room, which is otherwise one joined shape a material (`loose` in `three/house.js`).
+  Moving, turning, resizing or recolouring it builds that one thing at most; the room is built again when another is picked.
+  Doors and windows are held a hand's width before their wall while dragged, and their hole follows when they are let go.
+  Stairs, lifts and openings shape the floors, so only their outline moves until then.
+- **Where a thing goes** is `moveTo()`'s, as on the sheet: the finger is followed on a flat plane as high as where the thing was
+  taken, and one that hangs is followed along the wall that is seen under the finger.
+- **The marks** (outline, handle, lines it sticks to, half metre squares, what is in the way in red) are an SVG over the canvas,
+  drawn with each picture. The handle keeps 58 pixels from the thing's middle, so a small thing can be taken without it.
+- **The staff** stand still where they would work, worked out once the hand rests. Nothing is drawn while nothing changes.

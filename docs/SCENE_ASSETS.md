@@ -4,7 +4,7 @@ The owner, 28 Dec 2026: "plan a large asset library for the restaurant builder. 
 samples, where to get it. Also, plan for wall panels, tiles, etc." And the same day: "can you make the designer look like
 the simulation, in addition to the simple plan."
 
-**A plan, its questions answered (section 10). Nothing here is built.** It goes with `docs/RESTAURANT_SCENE.md` (the plan's format is its section 4, the
+**A plan, its questions answered (section 10). Step 1, building in 3D, is built (28 Dec 2026, `docs/RESTAURANT_SCENE.md` 13); nothing else is.** It goes with `docs/RESTAURANT_SCENE.md` (the plan's format is its section 4, the
 designer its section 9). The samples were made outside the app and are on a page for the owner, not in the repository.
 
 ## 1. In short
@@ -25,7 +25,7 @@ designer its section 9). The samples were made outside the app and are on a page
 tapped, but not worked in (`designer/Room3d.jsx`). It already draws with the live restaurant's own `three/world.js`, so
 the look is there: the size, the light, the people and the building are what is missing.
 
-**Planned:** a switch at the top, **Plan | 3D | Both**. The simple plan stays as it is.
+**Built on 28 Dec 2026** as `docs/RESTAURANT_SCENE.md` 13 says; where the two differ, that one is right. A switch at the top, **Plan | 3D | Both**. The simple plan stays as it is.
 
 | In 3D | How |
 |---|---|
@@ -613,7 +613,7 @@ Agent time with checks, by what the last scene steps took (`docs/claude/estimate
 
 | Step | What ships | Agent time |
 |---|---|---|
-| 1. Design in 3D | Section 2: Plan, 3D or Both; add, drag, turn and copy in the 3D room, with people. After several floors is merged | 60 to 90 min |
+| 1. Design in 3D (built 28 Dec 2026) | Section 2: Plan, 3D or Both; add, drag, turn and copy in the 3D room, with people. After several floors is merged | 60 to 90 min |
 | 2. Tiles, panels and paint | 4.1's kinds that come from numbers, for a room's floor, a wall and part of a wall; brand colours; trims. No files at all | 75 to 120 min |
 | 3. The library itself | The list with pictures and search, looks to choose, the loader, the script, the register and its test, and the first 10 files: chairs, stools, plants, lamps. Timed on a modern tablet | 75 to 120 min |
 | 4. Seating, lighting and coffee | Booths, banquettes, tables with their seats, pendants, the coffee bar | 75 to 120 min |
@@ -628,7 +628,7 @@ designer's second version (outstanding 781).
 
 | | Question | Answer |
 |---|---|---|
-| 1 | What first? | Designing in 3D ("Yes to 3D first"), then tiles and panels. It starts once several floors is merged |
+| 1 | What first? | Designing in 3D ("Yes to 3D first"), then tiles and panels. Built on the several floors branch, on the owner's "Start on that branch" |
 | 2 | The look | Realistic, as the samples |
 | 3 | Buy anything now? | No. Free files and code first, then see what is missing after step 6 |
 | 4 | Real makers' equipment? | No. Ordinary ones with no badge, until a maker agrees in writing |
