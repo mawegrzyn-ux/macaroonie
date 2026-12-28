@@ -43,11 +43,15 @@ const THINGS = {
   card: { hand: 'R', at: [0, -0.15, 0.01], parts: [[[0.004, 0.056, 0.086], 0x3a6fb5]] },
   box: { hand: null, at: [0, 1.1, 0.33], parts: [[[0.2, 0.07, 0.15], 0xd9b27a], [[0.205, 0.012, 0.155], 0xb88f58, 0, 0.038, 0]] },
   knife: { hand: 'R', at: [0, -0.1, 0.006], parts: [[[0.022, 0.1, 0.026], 0x1c1c20], [[0.004, 0.17, 0.04], 0xcfd3d8, 0, -0.13, -0.004]] },
+  // `tip`: how far it points down from the arm.
+  ladle: { hand: 'R', at: [0, -0.1, 0.006], tip: 1.3, parts: [[[0.012, 0.3, 0.012], 0xb9bcc0, 0, -0.08, 0], [[0.02, 0.1, 0.02], 0x9a6a3c, 0, 0.05, 0], [[0.075, 0.03, 0.085], 0xc9ccd0, 0, -0.235, 0.02]] },
+  spoon: { hand: 'R', at: [0, -0.1, 0.006], tip: 1, parts: [[[0.014, 0.28, 0.014], 0xb98a5a, 0, -0.07, 0], [[0.05, 0.07, 0.012], 0xb98a5a, 0, -0.23, 0]] },
   basket: { hand: 'R', at: [0, -0.1, 0.004], parts: [[[0.018, 0.24, 0.018], 0x2a2a2e, 0, -0.06, 0], [[0.13, 0.17, 0.07], 0xb9bcc0, 0, -0.26, -0.02], [[0.11, 0.15, 0.03], 0xe0b04c, 0, -0.26, 0.022]] },
 }
-function makeThing({ at, parts }, material) {
+function makeThing({ at, parts, tip = 0 }, material) {
   const group = new THREE.Group()
   group.position.set(...at)
+  group.rotation.x = tip
   for (const [size, colour, x = 0, y = 0, z = 0] of parts) {
     const g = new THREE.BoxGeometry(...size).translate(x, y, z)
     const c = new THREE.Color(colour)
@@ -76,6 +80,9 @@ const DOING = {
   arms: t => ({ L: [-0.1, 1.17, 0.2], R: [0.1, 1.13, 0.215], elbows: 0.6, lean: -0.03, head: [0.02, 0.35 * wave(t, 0.4)] }),
   rest: t => ({ L: [0.05, 0.93, 0.2], R: [-0.05, 0.95, 0.2], lean: 0, head: [0, 0.4 * wave(t, 0.4)] }),
   fry: t => { const up = 0.5 + 0.5 * wave(t, 0.9); return { L: [0.2, 1.02, 0.28], R: [-0.12 + 0.02 * wave(t, 11) * up, 1.03 + 0.1 * up + 0.015 * wave(t, 11) * up, 0.34], lean: 0.12, head: [0.42, -0.1], holds: 'basket' } },
+  stir: t => ({ L: [0.17, 0.98 + 0.01 * wave(t, 1.1), 0.33], R: [-0.07 + 0.055 * wave(t, 4.2), 1.16 + 0.012 * wave(t, 8.4), 0.38 + 0.05 * Math.cos(t * 4.2)], lean: 0.14, head: [0.46, 0.08 * wave(t, 0.6)], holds: 'spoon' }),
+  // One hand rocks the wok, the other turns what is in it over.
+  toss: t => { const up = Math.max(0, wave(t, 5.2)); return { L: [0.1, 1.0 + 0.05 * up, 0.33 - 0.05 * wave(t, 5.2, 0.8)], R: [-0.13 + 0.05 * wave(t, 2.6), 1.17 + 0.04 * wave(t, 5.2, 1.4), 0.31 + 0.05 * wave(t, 5.2, 0.4)], lean: 0.15, head: [0.45, 0], turn: 0.05 * wave(t, 2.6), holds: 'ladle' } },
   chop: t => ({ L: [0.13, 1.0, 0.36 + 0.03 * wave(t, 0.8)], R: [-0.05, 1.05 + 0.035 * Math.abs(wave(t, 7)), 0.33 + 0.03 * wave(t, 0.8)], lean: 0.17, head: [0.5, 0], holds: 'knife' }),
   pack: t => ({ L: [0.15 + 0.05 * wave(t, 1.7), 1.04 + 0.05 * Math.abs(wave(t, 1.7)), 0.36], R: [-0.13 + 0.08 * wave(t, 2.3, 1), 1.05 + 0.07 * Math.abs(wave(t, 2.3, 1)), 0.36 + 0.05 * wave(t, 1.3)], lean: 0.13, head: [0.42, 0.15 * wave(t, 1.1)], turn: 0.12 * wave(t, 0.85) }),
   wash: t => ({ L: [0.09 + 0.04 * wave(t, 4), 0.95, 0.36], R: [-0.09 + 0.04 * wave(t, 4, 2), 0.95, 0.36 + 0.03 * wave(t, 4)], lean: 0.18, head: [0.48, 0] }),

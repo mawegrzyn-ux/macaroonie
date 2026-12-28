@@ -6,8 +6,8 @@ import assert from 'node:assert/strict'
 import { checkPlan } from '../scene/plan.js'
 import { SAMPLE_PLAN } from '../scene/plans/sample.js'
 import { ARENA_PLAN } from '../scene/plans/arena.js'
-import { GROUPS, standsOn } from '../scene/things.js'
-import { addThing, boxOf, change, copyOf, degrees, edgesOf, emptyRoom, find, moveTo, peopleOn, problemsOf, sizeTo, turnTo, without } from '../scene/edit.js'
+import { GROUPS, sortOf, sortsOf, standsOn } from '../scene/things.js'
+import { addThing, boxOf, change, copyOf, degrees, edgesOf, emptyRoom, find, moveTo, peopleOn, problemsOf, sizeTo, sortTo, turnTo, without } from '../scene/edit.js'
 import { placesOf } from '../scene/places.js'
 
 const THINGS = GROUPS.flatMap(g => g.things)
@@ -46,6 +46,42 @@ test('every thing already on a real floor can be changed, whichever way it is wr
   assert.deepEqual(boxOf(find(turned, 'prep-bench')), { ...boxOf(find(SAMPLE_PLAN, 'prep-bench')) })
   assert.equal(find(turned, 'prep-bench').faces, 'north')
   assert.deepEqual(edgesOf(find(sizeTo(SAMPLE_PLAN, 'counter', { wide: 2100 }), 'counter')).map(Math.round), [2750, 1900, 4850, 4700])
+})
+
+test('a hob or a wok cooker is another sort of itself in one step, its back where it was', () => {
+  assert.deepEqual(sortsOf('gasHob').map(t => t.sort), ['2', '4', '6'])
+  assert.deepEqual(sortsOf('wokCooker').map(t => t.sort), ['1', '2', '3', '2+1', '3+2'])
+  assert.deepEqual(sortsOf('fryer'), [])
+  for (const faces of [0, 90, 180, 270, 30]) {
+    const added = put(room(), 'wok-3', [4000, 3000])
+    const start = turnTo(added.plan, added.id, faces)
+    const backOf = plan => { const i = find(plan, added.id); const { mid, deep } = boxOf(i); const a = degrees(i) * Math.PI / 180; return [mid[0] - Math.sin(a) * deep / 2, mid[1] - Math.cos(a) * deep / 2] }
+    for (const sort of ['3+2', '1', '2+1', '3']) {
+      const plan = sortTo(start, added.id, sortsOf('wokCooker').find(t => t.sort === sort))
+      const item = find(plan, added.id)
+      assert.equal(sortOf(item).sort, sort)
+      assert.deepEqual([boxOf(item).wide, boxOf(item).deep], sortOf(item).size)
+      backOf(plan).forEach((v, k) => assert.ok(Math.abs(v - backOf(start)[k]) < 2, sort + ' at ' + faces))
+      assert.equal(checkPlan(plan), null)
+    }
+  }
+  const { plan, id } = put(room(), 'hob-4', [4000, 3000])
+  assert.equal(find(plan, id).name, 'Gas hob 1')
+  assert.equal(sortTo(plan, id, thing('wok-1')), plan, 'never another kind')
+})
+
+test('a plan with more burners than a hob or a wok cooker has is refused', () => {
+  const like = (key, options) => { const { plan, id } = put(room(), key, [4000, 3000]); return checkPlan({ ...plan, items: plan.items.map(i => (i.id === id ? { ...i, options } : i)) }) }
+  for (const burners of [0, 3, 8, 1e9, '4']) assert.match(like('hob-4', { burners }), /2, 4 or 6 burners/)
+  for (const options of [{ front: 0 }, { front: 4 }, { front: 2, back: 3 }, { front: 2.5 }]) assert.match(like('wok-1', options), /between 1 and 3 woks/)
+  assert.equal(like('wok-1', undefined), null)
+})
+
+test('cooks go to the hobs and woks too', () => {
+  let plan = room()
+  for (const key of ['hob-6', 'wok-3-2', 'fryer']) plan = put(plan, key, [4000, 3000]).plan
+  const { cooks } = peopleOn(plan).spots
+  assert.deepEqual(cooks.flat().sort(), plan.items.map(i => i.id).sort())
 })
 
 test('a thing sticks to a wall and to its neighbour, else to the grid', () => {

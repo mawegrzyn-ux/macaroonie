@@ -48,6 +48,8 @@ export function checkPlan(plan) {
     if (!plain(i.options) || !list(i.options?.bowls, 20, () => true)) return what + ' has options that can\'t be read.'
     if (i.kind === 'staircase' && !checkStairs(i.options)) return what + ' has flights that can\'t be read.'
     if (i.kind === 'kiosk' && !whole(i.options?.sides, 1, 2)) return what + ' must have one side or two.'
+    if (i.kind === 'gasHob' && ![undefined, null, 2, 4, 6].includes(i.options?.burners)) return what + ' must have 2, 4 or 6 burners.'
+    if (i.kind === 'wokCooker' && !(whole(i.options?.front, 1, 3) && whole(i.options?.back, 0, 2))) return what + ' must have between 1 and 3 woks, and 2 small burners behind them at most.'
     if (i.kind === 'menuScreens' && !whole(i.options?.count, 1, MAX_IN_A_ROW)) return what + ' must be between 1 and ' + MAX_IN_A_ROW + ' screens.'
   }
   if (plan.walls != null && !(Array.isArray(plan.walls) && plan.walls.length <= 60 && plan.walls.every(w => points(w?.line, 2)))) return 'A wall on the plan has no line.'

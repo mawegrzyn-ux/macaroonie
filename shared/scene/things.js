@@ -6,6 +6,7 @@
 //   on: 'wall'  hangs on a wall, its back to it
 //   on: 'top'   stands on a counter or a bench: its height comes from it
 //   solid: false  nobody walks round it
+//   sort: '4'   one of several sorts of a kind, with `called` the name they share
 
 const wall = { on: 'wall', solid: false }
 const top = { on: 'top', solid: false }
@@ -28,8 +29,21 @@ export const GROUPS = [
     { key: 'video-wall', kind: 'videoWall', name: 'Video wall', size: [1360, 70], z: [900, 2430], ...wall },
   ] },
   { name: 'Cooking', things: [
+    { key: 'hob-2', kind: 'gasHob', called: 'Gas hob', sort: '2', name: 'Gas hob, 2 burners', size: [400, 770], z: [0, 900], options: { burners: 2 } },
+    { key: 'hob-4', kind: 'gasHob', called: 'Gas hob', sort: '4', name: 'Gas hob, 4 burners', size: [600, 770], z: [0, 900], options: { burners: 4 } },
+    { key: 'hob-6', kind: 'gasHob', called: 'Gas hob', sort: '6', name: 'Gas hob, 6 burners', size: [900, 770], z: [0, 900], options: { burners: 6 } },
+    { key: 'wok-1', kind: 'wokCooker', called: 'Wok cooker', sort: '1', name: 'Wok cooker, 1 wok', size: [600, 750], z: [0, 850], options: { front: 1 } },
+    { key: 'wok-2', kind: 'wokCooker', called: 'Wok cooker', sort: '2', name: 'Wok cooker, 2 woks', size: [1100, 750], z: [0, 850], options: { front: 2 } },
+    { key: 'wok-3', kind: 'wokCooker', called: 'Wok cooker', sort: '3', name: 'Wok cooker, 3 woks', size: [1500, 750], z: [0, 850], options: { front: 3 } },
+    { key: 'wok-2-1', kind: 'wokCooker', called: 'Wok cooker', sort: '2+1', name: 'Wok cooker, 2 + 1 small', size: [1100, 1000], z: [0, 850], options: { front: 2, back: 1 } },
+    { key: 'wok-3-2', kind: 'wokCooker', called: 'Wok cooker', sort: '3+2', name: 'Wok cooker, 3 + 2 small', size: [1500, 1000], z: [0, 850], options: { front: 3, back: 2 } },
     { key: 'fryer', kind: 'fryer', name: 'Fryer', size: [1000, 840], z: [0, 900] },
+    { key: 'rice-cooker', kind: 'riceCooker', name: 'Rice cooker, 20 litres', called: 'Rice cooker', size: [560, 480], z: [900, 1315], ...top },
+    { key: 'microwave', kind: 'microwave', name: 'Microwave', size: [510, 430], z: [900, 1210], ...top },
     { key: 'hood', kind: 'hood', name: 'Extraction hood', size: [2200, 1200], z: [2000, 2560], solid: false },
+  ] },
+  { name: 'Keeping warm', things: [
+    { key: 'hot-cupboard', kind: 'hotCupboard', name: 'Hot cupboard', size: [500, 500], z: [0, 900] },
     { key: 'fries', kind: 'fryBin', name: 'Fries station', size: [660, 760], z: [0, 880] },
     { key: 'heated-shelf', kind: 'heatedShelf', name: 'Heated shelf', size: [1500, 400], z: [900, 1500], ...top },
     { key: 'warming-drawers', kind: 'drawerWarmer', name: 'Warming drawers', size: [700, 700], z: [0, 1540] },
@@ -72,6 +86,10 @@ export const GROUPS = [
     { key: 'mat', kind: 'mat', name: 'Door mat', size: [1800, 1200], z: [0, 8], solid: false },
   ] },
 ]
+/** The sorts of a kind to choose between, such as a hob's 2, 4 and 6 burners. */
+export const sortsOf = kind => GROUPS.flatMap(g => g.things).filter(t => t.kind === kind && t.sort)
+/** Which of them an item on a plan is: the one with its options. */
+export const sortOf = item => sortsOf(item?.kind).find(t => ['burners', 'front', 'back'].every(k => (t.options[k] || 0) === (item.options?.[k] || 0)))
 const BY_KIND = new Map(GROUPS.flatMap(g => g.things.map(t => [t.kind, { ...t, group: g.name }])).reverse())
 
 /** The catalogue's thing for an item on a plan (undefined for a kind it doesn't offer). */

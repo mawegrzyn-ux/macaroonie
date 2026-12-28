@@ -17,7 +17,7 @@ const SHOES = [0x1c1a1c, 0xe8e6e2, 0x5a3b28, 0x2f4668]
 export const HAIRS = ['short', 'parted', 'curly', 'shaved', 'bob', 'long', 'tail', 'bun']
 export const WAITS = ['phone', 'hips', 'look', 'arms']
 // What a cook does at a thing.
-const WORK = { fryer: 'fry', sauceTable: 'chop', drawerBench: 'chop', plainBench: 'chop', sinkTable: 'wash', handBasin: 'wash', dishwasher: 'wash' }
+const WORK = { fryer: 'fry', wokCooker: 'toss', gasHob: 'stir', sauceTable: 'chop', drawerBench: 'chop', plainBench: 'chop', sinkTable: 'wash', handBasin: 'wash', dishwasher: 'wash' }
 
 const hash = s => { let h = 2166136261; for (const c of String(s)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0 }
 const one = (list, n) => list[n % list.length]

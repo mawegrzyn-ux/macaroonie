@@ -8,16 +8,8 @@
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { kioskOf, SCREEN_THICK, screenFront, tillOf } from '@shared/scene/frame.js'
-
-const C = {
-  steel: 0xc9ced2, steelDark: 0x767d84, black: 0x202026, white: 0xe9e3d8, brass: 0xc08a3e, card: 0xb58a55,
-  red: 0xb5301f, amber: 0xe39a2c, green: 0x3f7a45, brown: 0x6f3418, cream: 0xeed79a, terracotta: 0x9a5638, leaf: 0x47773b, fries: 0xe6ad48, oil: 0xd08a1c,
-}
-const FOOD = [C.red, C.amber, C.brown, C.cream, 0x7f9e3a, 0xd8582c, 0xf2ecd9]
-const BOTTLES = [0x8c1d14, 0x1f5a34, 0xd08a1c, 0x27506e, 0x5a2a12]
-
-/** A number between 0 and 1 for a place, the same every time. */
-const luck = (a, b = 0) => { const v = Math.sin(a * 127.1 + b * 311.7 + 7.7) * 43758.5453; return v - Math.floor(v) }
+import { COOKING } from './cooking.js'
+import { BLACK, BOTTLES, C, DARK, FOOD, GREY, METAL, PLATINUM, STEEL, WHITE, glow, luck } from './palette.js'
 
 /** What a builder draws with: shapes in the thing's own frame, added to `group`. */
 export function toolsFor(group, mats, item, f, [z1, z2], accent) {
@@ -37,7 +29,17 @@ export function toolsFor(group, mats, item, f, [z1, z2], accent) {
     can: (r1, r2, h, [finish, tint], x, y, z, n = 20) => add(new THREE.CylinderGeometry(r1, r2, h, n), finish, tint, x, y, z),
     ball: (r, [finish, tint], x, y, z) => add(new THREE.SphereGeometry(r, 12, 9), finish, tint, x, y, z),
     crumb: (r, [finish, tint], x, y, z) => add(new THREE.IcosahedronGeometry(r, 0), finish, tint, x, y, z),
+    /** Turned on a lathe: `side` is its outline from the bottom round to the top, each [out, up]. */
+    turned: (side, [finish, tint], x, y, z, n = 32) => add(new THREE.LatheGeometry(side.map(p => new THREE.Vector2(...p)), n), finish, tint, x, y, z),
+    /** A bent pipe or handle through some points. */
+    pipe: (points, r, [finish, tint], n = 14) => add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map(p => new THREE.Vector3(...p)), false, 'centripetal'), n, r, 7), finish, tint, 0, 0, 0),
     mesh: add,
+  }
+  /** A knob to turn on the front, `at` how far round it is. */
+  t.knob = (r, x, y, z, at = 0) => {
+    t.can(r * 1.25, r * 1.25, 0.006, METAL, x, y, z + 0.003, 20).rotation.x = Math.PI / 2
+    t.can(r * 0.9, r, 0.024, BLACK, x, y, z + 0.018, 20).rotation.x = Math.PI / 2
+    t.box(r * 0.22, r * 0.9, 0.004, WHITE, x + Math.sin(at) * r * 0.45, y + Math.cos(at) * r * 0.45, z + 0.031, 0).rotation.z = -at
   }
   /** Doors or drawers across the front, a handle on each. */
   t.fronts = (w, y0, h, z, n, rows, look) => {
@@ -91,15 +93,6 @@ export function toolsFor(group, mats, item, f, [z1, z2], accent) {
   t.light = (x, y, z, colour, power, reach) => { t.lights ||= []; t.lights.push({ x, y, z, colour, power, reach }) }
   return t
 }
-
-const STEEL = ['steel', C.steel]
-const METAL = ['metal', C.steelDark]
-const DARK = ['matte', C.black]
-const BLACK = ['satin', C.black]
-const WHITE = ['satin', C.white]
-const GREY = ['satin', 0xb9bcc0]
-const PLATINUM = ['satin', 0xd3d0ca]
-const glow = colour => ['glow', colour]
 
 const KINDS = {
   till(t) {
@@ -187,13 +180,25 @@ const KINDS = {
     for (let i = 0; i < n; i += 1) {
       const x = -t.W / 2 + (i + 0.5) * w
       t.box(w - 0.07, 0.012, t.D * 0.62, METAL, x, t.z2 + 0.004, 0.02, 0)
-      t.box(w - 0.12, 0.01, t.D * 0.54, ['gloss', C.oil], x, t.z2 + 0.012, 0.02, 0)
-      t.box(w - 0.17, 0.08, t.D * 0.34, METAL, x, t.z2 + 0.03, -0.04, 0)
-      for (let k = 0; k < 16; k += 1) {
-        const m = t.box(0.012, 0.012, 0.07, ['matte', C.fries], x + (luck(k, i) - 0.5) * (w - 0.22), t.z2 + 0.08, -0.04 + (luck(k, i + 5) - 0.5) * t.D * 0.26, 0)
-        m.rotation.y = luck(k, i + 7) * 3
+      t.box(w - 0.11, 0.008, t.D * 0.56, ['gloss', C.oil], x, t.z2 + 0.012, 0.02, 0)
+      // One basket is down in the oil, the next hangs draining.
+      const [bw, bd, up] = [w - 0.17, t.D * 0.36, i % 2 ? 0.075 : 0]
+      const [y, z] = [t.z2 + 0.012 + up, i % 2 ? -t.D * 0.12 : 0]
+      const wire = ['wire', 0xb4b8bd]
+      for (const s of [-1, 1]) {
+        t.box(bw, 0.1, 0.002, wire, x, y + 0.05, z + s * bd / 2, 0)
+        t.box(0.002, 0.1, bd, wire, x + s * bw / 2, y + 0.05, z, 0)
+        t.pipe([[x - bw / 2, y + 0.1, z + s * bd / 2], [x + bw / 2, y + 0.1, z + s * bd / 2]], 0.004, METAL, 2)
+        t.pipe([[x + s * bw / 2, y + 0.1, z - bd / 2], [x + s * bw / 2, y + 0.1, z + bd / 2]], 0.004, METAL, 2)
       }
-      t.box(0.022, 0.022, 0.28, BLACK, x, t.z2 + 0.09, t.D * 0.3, 0)
+      if (up) t.box(bw, 0.002, bd, wire, x, y + 0.004, z, 0)
+      for (let k = 0; k < 34; k += 1) {
+        const m = t.box(0.011, 0.011, 0.055 + luck(k, 9) * 0.025, ['matte', k % 5 ? C.fries : 0xd1892c], x + (luck(k, i) - 0.5) * (bw - 0.05), y + 0.02 + luck(k, i + 3) * 0.045, z + (luck(k, i + 5) - 0.5) * (bd - 0.06), 0)
+        m.rotation.set((luck(k, 12) - 0.5) * 0.8, luck(k, i + 7) * 3, 0)
+      }
+      if (!up) for (let k = 0; k < 18; k += 1) t.ball(0.004 + luck(k, i) * 0.006, ['gloss', 0xf3cf7a], x + (luck(k, i + 21) - 0.5) * (w - 0.14), t.z2 + 0.017, (luck(k, i + 25) - 0.5) * t.D * 0.5)
+      t.pipe([[x, y + 0.095, z + bd / 2], [x, y + 0.115, z + bd / 2 + 0.05], [x, y + 0.13, z + bd / 2 + 0.23]], 0.008, METAL)
+      t.pipe([[x, y + 0.125, z + bd / 2 + 0.15], [x, y + 0.132, z + bd / 2 + 0.25]], 0.013, BLACK, 4)
       t.box(0.03, 0.03, 0.02, glow(0xff5a2a), x, t.z2 - 0.09, t.D / 2, 0)
     }
   },
@@ -369,6 +374,7 @@ const KINDS = {
     }
   },
 }
+Object.assign(KINDS, COOKING)
 KINDS.sinkBench = KINDS.sinkTable
 KINDS.slidingDoors = t => {
   const mid = (t.z1 + t.z2) / 2
