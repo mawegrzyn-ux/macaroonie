@@ -8,15 +8,16 @@ Each section is replaced, not added to; git keeps the earlier ones. Check a clai
 code before acting on it, as with a compacted summary. Names and where things live only, never a
 credential or secret value.
 
-Last written: 27 Dec 2026 at about 02:20Z. Merged since the file before this one, on the owner's word and with every
+Last written: 28 Dec 2026 at about 03:25Z. Merged since the file before this one, on the owner's word and with every
 check green on the merged head:
-- A practice copy of any venue, its staff's own PINs, several people at once (#771, migration 428, `docs/PRACTICE_LOCATION.md` 7),
-  and better people in the live restaurant who walk round each other (#773, no migration).
-- Use on Supplier orders marks a product out of stock, and a shared device records the person (#772, no migration).
-- With this file: `hub/test/print.test.mjs` no longer shares a port with the other hub test files, which failed other
-  pull requests' checks now and then.
+- The hub's printer test on an address of its own, and the file before this one (#774).
+- The live restaurant's view moves freely: walk and fly inside, full screen (#775, no migration).
+- Pepper's tools for a brand, a theme, and a page's look and layout (#776, `docs/claude/areas/pepper.md`).
+- In the live restaurant of a practice copy a device opens with one tap, no code (#777, no migration).
+- With this file: a real till, kiosk or kitchen screen of your own opened from the live restaurant at a live venue
+  (migration 429, `docs/RESTAURANT_SCENE.md` 8).
 
-Main's highest migration is 428 (two each of 406, 407, 408, 410 and 414; the runner tracks names).
+Main's highest migration is 429 (two each of 406, 407, 408, 410 and 414; the runner tracks names).
 The next session starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be started
 without them.
 
@@ -68,7 +69,7 @@ what order, what is not to be touched.
   every pull request and every push to main, so commits made outside a session are checked too.
   CI has 11 checks, fewer when only notes changed (`wait-ci.sh` counts none). Run `node scripts/check-rules.mjs origin/main`
   after the last commit, before a push. On main its advice is to leave what the deploy ran.
-- **The admin's main bundle** is about 5,436,000 bytes (26 Dec, #767), some 855 KB under the 6 MiB precache limit
+- **The admin's main bundle** is about 5,464,000 bytes (28 Dec), some 827 KB under the 6 MiB precache limit
   (6,291,456). Load the next big page or panel lazily (rule 24).
 - **Local test runs share one Postgres** (25 Dec): five or more at once use up its 100 connections, and tests then fail
   at random with "Internal server error" (`ALTER SYSTEM SET max_connections = 300`, then restart it). Never start a

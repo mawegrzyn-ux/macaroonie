@@ -211,7 +211,7 @@ function ScreensTab({ venueId, setup, now, canManage, onAdd, onStations }) {
         <div className="rounded-xl border bg-background divide-y overflow-hidden">
           {screens.map(d => (
             <DeviceRow key={d.id} device={d} now={now} testid="kds-screen-row" lines={[screenLine(d, setup.kds_stations, looks?.designs)]}>
-              {canManage && deviceNow(d, now).tone !== 'done' && <LinkDeviceButton device={d} onClick={() => setOpen({ replace: d.id })} />}
+              {canManage && !d.in_picture && deviceNow(d, now).tone !== 'done' && <LinkDeviceButton device={d} onClick={() => setOpen({ replace: d.id })} />}
               {canManage && <Btn onClick={() => setOpen({ settings: d.id })} title={'Settings for ' + d.name} data-testid="kds-screen-settings">Settings</Btn>}
             </DeviceRow>
           ))}

@@ -98,6 +98,7 @@ test('a printer reads the same on the Printers page and the board', () => {
   assert.deepEqual(printerState({ is_active: true, connection: 'hub', host: 'x' }, { devices: [] }, now).slice(1), ['warn', 'No hub'], 'no hub to print through')
   assert.deepEqual(printerState({ is_active: false }, setup, now), ['Switched off', 'muted', 'Off'])
   assert.deepEqual(deviceState({ paired: true, last_seen_at: ago(10_000), app_version: '3' }, now), ['Online · 3', 'ok', 'Online'])
+  assert.deepEqual(deviceState({ paired: true, last_seen_at: ago(3600_000), in_picture: true }, now), ['Used from the live restaurant, not open now', 'muted', 'Not open'])
 })
 
 test('a printer on a venue hub that is down says Hub down, not Set up or the hub\'s stale Paper low', () => {

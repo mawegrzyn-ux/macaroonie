@@ -709,6 +709,7 @@ export const subjects = [
       last_seen_at: moment('last_seen_at', { label: 'Last seen' }),
       removed: yesno({ sql: '({t}.revoked_at IS NOT NULL)' }, { label: 'Removed' }),
       removed_at: moment('revoked_at', { label: 'Removed at' }),
+      in_picture: yesno({ sql: '({t}.scene_place IS NOT NULL)' }, { label: 'Used from the live restaurant', about: 'Opened in the office\'s live restaurant, not standing at the venue.' }),
       added_at: moment('created_at', { label: 'Added' }),
     },
     measures: {

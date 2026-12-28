@@ -165,6 +165,8 @@ const cap = s => (s ? s[0].toUpperCase() + s.slice(1) : s)
 export function deviceState(d, now = Date.now()) {
   if (!d.paired) return ['Not linked yet', 'muted', 'Not linked']
   if (deviceOnline(d, now)) return ['Online' + (d.app_version ? ' · ' + d.app_version : ''), 'ok', 'Online']
+  // Opened in the office's live restaurant when someone wants it: closed is as it should be.
+  if (d.in_picture) return ['Used from the live restaurant, not open now', 'muted', 'Not open']
   if (!d.last_seen_at) return ['Linked, not heard from yet', 'warn', 'Waiting']
   return ['Offline · last seen ' + agoText(d.last_seen_at, now), 'bad', 'Offline']
 }

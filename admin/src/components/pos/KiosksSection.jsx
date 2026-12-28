@@ -240,7 +240,7 @@ function Kiosks({ venueId, setup: read, canManage }) {
             return (
               <div key={d.id}>
                 <DeviceRow device={d} now={now} lines={kioskLines(d, setup, machine(d.settings?.card_reader))} testid="kiosk-row">
-                  {deviceNow(d, now).tone !== 'done' && <LinkDeviceButton device={d} onClick={() => setOpen({ replace: d.id })} />}
+                  {!d.in_picture && deviceNow(d, now).tone !== 'done' && <LinkDeviceButton device={d} onClick={() => setOpen({ replace: d.id })} />}
                   <Btn onClick={() => setOpen({ settings: d.id })} title={'Settings for ' + d.name} data-testid="kiosk-settings">Settings</Btn>
                 </DeviceRow>
                 {problems.length > 0 && <div className="px-4 pb-3 space-y-2">{problems.map(p => <Note key={p}>{p}</Note>)}</div>}

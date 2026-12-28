@@ -98,6 +98,24 @@ export function Section() {
         <li><strong>Switch it off</strong> is like pulling its plug. It is still in Store tech, where you can remove it.</li>
         <li>Menu screens can&apos;t be used here yet.</li>
       </ul>
+      <H3>Use a real device at a live venue</H3>
+      <P>
+        You can also open a till, a kiosk or a kitchen screen for a venue that is trading, from the office. It is an extra one of your own.
+        The devices in the restaurant carry on as they are. You need Manage on Store tech.
+      </P>
+      <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li>Pick the venue at the top. Tap a place under <strong>Use a real device here</strong>, or in the picture.</li>
+        <li>Tap <strong>Open a real till</strong> (or kiosk, or kitchen screen). It shows a code.</li>
+        <li>Type the code in the box, give it a name, such as Office till, and tap <strong>Link it</strong>.</li>
+        <li>Next time, tap <strong>Open Office till</strong>. On the same computer there is no code to type.</li>
+      </ol>
+      <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li><strong>It is real.</strong> What you sell on it is in the venue&apos;s sales, its orders go to the kitchen, and a dish you finish on a kitchen screen is finished in the kitchen too. It says <strong>Real till</strong> while it is open.</li>
+        <li>A new one has no card machine and no receipt printer. To give it one, open its settings in Store tech.</li>
+        <li>On another computer it asks for its code again, and stops on the first one.</li>
+        <li>It is in Store tech with the venue&apos;s other devices, marked as used from the live restaurant. Take it off there when you no longer need it. Nobody is told it is offline while it is closed.</li>
+        <li>To try things out, use a practice copy instead.</li>
+      </ul>
       <P>
         An older tablet may show a simpler picture, with softer shadows or none. If a browser can&apos;t draw 3D at all, the
         page says so, and the list of screens below still works.
@@ -128,7 +146,7 @@ export function Section() {
       </ul>
       <P>Their orders are in the practice copy&apos;s reports and on its kitchen screens, and nowhere else.</P>
 
-      <InfoBox type="info">Outside a practice copy nothing at your venue changes from this page, and taps on a kitchen screen here do nothing.</InfoBox>
+      <InfoBox type="info">Looking changes nothing at your venue: a tap on a kitchen screen you only look at does nothing. Only a device marked Real, or one at a practice copy, does something.</InfoBox>
     </section>
   )
 }

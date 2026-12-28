@@ -65,6 +65,7 @@ export function canChange(can, kind) {
 /** A device's state, in words and a colour: Online, Offline, Not linked. */
 export function deviceState(d) {
   if (d.online) return { label: 'Online', tone: 'ok' }
+  if (d.in_picture && d.paired) return { label: 'Not open', tone: 'muted' }
   if (d.paired) return { label: 'Offline', tone: 'muted' }
   return { label: 'Not linked', tone: 'warn' }
 }

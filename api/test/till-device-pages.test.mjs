@@ -34,6 +34,9 @@ test('how a device stands, and what to do', () => {
   assert.equal(deviceNow(till('A', null), NOW).word, 'Not seen yet')
   assert.equal(deviceNow(till('A', null, { paired: false }), NOW).word, 'Not linked')
   assert.equal(deviceNow(till('A', 1, { revoked_at: ago(1) }), NOW).word, 'Taken off')
+  // Used from the live restaurant: closed is as it should be, and it isn't one of the venue's tills.
+  assert.deepEqual(deviceNow(till('Office till', 180, { in_picture: true }), NOW), { word: 'Not open', tone: 'plain', todo: '' })
+  assert.equal(devicesSentence([till('Bar', 1), till('Office till', 180, { in_picture: true })], 'terminal', NOW), 'Bar is working.')
 })
 
 test('a code that can\'t be used says why', () => {

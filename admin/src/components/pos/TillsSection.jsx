@@ -621,6 +621,7 @@ export function DeviceRow({ device, now, lines = [], children, testid }) {
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3" data-testid={testid}>
       <div className="flex-1 min-w-[15rem]">
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1"><span className="text-base font-semibold break-words min-w-0">{device.name}</span> <Chip tone={st.tone}>{st.word}</Chip></p>
+        {device.in_picture && <p className="text-sm text-muted-foreground">Used from the live restaurant in the office. It isn't one of the venue's own.</p>}
         {lines.map(l => <p key={l} className="text-sm text-muted-foreground">{l}</p>)}
         {st.todo && <p className="text-sm mt-1">{st.todo}</p>}
       </div>
@@ -652,7 +653,7 @@ function Tills({ venueId, setup: read, canManage }) {
         <div className="rounded-xl border bg-background divide-y overflow-hidden">
           {live.map(d => (
             <DeviceRow key={d.id} device={d} now={now} lines={tillLines(d, setup, machine(d.settings?.card_reader))} testid="till-row">
-              {deviceNow(d, now).tone !== 'done' && <LinkDeviceButton device={d} onClick={() => setOpen({ replace: d.id })} />}
+              {!d.in_picture && deviceNow(d, now).tone !== 'done' && <LinkDeviceButton device={d} onClick={() => setOpen({ replace: d.id })} />}
               <Btn onClick={() => setOpen({ settings: d.id })} title={'Settings for ' + d.name} data-testid="till-settings">Settings</Btn>
             </DeviceRow>
           ))}

@@ -557,7 +557,7 @@ const SOURCES = {
     const names = { till: 'Till', kds: 'Kitchen screen', kiosk: 'Kiosk', hub: 'Venue hub' }
     const out = []
     for (const d of board.devices || []) {
-      if (!d.paired || deviceOnline(d) || !(await offlineMatters(ctx, v, s, d.last_seen_at))) continue
+      if (!d.paired || d.in_picture || deviceOnline(d) || !(await offlineMatters(ctx, v, s, d.last_seen_at))) continue
       out.push({
         key: 'device_offline:' + d.id, area: 'devices', kind: 'device_offline', compliance: false,
         title: (names[d.kind] || 'Device') + ' offline: ' + d.name,

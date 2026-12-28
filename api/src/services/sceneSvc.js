@@ -32,14 +32,22 @@ export async function standAt(tx, { tenantId, venueId, place, deviceId, kind, by
   await tx`UPDATE scene_links SET taken_by = ${by} WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND place = ${place}`
 }
 
-/** The venue's tills, kiosks and kitchen screens as placeDevices() takes them, and where each is linked. */
+/** The venue's tills, kiosks and kitchen screens as placeDevices() takes them, and where each is linked: those that stand there, not the ones used from the picture (pictureDevices()). */
 export async function sceneDevices(tx, tenantId, venueId) {
   return tx`
     SELECT d.id, d.kind, d.kind AS takes, d.name, d.short_code, d.secret_hash, d.last_seen_at, l.place, l.taken_by
       FROM pos_devices d LEFT JOIN scene_links l ON l.device_id = d.id AND l.tenant_id = d.tenant_id AND l.venue_id = d.venue_id
-     WHERE d.tenant_id = ${tenantId} AND d.venue_id = ${venueId} AND d.revoked_at IS NULL
+     WHERE d.tenant_id = ${tenantId} AND d.venue_id = ${venueId} AND d.revoked_at IS NULL AND d.scene_place IS NULL
        AND d.kind IN ('terminal', 'kiosk', 'kds')
      ORDER BY d.kind, d.created_at`
+}
+
+/** The real devices used from the picture of a live venue, each at its place (deviceSeats.js). */
+export async function pictureDevices(tx, tenantId, venueId) {
+  return tx`
+    SELECT id, kind, name, short_code, scene_place, secret_hash, last_seen_at FROM pos_devices
+     WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND revoked_at IS NULL AND scene_place IS NOT NULL
+     ORDER BY kind, created_at`
 }
 
 /** The device the picture shows at a place: the one linked to it, or the next of its kind. Null with none. */

@@ -42,6 +42,7 @@ function deviceView(d) {
     online: !!d.secret_hash && !!d.last_seen_at && Date.now() - new Date(d.last_seen_at).getTime() < DEVICE_ONLINE_MS,
     app_version: d.app_version,
     revoked_at: d.revoked_at || null,
+    in_picture: !!d.scene_place,
     // Whole: PATCH /api/pos/devices/:id replaces the settings, so a change
     // made here is sent back with everything else the device has.
     settings: s,

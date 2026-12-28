@@ -88,7 +88,7 @@ export const TABLES = [
   { t: 'pos_settings', from: 'venue', pk: ['venue_id'], not: ['pin_salt', 'recon_map', 'recon_auto_fill', 'kds_gloriafood', 'kds_gloriafood_types', 'kds_gloriafood_lead_mins', 'kds_flow_switched_at', 'kds_flow_switched_by', 'hub_first'] },
   { t: 'scene_plans', from: 'venue', pk: ['venue_id'], change: r => ({ ...r, version: crypto.randomUUID() }) },
   // Each as a device not linked yet: switched on in the picture, its code makes it this one.
-  { t: 'pos_devices', from: 'venue', columns: ['id', 'venue_id', 'kind', 'name', 'short_code', 'settings', 'created_at'], only: r => ['terminal', 'kiosk', 'kds'].includes(r.kind) && !r.revoked_at },
+  { t: 'pos_devices', from: 'venue', columns: ['id', 'venue_id', 'kind', 'name', 'short_code', 'settings', 'created_at'], only: r => ['terminal', 'kiosk', 'kds'].includes(r.kind) && !r.revoked_at && !r.scene_place },
 ]
 
 /** The tables copied, by name. */

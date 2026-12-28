@@ -49,3 +49,10 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - A kiosk's card payment is the hand-entered kind, as in test till sales: no card machine is asked.
 - A till or kiosk that kept an older order number in this browser goes on from its own, so an order number the crew used that day can come again; check numbers never do.
 - Which figure at a kitchen station stands for which job is still nobody in particular.
+
+**791. What real devices opened at a live venue left** *(28 Dec 2026)*
+- Menu screens can't be opened there either (782).
+- A device whose place is taken off the floor plan can't be opened from the picture any more. It stays in Store tech until someone takes it off.
+- A kiosk of its own counts as a kiosk at the venue where the office asks whether it has one: the kiosk channel in the forecast and the kiosk column in Menu times.
+- An unsent sale on one closed without the internet waits in that browser. Closing the day says so only if the device had said it was holding one.
+- Another process of the API lets a device's old key in for up to 30 seconds after it is opened on another computer.
