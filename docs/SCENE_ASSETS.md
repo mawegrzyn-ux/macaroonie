@@ -4,7 +4,7 @@ The owner, 28 Dec 2026: "plan a large asset library for the restaurant builder. 
 samples, where to get it. Also, plan for wall panels, tiles, etc." And the same day: "can you make the designer look like
 the simulation, in addition to the simple plan."
 
-**A plan. Nothing here is built.** It goes with `docs/RESTAURANT_SCENE.md` (the plan's format is its section 4, the
+**A plan, its questions answered (section 10). Nothing here is built.** It goes with `docs/RESTAURANT_SCENE.md` (the plan's format is its section 4, the
 designer its section 9). The samples were made outside the app and are on a page for the owner, not in the repository.
 
 ## 1. In short
@@ -487,12 +487,15 @@ wrapped format, as CGTrader asks.
 | A usual thing | 3,000 triangles, 120 KB |
 | One large showpiece or plant | 6,000 triangles, 260 KB, and 4 different ones a plan |
 | A surface | 180 KB |
-| All files one restaurant fetches, the people's 3.3 MB apart | 4 MB, about 25 different models and 10 surfaces |
-| Everything drawn at once, 8 people included | 250,000 triangles (about 120,000 today) |
-| Pictures on the graphics card, the people's 60 MB apart | 64 MB: 24 different model looks |
+| All files one restaurant fetches, the people's 3.3 MB apart | 5 MB, about 35 different models and 10 surfaces |
+| Everything drawn at once, 8 people included | 400,000 triangles (about 120,000 today) |
+| Pictures on the graphics card, the people's 60 MB apart | 96 MB: about 36 different model looks |
 
 Measured on the samples: the same chair at 22,013, 2,500 and 1,000 triangles can't be told apart at the size it is seen.
-**The last three rows are aims, not measurements**: step 3 times them on the owner's tablet and sets the real figures.
+**For modern devices** (the owner's word). Taken here as a tablet, phone or laptop about three years old or newer: 30
+frames a second at full quality. An older one isn't aimed for, but still opens the page: it steps down through the
+quality levels as today. **The last three rows are aims, not measurements**: step 3 times them on a real modern tablet and
+sets the real figures.
 
 **How it stays fast.** Today everything of one material is joined into one shape, about thirty to draw. Files would break
 that if each brought its own material. So all models share one: their pictures are layers of one stack, as the people's
@@ -598,7 +601,7 @@ What they showed:
 | | |
 |---|---|
 | To start | Nothing to buy |
-| Running | No new service. A visitor fetches up to 4 MB once for a restaurant, then their browser keeps it |
+| Running | No new service. A visitor fetches up to 5 MB once for a restaurant, then their browser keeps it |
 | Repository | About 10 MB more in all, at the counts above |
 | If wanted: AI trial | $20 for one month |
 | If wanted: ten showpieces by an artist | About $500 to $1,000 on the adverts seen; quotes first |
@@ -612,7 +615,7 @@ Agent time with checks, by what the last scene steps took (`docs/claude/estimate
 |---|---|---|
 | 1. Design in 3D | Section 2: Plan, 3D or Both; add, drag, turn and copy in the 3D room, with people. After several floors is merged | 60 to 90 min |
 | 2. Tiles, panels and paint | 4.1's kinds that come from numbers, for a room's floor, a wall and part of a wall; brand colours; trims. No files at all | 75 to 120 min |
-| 3. The library itself | The list with pictures and search, looks to choose, the loader, the script, the register and its test, and the first 10 files: chairs, stools, plants, lamps. Timed on the owner's tablet | 75 to 120 min |
+| 3. The library itself | The list with pictures and search, looks to choose, the loader, the script, the register and its test, and the first 10 files: chairs, stools, plants, lamps. Timed on a modern tablet | 75 to 120 min |
 | 4. Seating, lighting and coffee | Booths, banquettes, tables with their seats, pendants, the coffee bar | 75 to 120 min |
 | 5. Finishes from pictures | Wood, terrazzo, leather, fabric; worktops and seats; ceilings; a group's own pictures and logo | 60 to 90 min |
 | 6. The full kitchen | The rest of Cooking, Preparing, Cold and Washing, in code | 90 to 120 min |
@@ -621,16 +624,16 @@ Agent time with checks, by what the last scene steps took (`docs/claude/estimate
 Steps 1 and 2 stand alone and need no decision about files. Doors and windows that cut a hole in a wall need the
 designer's second version (outstanding 781).
 
-## 10. For the owner to decide
+## 10. Decided by the owner (28 Dec 2026)
 
-| | Question | Recommended |
+| | Question | Answer |
 |---|---|---|
-| 1 | What first? | Designing in 3D, then tiles and panels |
-| 2 | The look: realistic, as the samples, or simple and toy-like? | Realistic: it matches the people now being added |
+| 1 | What first? | Designing in 3D ("Yes to 3D first"), then tiles and panels. It starts once several floors is merged |
+| 2 | The look | Realistic, as the samples |
 | 3 | Buy anything now? | No. Free files and code first, then see what is missing after step 6 |
 | 4 | Real makers' equipment? | No. Ordinary ones with no badge, until a maker agrees in writing |
 | 5 | Groups' own 3D models? | Not yet. Their own pictures and logo, yes |
-| 6 | Which tablet sets the limits? | The oldest one that must work well: tell us its model |
+| 6 | Which tablet sets the limits? | "Plan for modern devices": section 6.2 |
 
 ## 11. What couldn't be checked
 
