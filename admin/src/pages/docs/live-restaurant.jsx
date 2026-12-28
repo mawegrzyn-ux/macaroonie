@@ -101,8 +101,8 @@ export function Section() {
         Neither changes how see-through a spot is, so the real screens&apos; holes stay open.
       </P>
       <P>
-        The people are 16 modelled figures in <Mono>admin/src/components/scene/people/</Mono>, about 3.3 MB, fetched by{' '}
-        <Mono>folk()</Mono> when there is somebody to draw. <Mono>lookOf()</Mono> says which one a guest is and in which colours;{' '}
+        The people are 16 modelled figures in <Mono>admin/src/components/scene/people/</Mono>, about 4.4 MB, fetched by{' '}
+        <Mono>folk()</Mono> when there is somebody to draw. <Mono>lookOf()</Mono> says which one a guest is, in which colours, and whether they have glasses, a beard, a coat or a backpack;{' '}
         <Mono>person.js</Mono> moves them. They are made from MakeHuman&apos;s free (CC0) shapes with <Mono>people/make/make.py</Mono>, never by the build.
       </P>
       <H3>Devices switched on in the picture (migration 414)</H3>
