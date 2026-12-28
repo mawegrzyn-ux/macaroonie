@@ -10,33 +10,22 @@ import { frameOf } from './frame.js'
 import { groundOf } from './levels.js'
 import { makeRides } from './rides.js'
 
-const SKINS = [0xf2cba4, 0xe0ae82, 0xc48a5e, 0x9a6340, 0x6b4129, 0xf6d9bd]
-const HAIR = [0x211a1e, 0x4a2f20, 0x8a5a2e, 0xcfa65e, 0x6e6a6c, 0x8d3b2d]
 const TOPS = [0xc8483a, 0x3f6fb0, 0xe2ad47, 0x6d5599, 0xe9e4d8, 0x2f8f82, 0xcf7596, 0x46556a, 0x55704a]
 const LEGS = [0x2f3a55, 0x3c3d46, 0x6b5a48, 0x232a38, 0x8c8371]
-const COATS = [0x3a4252, 0x5d4a3c, 0x7a3f3a, 0x2f4a46]
 const SHOES = [0x1c1a1c, 0xe8e6e2, 0x5a3b28, 0x2f4668]
-export const HAIRS = ['short', 'parted', 'curly', 'shaved', 'bob', 'long', 'tail', 'bun']
 export const WAITS = ['phone', 'hips', 'look', 'arms']
 // What a cook does at a thing.
 const WORK = { fryer: 'fry', wokCooker: 'toss', gasHob: 'stir', sauceTable: 'chop', drawerBench: 'chop', plainBench: 'chop', sinkTable: 'wash', handBasin: 'wash', dishwasher: 'wash' }
 
 const hash = s => { let h = 2166136261; for (const c of String(s)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0 }
 const one = (list, n) => list[n % list.length]
-/** How someone looks and moves: always the same for the same id. Each trait has a number of its own. */
+/** How someone looks and moves: always the same for the same id. Each trait has a number of its own. `figure` picks one of the shapes (people/folk.js) and their hair's colour. */
 export function lookOf(id) {
   const n = trait => hash(id + ':' + trait)
   const part = trait => (n(trait) % 1000) / 1000
-  const tone = n('skin') % SKINS.length
-  const hair = one(HAIRS, n('cut'))
-  const soft = ['bob', 'long', 'tail', 'bun'].includes(hair)
   return {
-    skin: SKINS[tone], hair: one(tone > 2 && tone < 5 ? HAIR.slice(0, 2) : HAIR, n('hair')), cut: hair, top: one(TOPS, n('top')), legs: one(LEGS, n('legs')), shoes: one(SHOES, n('shoes')),
-    beard: !soft && part('beard') < 0.35, glasses: part('glasses') < 0.22,
-    wears: one(soft ? ['tee', 'coat', 'dress', 'hoodie', 'tee'] : ['tee', 'coat', 'hoodie', 'tee', 'shirt'], n('wears')), coat: one(COATS, n('coat')),
-    shorts: part('shorts') < 0.16, pack: part('pack') < 0.2,
-    tall: 0.94 + part('tall') * 0.13 - (soft ? 0.02 : 0), wide: 0.92 + part('wide') * 0.26, soft,
-    pace: 1.2 + part('pace') * 0.4, idles: one(WAITS, n('waits')), beat: part('beat') * 10,
+    woman: part('woman') < 0.5, figure: n('figure') % 1000, top: one(TOPS, n('top')), legs: one(LEGS, n('legs')), shoes: one(SHOES, n('shoes')),
+    tall: 0.96 + part('tall') * 0.08, pace: 1.2 + part('pace') * 0.4, idles: one(WAITS, n('waits')), beat: part('beat') * 10,
   }
 }
 
@@ -74,7 +63,8 @@ export function makeCast(plan, walk, { accent = 0x1f7a4c } = {}) {
     people.push(person)
     return person
   }
-  const uniform = id => ({ ...lookOf(id), top: 0x2c2d3a, legs: 0x2a2b33, shoes: 0x1c1a1c, wears: 'tee', shorts: false, pack: false, apron: accent, cap: accent })
+  let crew = 0 // no two of them alike
+  const uniform = id => ({ ...lookOf(id), figure: crew++, top: 0x2c2d3a, legs: 0x2a2b33, shoes: 0x1c1a1c, apron: accent, cap: accent })
 
   // The staff: one at each till, and cooks at the stations the plan names.
   const atTills = new Map()

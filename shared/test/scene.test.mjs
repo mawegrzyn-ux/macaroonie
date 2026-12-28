@@ -318,7 +318,8 @@ test('two who meet step round each other; one who is in the way of another\'s on
 test('people look different, and each always the same', () => {
   const looks = Array.from({ length: 60 }, (_, i) => lookOf('order-' + i))
   assert.deepEqual(lookOf('order-7'), looks[7])
-  for (const k of ['skin', 'cut', 'top', 'wears', 'legs', 'shoes', 'idles']) assert.ok(new Set(looks.map(l => l[k])).size >= 4, k)
+  for (const k of ['figure', 'top', 'legs', 'shoes', 'idles']) assert.ok(new Set(looks.map(l => l[k])).size >= 4, k)
+  assert.equal(new Set(looks.map(l => l.woman)).size, 2)
 })
 
 const floorOf = plan => { const [x1, y1, x2, y2] = plan.view.map(v => v / 1000); return { box: [x1, y1, x2, y2], corners: [[x1, y1], [x2, y1], [x2, y2], [x1, y2]].flatMap(([x, y]) => [[x, y, 0], [x, y, 3]]) } }

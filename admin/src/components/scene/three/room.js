@@ -6,6 +6,8 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { footprintOf, frameOf, heightsOf, slotsOf } from '@shared/scene/frame.js'
+import { SOLID } from './lens.js'
+import { makeAir } from './air.js'
 import { builderOf, toolsFor } from './kinds.js'
 
 const WHITE = new THREE.Color(1, 1, 1)
@@ -79,6 +81,7 @@ function bake(group, { cast = true } = {}) {
     const solid = !material.transparent && !material.isMeshBasicMaterial
     m.castShadow = cast && solid
     m.receiveShadow = solid
+    if (cast && solid && !material.alphaTest) m.layers.enable(SOLID)
     m.matrixAutoUpdate = false
     out.add(m)
   }
@@ -225,7 +228,7 @@ function wallShadow() {
 }
 
 /**
- * Builds the room: { group, walls, slots, devices, lights, picks, corners, dispose() }.
+ * Builds the room: { group, walls, slots, devices, lights, air, picks, corners, dispose() }.
  * `slots` are the real screens' faces by place, `devices` the tills' (each its list of faces) by item id;
  * `picks` are plain shapes for finding what was tapped, never drawn.
  */
@@ -235,6 +238,7 @@ export function buildRoom(plan, mats) {
   const accent = plan.accent ?? 0x9a3222
   const picks = []
   const lights = []
+  const [airs, lamps] = [[], []]
   const devices = new Map()
   const pick = (geometry, data) => { const m = new THREE.Mesh(geometry); m.userData = data; picks.push(m); return m }
 
@@ -273,10 +277,15 @@ export function buildRoom(plan, mats) {
     })
     if (t.faces.length) {
       own.updateMatrixWorld(true)
-      for (const face of t.faces) { face.applyMatrix4(own.matrixWorld); group.add(face) }
+      for (const face of t.faces) { face.applyMatrix4(own.matrixWorld); face.layers.enable(SOLID); group.add(face) }
       devices.set(item.id, t.faces)
     }
-    for (const l of t.lights || []) lights.push({ ...l, at: own.localToWorld(new THREE.Vector3(l.x, l.y, l.z)) })
+    own.updateMatrixWorld(true)
+    const there = l => ({ ...l, at: own.localToWorld(new THREE.Vector3(l.x, l.y, l.z)) })
+    const turned = (x, z) => new THREE.Vector3(x, 0, z).applyQuaternion(own.quaternion)
+    lights.push(...t.lights.map(there))
+    lamps.push(...t.lamps.map(there))
+    airs.push(...t.airs.map(e => ({ ...there(e), ...(e.over ? { across: turned(e.over[0], 0), along: turned(0, e.over[1]) } : {}) })))
 
     const m = pick(f.outline ? block(pts, z1, z2) : new THREE.BoxGeometry(Math.max(f.size[0], 0.05), Math.max(z2 - z1, 0.05), Math.max(f.size[1], 0.05)), { item: item.id, wall })
     if (!f.outline) { m.position.set(f.mid[0], (z1 + z2) / 2, f.mid[1]); m.rotation.y = own.rotation.y }
@@ -301,6 +310,7 @@ export function buildRoom(plan, mats) {
     g.setIndex([0, 1, 2, 0, 2, 3])
     g.computeVertexNormals()
     const face = new THREE.Mesh(g)
+    face.layers.enable(SOLID)
     group.add(face)
     pick(g.clone(), { screen: slot.key, item: slot.item })
     return { ...slot, face }
@@ -308,13 +318,17 @@ export function buildRoom(plan, mats) {
   for (const m of picks) m.updateMatrixWorld(true)
 
   const [x1, y1, x2, y2] = plan.view.map(v => v / 1000)
+  // How far a screen's light goes round it: a menu board's more than a till's.
+  const air = makeAir({ airs, lamps, lit: slots.map(s => ({ ...s, margin: Math.min(0.32, Math.min(s.wide, s.tall) * 0.42) })), box: [x1, y1, x2, y2], within: p => outlines.some(o => inside(o, p)) })
+  group.add(air.group)
   const high = plan.high || 3
   // What the camera must have in the picture: the rooms, not the square round them.
   const kept = outlines.flat().filter(([x, y]) => x >= x1 - 0.01 && x <= x2 + 0.01 && y >= y1 - 0.01 && y <= y2 + 0.01)
   const corners = (kept.length > 2 ? kept : [[x1, y1], [x2, y1], [x2, y2], [x1, y2]]).flatMap(([x, y]) => [[x, y, 0], [x, y, high]])
   return {
-    group, walls, slots, devices, lights, picks, corners, box: [x1, y1, x2, y2], high,
+    group, walls, slots, devices, lights, air, picks, corners, box: [x1, y1, x2, y2], high,
     dispose() {
+      air.dispose()
       group.traverse(m => m.geometry?.dispose())
       for (const m of picks) m.geometry.dispose()
       for (const m of [shade, foot]) { m.map.dispose(); m.dispose() }

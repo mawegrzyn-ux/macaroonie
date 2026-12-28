@@ -5,7 +5,7 @@
 
 import { BLACK, C, DARK, FOOD, METAL, STEEL, WHITE, glow, luck } from './palette.js'
 
-const IRON = ['matte', 0x26262b]
+const IRON = ['iron', 0x34343a]
 const WOK = ['metal', 0x3d3d44]
 const FLAME = glow(0x5a9dff)
 const ALIGHT = glow(0xff9a3c)
@@ -16,7 +16,7 @@ function food(t, r, x, y, z, seed, look) {
   t.can(r, r, 0.008, look, x, y, z, 24)
   for (let k = 0; k < 16; k += 1) {
     const [a, out] = [luck(k, seed) * TAU, Math.sqrt(luck(k, seed + 3)) * r * 0.86]
-    t.crumb(0.012 + luck(k, seed + 5) * 0.012, ['satin', FOOD[(k + seed) % FOOD.length]], x + Math.cos(a) * out, y + 0.008, z + Math.sin(a) * out)
+    t.crumb(0.012 + luck(k, seed + 5) * 0.012, ['food', FOOD[(k + seed) % FOOD.length]], x + Math.cos(a) * out, y + 0.008, z + Math.sin(a) * out)
   }
 }
 /** A ring of small flames. */
@@ -91,7 +91,16 @@ export const COOKING = {
         bar(0.011, cd / 2 - 0.06, 0, s * (cd / 4 + 0.012))
       }
       const pan = put[i % put.length]
-      if (pan) { flames(t, 16, 0.052, 0.022, FLAME, x, y + 0.01, z); PANS[pan](t, x, t.z2, z, pan === 'stock' ? r * 0.72 : r * 0.78, i) }
+      if (!pan) continue
+      const wide = pan === 'stock' ? r * 0.72 : r * 0.78
+      flames(t, 16, 0.052, 0.022, FLAME, x, y + 0.01, z)
+      t.air('flame', x, y + 0.016, z, { n: 18, ring: 0.058, high: 0.03, size: 0.026, pace: 2.4, colour: 0x6fb2ff, power: 0.7 })
+      t.glow(x, y + 0.02, z, 0.42, 0x3f86ff, 0.34, 1)
+      PANS[pan](t, x, t.z2, z, wide, i)
+      if (pan === 'frying') {
+        t.steam(x, t.z2 + 0.03, z, wide * 0.6, 0.42, 0.17, 7)
+        t.air('spark', x, t.z2 + 0.03, z, { n: 5, wide: wide * 0.6, high: 0.11, size: 0.008, pace: 1.5, colour: 0xffe2b0, power: 0.7 })
+      } else t.steam(x, t.z2 + wide * (pan === 'stock' ? 1.5 : 0.85), z, wide * 0.55, pan === 'stock' ? 0.75 : 0.55, 0.3, 10)
     }
   },
 
@@ -120,11 +129,17 @@ export const COOKING = {
       t.turned([[r * 0.98, 0], [r * 0.9, 0.055], [r * 0.8, 0.055], [r * 0.72, 0.004]], IRON, x, y, at)
       t.can(r * 0.74, r * 0.74, 0.004, glow(0xb8481a), x, y + 0.004, at, 28)
       flames(t, 22, r * 0.84, 0.04, i % 2 ? FLAME : ALIGHT, x, y + 0.05, at)
+      // The fire licks up round it, and now and then a spark flies.
+      t.air('flame', x, y + 0.045, at, { n: 30, ring: r * 0.93, high: 0.17, size: 0.085, pace: 2.1, colour: 0xffc765, power: 0.62 })
+      t.air('flame', x, y + 0.03, at, { n: 20, ring: r * 0.86, high: 0.05, size: 0.045, pace: 2.6, colour: 0x5f9dff, power: 0.6 })
+      t.air('spark', x, y + 0.1, at, { n: 9, wide: r, high: 0.55, size: 0.011, pace: 0.9, colour: 0xffb458, power: 1 })
+      t.glow(x, y + 0.08, at, 1.5, 0xff7a22, 0.34, 1)
+      t.steam(x, y + r * 0.55, at, r * 0.6, 0.95, 0.24, 12)
       const [deepest, edge] = [y + 0.018, y + 0.018 + r * 0.52]
       const side = Array.from({ length: 9 }, (_, k) => { const a = k / 8 * 1.15; return [Math.sin(a) / Math.sin(1.15) * r * 1.04, (1 - Math.cos(a)) / (1 - Math.cos(1.15)) * r * 0.52] })
       t.turned([...side, ...side.map(([a, b]) => [Math.max(0, a - 0.004), b + 0.003]).reverse()], WOK, x, deepest, at, 36)
       food(t, r * 0.66, x, deepest + r * 0.16, at, i + 1, ['gloss', [0x8a4a1c, 0xb5641f, 0x6d7f2c][i % 3]])
-      for (let k = 0; k < 14; k += 1) t.box(0.05 + luck(k, i) * 0.03, 0.008, 0.014, ['satin', [0x5f8f36, 0xd8582c, 0xe8d6a0][k % 3]], x + (luck(k, i + 2) - 0.5) * r, deepest + r * 0.2 + luck(k, 8) * 0.012, at + (luck(k, i + 4) - 0.5) * r, 0).rotation.y = luck(k, i + 6) * 3
+      for (let k = 0; k < 14; k += 1) t.box(0.05 + luck(k, i) * 0.03, 0.008, 0.014, ['food', [0x5f8f36, 0xd8582c, 0xe8d6a0][k % 3]], x + (luck(k, i + 2) - 0.5) * r, deepest + r * 0.2 + luck(k, 8) * 0.012, at + (luck(k, i + 4) - 0.5) * r, 0).rotation.y = luck(k, i + 6) * 3
       t.pipe([[x, edge - 0.012, at + r * 0.98], [x, edge + 0.02, at + r + 0.05], [x, edge + 0.05, at + r + 0.17]], 0.013, ['wood', 0xb98a5a])
       // The swing tap behind it.
       const [tx, tz] = [x + (back ? wide * 0.06 : wide * 0.3), -t.D / 2 + 0.05]
@@ -141,6 +156,8 @@ export const COOKING = {
       t.turned([[small, 0], [small * 0.9, 0.04], [small * 0.76, 0.04], [small * 0.7, 0.004]], IRON, x, t.z2, z)
       flames(t, 16, small * 0.7, 0.03, FLAME, x, t.z2 + 0.012, z)
       PANS.stock(t, x, t.z2 + 0.042, z, small * 0.94)
+      t.glow(x, t.z2 + 0.03, z, 0.5, 0x3f86ff, 0.3, 1)
+      t.steam(x, t.z2 + small * 1.5, z, small * 0.5, 0.7, 0.28, 9)
     }
     // A plain steel shelf's worth of doors under it, one a wok.
     const high = t.z2 - 0.34 - base
@@ -166,6 +183,7 @@ export const COOKING = {
       const x = -t.W / 2 + 0.01 + (i + 0.5) * w
       t.box(w - 0.012, high, 0.024, STEEL, x, base + 0.012 + high / 2, f + 0.01, 0.008)
       // A window on to warm plates.
+      t.glow(x, base + high * 0.54, f + 0.04, 0.75, 0xff9a40, 0.26)
       t.box(w * 0.66, high * 0.62, 0.006, glow(0x8a4414), x, base + high * 0.54, f + 0.021, 0)
       for (const [k, up] of [[0, 0.28], [1, 0.5], [2, 0.72]]) {
         t.box(w * 0.66, 0.006, 0.008, METAL, x, base + high * up, f + 0.024, 0)
@@ -194,6 +212,7 @@ export const COOKING = {
     t.box(door - 0.08, high - 0.09, 0.006, ['gloss', 0x141417], x - 0.012, mid, f + 0.014, 0)
     // The light inside, through the window, and a plate turning.
     t.box(door - 0.13, high - 0.14, 0.004, glow(0x6b4a26), x - 0.012, mid, f + 0.0165, 0)
+    t.glow(x, mid, f + 0.03, 0.4, 0xffb45e, 0.24)
     t.box(door * 0.42, 0.012, 0.004, glow(0xe8d3ab), x - 0.012, y1 + high * 0.32, f + 0.019, 0)
     t.box(door * 0.26, 0.03, 0.004, glow(0xb9672c), x - 0.012, y1 + high * 0.39, f + 0.019, 0)
     t.pipe([[x + door / 2 - 0.02, y1 + 0.05, f + 0.014], [x + door / 2 - 0.02, y1 + 0.06, f + 0.045], [x + door / 2 - 0.02, t.z2 - 0.05, f + 0.045], [x + door / 2 - 0.02, t.z2 - 0.04, f + 0.014]], 0.008, METAL, 16)
@@ -214,6 +233,7 @@ export const COOKING = {
     t.turned([[r * 0.99, body], [r * 0.99, body + 0.012], [r * 0.9, body + h * 0.09], [r * 0.6, body + h * 0.17], [r * 0.2, body + h * 0.2], [0, body + h * 0.2]], ['steel', 0xf4f6f7], 0, y, 0, 44)
     t.turned([[0.012, 0], [0.012, h * 0.03], [0.034, h * 0.04], [0.034, h * 0.085], [0, h * 0.1]], BLACK, 0, y + body + h * 0.19, 0, 20)
     t.can(0.01, 0.01, 0.006, DARK, r * 0.5, y + body + h * 0.185, 0, 10)
+    t.steam(r * 0.5, y + body + h * 0.19, 0, 0.008, 0.5, 0.34, 9)
     for (const s of [-1, 1]) {
       t.box(0.05, 0.026, 0.13, BLACK, s * (r + 0.02), y + body * 0.86, 0, 0.01)
     }
