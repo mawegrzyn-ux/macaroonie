@@ -97,6 +97,9 @@ function climb(item, rise) {
       dir = dir.map(v => -v)
     }
     flight(all - first)
+    // The second half is a step shorter: the floor up there comes that far in.
+    const short = shape === 'u' ? (2 * first - all) * going : 0
+    if (short) { treads.push({ pts: oblong(short, wide), u: rise, edge: true }); go(short); line.push([...at, rise]) }
   }
   // About the middle of all of it.
   const pts = treads.flatMap(t => t.pts)

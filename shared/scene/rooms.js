@@ -169,7 +169,7 @@ function moveCorners(plan, level, to) {
 
 // ── Rooms ────────────────────────────────────────────────────────
 
-const wallOn = (plan, level, line, more) => ({ id: nextId(plan.walls, 'wall'), level, line: line.map(whole), z: [0, Math.max(500, levelOf(plan, level).high - 300)], finish: 'cream', ...more })
+const wallOn = (plan, level, line, more) => ({ id: nextId(plan.walls, 'wall'), level, line: line.map(whole), z: [0, levelOf(plan, level).high], finish: 'cream', ...more })
 
 /** A room with a wall along each side, `at` the left top of the space round it, or beside the rooms there are. */
 export function addRoom(plan, level, outline, { at = null, floor = 'stone', finish = 'cream', name = null } = {}) {

@@ -8,6 +8,7 @@
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { kioskOf, SCREEN_THICK, screenFront, tillOf } from '@shared/scene/frame.js'
+import { CLIMBING } from './climbing.js'
 import { COOKING } from './cooking.js'
 import { BLACK, BOTTLES, C, DARK, FOOD, GREY, METAL, PLATINUM, STEEL, WHITE, glow, luck } from './palette.js'
 
@@ -21,7 +22,7 @@ export function toolsFor(group, mats, item, f, [z1, z2], accent) {
     return m
   }
   const t = {
-    W: f.size[0], D: f.size[1], z1, z2, H: z2 - z1, o: item.options || {}, item, accent, faces: [], lights: [], lamps: [], airs: [],
+    W: f.size[0], D: f.size[1], z1, z2, H: z2 - z1, o: item.options || {}, item, accent, faces: [], lights: [], lamps: [], airs: [], moves: [], parts: [], level: null,
     box(w, h, d, [finish, tint], x = 0, y = 0, z = 0, r = 0.012) {
       if (!(w > 0.001 && h > 0.001 && d > 0.001)) return null
       return add(r && Math.min(w, h, d) > r * 2.2 ? new RoundedBoxGeometry(w, h, d, 1, r) : new THREE.BoxGeometry(w, h, d), finish, tint, x, y, z)
@@ -34,6 +35,28 @@ export function toolsFor(group, mats, item, f, [z1, z2], accent) {
     /** A bent pipe or handle through some points. */
     pipe: (points, r, [finish, tint], n = 14) => add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map(p => new THREE.Vector3(...p)), false, 'centripetal'), n, r, 7), finish, tint, 0, 0, 0),
     mesh: add,
+  }
+  // For what moves or is not always seen (climbing.js): made in a group of its own, joined by room.js.
+  /** Shapes that move together: gives the group to move. */
+  t.apart = make => { const was = group; const own = new THREE.Group(); group = own; make(); group = was; const holder = new THREE.Group(); was.add(holder); t.parts.push({ own, holder }); return holder }
+  /** Shapes shown only at times: `peek`, from above, while this level is shown alone. */
+  let inside = null
+  t.within = (name, make) => { inside = name; const was = group; const own = new THREE.Group(); const holder = new THREE.Group(); group = own; make(); group = was; inside = null; was.add(holder); t.parts.push({ own, holder, name }) }
+  /** One shape `n` times over, each put in its place by its matrix. */
+  t.repeat = (geometry, finish, tint, n) => {
+    const count = geometry.attributes.position.count
+    const c = new THREE.Color(tint)
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(Array.from({ length: count }, () => [c.r, c.g, c.b]).flat(), 3))
+    const m = new THREE.InstancedMesh(geometry, mats.finish(finish), n)
+    m.frustumCulled = false
+    m.castShadow = true
+    m.receiveShadow = true
+    m.userData.moves = true
+    const holder = new THREE.Group()
+    holder.add(m)
+    group.add(holder)
+    t.parts.push({ holder, name: inside })
+    return m
   }
   /** A knob to turn on the front, `at` how far round it is. */
   t.knob = (r, x, y, z, at = 0) => {
@@ -402,7 +425,7 @@ const KINDS = {
     }
   },
 }
-Object.assign(KINDS, COOKING)
+Object.assign(KINDS, COOKING, CLIMBING)
 KINDS.sinkBench = KINDS.sinkTable
 KINDS.slidingDoors = t => {
   const mid = (t.z1 + t.z2) / 2

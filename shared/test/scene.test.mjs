@@ -284,10 +284,11 @@ test('in a full restaurant nobody walks through a thing or stands in another, an
       list = list.map(o => (t - o.born > 60 ? { ...o, status: 'ready' } : o)).filter(o => t - o.born < 90)
       if (k % 90 === 0) cast.orders(list)
       cast.tick(1 / 30)
-      const here = cast.people.filter(p => !p.hidden)
+      // Whoever is on stairs or in a lift isn't on a floor: scene-levels.test.mjs has those.
+      const here = cast.people.filter(p => !p.hidden && !p.ride)
       seen = Math.max(seen, here.length)
-      for (const p of here) assert.ok(walk.isFree(...p.pos), plan.name + ': ' + p.id + ' in a thing at ' + p.pos)
-      for (let i = 0; i < here.length; i += 1) for (let j = i + 1; j < here.length; j += 1) if (Math.hypot(here[i].pos[0] - here[j].pos[0], here[i].pos[1] - here[j].pos[1]) < 0.3) close += 1
+      for (const p of here) assert.ok(walk.isFree(...p.pos, p.level), plan.name + ': ' + p.id + ' in a thing at ' + p.pos)
+      for (let i = 0; i < here.length; i += 1) for (let j = i + 1; j < here.length; j += 1) if (here[i].level === here[j].level && Math.hypot(here[i].pos[0] - here[j].pos[0], here[i].pos[1] - here[j].pos[1]) < 0.3) close += 1
     }
     assert.ok(seen > 9, 'a full restaurant: ' + seen)
     // Past each other in a narrow kitchen now and then, a second or two in four minutes.
@@ -351,8 +352,8 @@ test('from above: all of the floor to begin with; closer keeps what is pointed a
 })
 
 test('inside: in at the door at the height of eyes, looking in; forward is where you look, and never far from the room', () => {
-  const door = SAMPLE_PLAN.spots.door.map(v => v / 1000)
-  const cam = makeCamera(floorOf(SAMPLE_PLAN), door)
+  const door = SAMPLE_PLAN.spots.door.slice(0, 2).map(v => v / 1000)
+  const cam = makeCamera(floorOf(SAMPLE_PLAN), { at: door, up: 0 })
   cam.shape(1.6)
   cam.walkIn(true); settle(cam)
   const { eye, axes } = cam.pose

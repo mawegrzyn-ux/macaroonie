@@ -28,6 +28,7 @@ import { Crew } from '@/components/scene/Crew'
 import { AtMyTill, Wish } from '@/components/scene/Guest'
 import { DraftPlan, FloorPlan, PlaceLinks } from '@/components/scene/Setup'
 import { Board, KITCHEN_SIZE, KitchenScreen, useBoardNow } from '@/components/scene/live'
+import { groundOf } from '@shared/scene/levels.js'
 import { SAMPLE_PLAN } from '@shared/scene/plans/sample.js'
 import { placeDevices, placesOf } from '@shared/scene/places.js'
 
@@ -179,6 +180,7 @@ function Restaurant({ venueId, venue }) {
   const [draft, setDraft] = useState(null)   // a plan opened here and not saved yet
   const [picked, setPicked] = useState(null)
   const [near, setNear] = useState('all')
+  const [picksLevel, setLevel] = useState(null)   // the level seen: null as the plan opens, on the one with the door
   const [taken, setTaken] = useState({ above: 64, beside: 0 })     // what the card of a device in use takes of the picture
   const top = useRef(null)
   const [frame, full, onFull] = useFull()
@@ -251,9 +253,21 @@ function Restaurant({ venueId, venue }) {
     const d = canSwitch && practice && place ? at[place] : null
     if (d && d.takes !== 'screen' && !seats.urls[place] && (!d.online || d.yours)) seats.turnOn(place)
   }
-  const show = place => { pick({ screen: place }); top.current?.scrollTo({ top: 0 }) }
+  const level = plan && (picksLevel === 'all' || plan.levels.some(l => l.id === picksLevel) ? picksLevel : plan.spots?.door?.[2] || groundOf(plan))
+  // From the list below the picture: its level comes with it.
+  const show = place => {
+    const on = places.find(p => p.place === place)?.level
+    if (on && level !== 'all') setLevel(on)
+    pick({ screen: place })
+    top.current?.scrollTo({ top: 0 })
+  }
+  function lookNear(name) {
+    setNear(name)
+    const on = plan.looks?.find(l => l.name === name)?.level
+    if (on) setLevel(on)
+  }
 
-  function look(next) { setDraft(next); setPicked(null); setNear('all'); top.current?.scrollTo({ top: 0 }) }
+  function look(next) { setDraft(next); setPicked(null); setNear('all'); setLevel(null); top.current?.scrollTo({ top: 0 }) }
 
   const cooking = (live?.orders || []).filter(o => o.status === 'active').length
   const says = !live ? 'Looking at the venue...' : (cooking ? count(cooking, 'order', 'orders') : 'No orders') + ' in the kitchen.'
@@ -265,14 +279,14 @@ function Restaurant({ venueId, venue }) {
     <div className="h-full overflow-y-auto" ref={top}>
       <PageHeader icon={Store} title="Live restaurant" says={says}>
         <ViewOnly perm={perm} />
-        {looks.length > 0 && <Segmented label="How close" value={near} onChange={setNear} testid="scene-near" options={[{ value: 'all', label: 'Whole floor' }, ...looks.map(l => ({ value: l.name, label: l.name }))]} />}
+        {looks.length > 0 && <Segmented label="How close" value={near} onChange={lookNear} testid="scene-near" options={[{ value: 'all', label: 'Whole floor' }, ...looks.map(l => ({ value: l.name, label: l.name }))]} />}
       </PageHeader>
       <div className="px-4 pb-6 space-y-4 office:px-6">
         <ErrorNote error={error || planError || seats.error} />
         {draft && <DraftPlan venueId={venueId} venue={venue} draft={draft} live={live} onDone={() => look(null)} />}
         {/* kit-ok: the picture itself, full screen; it can't be moved into a window without its devices starting again */}
         <div ref={frame} className={full ? 'fixed inset-0 z-50 bg-black' : 'relative min-h-[440px]'}>
-          {plan && <Stage plan={plan} orders={orders} taken={takenTills} asking={asking} shown={shown} on={on} kitchenLink={kitchen?.url} look={looks.find(l => l.name === near) || null} using={using} full={full} onFull={onFull} onPick={pick} />}
+          {plan && <Stage plan={plan} level={level} onLevel={id => { setLevel(id); if (near !== 'all') setNear('all') }} orders={orders} taken={takenTills} asking={asking} shown={shown} on={on} kitchenLink={kitchen?.url} look={looks.find(l => l.name === near) || null} using={using} full={full} onFull={onFull} onPick={pick} />}
           {picked && plan && <Opened works={works} venueId={venueId} canSwitch={canSwitch} seats={seats} onTall={setTaken} linked={linked} picked={picked} at={at} shown={shown} plan={plan} live={live} kitchenLink={kitchen?.url} onClose={() => setPicked(null)} />}
         </div>
         {live?.crew && <Crew venueId={venueId} crew={live.crew} can={!!live.can_play} onStart={() => top.current?.scrollTo({ top: 0 })} />}

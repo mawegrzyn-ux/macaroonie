@@ -12,7 +12,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ChevronsDown, ChevronsUp, Footprints, Home, Maximize, Minimize, Minus, Plus, RotateCcw, RotateCw } from 'lucide-react'
-import { IconBtn } from '@/components/kit'
+import { IconBtn, Segmented } from '@/components/kit'
 
 const DRAG = 8 // a finger that moved less than this tapped
 const TWICE_MS = 320
@@ -145,6 +145,17 @@ export function ViewButtons({ view: { inside, walk, reset, cam }, full, onFull }
       <IconBtn icon={Footprints} label={inside ? 'See it from above' : 'Walk inside'} aria-pressed={inside} onClick={() => walk(!inside)} data-testid="scene-walk" />
       <IconBtn icon={Home} label="Put the view back" onClick={reset} data-testid="scene-reset" />
       {onFull && <IconBtn icon={full ? Minimize : Maximize} label={full ? 'Leave full screen' : 'Full screen'} onClick={onFull} data-testid="scene-full" />}
+    </div>
+  )
+}
+
+/** The levels as in a lift, the highest at the top, and all of them at once (not `single`). Inside, a tap takes you to that level. */
+export function LevelButtons({ levels, value, inside, single = false, onPick }) {
+  const options = [...levels].reverse().map(l => ({ value: l.id, label: l.name }))
+  return (
+    <div className="absolute left-3 top-3 z-[5] max-w-[45%] rounded-xl border shadow-lg bg-background" data-testid="scene-levels">
+      <Segmented label={inside ? 'Go to a level' : 'Which level'} value={value} onChange={onPick} className="flex-col items-stretch flex-nowrap max-h-[60vh] overflow-y-auto"
+        options={inside || single ? options : [{ value: 'all', label: 'All levels' }, ...options]} />
     </div>
   )
 }

@@ -15,7 +15,7 @@ import { makeWalk } from '@shared/scene/walk.js'
 import { makeCast } from '@shared/scene/people.js'
 import { Board, KITCHEN_SIZE, KitchenScreen, useBoardNow } from './live'
 import { SEAT_WIDE, SeatFrame } from './Seat'
-import { Stick, ViewButtons, useView } from './View'
+import { LevelButtons, Stick, ViewButtons, useView } from './View'
 import { makeWorld } from './three/world.js'
 
 const REST_MS = 50 // between two frames while nobody walks: steam and flames go on
@@ -54,7 +54,8 @@ function LaidBoard({ data, ...at }) {
 
 const middle = s => s.o.map((v, i) => v + (s.u[i] + s.v[i]) / 2)
 
-export default function Stage({ plan, orders, taken, asking, shown, on, kitchenLink, look, using, full = false, onFull, onPick }) {
+/** `level`: the level seen, an id or 'all'. onLevel(id): another is picked, or someone walking inside has come to it. */
+export default function Stage({ plan, level, onLevel, orders, taken, asking, shown, on, kitchenLink, look, using, full = false, onFull, onPick }) {
   const host = useRef(null)
   const glass = useRef(null)
   const tags = useRef(null)
@@ -67,6 +68,9 @@ export default function Stage({ plan, orders, taken, asking, shown, on, kitchenL
   const [again, setAgain] = useState(0)
   const view = useView({ host, world, wake, full, onFull, onTap: e => tap(e) })
   const { fresh } = view
+  const [here, setHere] = useState(null)    // the level someone walking inside is on
+  const levels = useRef(level)
+  levels.current = level
 
   useEffect(() => {
     const measure = () => setSize(old => {
@@ -96,6 +100,8 @@ export default function Stage({ plan, orders, taken, asking, shown, on, kitchenL
     setFailed(false)
     glass.current.appendChild(canvas)
     world.current = w
+    w.setLevel(levels.current)
+    w.onLevel = setHere
     setSlots(w.slots)
     fresh()
     const holder = tags.current
@@ -143,7 +149,7 @@ export default function Stage({ plan, orders, taken, asking, shown, on, kitchenL
           labels.set(p.id, el)
         }
         el.dataset.ready = p.ready ? 'yes' : p.asks ? 'asks' : ''
-        const spot = w.project([p.pos[0], p.pos[1], 1.92])
+        const spot = w.over(p, 1.92)
         el.style.display = spot ? '' : 'none'
         if (!spot) continue
         const [x, y] = spot
@@ -163,6 +169,7 @@ export default function Stage({ plan, orders, taken, asking, shown, on, kitchenL
       // With motion turned down nobody is seen walking: they are simply where they were going.
       if (calm) for (let i = 0; i < 40; i += 1) cast.tick(0.25)
       else cast.tick(dt)
+      w.ways(cast.ways)
       w.cast(cast.people, cast.clock, calm ? 0 : dt)
       w.draw(drawn ? gap : 0, calm ? 0 : cast.clock)
       place()
@@ -202,6 +209,7 @@ export default function Stage({ plan, orders, taken, asking, shown, on, kitchenL
     world.current?.show(live, on)
     wake.current()
   }, [shown, on, kitchenLink, slots])
+  useEffect(() => { world.current?.setLevel(level); wake.current() }, [level, slots])
   useEffect(() => { world.current?.lookAt(look?.at || null); wake.current() }, [look, slots])
 
   const keep = useRef((key, el, w, h) => {
@@ -232,7 +240,7 @@ export default function Stage({ plan, orders, taken, asking, shown, on, kitchenL
     const hit = w.pick(x, y)
     const person = cast.people.find(p => {
       if (p.hidden || p.role !== 'guest') return false
-      const [low, high] = [w.project([...p.pos, 0]), w.project([...p.pos, 1.8])]
+      const [low, high] = [w.over(p, 0), w.over(p, 1.8)]
       if (!low || !high) return false
       const [[px, foot], [, head]] = [low, high]
       return Math.abs(x - px) < Math.max(24, (foot - head) / 5) && y < foot + 8 && y > head - 30
@@ -283,6 +291,7 @@ export default function Stage({ plan, orders, taken, asking, shown, on, kitchenL
       </div>
       {!failed && !front && <ViewButtons view={view} full={full} onFull={onFull} />}
       {!failed && !front && view.inside && <Stick cam={view.cam} />}
+      {!failed && !front && plan.levels.length > 1 && <LevelButtons levels={plan.levels} value={view.inside ? here || (level === 'all' ? null : level) : level} inside={view.inside} onPick={id => { if (view.inside) { world.current?.setLevel(id); setHere(id); wake.current() } else onLevel(id) }} />}
     </div>
   )
 }

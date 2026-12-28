@@ -19,6 +19,7 @@ const LOOK_FROM = 11   // and from no further than this, in metres, on a big flo
 const EYES = 1.62
 const [LOW, HIGH] = [0.25, 14]
 const PACE = 2.4       // metres a second on foot
+const ON_FOOT = 2.3    // eyes higher than this over the floor fly
 const BEYOND = 6       // how far outside the room you may go
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v))
@@ -31,16 +32,21 @@ export function axesOf(turn, tilt) {
   return { back, forward: back.map(v => -v), right: [Math.cos(turn), -Math.sin(turn), 0], up: [-Math.sin(turn) * Math.sin(tilt), -Math.cos(turn) * Math.sin(tilt), Math.cos(tilt)] }
 }
 
-/** `room`: { corners, box: [x1, y1, x2, y2] } in metres; `door`: where you come in. */
+/**
+ * `room`: { corners, box: [x1, y1, x2, y2] } in metres, with, for a plan of levels, `base` (how high the
+ * floor looked at is), `low` and `top` (the lowest and the highest floor) and `ground(x, y, feet)` (ground.js).
+ * `door`: where you come in, { at: [x, y], up }.
+ */
 export function makeCamera(room, door = null) {
-  let { corners, box } = room
+  let { corners, box, base = 0, low = 0, top = 0, ground = null } = room
+  let feet = 0 // how high the floor under who walks inside is
   let mid = middle()
   let wide = 1
   const view = { ...HOME, near: 1, look: 0, at: mid, slide: [0, 0], inside: 0, eye: [0, 0, EYES] }
   const want = { ...view }
   const going = { on: 0, side: 0, up: 0, fast: false }
 
-  function middle() { return [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2, 0.6] }
+  function middle() { return [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2, base + 0.6] }
   /** Where a view is from: { eye, about, axes, tan }. */
   function poseOf(v) {
     const axes = axesOf(v.turn, v.tilt)
@@ -57,7 +63,7 @@ export function makeCamera(room, door = null) {
     return { eye: above.map((m, i) => m * (1 - t) + v.eye[i] * t), axes, tan: Math.tan(fov / 2), dist }
   }
   /** The spot of the floor (at height z) seen at [x, y] of the picture, each -1 to 1, up being 1; null in the sky. */
-  function floorAt(v, x, y, z = 0) {
+  function floorAt(v, x, y, z = v.inside > 0.5 ? feet : base) {
     const { eye, axes: { forward, right, up }, tan } = poseOf(v)
     const ray = forward.map((f, i) => f + right[i] * x * tan * wide + up[i] * y * tan)
     if (ray[2] > -0.02) return null
@@ -71,14 +77,32 @@ export function makeCamera(room, door = null) {
   }
   const slideBy = (a, b) => { if (!a || !b) return; want.slide = want.slide.map((s, i) => s + a[i] - b[i]); hold(want) }
 
+  /** Where they would stand after going there: up steps and down them, while they are on foot. */
+  function step(x, y, z) {
+    const under = ground?.(x, y, feet)
+    if (under == null || z - feet > ON_FOOT) return z
+    const to = z + under - feet
+    feet = under
+    return to
+  }
+
   const camera = {
     view, want,
+    /** How high the floor someone inside stands on is, in metres. */
+    get feet() { return feet },
     get inside() { return want.inside > 0 },
     get pose() { return poseOf(view) },
     /** The shape of the picture: how much wider than tall. */
     shape(ratio) { wide = ratio },
-    /** Another floor (the store designer). */
-    setRoom(next) { ({ corners, box } = next); mid = middle(); hold(want); hold(view) },
+    /** Another floor, or another level of it. */
+    setRoom(next, way = null) {
+      const was = base
+      ;({ corners, box, base = 0, low = 0, top = 0, ground = null } = next)
+      mid = middle()
+      if (way) door = way
+      // A named place stays as high over its floor.
+      for (const v of [want, view]) { v.at = [v.at[0], v.at[1], v.at[2] + base - was]; hold(v) }
+    },
 
     /** By hand: `side` and `down` in radians, as what is held goes with the finger. */
     turnBy(side, down = 0) {
@@ -110,7 +134,7 @@ export function makeCamera(room, door = null) {
     },
     /** A named place ([x, y] in metres), or null for the whole floor. */
     lookAt(at) {
-      if (at) want.at = [at[0], at[1], 0.9]
+      if (at) want.at = [at[0], at[1], base + 0.9]
       if (at && !view.look) view.at = want.at
       Object.assign(want, { look: at ? 1 : 0, near: 1, slide: [0, 0], inside: 0, tilt: want.inside ? HOME.tilt : Math.max(want.tilt, HOME.tilt * 0.6) })
     },
@@ -119,16 +143,30 @@ export function makeCamera(room, door = null) {
       const round = Math.PI * 2
       Object.assign(want, { near: 1, look: 0, slide: [0, 0], inside: 0, tilt: HOME.tilt, turn: HOME.turn + Math.round((want.turn - HOME.turn) / round) * round })
     },
-    stand(eye) { want.eye = [clamp(eye[0], box[0] - BEYOND, box[2] + BEYOND), clamp(eye[1], box[1] - BEYOND, box[3] + BEYOND), clamp(eye[2], LOW, HIGH)] },
+    stand(eye) {
+      const [x, y] = [clamp(eye[0], box[0] - BEYOND, box[2] + BEYOND), clamp(eye[1], box[1] - BEYOND, box[3] + BEYOND)]
+      const flies = Math.abs(eye[2] - want.eye[2]) > 1e-9
+      const z = clamp(flies ? eye[2] : step(x, y, eye[2]), low + LOW, top + HIGH)
+      // Up through a floor, or down through one, they are on another.
+      if (flies) feet = ground?.(x, y, z - LOW - 0.45) ?? feet
+      want.eye = [x, y, z]
+    },
+    /** On another level inside, `up` metres high: straight up or down where it has a floor, else at `at`. */
+    rise(up, on, at) {
+      const [x, y] = on(want.eye[0], want.eye[1], up) === up ? want.eye : at
+      feet = up
+      want.eye = [x, y, up + EYES]
+    },
     /** In through the door, or back to seeing it from above. */
     walkIn(on) {
       if (on === camera.inside) return
       Object.assign(going, { on: 0, side: 0, up: 0 })
       if (!on) { Object.assign(want, { inside: 0, tilt: HOME.tilt }); return }
-      const from = door || [mid[0], box[3]]
+      const from = door?.at || [mid[0], box[3]]
+      feet = door?.up ?? base
       const to = [from[0] - mid[0], from[1] - mid[1]]
       const turn = Math.hypot(...to) > 0.3 ? Math.atan2(to[0], to[1]) : want.turn
-      want.eye = [from[0], from[1], EYES]
+      want.eye = [from[0], from[1], feet + EYES]
       if (!view.inside) view.eye = want.eye
       Object.assign(want, { inside: 1, tilt: 0.1, turn: want.turn + Math.atan2(Math.sin(turn - want.turn), Math.cos(turn - want.turn)) })
     },
