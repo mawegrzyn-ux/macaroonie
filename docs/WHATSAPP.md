@@ -1,7 +1,7 @@
 # WhatsApp for restaurant guests (plan)
 
-**Status: plan, 28 Dec 2026. Nothing is built, no account is opened, nothing was sent to Meta or
-any provider.** Written from `main` at 1b20a9e (highest migration 432). Area: pepper. The research,
+**Status: plan, 28 Dec 2026, its eight decisions accepted by the owner the same day (section 11). No account is
+opened and nothing was sent to Meta or any provider.** Written from `main` at 1b20a9e (highest migration 432). Area: pepper. The research,
 with every source and how it was read, is `docs/whatsapp-research/README.md`. Open items are in
 `docs/claude/outstanding/pepper.md`, 800 to 802. **This is not legal advice**: section 7.4 lists what
 a lawyer or Meta must confirm.
@@ -414,6 +414,8 @@ Step 1 also has to have: item 802's date and closed-days faults put right for th
 repeat, wrong order, two groups, a late Confirm, the AI down and Redis down; and evaluation tasks for the guest tools.
 
 ## 11. Decisions for the owner
+
+**Answered 28 Dec 2026: "Accept all eight".** Each recommendation below is the decision.
 
 | | Question | Recommended |
 |---|---|---|
