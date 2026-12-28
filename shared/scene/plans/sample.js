@@ -3,11 +3,12 @@
 // pass, two kiosks and a few seats. Nobody's real floor. Millimetres: x to
 // the right, y down the sheet, z up.
 
-export const SAMPLE_PLAN = {
-  format: 1,
+import { oneLevel } from '../levels.js'
+
+export const SAMPLE_PLAN = oneLevel({
   name: 'Sample restaurant',
   accent: 0xb8452f,
-  high: 3.2,
+  high: 3200,
   view: [0, 0, 9600, 8200],
   rooms: [
     { id: 'hall', floor: 'stone', outline: [[0, 0], [5900, 0], [5900, 8200], [0, 8200]], zones: [{ floor: 'wood', outline: [[0, 4300], [2700, 4300], [2700, 8200], [0, 8200]] }] },
@@ -57,4 +58,4 @@ export const SAMPLE_PLAN = {
     wait: [[4300, 5400], [3500, 5900], [4500, 6500], [3300, 7000], [5000, 7300], [3900, 4600]],
     cooks: [['fryer-1', 'fryer-2', 'sauce-table'], ['pass', 'fry-bin', 'sauce-table'], ['prep-bench', 'fryer-2', 'pass']],
   },
-}
+})

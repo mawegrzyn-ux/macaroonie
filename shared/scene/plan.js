@@ -2,9 +2,13 @@
 // (docs/RESTAURANT_SCENE.md, The plan). Millimetres: x to the right, y down
 // the sheet, z up. checkPlan() says what is wrong in words, or gives null. A
 // saved plan is drawn in everyone's browser, so whatever could stop the page
-// drawing is refused here.
+// drawing is refused here. Its levels and what is on each: levels.js, floor.js.
+
+import { MAX_LEVELS } from './levels.js'
+import { MAX_ROOMS, MAX_THINGS, MAX_WALLS } from './sizes.js'
 
 export const MAX_IN_A_ROW = 20 // menu screens side by side in one row
+const MAX_OPENINGS = 40 // each cuts every floor it is on into more pieces
 
 const num = v => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 200000
 const pair = p => Array.isArray(p) && p.length === 2 && p.every(num)
@@ -12,6 +16,8 @@ const points = (list, least = 3) => Array.isArray(list) && list.length >= least 
 const heights = z => z == null || (Array.isArray(z) && z.length === 2 && z.every(num) && z[1] >= z[0])
 const words = (v, most = 120) => v == null || (typeof v === 'string' && v.length <= most)
 const list = (v, most, fits) => v == null || (Array.isArray(v) && v.length <= most && v.every(fits))
+// Names a list of things by id can't hold.
+const named = (v, most) => typeof v === 'string' && !!v && v.length <= most && v !== '__proto__'
 const plain = v => v == null || (typeof v === 'object' && !Array.isArray(v))
 const whole = (v, lo, hi) => v == null || (Number.isInteger(v) && v >= lo && v <= hi)
 
@@ -19,31 +25,60 @@ const whole = (v, lo, hi) => v == null || (Number.isInteger(v) && v >= lo && v <
 const checkStairs = o => list(o?.flights, 6, f => f && num(f.from) && num(f.to) && f.to > f.from && whole(f.steps, 1, 40) && f.steps && pair(f.up) && f.up[1] > f.up[0])
   && (o?.base == null || (pair(o.base.spot) && pair(o.base.size)))
 
-function checkSpots(s) {
-  return plain(s) && (!s || ([s.door, s.collect, s.collectLook].every(p => p == null || pair(p))
-    && list(s.wait, 60, pair) && whole(s.tillStaff, 0, 50)
+const WAY_SHAPES = ['straight', 'landing', 'l', 'u', 'spiral']
+const from = (v, lo, hi) => v == null || (num(v) && v >= lo && v <= hi)
+const oneOf = (v, all) => v == null || all.includes(v)
+/** Stairs, escalators and lifts (ways.js): sizes that can be drawn. Whether they are any good to climb is trouble()'s. */
+const checkWay = (kind, o) => (kind === 'stairs' ? oneOf(o.shape, WAY_SHAPES) && oneOf(o.turn, ['left', 'right']) && from(o.wide, 500, 5000) && from(o.going, 150, 600) && whole(o.steps, 2, 80)
+  : kind === 'escalator' ? oneOf(o.runs, ['up', 'down', 'pair']) && oneOf(o.step, [600, 800, 1000])
+    : from(o.wide, 600, 4000) && from(o.deep, 600, 4000) && from(o.door, 500, 3000))
+
+function checkSpots(s, levels) {
+  const spot = p => Array.isArray(p) && p.length === 3 && pair(p.slice(0, 2)) && levels.has(p[2])
+  return plain(s) && (!s || ([s.door, s.collect].every(p => p == null || spot(p)) && (s.collectLook == null || pair(s.collectLook))
+    && list(s.wait, 60, spot) && whole(s.tillStaff, 0, 50)
     && list(s.cooks, 30, round => Array.isArray(round) && round.length <= 30 && round.every(id => typeof id === 'string'))))
 }
 
 export function checkPlan(plan) {
-  if (!plan || typeof plan !== 'object' || plan.format !== 1) return 'This isn\'t a floor plan for the scene.'
+  if (plan?.format === 1) return 'This floor plan is from before plans had levels, and can\'t be opened any more.'
+  if (!plan || typeof plan !== 'object' || plan.format !== 2) return 'This isn\'t a floor plan for the scene.'
   if (!words(plan.name)) return 'The plan\'s name must be words, 120 letters at most.'
   if (!Array.isArray(plan.view) || plan.view.length !== 4 || !plan.view.every(num)) return 'The plan doesn\'t say which piece of floor to draw.'
   const [x1, y1, x2, y2] = plan.view
   if (x2 - x1 < 1000 || y2 - y1 < 1000 || x2 - x1 > 40000 || y2 - y1 > 40000) return 'The floor must be between 1 and 40 metres each way.'
-  if (plan.high != null && !(num(plan.high) && plan.high >= 0.5 && plan.high <= 20)) return 'The room must be between half a metre and 20 metres high.'
+  if (!Array.isArray(plan.levels) || !plan.levels.length || plan.levels.length > MAX_LEVELS) return 'A plan has between 1 and ' + MAX_LEVELS + ' levels.'
+  for (const [i, l] of plan.levels.entries()) {
+    if (!l || !named(l.id, 40) || typeof l.name !== 'string' || !l.name.trim() || !words(l.name, 40)) return 'Each level needs a name, 40 letters at most.'
+    if (!num(l.high) || l.high < 500 || l.high > 20000) return l.name + ' must be between half a metre and 20 metres high.'
+    if (!num(l.up) || Math.abs(l.up) > 100000 || (i && l.up - plan.levels[i - 1].up < 300)) return l.name + ' must be over the level before it.'
+  }
+  const levels = new Set(plan.levels.map(l => l.id))
+  if (levels.size !== plan.levels.length) return 'Each level needs an id of its own.'
+  /** On a level, with an id no other of the list has. */
+  const own = all => new Set(all.map(i => i?.id)).size === all.length && all.every(i => i && named(i.id, 80) && levels.has(i.level))
   if (!whole(plan.accent, 0, 0xffffff)) return 'The plan\'s colour isn\'t a colour.'
-  if (!Array.isArray(plan.rooms) || !plan.rooms.length || plan.rooms.length > 20 || !plan.rooms.every(r => points(r?.outline))) return 'The plan has no room with an outline.'
+  if (!Array.isArray(plan.rooms) || !plan.rooms.length || plan.rooms.length > MAX_ROOMS || !plan.rooms.every(r => points(r?.outline))) return 'The plan has no room with an outline.'
+  if (!own(plan.rooms) || !plan.rooms.every(r => words(r.name, 60))) return 'Each room needs an id of its own and a level.'
   if (!plan.rooms.every(r => (r.z == null || num(r.z)) && list(r.zones, 40, z => points(z?.outline)))) return 'A room on the plan has a floor that can\'t be drawn.'
-  if (!Array.isArray(plan.items) || plan.items.length > 400) return 'The plan needs a list of at most 400 things.'
+  if (!Array.isArray(plan.items) || plan.items.length > MAX_THINGS) return 'The plan needs a list of at most 400 things.'
   const ids = new Set()
   for (const i of plan.items) {
     if (!words(i?.name) || !words(i?.kind)) return 'A thing on the plan has a name that isn\'t words.'
     const what = i?.name || (typeof i?.id === 'string' && i.id) || 'A thing on the plan'
-    if (!i || typeof i.id !== 'string' || !i.id || i.id.length > 80 || ids.has(i.id)) return what + ' needs an id of its own.'
+    if (!i || !named(i.id, 80) || ids.has(i.id)) return what + ' needs an id of its own.'
     ids.add(i.id)
+    if (!levels.has(i.level)) return what + ' is on no level.'
+    if (['stairs', 'escalator', 'lift'].includes(i.kind)) {
+      const j = i.joins
+      if (!Array.isArray(j) || j.length < 2 || j.length > MAX_LEVELS || (i.kind !== 'lift' && j.length !== 2) || new Set(j).size !== j.length || !j.every(id => levels.has(id))) return what + ' must join two levels.'
+      if (i.level !== j[0] || j.some((id, k) => k && [...levels].indexOf(id) < [...levels].indexOf(j[k - 1]))) return what + ' must name its levels from the bottom up.'
+      if (!pair(i.spot) || !pair(i.size)) return what + ' has no place on the plan.'
+      if (!plain(i.options) || !checkWay(i.kind, i.options || {})) return what + ' has sizes that can\'t be built.'
+    }
     const placed = (Array.isArray(i.at) && i.at.length === 4 && i.at.every(num)) || (points([i.spot], 1) && points([i.size], 1)) || points(i.outline)
     if (!placed) return what + ' has no place on the plan.'
+    if (i.kind === 'void' && i.outline) return what + ' must be a rectangle.'
     if (!heights(i.z)) return what + ' has no proper height.'
     if (!plain(i.options) || !list(i.options?.bowls, 20, () => true)) return what + ' has options that can\'t be read.'
     if (i.kind === 'staircase' && !checkStairs(i.options)) return what + ' has flights that can\'t be read.'
@@ -52,10 +87,13 @@ export function checkPlan(plan) {
     if (i.kind === 'wokCooker' && !(whole(i.options?.front, 1, 3) && whole(i.options?.back, 0, 2))) return what + ' must have between 1 and 3 woks, and 2 small burners behind them at most.'
     if (i.kind === 'menuScreens' && !whole(i.options?.count, 1, MAX_IN_A_ROW)) return what + ' must be between 1 and ' + MAX_IN_A_ROW + ' screens.'
   }
-  if (plan.walls != null && !(Array.isArray(plan.walls) && plan.walls.length <= 60 && plan.walls.every(w => points(w?.line, 2)))) return 'A wall on the plan has no line.'
-  if (!(plan.walls || []).every(w => heights(w.z) && (w.thick == null || num(w.thick)))) return 'A wall on the plan has no proper height.'
-  if (!checkSpots(plan.spots)) return 'The places where people stand can\'t be read.'
-  if (!list(plan.looks, 12, l => pair(l?.at) && typeof l.name === 'string' && l.name && words(l.name, 40))
+  if (plan.items.filter(i => i.kind === 'void').length > MAX_OPENINGS) return 'The plan has over ' + MAX_OPENINGS + ' openings in its floors.'
+  if (plan.walls?.length > MAX_WALLS) return 'The plan has over ' + MAX_WALLS + ' walls.'
+  if (!Array.isArray(plan.walls) || !plan.walls.every(w => points(w?.line, 2) && w.line.length === 2)) return 'A wall on the plan has no line.'
+  if (!own(plan.walls)) return 'Each wall needs an id of its own and a level.'
+  if (!plan.walls.every(w => heights(w.z) && (w.thick == null || num(w.thick)))) return 'A wall on the plan has no proper height.'
+  if (!checkSpots(plan.spots, levels)) return 'The places where people stand can\'t be read.'
+  if (!list(plan.looks, 12, l => pair(l?.at) && levels.has(l.level) && typeof l.name === 'string' && l.name && words(l.name, 40))
     || new Set((plan.looks || []).map(l => l.name)).size !== (plan.looks || []).length) return 'The places to look at closer each need a name of their own and a point.'
   return null
 }

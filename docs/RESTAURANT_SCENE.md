@@ -72,8 +72,9 @@ A plan is JSON in millimetres: x to the right, y down the sheet, z up (`checkPla
 
 | Key | Holds |
 |---|---|
-| `format`, `name` | 1, and the plan's name |
-| `view`, `high` | The piece of floor to draw, up to 40 m each way, and the height of the room in metres |
+| `format`, `name` | 2, and the plan's name |
+| `view` | The piece of floor to draw, up to 40 m each way, the same for every level |
+| `levels` | The levels from the bottom up (section 12): everything below says which it is on |
 | `accent` | The colour of the counter, caps and aprons |
 | `rooms` | Outlines with a floor finish, and zones of another finish in them |
 | `walls` | A line, its heights and its finish |
@@ -213,7 +214,7 @@ and customers (section 7, step 4) then use the same seats.
 
 ## 9. The store designer
 
-**First version built 26 Dec 2026** (migration 417): `/live-restaurant/designer`. The second version and Later below are not (outstanding 781).
+**First version built 26 Dec 2026** (migration 417): `/live-restaurant/designer`. Rooms, walls, doors and levels came on 28 Dec (section 12); what is left of the second version, and Later, are outstanding 781.
 
 The designer makes and changes a floor plan on the page, for Store tech at Manage. It edits the same plan (section 4) and saves through the
 same route, so everything that reads plans stays as it is.
@@ -235,11 +236,11 @@ change. A list of things to add on the left, what is chosen on the right.
 
 **Second version: the room itself**
 
-- Rooms by their corners, floors and zones; walls with height and finish; doors and windows (new kinds).
+- *Built 28 Dec 2026 (section 12), but for zones:* rooms by their corners, floors and zones; walls with height and finish; doors and windows (new kinds).
 - Where people stand: the door, the wait, the collection point, each cook's round, and the named views.
 - A drawing or photo laid under the grid and scaled by one known length, to trace over.
 
-**Later**: several floors, the till's table plan (`/pos/floor`) drawn from the same tables, and reading a
+**Later**: the till's table plan (`/pos/floor`) drawn from the same tables, and reading a
 drawing with Pepper.
 
 **Kept in mind**: the last ten plans that were replaced are kept, to go back to. A plan has at most 400 things. On a tablet a finger must do everything a mouse does.
@@ -285,3 +286,57 @@ The owner, 27 Dec 2026: "can you give more freedom to camera pls, need zoom, fly
   is clicked, and on a touch page one finger up and down is still the page's.
 - Full screen takes the picture with its card, not the page. Where a browser has none (an iPhone) it fills the window.
 - You walk through things and people: nothing stops the camera.
+
+## 12. Rooms of any shape, and levels
+
+The owner, 28 Dec 2026: "modify the builder to allow unusual floor plan shapes, and multiple levels (introduce
+lifts and stairs, escalators)".
+
+**The plan, format 2.** One list each of rooms, walls and things as before, and each says its `level`. Format 1 is gone:
+migration 430 turned the saved plans over.
+
+| Key | Holds |
+|---|---|
+| `levels` | `{ id, name, up, high }`: how far its floor is over the ground floor's, and how high its rooms are, in millimetres. Kept from the bottom up |
+| `rooms`, `walls`, `items`, `looks` | Each with `level`; rooms and walls have an `id`. A thing's `z` is from its own level's floor |
+| `spots` | Each point is `[x, y, level]` |
+
+- **A wall is a line of two points with its own finish**, and stays apart from the room: one side of a room may hold several,
+  side by side or one over another. So a part of a wall is a wall of its own and can name its own finish, as a room and a
+  zone name a floor. A wall that lies on a side of a room goes with that side when its corners move, and so does what
+  hangs on it (`shared/scene/rooms.js`).
+- **Rounded and bowed walls** are short straight pieces, made once from a radius or a bow.
+- **Doors, doorways, hatches and windows are things on a wall.** Where one is, the wall has a hole (`wallPieces()`, `floor.js`): the
+  drawing and the walking read the same pieces.
+- **An opening in a floor** is a thing too (`void`). It has a rail round it, and nobody walks over it.
+- **Levels are kept by how high they are.** Changing their order stacks them again, a floor's thickness (300 mm) between
+  them, with the ground floor's place staying at 0.
+
+**Ways between levels** (`shared/scene/ways.js`) are things of kind `stairs`, `escalator` and `lift` with `joins`, the levels they
+serve from the bottom up; `level` is the lowest. Placed once, each is on every level it serves and makes its own opening in
+the floors it goes through. Its size on the floor is worked out from how far it climbs:
+
+| | Usual size | Can't work, or worth a look |
+|---|---|---|
+| Stairs: straight, with a landing, L, U, spiral | 120 cm wide, steps 28 cm deep and about 17 cm high | Steps over 22 cm high or under 22 cm deep, narrower than 80 cm, more than 18 steps without a landing |
+| Escalator: up, down, or a pair | 30 degrees, a 80 cm step, 2.2 m of flat at each end, half a metre a second | Climbs over 13 m, or doesn't fit in the room |
+| Lift | A cabin of 110 by 140 cm, a door of 90 cm, a metre a second | A cabin under 90 by 110 cm, a level lower than its 2.3 m |
+
+For each it says when nobody can step on or off, or when it comes out where there is no floor.
+
+**People** walk on one level at a time, on a grid of its own. To somewhere on another level they take the way that gets them
+there soonest (`route()`, `walk.js`), some of them the lift where they could climb. `rides.js` moves whoever is on one: on
+stairs they keep right and behind who is ahead; on an escalator they stand; the lift comes when it is called, opens, lets
+people out, then in, and goes. Where nothing joins two levels a person is simply there: an order's guest is never lost.
+
+**The picture.** Each level is a room of its own (`buildRoom()`), and `world.js` puts them together: one level alone; all of them,
+lifted apart so that each can be seen; or, walking inside, all where they really are, where stairs and escalators carry you and
+a level's button takes you there. The page of a real screen on a level that isn't shown is hidden. A lift or an escalator moves
+only while the picture is being drawn for another reason, so nothing is drawn when nobody moves.
+
+**The designer** changes one level at a time, the one below drawn faint. It works on the things or on the rooms: a room starts
+from a shape (rectangle, L, T, U, wedge, many sided, round) or is drawn corner by corner, and its corners are dragged, or a
+side's length and angle typed. Rooms that share a corner move together.
+
+**Decided without asking** (say so to change it): a new level starts as a copy of the rooms next to it, with nothing in them;
+the picture opens on the level with the door; a plan's file from before (format 1) can't be opened any more.

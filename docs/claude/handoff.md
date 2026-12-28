@@ -20,8 +20,10 @@ check green on the merged head:
   surfaces in the live restaurant (#779, no migration).
 - Better graphics and people that look real in the live restaurant (#780, no migration, `docs/RESTAURANT_SCENE.md` 3 and 10;
   the owner's aim is "SiMs level quality"). With this file: some of them with glasses, a beard, a coat or a backpack. Not seen on a real tablet yet (`docs/claude/outstanding/scene.md` 792).
+- Rooms of any shape and several levels, with stairs, lifts and escalators, in the live restaurant and its store designer
+  (#781, migration 430, `docs/RESTAURANT_SCENE.md`).
 
-Main's highest migration is 429 (two each of 406, 407, 408, 410 and 414; the runner tracks names).
+Main's highest migration is 430 (two each of 406, 407, 408, 410 and 414; the runner tracks names).
 The next session starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be started
 without them.
 
@@ -315,9 +317,10 @@ Branches, worktrees, pull requests and background runs still open when the sessi
   26 Dec #755 (store designer), #758 (staff and customers that run by themselves), #762 (customers at a till a person has)
   and #765 (the practice location); on 27 Dec #771 (a copy of any venue; merged 01:31Z as ab7e38cd) and #773 (better people;
   merged 01:35Z as 3cda65b2). The freer camera is #775. On 28 Dec #777 to #780, from
-  `ccr-8a02ce1e-6lipav`. Two sessions started for the owner that day: a plan for a large asset library, which builds nothing
+  `ccr-8a02ce1e-6lipav`. Two sessions started for the owner that day: a plan for a large asset library (`docs/SCENE_ASSETS.md`)
   (session_01N2DW2zPBnrUvDpZHHadRS7, `claude/scene-asset-library-plan`), and unusual floor shapes with several levels
-  (session_01N2DW33AVtoxobtinRzfWUh, `claude/scene-levels`; its pull request waits for the owner's yes there). What is left: scene items 776 to 783 and 791, core 785 and 786.
+  (session_01N2DW33AVtoxobtinRzfWUh, `claude/scene-levels`): done, #781 merged 15:54Z as b3df8318. The first then built designing in
+  3D in the store designer on its branch, on top of #781; its pull request waits for the owner's yes in that session. What is left: scene items 776 to 783 and 791, core 785 and 786.
 - **Petty cash receipts** (session_01N2DW32qfKdmArsVtX9WrRv): done, #768 merged 17:15Z as 130c7f74.
 - **Table bookings** (session_01N2DW31DF3ULXMWWLv6EoE2): done. All five waves merged on 23 Dec
   (#670, #672 to #675), with their estimate rows complete; its branches and worktrees are removed.

@@ -5,20 +5,23 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { Minus, Plus, RotateCcw, RotateCw } from 'lucide-react'
-import { IconBtn, Note } from '@/components/kit'
+import { Check, IconBtn, Note } from '@/components/kit'
 import { placesOf } from '@shared/scene/places.js'
 import { makeWorld } from '../three/world.js'
 
 const FOLLOW_MS = 350
 const EIGHTH = Math.PI / 4
 
-export default function Room3d({ plan, onPick }) {
+export default function Room3d({ plan, level, onPick }) {
+  const [all, setAll] = useState(false)
   const box = useRef(null)
   const world = useRef(null)
   const wake = useRef(() => {})
   const latest = useRef(plan)
   latest.current = plan
   const [failed, setFailed] = useState(false)
+  const shown = useRef(level)
+  shown.current = all && plan.levels.length > 1 ? 'all' : level
 
   useEffect(() => {
     const canvas = document.createElement('canvas')
@@ -47,6 +50,7 @@ export default function Room3d({ plan, onPick }) {
     if (!world.current) return undefined
     const draw = () => {
       if (drawn.current) world.current?.setPlan(plan)
+      world.current?.setLevel(shown.current)
       drawn.current = plan
       // Every screen lit: which device is where is the live page's.
       world.current?.show(new Set(), new Set(placesOf(plan).map(p => p.place)))
@@ -56,6 +60,9 @@ export default function Room3d({ plan, onPick }) {
     const t = setTimeout(draw, FOLLOW_MS)
     return () => clearTimeout(t)
   }, [plan])
+
+  const many = plan.levels.length > 1
+  useEffect(() => { world.current?.setLevel(all && many ? 'all' : level); wake.current() }, [level, all, many])
 
   const turn = (by, down = 0) => { world.current?.turnBy(by, down); wake.current() }
   const closer = by => { world.current?.closer(by); wake.current() }
@@ -81,6 +88,7 @@ export default function Room3d({ plan, onPick }) {
       <div ref={box} role="img" aria-label="The room in 3D" onPointerDown={down} onPointerMove={drag} onPointerUp={up} onPointerCancel={up}
         className="absolute inset-0" style={{ touchAction: 'pan-y', cursor: 'grab' }} />
       {failed && <Note className="absolute left-3 bottom-3">This browser can&apos;t draw the room in 3D. The plan works without it.</Note>}
+      {!failed && many && <div className="absolute left-2 top-2 rounded-lg border bg-background px-3"><Check checked={all} onChange={setAll} label="All levels" testid="designer-3d-all" /></div>}
       {!failed && (
         <div className="absolute left-2 bottom-2 flex rounded-lg border bg-background" role="group" aria-label="Move the view">
           <IconBtn icon={RotateCw} label="Turn the room left" onClick={() => turn(-EIGHTH)} />
