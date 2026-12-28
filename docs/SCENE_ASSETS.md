@@ -337,7 +337,7 @@ its things come first in the list.
 
 The kinds painted from numbers are built (28 Dec 2026; `docs/RESTAURANT_SCENE.md` 14). Different from below: a wall has one
 `band` by height and is split for a part of its length, not up to 6 parts; a plan has at most 16 finishes of its own; tiles start
-at a corner only. Not built: zellige, penny round, patterned cement, chevron, dark block, corner guards (outstanding 795).
+at a corner only. Not built: zellige, penny round, patterned cement, chevron, dark block, corner guards (outstanding 798).
 
 ### 4.1 The finishes
 
