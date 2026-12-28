@@ -18,7 +18,7 @@ import { SEAT_WIDE, SeatFrame } from './Seat'
 import { Stick, ViewButtons, useView } from './View'
 import { makeWorld } from './three/world.js'
 
-const REST_MS = 80 // between two frames while nobody walks
+const REST_MS = 50 // between two frames while nobody walks: steam and flames go on
 const RESTS_MS = 120_000 // and for how long
 const FRAME_MS = 32
 const REACH = 26 // how far from a screen, in page pixels, a tap still finds it
@@ -164,19 +164,20 @@ export default function Stage({ plan, orders, taken, asking, shown, on, kitchenL
       if (calm) for (let i = 0; i < 40; i += 1) cast.tick(0.25)
       else cast.tick(dt)
       w.cast(cast.people, cast.clock, calm ? 0 : dt)
-      w.draw(drawn ? gap : 0)
+      w.draw(drawn ? gap : 0, calm ? 0 : cast.clock)
       place()
       numbers()
       drawn = true
       ahead = Math.max(0, ahead - 1)
       if (!calm && (moving || cast.busy || ahead)) { until = t + RESTS_MS; frame = requestAnimationFrame(step) }
-      // Nobody goes anywhere: those standing still breathe and look round, on fewer frames, and after a while not at all.
+      // Nobody goes anywhere: those standing still breathe and look round and the kitchen steams, on fewer frames, and after a while not at all.
       else if (!calm && t < until && !w.slow) { drawn = false; rest = setTimeout(() => { if (!frame) frame = requestAnimationFrame(step) }, REST_MS) }
       else { last = 0; drawn = false }
     }
     // A few frames more than asked: a page laid just now has its size in the next one.
     const start = () => { ahead = 3; clearTimeout(rest); if (!frame) frame = requestAnimationFrame(step) }
     wake.current = start
+    w.onCrowd = start
     w.start = (wide, tall) => { ready = true; w.resize(wide, tall); start() }
     const lost = e => { e.preventDefault(); ready = false }
     const back = () => setAgain(n => n + 1)

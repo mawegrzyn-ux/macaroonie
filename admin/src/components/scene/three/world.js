@@ -11,12 +11,19 @@ import { makeCamera } from '@shared/scene/camera.js'
 import { screenMatrix } from '@shared/scene/frame.js'
 import { BACK, makeMaterials } from './materials.js'
 import { buildRoom } from './room.js'
+import { folk } from '../people/folk.js'
 import { makePerson } from './person.js'
+import { SOLID, makeLens } from './lens.js'
 
 const MAX_LIGHTS = 3 // beside the sun: each one costs on every spot of the picture
 // What is left out, step by step, on a device that can't keep up.
-const LEVELS = [{ sharp: 2, shadow: 2048 }, { sharp: 1, shadow: 1024 }, { sharp: 1, shadow: 0 }]
-const SLOW_MS = 70
+const LEVELS = [
+  { sharp: 2, shadow: 2048, shade: true, air: true },
+  { sharp: 1, shadow: 1024, shade: true, air: true },
+  { sharp: 1, shadow: 1024, shade: false, air: true },
+  { sharp: 1, shadow: 0, shade: false, air: false },
+]
+const SLOW_MS = 60
 
 const NEAREST = 0.12 // metres from the camera: nothing closer is drawn
 
@@ -25,9 +32,10 @@ export function makeWorld(canvas, first) {
   let plan = first
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' })
   renderer.toneMapping = THREE.ACESFilmicToneMapping
-  renderer.toneMappingExposure = 1.05
+  renderer.toneMappingExposure = 1.1
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = THREE.PCFSoftShadowMap
+  renderer.shadowMap.autoUpdate = false // only when something that throws one moved: moved()
   const mats = makeMaterials(renderer)
   let room = buildRoom(plan, mats)
   const scene = new THREE.Scene()
@@ -75,20 +83,38 @@ export function makeWorld(canvas, first) {
   dark()
 
   const camera = new THREE.PerspectiveCamera(30, 1, NEAREST, 200)
-  const cloth = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, side: THREE.DoubleSide })
+  const lens = makeLens(renderer, scene, camera)
+  // Who is there is drawn once their shapes have come (people/folk.js): the room doesn't wait for them, and a room nobody is in never asks.
+  let crowd = null
+  let asked = false
+  let gone = false
+  function callCrowd() {
+    asked = true
+    folk().then(all => {
+      if (gone) return all.pictures.dispose()
+      crowd = { all, finish: { cloth: mats.folk(all.pictures), shadow: mats.folkShadow(), held: mats.held() } }
+      world.onCrowd?.()
+    }, e => console.warn(e.message))
+  }
   const people = new Map()
   const door = plan.spots?.door?.map(v => v / 1000)
   const cam = makeCamera(room, door)
   const combined = new THREE.Matrix4()
   const ray = new THREE.Raycaster()
+  const spots = new THREE.Vector2()
   let [W, H] = [1, 1]
   let level = 0
   let late = 0
+  let stale = 2 // the shadows: 2 now, 1 with the next picture
 
   function apply() {
-    const { sharp, shadow } = LEVELS[level]
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, sharp))
+    const { sharp, shadow, shade, air } = LEVELS[level]
+    const ratio = Math.min(window.devicePixelRatio || 1, sharp)
+    renderer.setPixelRatio(ratio)
     renderer.setSize(W, H, false)
+    lens.fit(W, H, ratio, shade)
+    room.air.group.visible = air
+    stale = 2
     sun.castShadow = shadow > 0
     if (shadow && sun.shadow.mapSize.x !== shadow) {
       sun.shadow.mapSize.set(shadow, shadow)
@@ -109,7 +135,10 @@ export function makeWorld(canvas, first) {
     camera.updateMatrixWorld(true)
     combined.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
     const faces = (n, at) => n[0] * (eye[0] - at[0]) + n[1] * (eye[1] - at[1]) + (n[2] ? n[2] * (eye[2] - at[2]) : 0) > 0
-    for (const w of room.walls) w.group.visible = faces(w.n, w.mid)
+    for (const w of room.walls) {
+      const seen = faces(w.n, w.mid)
+      if (w.group.visible !== seen) { w.group.visible = seen; stale = 2 }
+    }
     // A screen partly behind the camera can't be laid as a page: it is dark until all of it is ahead.
     const ahead = p => p.reduce((d, v, i) => d + (v - eye[i]) * forward[i], 0) > NEAREST
     for (const s of room.slots) s.seen = faces(s.n, s.o) && [s.o, s.o.map((v, i) => v + s.u[i]), s.o.map((v, i) => v + s.v[i]), s.o.map((v, i) => v + s.u[i] + s.v[i])].every(ahead)
@@ -118,6 +147,8 @@ export function makeWorld(canvas, first) {
   const onScreen = v => [(v.x + 1) / 2 * W, (1 - v.y) / 2 * H]
   const world = {
     cam, get slots() { return room.slots },
+    /** Told when people can be drawn. */
+    onCrowd: null,
     /** This device couldn't keep up. */
     get slow() { return level > 0 },
     /** Another plan in the same picture, seen from where it was (the store designer). */
@@ -128,8 +159,10 @@ export function makeWorld(canvas, first) {
       room = buildRoom(plan, mats)
       scene.add(room.group)
       cam.setRoom(room)
+      room.air.group.visible = LEVELS[level].air
       light()
       dark()
+      stale = 2
       aim()
     },
     resize(w, h) { [W, H] = [Math.max(1, w), Math.max(1, h)]; apply(); aim() },
@@ -137,6 +170,7 @@ export function makeWorld(canvas, first) {
     show(live, on) {
       for (const s of room.slots) s.face.material = live.has(s.key) ? hole : on.has(s.key) ? lit : off
       for (const [id, faces] of room.devices) for (const face of faces) face.material = on.has(id) || live.has(id) ? lit : off
+      room.air.show(new Set([...live, ...on]))
     },
     turnBy: cam.turnBy,
     closer: cam.closer,
@@ -149,22 +183,31 @@ export function makeWorld(canvas, first) {
       return moved
     },
     cast(list, clock, dt) {
+      if (!crowd) { if (list.length && !asked) callCrowd(); return }
       const here = new Set()
       for (const p of list) {
         here.add(p)
         let figure = people.get(p)
         if (!figure) {
-          figure = makePerson(p, cloth)
+          figure = makePerson(p, crowd.all, crowd.finish)
           people.set(p, figure)
+          figure.group.traverse(m => m.layers.enable(SOLID))
           scene.add(figure.group)
           figure.pose(p, clock, 0)
         }
         figure.pose(p, clock, dt)
       }
       for (const [p, figure] of people) if (!here.has(p)) { scene.remove(figure.group); figure.dispose(); people.delete(p) }
+      if (list.length) stale += 1
     },
-    /** Draws it. `gap` is how long since the last one while it runs without a stop: a device that can't keep up gets less. */
-    draw(gap) {
+    /**
+     * Draws it as it is at `clock` seconds. `gap` is how long since the last one while it runs without a
+     * stop: a device that can't keep up gets less. Shadows of people who walk are drawn every second time.
+     */
+    draw(gap, clock = 0) {
+      lens.look()
+      if (stale > 1) { renderer.shadowMap.needsUpdate = true; stale = 0 }
+      room.air.at(clock, renderer.getDrawingBufferSize(spots), lens)
       renderer.render(scene, camera)
       if (!gap) return
       late = Math.max(0, late + (gap > SLOW_MS ? 1 : -0.5))
@@ -191,11 +234,14 @@ export function makeWorld(canvas, first) {
       return ray.intersectObjects(room.picks.filter(({ userData: { wall } }) => !wall || (wall.group.visible && !wall.between)), false)[0]?.object.userData || null
     },
     dispose() {
+      gone = true
+      crowd?.all.pictures.dispose()
       for (const f of people.values()) f.dispose()
       room.dispose()
       mats.dispose()
       surroundings.dispose()
-      for (const m of [hole, off, lit, cloth]) m.dispose()
+      lens.dispose()
+      for (const m of [hole, off, lit]) m.dispose()
       lit.map.dispose()
       sun.shadow.map?.dispose()
       renderer.dispose()

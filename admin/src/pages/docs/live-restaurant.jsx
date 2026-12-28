@@ -67,12 +67,21 @@ export function Section() {
         The real screens lie behind the canvas, which leaves a hole at each, so whatever is in front of one hides it.
       </P>
       <P>
-        It draws at most 30 times a second and only while something moves. A device that takes over 70 ms a frame loses
-        sharpness, then shadows (<Mono>LEVELS</Mono> in <Mono>world.js</Mono>).
+        It draws at most 30 times a second and only while something moves. A device that takes over 60 ms a frame loses
+        sharpness, then the shade in corners, then shadows and steam (<Mono>LEVELS</Mono> in <Mono>world.js</Mono>).
       </P>
       <P>
-        Surfaces are painted into canvases in the browser (<Mono>materials.js</Mono>), so there are no picture files to load. Steel, wood and
+        Surfaces are painted into canvases in the browser (<Mono>materials.js</Mono>), so the room has no picture files to load. Steel, wood and
         stone are laid at their true size on every thing (<Mono>lay()</Mono> in <Mono>room.js</Mono>), whatever its shape.
+      </P>
+      <P>
+        <Mono>lens.js</Mono> darkens where things meet, and <Mono>air.js</Mono> draws steam, flames, bubbles, dust and the glow of lamps in one go.
+        Neither changes how see-through a spot is, so the real screens&apos; holes stay open.
+      </P>
+      <P>
+        The people are 16 modelled figures in <Mono>admin/src/components/scene/people/</Mono>, about 3.3 MB, fetched by{' '}
+        <Mono>folk()</Mono> when there is somebody to draw. <Mono>lookOf()</Mono> says which one a guest is and in which colours;{' '}
+        <Mono>person.js</Mono> moves them. They are made from MakeHuman&apos;s free (CC0) shapes with <Mono>people/make/make.py</Mono>, never by the build.
       </P>
       <H3>Devices switched on in the picture (migration 414)</H3>
       <P>

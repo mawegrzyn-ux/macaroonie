@@ -118,7 +118,7 @@ export function Section() {
         <li>To try things out, use a practice copy instead.</li>
       </ul>
       <P>
-        An older tablet may show a simpler picture, with softer shadows or none. If a browser can&apos;t draw 3D at all, the
+        The people come a moment after the room the first time you open the page. An older tablet may show a simpler picture, with softer shadows or none, and no steam. If a browser can&apos;t draw 3D at all, the
         page says so, and the list of screens below still works.
       </P>
       <H3>Practise together</H3>

@@ -52,10 +52,18 @@ a lit 3D room seen from above at an angle, and chose it from a trial picture.
   CSS `matrix3d` worked out from the camera, and the canvas has a hole at each screen. Whatever stands
   in front of a screen is painted over the hole, from any side.
 - **Any side.** Drag sideways or use the buttons. A wall is left out while the camera is behind it.
-- **Surfaces are painted in code** (tiles, planks, plaster, steel): no picture or model files.
-- **Cost**: about 200 draws and 120,000 triangles a frame with eight people and shadows, at most 30
-  times a second, and nothing while nothing moves. A device that can't keep up loses sharpness, then
-  shadows. A browser with no 3D says so and keeps the list of screens.
+- **Surfaces are painted in code** (tiles, planks, plaster, steel, each with its own bumps and wear, laid at their true size):
+  the only picture and model files are the people's (section 10).
+- **Shade where things meet** (28 Dec 2026, `three/lens.js`): everything solid is drawn once more, small, for how far off it is
+  and which way it faces, and from that corners, the floor under a table and the gap behind a fryer are darkened. It is laid
+  over the picture as a mesh that only makes colours darker and never changes how see-through a spot is, so the holes stay holes.
+- **Steam, flames, bubbles, sparks, dust and glow** (`three/air.js`): one draw for all of them, and one more for the light lamps
+  throw on what is under them. A builder in `kinds.js` or `cooking.js` says where: `t.steam`, `t.air`, `t.glow`, `t.beam`, `t.pool`.
+- **Cost**: at most 30 frames a second, 20 while nobody walks, and nothing at all two minutes after the last thing moved.
+  Shadows are drawn again only when something that throws one moved. A frame takes about 1.7 times as long as before the
+  shade and the people of 28 Dec 2026 (measured without a graphics card). A device that can't keep up loses sharpness, then
+  the shade, then shadows and steam (`LEVELS` in `world.js`); the last of these costs about what the full picture did before.
+  A browser with no 3D says so and keeps the list of screens.
 
 ## 4. The plan
 
@@ -238,20 +246,27 @@ drawing with Pepper.
 
 ## 10. The people
 
-The owner, 27 Dec 2026: "can we improve quality of characters and animations, and a bit of collision logic?" Built the same
-day, in code, with no models or licences to look after.
+The owner, 27 Dec 2026: "can we improve quality of characters and animations, and a bit of collision logic?" How they move was
+built that day. The owner, 28 Dec 2026: "can make people more realistic more, my goal is SiMs level quality": the drawn figures
+made way for modelled ones.
 
-- **How they look** (`lookOf()` in `shared/scene/people.js`, `three/body.js`): a skin over 17 bones with a face, eight cuts of
-  hair, tee, shirt, hoodie, coat or dress, shorts, glasses, beard, backpack, and a build and height of their own, always the
-  same for the same order. One mesh a person, about 8,000 triangles, 3 ms to make.
-- **How they move** (`three/person.js`): hands and feet are given places and the limbs bend to reach them, so a foot on the
+- **Who they are** (`admin/src/components/scene/people/`): 12 guests and 4 staff, women and men of several ages and
+  backgrounds, each with a face, hair, clothes and a height of their own. They are nobody: each is mixed from MakeHuman's
+  shapes, which are free for any use (CC0). `make/make.py` makes them on a developer's computer and writes `people.bin`
+  (2.5 MB), three pictures (0.7 MB) and `layers.json`; `make/README.md` says where the shapes come from and how to run it.
+- **How they are told apart** (`lookOf()` in `shared/scene/people.js`, `three/body.js`): `woman` and `figure` pick the shape and
+  one of the colours that person's hair may have; top, legs and shoes are dyed. Always the same for the same order. One mesh
+  a person, 12,000 to 16,000 triangles, one draw: every picture is a layer of one texture.
+- **Fetched only when there is somebody to draw** (`people/folk.js`): the room is there first, the store designer never asks,
+  and if they can't be fetched the page works without them.
+- **How they move** (`three/person.js`): 25 bones, with eyelids that blink, lips that move while ordering and fingers that close round what is held. Hands and feet are given places and the limbs bend to reach them, so a foot on the
   floor stays put while the body passes over it. `doing` says what: ordering, tapping a kiosk, paying, taking the food, on
   the phone, looking round, at the till, frying, chopping, packing, washing, carrying. Each pose is eased into.
 - **Not into each other** (`shared/scene/crowd.js`): everyone has their own pace, starts and stops gently, keeps right of who
   comes towards them, slows down behind who walks ahead and stands at least 0.46 m from the next. Guests wait in line at a
   till, a kiosk and the collection point, and come through the door one at a time. Cooks never take the same station.
 - Someone who gets nowhere looks for another way after 1.2 seconds and slips past after 4, so an order's guest is never stuck.
-- With nobody walking the picture goes on at about 12 frames a second for two minutes, for those who stand and breathe, then
+- With nobody walking the picture goes on at about 20 frames a second for two minutes, for those who stand and breathe, then
   rests. Not on a device that was slow.
 
 ## 11. Moving the view
