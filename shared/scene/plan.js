@@ -4,6 +4,7 @@
 // saved plan is drawn in everyone's browser, so whatever could stop the page
 // drawing is refused here. Its levels and what is on each: levels.js, floor.js.
 
+import { MAX_LOOKS, isDressed, isFinish, looksOn } from './finishes.js'
 import { MAX_LEVELS } from './levels.js'
 import { MAX_ROOMS, MAX_THINGS, MAX_WALLS } from './sizes.js'
 
@@ -60,7 +61,7 @@ export function checkPlan(plan) {
   if (!whole(plan.accent, 0, 0xffffff)) return 'The plan\'s colour isn\'t a colour.'
   if (!Array.isArray(plan.rooms) || !plan.rooms.length || plan.rooms.length > MAX_ROOMS || !plan.rooms.every(r => points(r?.outline))) return 'The plan has no room with an outline.'
   if (!own(plan.rooms) || !plan.rooms.every(r => words(r.name, 60))) return 'Each room needs an id of its own and a level.'
-  if (!plan.rooms.every(r => (r.z == null || num(r.z)) && list(r.zones, 40, z => points(z?.outline)))) return 'A room on the plan has a floor that can\'t be drawn.'
+  if (!plan.rooms.every(r => (r.z == null || num(r.z)) && list(r.zones, 40, z => points(z?.outline) && isFinish(z.floor)) && isFinish(r.floor))) return 'A room on the plan has a floor that can\'t be drawn.'
   if (!Array.isArray(plan.items) || plan.items.length > MAX_THINGS) return 'The plan needs a list of at most 400 things.'
   const ids = new Set()
   for (const i of plan.items) {
@@ -92,6 +93,8 @@ export function checkPlan(plan) {
   if (!Array.isArray(plan.walls) || !plan.walls.every(w => points(w?.line, 2) && w.line.length === 2)) return 'A wall on the plan has no line.'
   if (!own(plan.walls)) return 'Each wall needs an id of its own and a level.'
   if (!plan.walls.every(w => heights(w.z) && (w.thick == null || num(w.thick)))) return 'A wall on the plan has no proper height.'
+  if (!plan.walls.every(w => isFinish(w.finish) && isDressed(w))) return 'A wall on the plan is made of something that can\'t be drawn.'
+  if (looksOn(plan) > MAX_LOOKS) return 'The plan has over ' + MAX_LOOKS + ' different finishes of your own on its floors and walls. Use one of them twice.'
   if (!checkSpots(plan.spots, levels)) return 'The places where people stand can\'t be read.'
   if (!list(plan.looks, 12, l => pair(l?.at) && levels.has(l.level) && typeof l.name === 'string' && l.name && words(l.name, 40))
     || new Set((plan.looks || []).map(l => l.name)).size !== (plan.looks || []).length) return 'The places to look at closer each need a name of their own and a point.'

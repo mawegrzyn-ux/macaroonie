@@ -53,7 +53,7 @@ export function Section() {
       <DataTable
         head={['Route', 'Access', 'Gives']}
         rows={[
-          ['GET /api/scene/venues/:venueId', 'pos_setup view', 'Tills, kiosks and kitchen screens with whether each is on; menu screens (with Screens view); the kitchen\'s orders now and those finished in the last 3 minutes, as numbers and progress. Never a guest\'s name or a dish. Also plan_version (null: no plan) and the links; menu screens\' links with Screens view.'],
+          ['GET /api/scene/venues/:venueId', 'pos_setup view', 'Tills, kiosks and kitchen screens with whether each is on; menu screens (with Screens view); the kitchen\'s orders now and those finished in the last 3 minutes, as numbers and progress. Never a guest\'s name or a dish. Also plan_version (null: no plan) and the links; menu screens\' links with Screens view, and brand: the venue\'s brand colours.'],
           ['GET /api/scene/venues/:venueId/plan', 'pos_setup view', 'The saved plan, its version, when and by whom. 404 with none.'],
           ['PUT /api/scene/venues/:venueId/plan', 'pos_setup manage', '{ plan, base }. base is the version it was made from (null: none was saved); 409 plan_changed when another is saved now, left out the last save wins. 422 in words when checkPlan() refuses it. Links with no fitting place on the new plan are removed; unlinked says how many.'],
           ['DELETE /api/scene/venues/:venueId/plan', 'pos_setup manage', 'Removes the plan and its links.'],
@@ -82,6 +82,13 @@ export function Section() {
         picked is drawn apart from its room (<Mono>setPlan(plan, apart)</Mono> and <Mono>try(item)</Mono> in <Mono>world.js</Mono>, <Mono>loose</Mono> in <Mono>house.js</Mono>),
         so a drag builds nothing again. <Mono>grab()</Mono>, <Mono>wallAt()</Mono> and <Mono>planeAt()</Mono> say what is under a finger;
         <Mono>shared/scene/hand.js</Mono> has the arithmetic of arrows and the turn handle. The marks over the picture are an SVG drawn with it.
+      </P>
+      <P>
+        A finish (a room&apos;s <Mono>floor</Mono>, a wall&apos;s <Mono>finish</Mono>) is a ready made name, or numbers: a sort (tiles, bricks, boards,
+        slats, sheets, paint) with its sizes in millimetres and its colours. A wall may also have a <Mono>band</Mono> of another finish between two heights, and
+        a <Mono>foot</Mono>. <Mono>shared/scene/finishes.js</Mono> has the sorts, the ideas and the checks <Mono>checkPlan()</Mono> makes, 16 different ones a plan at most.
+        A colour is a number or a brand key such as <Mono>brand:primary</Mono>, looked up when it is drawn. <Mono>three/looks.js</Mono> paints one
+        repeat of whole tiles; <Mono>designer/finishes.jsx</Mono> is the picker. No table and no migration: it is in the plan.
       </P>
       <H3>Drawing</H3>
       <P>

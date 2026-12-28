@@ -22,6 +22,7 @@ import { usePosVenue } from '@/components/pos/shared'
 import PlanSheet from '@/components/scene/designer/PlanSheet'
 import Room3d from '@/components/scene/designer/Room3d'
 import { AddThings, Floor, Picked, Problems, StartFrom } from '@/components/scene/designer/panels'
+import { Brand } from '@/components/scene/designer/finishes'
 import { AddRooms, Levels, PickedPart, ROOM_FULL } from '@/components/scene/designer/rooms'
 import { LevelButtons } from '@/components/scene/View'
 import { addThing, copyOf, find, moveTo, boxOf, peopleOn, problemsOf, without } from '@shared/scene/edit.js'
@@ -107,6 +108,13 @@ function Designer({ venueId, venue, live, saved }) {
     if (!p.id && !p.room && !p.wall) { if (plan.rooms.some(r => r.level === p.level)) { setMode('things'); setGroup(WAYS_GROUP) } else toRooms(); return }
     if (p.room || p.wall) { toRooms(); setPicked(null); setPart(p.room ? { kind: 'room', room: p.room } : { kind: 'wall', wall: p.wall }) } else if (p.id) { setMode('things'); setPicked(p.id) }
   }
+  /** A wall or a floor tapped in the 3D room, to say what it is made of: the plan needn't be there for that. */
+  function paint(p) {
+    const on = p.kind === 'wall' ? wallById(plan, p.wall) : roomOf(plan, p.room)
+    if (on.level !== level) { setAt(on.level); setFit(n => n + 1) }
+    setPicked(null); setSays(null); setPart(p)
+    if (seen === 'both') setMode('rooms')
+  }
   function draw(corners, done) {
     setDropping(false)
     if (!done || crossesItself(corners)) return setDrawing(corners)
@@ -182,9 +190,9 @@ function Designer({ venueId, venue, live, saved }) {
 
   const back = () => navigate('/live-restaurant')
   const full = plan?.items.length >= MAX_THINGS
-  const room = large => <Room3d key={large} large={large} plan={plan} level={level} picked={picked} onPick={pickIn3d} onPlan={put} onLevel={id => (id === level ? null : toLevel(id))} onCopy={copy} onRemove={remove} middle={large ? middle : null} wrong={wrong} locked={locked || !!drawing} />
+  const room = large => <Room3d key={large} large={large} plan={plan} level={level} picked={picked} onPick={pickIn3d} part={mine} onPart={paint} onPlan={put} onLevel={id => (id === level ? null : toLevel(id))} onCopy={copy} onRemove={remove} middle={large ? middle : null} wrong={wrong} locked={locked || !!drawing} />
   return (
-    <div className="h-full flex flex-col overflow-hidden" data-testid="store-designer">
+    <Brand.Provider value={live.brand}><div className="h-full flex flex-col overflow-hidden" data-testid="store-designer">
       <DesignerBar name={plan?.name || 'Floor plan'} back="Live restaurant" onBack={back} dirty={dirty} history={drawing ? { undo: takeBack, redo: () => {}, canUndo: drawing.length > 0, canRedo: false } : history} perm={perm}
         save={clash ? { ...save, isError: false } : save} onSave={() => save.mutate({ sent: plan })} saveTestid="designer-save" saveOff={!plan || !!drawing}
         onDiscard={base.plan ? () => { setPicked(null); setPlan(base.plan) } : null}>
@@ -244,6 +252,6 @@ function Designer({ venueId, venue, live, saved }) {
         </div>
       )}
       {starting && <StartFrom venueId={venueId} first={!plan} onStart={p => { setPicked(null); setPart(null); setDrawing(null); setAt(null); setFit(n => n + 1); setStarting(false); put(p) }} onClose={() => (plan ? setStarting(false) : back())} />}
-    </div>
+    </div></Brand.Provider>
   )
 }
