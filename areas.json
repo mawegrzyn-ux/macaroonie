@@ -613,6 +613,7 @@
    "paths": [
     "admin/src/components/platform/PlatformStatusCard.jsx",
     "admin/src/pages/docs/deployment.jsx",
+    "docs/HOT_PATCH.md",
     "api/src/services/platformAlerts.js",
     "api/src/services/platformStatus.js",
     "api/test/ai-chat.test.mjs",

@@ -47,3 +47,7 @@ CI (`.github/workflows/ci.yml`) builds an empty database from every migration, s
 - The weekly fake clock run (about $9 a month) stays on GitHub's machines: it installs packages and starts a Postgres as root.
 - With no PC, two test streams a machine would take about a third off the API tests' minutes: six files took 70 s one at a time on two cores and 47 s in two streams, each with its own database.
 - Nothing tells the owner that the PC is off: a check just waits. The Testing page could say so.
+
+**797. The hot patch route is written down and not tried** (28 Dec 2026, `docs/HOT_PATCH.md`)
+- Before the first real customer: the server's daily snapshots switched on (the owner, in Lightsail), and one harmless change taken through the route from start to end, with the times written in the document.
+- There is no button that puts the last release back. Undoing one is a pull request like any other, and only works when the code before it can read what the release's migrations left.

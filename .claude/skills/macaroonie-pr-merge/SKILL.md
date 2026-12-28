@@ -95,6 +95,9 @@ Merge only when every check on the **current head** is green, and only when the 
 push that landed in between is not merged unchecked. Use the merge method, not squash or
 rebase: the repo's history keeps the step commits.
 
+The one exception is a hot patch, when something live is broken now: `docs/HOT_PATCH.md`, with the
+owner's yes for that patch.
+
 ## 5. After the merge
 
 1. Move the branch onto the merged `main`: `git fetch origin main`, then
