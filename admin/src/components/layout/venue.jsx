@@ -75,10 +75,11 @@ export function usePracticePlace() {
   useEffect(() => { if (gone) { setPracticeVenue(null); window.location.reload() } }, [gone])
   return {
     here: !!at, practices, pin: data?.pin ?? null, ready: !!data, venues: data?.venues ?? [],
-    go(id, tenantId) {
+    go(id, tenantId, to) {
       if (practices.some(p => p.id === id)) setPracticeVenue(id)
       else { setPracticeVenue(null); keep(keyOf(tenantId), id) }
-      window.location.reload()
+      if (to) window.location.assign(to)
+      else window.location.reload()
     },
   }
 }

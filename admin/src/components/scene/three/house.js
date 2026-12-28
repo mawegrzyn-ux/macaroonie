@@ -5,11 +5,14 @@
 //   'all'      lifted apart, so that each can be seen from above
 //   inside     all of them where they are, for who walks about in them
 //
+// One thing may be drawn apart from its room (`loose`): the store designer moves,
+// turns and resizes it while nothing else is built again.
+//
 // It also moves the cabins of the lifts and tells the doors and the escalators
 // how they are (rides.js's `states`).
 
 import * as THREE from 'three'
-import { onLevel } from '@shared/scene/floor.js'
+import { CUTS, onLevel } from '@shared/scene/floor.js'
 import { frameOf } from '@shared/scene/frame.js'
 import { groundOf } from '@shared/scene/levels.js'
 import { makeGround } from '@shared/scene/ground.js'
@@ -21,10 +24,13 @@ import { bake, buildRoom } from './room.js'
 const APART = 0.66 // how far apart lifted levels are, for each metre across the floor
 const [EASE, NEARLY] = [6, 0.002]
 
-/** Two views of a level that would be drawn the same: things are never changed in place (edit.js). */
-function alike(a, b) {
+/** What a thing changes of the room round it: its opening in a wall or a floor. */
+const shapesRoom = item => CUTS.has(item.kind) || isWay(item) || item.kind === 'void'
+
+/** Two views of a level that would be drawn the same: things are never changed in place (edit.js). `loose` is drawn apart. */
+function alike(a, b, loose) {
   const list = (x, y) => x.length === y.length && x.every((v, i) => v === y[i] || (isWay(v) && JSON.stringify(v) === JSON.stringify(y[i])))
-  return a.high === b.high && a.accent === b.accent && a.view.join() === b.view.join() && list(a.rooms, b.rooms) && list(a.walls, b.walls) && list(a.items, b.items)
+  return a.high === b.high && a.accent === b.accent && a.view.join() === b.view.join() && list(a.rooms, b.rooms) && list(a.walls, b.walls) && list(...[a, b].map(v => v.items.filter(i => i.id !== loose || shapesRoom(i))))
 }
 
 export function makeHouse(first, mats) {
@@ -36,6 +42,7 @@ export function makeHouse(first, mats) {
   let [show, walking] = [groundOf(first), false]
   let spread = 0
   let states = {}
+  let loose = null // { id, item, room, was (what it was built from), key }
 
   const order = () => plan.levels.map(l => floors.get(l.id))
   const seen = f => walking || show === 'all' || f.id === show
@@ -58,7 +65,35 @@ export function makeHouse(first, mats) {
       f.room.found.updateMatrixWorld(true)
       for (const s of f.room.slots) s.o[2] = s.low + f.y
     }
+    lay()
     cars()
+  }
+  /** What a thing drawn apart is built from: where it stands and which way it looks are only laid. */
+  const keyOf = item => {
+    const f = frameOf(item)
+    const cm = v => Math.round(v * 1000)
+    return JSON.stringify([item.kind, item.level, item.solid, item.options, plan.accent, item.z && item.z[1] - item.z[0], f.size.map(cm), item.outline && [item.faces, f.outline.map(p => p.map((v, i) => cm(v - f.mid[i])))]])
+  }
+  /** Puts it where its thing is now. */
+  function lay() {
+    if (!loose) return
+    const [a, b] = [loose.was, loose.item].map(i => ({ f: frameOf(i), z: (i.z?.[0] ?? 0) / 1000 }))
+    const by = Math.atan2(b.f.n[0], b.f.n[1]) - Math.atan2(a.f.n[0], a.f.n[1])
+    const m = new THREE.Matrix4().makeTranslation(b.f.mid[0], (floors.get(loose.item.level)?.y ?? 0) + b.z - a.z, b.f.mid[1])
+      .multiply(new THREE.Matrix4().makeRotationY(by)).multiply(new THREE.Matrix4().makeTranslation(-a.f.mid[0], 0, -a.f.mid[1]))
+    for (const g of [loose.room.group, loose.room.found]) { g.matrixAutoUpdate = false; g.matrix.copy(m); g.updateMatrixWorld(true) }
+    loose.room.group.visible = seen({ id: loose.item.level })
+  }
+  function drop() { if (!loose) return; group.remove(loose.room.group); loose.room.dispose(); loose = null }
+  /** The thing drawn apart as it is now: built again only when more than its place changed. */
+  function hold(item) {
+    const key = keyOf(item)
+    if (loose?.id === item.id && loose.key === key) { loose.item = item; return lay() }
+    drop()
+    const view = { ...onLevel(plan, item.level), rooms: [], walls: [], items: [item] }
+    loose = { id: item.id, item, was: item, key, room: buildRoom(view, mats) }
+    group.add(loose.room.group)
+    lay()
   }
   function dress() {
     const top = order().findLast(seen)
@@ -70,22 +105,24 @@ export function makeHouse(first, mats) {
       f.group.traverse(m => { if (m.isMesh) { m.userData.takes ??= m.receiveShadow; m.receiveShadow = m.userData.takes && (f === top || !walking && show !== 'all') } })
     }
   }
-  function build() {
+  function build(apart = null) {
+    const held = apart && plan.items.find(i => i.id === apart && !isWay(i) && i.kind !== 'void')
     const was = new Map(floors)
     floors.clear()
     for (const l of plan.levels) {
       const view = onLevel(plan, l.id)
       const old = was.get(l.id)
-      let f = old && alike(old.view, view) ? old : null
+      const skip = held?.level === l.id ? held.id : null
+      let f = old && old.skip === skip && alike(old.view, view, skip) ? old : null
       if (f) was.delete(l.id)
       else {
-        const room = buildRoom(view, mats)
+        const room = buildRoom(view, mats, skip)
         for (const s of room.slots) s.low = s.o[2]
         f = { id: l.id, room, group: new THREE.Group() }
         f.group.add(room.group)
         group.add(f.group)
       }
-      Object.assign(f, { view, up: l.up / 1000, high: l.high / 1000 })
+      Object.assign(f, { view, skip, up: l.up / 1000, high: l.high / 1000 })
       floors.set(l.id, f)
     }
     for (const f of was.values()) { group.remove(f.group); f.room.dispose() }
@@ -104,6 +141,8 @@ export function makeHouse(first, mats) {
     }
     ground = makeGround(plan)
     if (show !== 'all' && !floors.has(show)) show = groundOf(plan)
+    if (held) hold(held)
+    else drop()
     dress()
     place()
     for (const f of floors.values()) for (const m of f.room.moves) m(states)
@@ -129,7 +168,19 @@ export function makeHouse(first, mats) {
     get walls() { return order().filter(seen).flatMap(f => f.room.walls) },
     get show() { return show },
     ground: (x, y, feet) => ground(x, y, feet),
-    setPlan(next) { plan = next; build() },
+    /** Another plan; `apart` is the id of a thing to draw on its own (not stairs, a lift or an opening, which shape the rooms). */
+    setPlan(next, apart) { plan = next; build(apart) },
+    /** The thing drawn apart: { id, item, room }, or null. */
+    get loose() { return loose },
+    /** It as it would be, while a finger moves it: the plan isn't changed. `off` holds it that far before what it hangs on, in metres. */
+    try(item, off = 0) {
+      if (loose?.id !== item.id) return false
+      hold(item)
+      if (off) { const { n } = frameOf(item); for (const g of [loose.room.group, loose.room.found]) { g.matrix.premultiply(new THREE.Matrix4().makeTranslation(n[0] * off, 0, n[1] * off)); g.updateMatrixWorld(true) } }
+      return true
+    },
+    /** How high a level is in the picture now, in metres. */
+    yOf: id => floors.get(id)?.y ?? 0,
     /** Which level is seen: an id or 'all'; `inside` while someone walks about in it. True when that is another. */
     look(level, inside) {
       const want = level === 'all' || floors.has(level) ? level : groundOf(plan)
@@ -189,7 +240,7 @@ export function makeHouse(first, mats) {
       for (const f of floors.values()) if (f.group.visible) for (const m of f.room.moves) m(states)
       return true
     },
-    dispose() { for (const f of floors.values()) f.room.dispose(); for (const c of cabins.values()) c.group.traverse(m => m.geometry?.dispose()) },
+    dispose() { drop(); for (const f of floors.values()) f.room.dispose(); for (const c of cabins.values()) c.group.traverse(m => m.geometry?.dispose()) },
   }
   return house
 }

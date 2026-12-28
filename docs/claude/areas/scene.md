@@ -26,6 +26,8 @@ Key files and mistakes to avoid for this area: read it before changing code here
 
 - Rooms of any shape and levels (section 12, migration 430; format 2): `shared/scene/levels.js` (`groundOf()`, `oneLevel()` for a plan written with one), `floor.js` (`onLevel()`: one level as it is drawn and walked on; `holesOf()`, `wallPieces()`, `CUTS`, `PASSES`), `shape.js` (`cutOut()`), `rooms.js` (corners, sides, walls: `follow()` takes walls and what hangs on them along), `levelEdit.js` (`addLevel()`, `orderLevels()`, `removeLevel()`), `ways.js` (stairs, escalators, lifts: `shapeOf()`, `lanesOf()`, `settleWays()`, `trouble()`), `walk.js` (`route()`), `rides.js` (`makeRides()`), `ground.js`. Drawn by `three/house.js` (`makeHouse()`: the levels together) and `three/climbing.js`; designed in `designer/rooms.jsx`. The made-up two level plan is `plans/corner.js`. Tests: `shared/test/scene-levels.test.mjs`.
 
+- Building in the 3D room (section 13): `designer/Room3d.jsx` (the large and the small picture, the hand, the marks), `loose` in `three/house.js` (`setPlan(plan, apart)`, `try(item)`), `grab()`, `wallAt()`, `planeAt()`, `yOf()` in `three/world.js`, `shared/scene/hand.js` (`stepSeen()`, `turnedTo()`, `reachOf()`; tests `shared/test/scene-hand.test.mjs`).
+
 ## Mistakes to avoid
 
 - **Never commit a real restaurant's floor plan without the owner's own yes for that plan.** The repository is public on GitHub, and what is pushed stays seen after it goes private. A venue's plan is saved in the database from the page. In the code are `plans/sample.js`, a made-up one, and `plans/arena.js`, a real one the owner may publish (25 Dec 2026, with its cash machine; that yes is for this plan only). Name it "Arena" and nothing more: no brand, no town, no drawings.
@@ -98,3 +100,7 @@ Key files and mistakes to avoid for this area: read it before changing code here
 - **To see many seconds of the picture without a graphics card**, give `requestAnimationFrame` a clock of 240 ms a frame, and read pixels back in the same task as the draw.
 - **A change to rooms or levels that can't be made gives the same plan back** (`settled()` and `holds()` in `sizes.js`), and the designer says so (`tryPut()`, `ROOM_FULL`): a new one goes through them, or a plan grows past what can be saved.
 - **What moves is told only while its level is seen**: `look()` in `house.js` tells it again, or a lift's doors stand open where nobody saw them shut.
+- **What is picked in the designer isn't in its room**: `house.loose` holds it. Anything that goes over every screen, face, light or shape to tap goes over `rooms()` in `world.js`, never `house.floors` alone, or the picked thing is left out.
+- **`keyOf()` in `house.js` says when a thing drawn apart is built again**: a new field that changes how a thing looks (a colour, a part) must be in it, or the change shows only once another thing is picked. `options` already is.
+- **A mark over the 3D picture needs its level's height in the picture** (`world.yOf(level)`), not the plan's: with all levels in view they are lifted apart.
+- **Keys pressed on the 3D picture reach the page's own listener too** (`window`): what the picture answers itself stops them there (`key()` in `Room3d.jsx`), or a thing moves twice.

@@ -160,7 +160,12 @@ export function Section() {
         <Mono>canDraft</Mono>). <Mono>POST /orders/:id/return</Mono>{' '}
         (approval, a reason is required) makes it a draft with <Mono>return_note</Mono>;{' '}
         <Mono>POST /orders/:id/withdraw</Mono> (the person who asked, or an approver) makes it a draft
-        without one. Placing a request starts from its <Mono>supplier_options</Mono> (the body's days
+        without one. An approver changes a request&apos;s days and notes without placing it with{' '}
+        <Mono>PATCH /orders/:id</Mono> <Mono>suppliers</Mono> (<Mono>changedOptions()</Mono>; the flag is{' '}
+        <Mono>can_details</Mono>): a new day is checked by <Mono>checkDeliveryDay()</Mono> as placing is, and the option
+        keeps <Mono>asked_date</Mono> (the day asked for, while the day is another one), <Mono>day_set_by</Mono>,{' '}
+        <Mono>day_set_at</Mono> and <Mono>agreed</Mono>. A suggestion made before <Mono>day_set_at</Mono> no longer says
+        which day the order is for (<Mono>suggestedDays()</Mono>). Placing a request starts from its <Mono>supplier_options</Mono> (the body's days
         and notes win) and copies <Mono>requested_by</Mono> onto the POs. <Mono>orderActions()</Mono>{' '}
         puts <Mono>can_edit</Mono>, <Mono>can_request</Mono>, <Mono>can_place</Mono>,{' '}
         <Mono>can_return</Mono>, <Mono>can_split</Mono>, <Mono>can_withdraw</Mono>,{' '}
