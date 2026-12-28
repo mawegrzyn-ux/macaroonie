@@ -1,12 +1,15 @@
 // src/ai/tools/util.js — small helpers shared by the guest and staff tools.
 
+import crypto from 'node:crypto'
 import { z } from 'zod'
 import { sql, withTenant } from '../../config/db.js'
-import { ToolError, audit } from '../context.js'
+import { ToolError, audit, callApi } from '../context.js'
+import { loadOwnAttachment } from '../attachments.js'
 import { loadDefinitions } from '../../services/customFields.js'
 import { checkValues, valueText } from '../../../../shared/customFields.js'
 import { bookingInstant } from '../../services/guestBookingSvc.js'
 import { stampOf } from '../../services/stamp.js'
+import { ASSISTANT_NAME } from '../../../../shared/assistant.js'
 
 export const DateStr  = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD')
 /** A day that exists: 31 February is refused, not rolled into March. */
@@ -340,6 +343,55 @@ export async function customPlan(ctx, objectKey, raw, { create = false, current 
     lines.push(d.label + ': ' + (v === null ? 'cleared' : (was != null && !create ? valueText(d, was) + ' to ' : '') + valueText(d, v)))
   }
   return { values, lines }
+}
+
+// ── Pictures by name ───────────────────────────────────────
+
+/** Pictures the person attached in this chat, by name (the chat tells the
+ *  model their names): [{ kind: 'attached', id, name }]. */
+export async function attachedPictures(ctx, names) {
+  if (!names.length) return []
+  if (ctx.channel !== 'staff_chat' || !ctx.conversationId) {
+    throw new ToolError('Pictures can only be attached in ' + ASSISTANT_NAME + '\'s own chat. Name a Media library picture to work from instead.', 422)
+  }
+  const files = await withTenant(ctx.tenantId, tx => tx`
+    SELECT id, filename FROM ai_attachments
+     WHERE tenant_id = ${ctx.tenantId} AND conversation_id = ${ctx.conversationId}
+       AND user_sub = ${ctx.principal?.sub ?? ''} AND kind = 'image'
+     ORDER BY created_at DESC`)
+  return names.map(n => {
+    const f = pickByName(files, n, x => x.filename, 'picture attached in this chat', 'No pictures are attached in this chat. Attach one with the paper clip, then ask again.')
+    return { kind: 'attached', id: f.id, name: f.filename }
+  })
+}
+
+/** Pictures of the group's Media library, by name: [{ kind: 'media', id, name, url }]. */
+export async function mediaPictures(ctx, names) {
+  if (!names.length) return []
+  const items = await withTenant(ctx.tenantId, tx => tx`
+    SELECT id, filename, url FROM media_items
+     WHERE tenant_id = ${ctx.tenantId} AND mimetype LIKE 'image/%'
+     ORDER BY created_at DESC LIMIT 2000`)
+  return names.map(n => {
+    const m = pickByName(items, n, x => x.filename, 'Media library picture', 'There are no pictures in the Media library yet.')
+    return { kind: 'media', id: m.id, name: m.filename, url: m.url }
+  })
+}
+
+/** The address of a picture found by name, to save in a setting. One attached
+ *  in the chat goes into the Media library first, uploaded as the person,
+ *  unless the same file is there already. */
+export async function pictureUrl(ctx, picture) {
+  if (picture.kind === 'media') return picture.url
+  const file = await loadOwnAttachment(ctx.tenantId, ctx.principal?.sub ?? '', picture.id)
+  if (!file) throw new ToolError('"' + picture.name + '" is no longer in this chat. Attach it again.', 404)
+  const hash = crypto.createHash('sha256').update(file.data).digest('hex')
+  const [have] = await withTenant(ctx.tenantId, tx => tx`
+    SELECT url FROM media_items
+     WHERE tenant_id = ${ctx.tenantId} AND hash = ${hash} AND scope = 'shared' ORDER BY created_at LIMIT 1`)
+  if (have) return have.url
+  const item = await callApi(ctx, 'POST', '/api/media/items/upload', { file: { name: file.filename, type: file.media_type, data: file.data } })
+  return item.url
 }
 
 // ── What a card showed ─────────────────────────────────────

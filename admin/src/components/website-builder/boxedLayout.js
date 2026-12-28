@@ -1,8 +1,7 @@
 // Shared boxed-layout tokens for admin canvas + theme form.
 // Keep in sync with api/src/views/site/shared/head.eta (--boxed-pad).
 
-export const DEFAULT_BOXED_STEP = 2
-export const DEFAULT_CONTAINER_MAX_PX = 1100
+import { DEFAULT_BOXED_STEP, DEFAULT_BOXED_STEPS, DEFAULT_CONTAINER_MAX_PX } from '../../../../shared/brandLook.js'
 
 // Default value+unit for each of the 5 steps, mirroring head.eta's
 // DEFAULT_BOXED_STEPS. A tenant can override this whole array via
@@ -12,13 +11,7 @@ export const DEFAULT_CONTAINER_MAX_PX = 1100
 // also carry `mobile_value`/`mobile_unit` — optional, falls back to the
 // desktop value/unit when unset — so a step can resolve differently on
 // phone portrait (e.g. step 1 = 16px desktop, 8px mobile).
-export const DEFAULT_BOXED_STEPS = [
-  { value: 16, unit: 'px' },
-  { value: 24, unit: 'px' },
-  { value: 40, unit: 'px' },
-  { value: 64, unit: 'px' },
-  { value: 96, unit: 'px' },
-]
+export { DEFAULT_BOXED_STEP, DEFAULT_BOXED_STEPS, DEFAULT_CONTAINER_MAX_PX }
 
 // The tenant's actual step values for the site currently open in the page
 // builder. Set once per canvas render by themeResolver.js (the single

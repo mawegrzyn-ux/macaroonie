@@ -580,6 +580,11 @@ export function Section() {
         size you change changes every block that uses it. Tap <strong>Save the layout</strong>, then publish:
         guests see the last version you published.
       </P>
+      <P>
+        You can also ask Pepper: <em>"Make the pages wider"</em>, <em>"Less space at the sides on phones"</em>. The
+        space above and below each section is only changed that way: <em>"More space between sections"</em>. You
+        confirm a card first (see Brand &amp; Theme, Changing the brand with Pepper).
+      </P>
 
       <H3>Give a venue its own look</H3>
       <P>
@@ -597,7 +602,8 @@ export function Section() {
       </P>
       <P>
         To go back to the group&apos;s brand, open the venue&apos;s tab and tap <strong>Stop its own look</strong>. It
-        asks first. Guests see a new look, or the end of one, once you publish.
+        asks first. Guests see a new look, or the end of one, once you publish. Pepper can do both, and change the
+        look of a venue that has its own: <em>"Give North its own look, in dark green"</em>.
       </P>
 
       <H3>An address of your own</H3>

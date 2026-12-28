@@ -86,6 +86,7 @@ export const ACTION_LABELS = {
   update_customer: 'Changed a customer', unsubscribe_customer: 'Unsubscribed a customer', anonymise_customer: 'Anonymised a customer',
   close_dates: 'Closed for dates', remove_closure: 'Removed a closure', update_booking_rules: 'Changed booking rules',
   publish_website: 'Published the website', set_website_banner: 'Changed the notice across the site', switch_promotion: 'Turned a promotion on or off',
+  change_brand: 'Changed the brand\'s name or pictures', change_look: 'Changed the brand\'s look', set_own_look: 'Gave a venue its own look, or took it back',
   moderate_review: 'Changed a review', record_reviews: 'Recorded reviews', reload_screen: 'Reloaded a menu screen', report_issue: 'Logged an issue', request_feature: 'Requested a feature',
   make_rule: 'Made a rule', change_rule: 'Changed a rule', switch_rule: 'Switched a rule on or off', delete_rule: 'Deleted a rule',
   send_notice: 'Sent a notice', count_stock: 'Recorded a stock count', make_picture: 'Made a picture',

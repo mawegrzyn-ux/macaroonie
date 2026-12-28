@@ -392,3 +392,6 @@ Built: cooking checks, a checklist, the cash-up, the wages, sold out and the rot
 - **Not here**: open_form with values (Pepper session B) and the stock, purchasing and costing tools (inventory.pepper-evals).
 **548. Pepper: the evaluation tasks for stock, orders and costing haven't been run on the live model** *(inventory.pepper-evals, 25 Dec 2026)*
 - 60 tasks (`api/eval/tasks/stock.mjs`, `costing.mjs`, `purchasing.mjs`, `catalogue.mjs`) pass on their reference calls against the stand-in. The run with the real model is the owner's (`npm run eval -- --live --only=...`), with item 641's.
+
+**790. Pepper doesn't change kiosk, menu screen, till or printed designs from the chat** *(28 Dec 2026)*
+- `tools/brand.js` covers the brand and the website's look and layout, the owner's choice of what "layouts" meant. Putting the brand on other designs is the page's own (Brand & theme, Other designs), worked out in the browser in `components/brand/ApplyBrand.jsx`: a tool needs that moved to `shared/` or a route first. Kiosk designs have their own assist in the designer; till layouts and boards have none.

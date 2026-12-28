@@ -472,6 +472,9 @@ function changeDetail(r) {
     case 'record_credit_note':    return [x.return, x.supplier].filter(Boolean).join(', ') || null
     case 'fill_suggested_order':  return [x.venue, x.supplier].filter(Boolean).join(', ') || null
     case 'write_role_description': return x.role || null
+    case 'change_brand':
+    case 'change_look':           return x.brand ? x.brand + (Array.isArray(x.changed) ? ': ' + x.changed.join(', ') : '') : null
+    case 'set_own_look':          return x.venue || null
     case 'suggest_pages_to_role': return x.role ? x.role + (Array.isArray(x.suggested) ? ': ' + x.suggested.join(', ') : '') : null
     case 'add_hs_action':
     case 'complete_hs_action':    return x.task

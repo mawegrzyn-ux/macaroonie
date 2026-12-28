@@ -10,6 +10,7 @@
 
 import * as artifacts_ from './artifacts.js'
 import * as backlog_ from './backlog.js'
+import * as brand_ from './brand.js'
 import * as briefing_ from './briefing.js'
 import * as cash_ from './cash.js'
 import * as costingChanges_ from './costingChanges.js'
@@ -40,6 +41,7 @@ import * as venue_ from './venue.js'
 export const FILES = [
   ['artifacts.js', artifacts_],
   ['backlog.js', backlog_],
+  ['brand.js', brand_],
   ['briefing.js', briefing_],
   ['cash.js', cash_],
   ['costingChanges.js', costingChanges_],

@@ -430,6 +430,7 @@ export function Section() {
           ['opening_times / close_dates / remove_closure', 'schedule view / manage', 'GET /api/venues/:v/schedule, /schedule/exceptions, /schedule/overrides; POST / DELETE /schedule/exceptions', 'A closure is an exception with is_closed and priority 10; the card counts bookings already in the dates (they stay)'],
           ['list_tables', 'tables view', 'GET /api/venues/:v/tables, /combinations', ''],
           ['booking_rules / update_booking_rules', 'rules view / manage', 'GET, POST, PATCH /api/venues/:v/rules', 'PATCH when the venue has rules, else POST the defaults merged with the change (then PATCH the table-joining flags the POST doesn\'t take); hold_minutes → hold_ttl_secs'],
+          ['brand_look / change_brand / change_look / set_own_look', 'website view / manage', 'GET and PATCH /api/website/brand-defaults, /api/website/config?venue_id=', 'The brand, a theme and the layout (tools/brand.js, area brand): Docs, Website CMS, Pepper and the brand. A card\'s line that names a brand colour ("Main colour: #630812") draws a chip beside it: lineColour() in shared/brandLook.js, ActionCard.jsx'],
           ['website_status / publish_website / set_website_banner', 'website view / manage', 'GET /api/website/tenant-site[/publish-status, /publishes], POST .../publish, PATCH /api/website/tenant-site', 'website_status gives who last published and the last three publishes from History (when, how, who, what changed; Pepper\'s read Pepper, for <name>). publish_website sends AS_PEPPER (api/src/middleware/via.js), so History records it as Pepper\'s, for the person, and an identical publish answers Nothing new. Rolling back is in the admin only (Website, Publish, History). The banner needs no publish: it is read live from tenant_site (siteBanner() in shared/siteConfig.js), never from the published copy (migration 339 took it out), and website_status never lists it as waiting; turning it on with no text reuses the last text; the severity is BANNER_SEVERITIES and the undo keeps SITE_BANNER_FIELDS'],
           ['list_promotions / switch_promotion', 'promotions view / manage', 'GET /api/promotions, PATCH /api/promotions/:id/active', 'Described with promoSummary() / promoTerms() / promoRunning() from shared/promotions.js'],
           ['list_reviews / moderate_review', 'website view / manage', 'GET /api/reviews, /reviews/stats, PATCH /api/reviews/:id', 'A review by id, reviewer name or words from it'],
@@ -1179,8 +1180,8 @@ export function Section() {
       <P>
         <Mono>cardFor()</Mono> in <Mono>ai/chat.js</Mono> stores each card with its class (the tool&apos;s, raised by
         escalate or by describe()&apos;s own <Mono>class</Mono>), <Mono>before</Mono> / <Mono>after</Mono> lines when
-        describe() gives them (set_sold_out, pause_online_orders, set_website_banner, switch_promotion, change_booking,
-        update_guest_details), <Mono>fields</Mono> for the tool&apos;s <Mono>editable</Mono> inputs (create_booking,
+        describe() gives them (set_sold_out, pause_online_orders, set_website_banner, change_brand, change_look, switch_promotion,
+        change_booking, update_guest_details), <Mono>fields</Mono> for the tool&apos;s <Mono>editable</Mono> inputs (create_booking,
         change_booking, add_booking_note, add_expense, log_temperature, add_local_event) and, when destructive,{' '}
         <Mono>confirm_word</Mono> (describe()&apos;s, e.g. <Mono>surnameOf()</Mono> the guest or customer, else
         CONFIRM). <Mono>editCard()</Mono> applies changed fields: only editable keys, the whole input through the
@@ -1205,8 +1206,8 @@ export function Section() {
         <Mono>UNDOABLE</Mono>, and <Mono>undoUntil()</Mono> (decided_at + <Mono>UNDO_MINUTES</Mono>, 10); claims{' '}
         <Mono>undone_at</Mono>, runs the inverse as the person through the same routes, writes an audit row with{' '}
         <Mono>undo_of</Mono>, and appends a note. A failed Undo clears undone_at and keeps <Mono>undo_error</Mono>. With
-        an inverse: set_sold_out, pause_online_orders, set_website_banner, tick_checklist, add_local_event,
-        set_out_of_stock. Reversible without Undo: the food safety logs (deleting a reading needs Manage and leaves a
+        an inverse: set_sold_out, pause_online_orders, set_website_banner, change_brand, change_look, set_own_look,
+        tick_checklist, add_local_event, set_out_of_stock. Reversible without Undo: the food safety logs (deleting a reading needs Manage and leaves a
         hole in a compliance record), add_corrective_action, add_hs_action, complete_hs_action, run_local_capture,
         reload_screen, report_issue, request_feature, build_report, copy_report, export_report, order_form and the
         new-location planner (drafts).
