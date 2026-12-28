@@ -8,14 +8,16 @@ Each section is replaced, not added to; git keeps the earlier ones. Check a clai
 code before acting on it, as with a compacted summary. Names and where things live only, never a
 credential or secret value.
 
-Last written: 28 Dec 2026 at about 03:25Z. Merged since the file before this one, on the owner's word and with every
+Last written: 28 Dec 2026 at about 04:15Z. Merged since the file before this one, on the owner's word and with every
 check green on the merged head:
 - The hub's printer test on an address of its own, and the file before this one (#774).
 - The live restaurant's view moves freely: walk and fly inside, full screen (#775, no migration).
 - Pepper's tools for a brand, a theme, and a page's look and layout (#776, `docs/claude/areas/pepper.md`).
 - In the live restaurant of a practice copy a device opens with one tap, no code (#777, no migration).
-- With this file: a real till, kiosk or kitchen screen of your own opened from the live restaurant at a live venue
-  (migration 429, `docs/RESTAURANT_SCENE.md` 8).
+- A real till, kiosk or kitchen screen of your own opened from the live restaurant at a live venue (#778, migration 429,
+  `docs/RESTAURANT_SCENE.md` 8).
+- With this file: gas hobs, wok cookers, a hot cupboard, a microwave and a rice cooker in the store designer, and better
+  surfaces in the live restaurant (no migration).
 
 Main's highest migration is 429 (two each of 406, 407, 408, 410 and 414; the runner tracks names).
 The next session starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be started
@@ -310,8 +312,8 @@ Branches, worktrees, pull requests and background runs still open when the sessi
 - **The live restaurant and the practice copies** (session_01N2DW32JW4uXgWpt7KgMwZf): #743, #746 and #747 on 25 Dec; on
   26 Dec #755 (store designer), #758 (staff and customers that run by themselves), #762 (customers at a till a person has)
   and #765 (the practice location); on 27 Dec #771 (a copy of any venue; merged 01:31Z as ab7e38cd) and #773 (better people;
-  merged 01:35Z as 3cda65b2). A freer camera is on `claude/scene-camera`, with no pull request when this was written. What is
-  left: scene items 776 to 783, core 785 and 786.
+  merged 01:35Z as 3cda65b2). The freer camera is #775. On 28 Dec #777 and #778, from
+  `ccr-8a02ce1e-6lipav`. What is left: scene items 776 to 783 and 791, core 785 and 786.
 - **Petty cash receipts** (session_01N2DW32qfKdmArsVtX9WrRv): done, #768 merged 17:15Z as 130c7f74.
 - **Table bookings** (session_01N2DW31DF3ULXMWWLv6EoE2): done. All five waves merged on 23 Dec
   (#670, #672 to #675), with their estimate rows complete; its branches and worktrees are removed.
