@@ -30,11 +30,13 @@ check green on the merged head:
   the work took (migration 431).
 - The live restaurant opens again at practice copies made before 28 Dec: migration 430 had not seen their floor plans
   (migration 432; the runner now asks for practice rows, `docs/claude/areas/core.md`).
-
-In another session on 28 Dec: a plan for digital food safety manuals such as SFBB (session_01N2DW2zLkhMb4VusekVb2nW, pushed on
-`claude/food-safety-manuals-plan` without a pull request; `docs/FOOD_SAFETY_MANUALS.md` there, outstanding 795 and 796). Research
-and plan only. The owner answered its eight questions there on 28 Dec (section 12): the UK first, then France, the Netherlands,
-Spain and Italy; records kept 7 years by default. Building it has not been asked for.
+- The plan for digital food safety manuals such as SFBB (#789, no migration, `docs/FOOD_SAFETY_MANUALS.md`; outstanding hs 795
+  and 796). Research and plan only: building it has not been asked for (wave A would be first). The owner's answers are in its
+  section 12: the UK first, then France, the Netherlands, Spain and Italy, no US for now; a weekly probe check built in; records
+  kept 7 years by default, with a group's own periods. Waiting on the owner: whether a venue trades in the Netherlands before
+  1 April 2027, whether any group has a central kitchen, sending the FSA letter (`docs/manuals-research/fsa-letter-draft.md`) and
+  an adviser per country.
+- The route for a small fix when something live is broken now (#788, notes only, `docs/HOT_PATCH.md`; outstanding infra 797).
 
 Main's highest migration is 432 (two each of 406, 407, 408, 410 and 414; the runner tracks names).
 The next session starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be started
