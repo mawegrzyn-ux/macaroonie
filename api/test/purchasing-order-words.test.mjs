@@ -5,8 +5,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  barWaits, barWords, begun, deliveriesWaiting, filledWords, formSays, homeSays, itemFacts, listDeliveries, nextToOrder,
-  numberFrom, orderLabel, placedSays, reviewWaits, savesSay, sendHint, shortOf, suggestWords, toFinish, unsentWords, usualLabel, usualWords,
+  barWaits, barWords, begun, deliveriesWaiting, detailChanges, filledWords, formSays, homeSays, itemFacts, listDeliveries, nextToOrder,
+  numberFrom, orderLabel, partDetails, placedSays, reviewWaits, savesSay, sendHint, shortOf, suggestWords, toFinish, unsentWords, usualLabel, usualWords,
 } from '../../admin/src/components/purchasing/orderWords.js'
 
 const at = new Date('2026-12-23T10:00:00Z')   // a Wednesday, 10:00 in London
@@ -141,4 +141,23 @@ test('ordered: what is new, and what each email did since', () => {
   assert.equal(placedSays(r, { a: { status: 'sent', email: { status: 'sent' } }, c: { status: 'to_send', email: { status: 'failed' } } }),
     "2 new orders and added to 1 order already open. 1 didn't get emailed: see what to do below. 1 is emailed. 1 is yours to send.")
   assert.equal(placedSays({ purchase_orders: [{ id: 'a', status: 'to_send' }], results: [{ id: 'a', queued: true }] }), '1 new order. It is being emailed.')
+})
+
+test('a supplier\'s part of a request: the day it is for, the day asked for, the note, and what was changed', () => {
+  const farm = { id: 'f', name: 'Farm', next_delivery: '2026-12-26', driver_instructions: 'Ring the bell' }
+  const o = (options, suggested) => ({ today: '2026-12-23', supplier_options: options ? { f: options } : {}, suggested_for: suggested ? { f: suggested } : {} })
+  // Nothing said: their next delivery and the driver instructions.
+  assert.deepEqual(partDetails(o(), farm), { day: '2026-12-26', asked: null, by: null, agreed: null, notes: 'Ring the bell' })
+  // A note the request cleared stays empty; an approver's day keeps the one asked for beside it.
+  const was = partDetails(o({ delivery_date: '2026-12-29', asked_date: '2026-12-28', day_set_by: 'Ann', notes: null }), farm)
+  assert.deepEqual(was, { day: '2026-12-29', asked: '2026-12-28', by: 'Ann', agreed: null, notes: '' })
+  // An agreement is for its own day: not for the one suggested for since.
+  const agreed = { delivery_date: '2026-12-27', agreed: { day_agreed_with: 'Sam' } }
+  assert.deepEqual(partDetails(o(agreed), farm).agreed, { with: 'Sam' })
+  assert.equal(partDetails(o(agreed, '2026-12-30'), farm).agreed, null)
+  // Only what changed is sent.
+  assert.equal(detailChanges(was, was), null)
+  assert.deepEqual(detailChanges(was, { ...was, day: '2026-12-30' }), { delivery_date: '2026-12-30' })
+  assert.deepEqual(detailChanges(was, { ...was, notes: ' Side door ' }), { notes: 'Side door' })
+  assert.deepEqual(detailChanges(was, { ...was, agreed: { with: '' } }), { delivery_date: '2026-12-29' })
 })

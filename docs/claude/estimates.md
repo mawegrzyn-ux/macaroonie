@@ -815,3 +815,9 @@ next edit). Cost is estimated from each message's tokens at list prices; cached 
 | Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Spec rounds | Notes |
 |---|---|---|---|---|---|---|---|---|
 | Rooms by their corners, inner walls, doors and windows; levels; stairs, lifts and escalators that people use (scene) | 100 to 150 min of agent time, then CI (before the first line of code, 2026-12-28T12:05Z) | 11:55Z to 12:50Z, reading, design, browser checks, three reviews and one fix round included (55 min) | 25 min (#781, 1 CI round), after waiting for the owner's yes | about 80 min | 50 files, migration 430 | claude-opus-5-6 | None before the build; one review (three readers, 21 findings, all fixed but for repeats) and one fix round | Built beside #780 (people as models), merged in once it was on `main` |
+
+### Supplier orders: change the day while approving; Live practice on Venues (28 Dec 2026)
+
+| Step | Estimate (before) | Build | Merge | Total | Size | Model / effort | Spec rounds | Notes |
+|---|---|---|---|---|---|---|---|---|
+| An approver changes a request's delivery day and note without ordering it (purchasing; `ai/tools/purchasing.js`), and Live practice on the Venues page (core, shell's `layout/venue.jsx`) | none written before starting | about 15 min (16:25Z to 16:40Z), the tests and the browser check included | | | 18 files, no migration | claude-opus-5-6 / xhigh | None; no review round | The day could already be changed in the last window before ordering: nobody found it there. A suggestion made earlier had to give way to the day saved |

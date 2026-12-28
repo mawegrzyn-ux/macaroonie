@@ -4,7 +4,7 @@
 // which order, is decided here. Relative imports only: api/test reads this file.
 
 import { amountKeys, isAmount, readAmount } from '../../../../shared/amounts.js'
-import { dayText, deadlineText, fmtNum, formatBase, nowAt, orderDeadline } from '../../../../shared/procurement.js'
+import { dayText, deadlineText, fmtNum, formatBase, nowAt, orderDay, orderDeadline } from '../../../../shared/procurement.js'
 import { count, packWords } from './deliveryWords.js'
 import { names } from './itemWords.js'
 
@@ -174,6 +174,31 @@ export function suggestWords(note, waiting) {
     note.enough > 0 && count(note.enough, 'item needs', 'items need') + ' none.',
     note.none.length > 0 && 'Nothing suggested for ' + names(note.none, 6) + ': no sales use in four weeks and no usual amount.',
   ].filter(Boolean).join(' ')
+}
+
+// ── Each supplier's part ─────────────────────────────────────
+
+/**
+ * What a supplier's part of an order goes out with unless somebody says otherwise: { day, asked, by, agreed,
+ * notes }. day: orderDay()'s; asked: the day the request asked for; by: who picked another one; agreed: { with }
+ * when that day was agreed with the supplier; notes: what the request wrote (empty when it cleared it), else the
+ * venue's driver instructions for the supplier (migration 233), the same rule the API uses on placing.
+ */
+export function partDetails(order, supplier) {
+  const a = order.supplier_options?.[supplier.id]
+  const day = orderDay({ suggested: order.suggested_for?.[supplier.id], asked: a?.delivery_date, next: supplier.next_delivery }, order.today) || order.today
+  return {
+    day, asked: a?.asked_date || a?.delivery_date || null, by: a?.asked_date ? a.day_set_by || null : null,
+    agreed: a?.agreed && a.delivery_date === day ? { with: a.agreed.day_agreed_with || '' } : null,
+    notes: (a && Object.prototype.hasOwnProperty.call(a, 'notes') ? a.notes : supplier.driver_instructions) || '',
+  }
+}
+
+/** What was changed of a part's details, as the API takes it, or null. was, is: partDetails(). */
+export function detailChanges(was, is) {
+  const day = is.day !== was.day || !!is.agreed !== !!was.agreed || (is.agreed?.with || '').trim() !== (was.agreed?.with || '').trim()
+  const notes = is.notes.trim() !== was.notes.trim()
+  return day || notes ? { ...(day ? { delivery_date: is.day } : {}), ...(notes ? { notes: is.notes.trim() } : {}) } : null
 }
 
 // ── The bar, the review, and ordered ─────────────────────────

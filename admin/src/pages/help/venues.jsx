@@ -44,7 +44,8 @@ export function Section() {
       </P>
       <ol className="space-y-2 text-sm text-muted-foreground list-decimal list-inside ml-2 mb-4">
         <li>Tap <strong>Go to it</strong>, or pick it in the list of venues at the top of any page. Every page says <strong>Practice</strong> while you are there.</li>
-        <li>Open <strong>Live restaurant</strong> to switch on its tills, kiosks and kitchen screens in the picture, or link a real tablet to it in Store tech.</li>
+        <li>Or go straight to its live restaurant: tap <strong>Live practice</strong> on the venue. It shows once the venue has a copy, to people who can open Live restaurant.</li>
+        <li>In <strong>Live restaurant</strong>, switch on its tills, kiosks and kitchen screens in the picture, and tap <strong>Start them</strong> for customers and staff. Or link a real tablet to it in Store tech.</li>
         <li>Sign in to a till with your own PIN, or with the practice PIN. It is in the Practice window and in Live restaurant, and it is the same at every practice copy.</li>
         <li>To go back, pick a real venue at the top.</li>
       </ol>
