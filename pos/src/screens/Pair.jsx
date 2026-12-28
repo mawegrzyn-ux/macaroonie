@@ -16,7 +16,7 @@ import { Download, QrCode, RefreshCw, Repeat } from 'lucide-react'
 import { qrSvg } from '@shared/qr.js'
 import { pair, requestLinkCode, checkLinkCode, useTill } from '../lib/store.js'
 import { HOST_APP, APP_NAMES, addressFor, shortAddress } from '../lib/appHost.js'
-import { tellCode } from '../lib/seat.js'
+import { SEAT_HAS_DEVICE, tellCode } from '../lib/seat.js'
 import { IN_APP, tellApp } from '../lib/nativeApp.js'
 
 const TITLES = { terminal: 'Set up this till', kds: 'Set up this kitchen screen', kiosk: 'Set up this kiosk' }
@@ -29,7 +29,8 @@ const ON_ANDROID = typeof navigator !== 'undefined' && /Android/i.test(navigator
 /**
  * The code this device shows: asked for on mount, checked every few seconds,
  * replaced when it runs out. When it is linked, checkLinkCode() sets the
- * device up and this screen goes away.
+ * device up and this screen goes away: at once where it stands in for a device
+ * that is set up already (lib/seat.js).
  */
 function useLinkCode() {
   const [link, setLink] = useState(null)
@@ -37,14 +38,15 @@ function useLinkCode() {
   useEffect(() => {
     let stop = false
     let timer = null
-    tellCode(true)
     const later = (fn, ms) => { clearTimeout(timer); timer = setTimeout(fn, ms) }
     const fresh = async () => {
       try {
         const p = await requestLinkCode()
         if (stop) return
-        setLink(p)
         setProblem(null)
+        if (p.linked) { check(p); return }
+        tellCode(true)
+        setLink(p)
         later(() => check(p), POLL_MS)
       } catch (err) {
         if (stop) return
@@ -192,7 +194,7 @@ export default function Pair() {
           </div>
         )}
 
-        <LinkPanel link={link} problem={problem} />
+        {SEAT_HAS_DEVICE && !link && !problem ? <p className="text-lg font-semibold" data-testid="seat-starting">Starting…</p> : <LinkPanel link={link} problem={problem} />}
 
         {IN_APP && (
           <button

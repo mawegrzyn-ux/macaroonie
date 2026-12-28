@@ -3,7 +3,7 @@
 // Which device stands at which place on a venue's floor plan (scene_links,
 // migration 412; docs/RESTAURANT_SCENE.md), for the routes that change it.
 
-import { placesOf } from '../../../shared/scene/places.js'
+import { placeDevices, placesOf } from '../../../shared/scene/places.js'
 
 /** The saved plan's places by key, its row locked against another save; null with no plan. */
 export async function lockPlaces(tx, tenantId, venueId) {
@@ -30,6 +30,22 @@ export async function standAt(tx, { tenantId, venueId, place, deviceId, kind, by
   if (places?.get(place)?.takes !== kind) return
   await saveLinks(tx, tenantId, venueId, [{ place, device_id: deviceId }])
   await tx`UPDATE scene_links SET taken_by = ${by} WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND place = ${place}`
+}
+
+/** The venue's tills, kiosks and kitchen screens as placeDevices() takes them, and where each is linked. */
+export async function sceneDevices(tx, tenantId, venueId) {
+  return tx`
+    SELECT d.id, d.kind, d.kind AS takes, d.name, d.short_code, d.secret_hash, d.last_seen_at, l.place, l.taken_by
+      FROM pos_devices d LEFT JOIN scene_links l ON l.device_id = d.id AND l.tenant_id = d.tenant_id AND l.venue_id = d.venue_id
+     WHERE d.tenant_id = ${tenantId} AND d.venue_id = ${venueId} AND d.revoked_at IS NULL
+       AND d.kind IN ('terminal', 'kiosk', 'kds')
+     ORDER BY d.kind, d.created_at`
+}
+
+/** The device the picture shows at a place: the one linked to it, or the next of its kind. Null with none. */
+export async function deviceAt(tx, { tenantId, venueId, plan, place }) {
+  const devices = await sceneDevices(tx, tenantId, venueId)
+  return placeDevices(plan, devices, Object.fromEntries(devices.filter(d => d.place).map(d => [d.place, d.id]))).at[place] || null
 }
 
 /** What the others in a live restaurant are told of who has a device. */

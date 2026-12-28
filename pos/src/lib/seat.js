@@ -7,22 +7,27 @@
 // Some of what keeps things here is also run by tests, with no page.
 const TOKEN = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('seat') || null
 
+/** The token's readable half: { v: venue, p: place, d: the device that stands there, if there is one }. */
+function readHalf(token) {
+  try { return JSON.parse(atob(token.split('.')[0].replace(/-/g, '+').replace(/_/g, '/'))) || {} } catch { return {} /* not one of ours */ }
+}
+
 /**
- * The place, out of the token's readable half, so the next token for the same
- * place finds what this one kept. One that can't be read still has a store of
- * its own: never the real device's of this browser.
+ * The place, so the next token for the same place finds what this one kept,
+ * and the device that stands there, so another put there starts as itself.
+ * One that can't be read still has a store of its own: never the real
+ * device's of this browser.
  */
 export function seatName(token) {
   if (!token) return ''
-  try {
-    const s = JSON.parse(atob(token.split('.')[0].replace(/-/g, '+').replace(/_/g, '/')))
-    if (s.v && s.p) return s.v + '/' + s.p
-  } catch { /* not one of ours */ }
-  return 'unknown'
+  const s = readHalf(token)
+  return s.v && s.p ? s.v + '/' + s.p + (s.d ? '/' + s.d : '') : 'unknown'
 }
 
 /** Sent with the code this device shows, which is for that place. */
 export const SEAT_TOKEN = TOKEN
+/** Its place has a device already: it starts as that one, with no code (POST /pos-api/pairings, `linked`). */
+export const SEAT_HAS_DEVICE = !!TOKEN && !!readHalf(TOKEN).d
 const SEAT = seatName(TOKEN)
 /** A database's or a key's name for this device. */
 export const seated = name => (SEAT ? name + '@' + SEAT : name)
@@ -34,7 +39,11 @@ export const kept = {
   removeItem: k => localStorage.removeItem(seated(k)),
 }
 
-/** Tells the page round a seat whether its device is showing a code now, so it asks for one only then. */
+/**
+ * Tells the page round a seat whether its device is showing a code now, so it
+ * asks for one only then. taken: it shows one where it would have started by
+ * itself, as someone else has that device since.
+ */
 export function tellCode(shown) {
-  if (SEAT_TOKEN && window.parent !== window) window.parent.postMessage({ type: 'seat.code', shown }, '*')
+  if (SEAT_TOKEN && window.parent !== window) window.parent.postMessage({ type: 'seat.code', shown, taken: shown && SEAT_HAS_DEVICE }, '*')
 }

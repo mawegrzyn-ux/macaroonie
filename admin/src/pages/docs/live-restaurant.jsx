@@ -47,7 +47,7 @@ export function Section() {
           ['POST /api/scene/venues/:venueId/seat/off', 'pos_setup manage, a practice group', '{ place }: the device there was switched off in the picture, so it counts as off at once and not after 5 minutes. Asking for a seat counts it as on.'],
           ['PUT /api/scene/venues/:venueId/crew', 'pos_setup manage, a practice group', '{ running, pace: quiet, steady or busy }: staff and customers that run by themselves. Answers what the venue read has under crew: { running, pace, tills, kiosks, stations, works, yours, asking, why }.'],
           ['POST /api/scene/venues/:venueId/crew/beat', 'pos_setup manage, a practice group', 'Their next step: { did }, the events made. The page asks every 3 seconds while they run.'],
-          ['POST /api/scene/venues/:venueId/seat', 'pos_setup manage, a practice group', '{ place }: a 12-hour link that opens a till, kiosk or kitchen screen at that place on the saved plan. 422 in any other group.'],
+          ['POST /api/scene/venues/:venueId/seat', 'pos_setup manage, a practice group', '{ place, take }: { url, device_id, expires_at }, a 12-hour link that opens a till, kiosk or kitchen screen at that place on the saved plan. device_id is the device that stands there, which it starts as; null and the app shows a code to link. 409 seat_taken while someone else has that device, unless take. 422 in any other group.'],
         ]}
       />
       <H3>The store designer</H3>
@@ -74,8 +74,9 @@ export function Section() {
         with <Mono>?seat=</Mono>, a signed token for one venue and place (<Mono>services/deviceSeats.js</Mono>). The app keeps
         what it stores under the place&apos;s name (<Mono>pos/src/lib/seat.js</Mono>), so several stand in one browser, and sends the token with
         its code. <Mono>pos_pairings.seat_venue_id</Mono> and <Mono>seat_place</Mono> hold where the code belongs: it links at that venue
-        only, and the device takes its place (<Mono>standAt()</Mono>, <Mono>services/sceneSvc.js</Mono>). The token signs nobody in, and the
-        group&apos;s mark is read again each time it is used.
+        only, and the device takes its place (<Mono>standAt()</Mono>, <Mono>services/sceneSvc.js</Mono>). At a place that has a device
+        (<Mono>deviceAt()</Mono>) the token names it, and the app gets that device&apos;s key with no code (<Mono>startSeat()</Mono>), once for
+        each token. The group&apos;s mark is read again each time it is used.
       </P>
       <H3>Staff and customers that run by themselves</H3>
       <P>

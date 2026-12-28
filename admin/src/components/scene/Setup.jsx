@@ -88,9 +88,10 @@ export function FloorPlan({ venueId, venue, live, saved, onOpen }) {
 /**
  * Which device stands at each place on the saved plan. Only the places changed
  * here are sent, so two people at it, or one who can't see the menu screens,
- * never undo what they didn't touch.
+ * never undo what they didn't touch. onMove(places): before it is saved, as what is
+ * switched on at one of them here is another device from then on.
  */
-export function PlaceLinks({ venueId, plan, live, devices, links, at, linked }) {
+export function PlaceLinks({ venueId, plan, live, devices, links, at, linked, onMove }) {
   const api = useApi()
   const qc = useQueryClient()
   const [changes, setChanges] = useState({})   // { place: device id, or '' for none }
@@ -99,7 +100,7 @@ export function PlaceLinks({ venueId, plan, live, devices, links, at, linked }) 
   const now = place => changes[place] ?? given(place)
   const changed = places.filter(p => now(p.place) !== given(p.place))
   const save = useMutation({
-    mutationFn: sent => api.put(`/scene/venues/${venueId}/links`, { links: sent }),
+    mutationFn: async sent => { await onMove(sent.map(l => l.place)); return api.put(`/scene/venues/${venueId}/links`, { links: sent }) },
     onSuccess: async (_, sent) => {
       await qc.invalidateQueries({ queryKey: ['scene', venueId] })
       // What was picked while it was saving stays.
@@ -116,7 +117,7 @@ export function PlaceLinks({ venueId, plan, live, devices, links, at, linked }) 
   const next = changed.length ? placeDevices(plan, devices, Object.fromEntries(places.map(p => [p.place, now(p.place)]))).at : at
   return (
     <Section title="Where each device is" testid="scene-links"
-      hint={'Pick the device at each place on the plan. A place with none picked shows the next one of its kind. This only says where it stands: ' + (live.practice ? 'switch it on above, or in the picture.' : 'it shows On when the device itself is running.')}>
+      hint={'Pick the device at each place on the plan. A place with none picked shows the next one of its kind. This only says where it stands: ' + (live.practice ? 'tap it above, or in the picture, to use it.' : 'it shows On when the device itself is running.')}>
       {!live.can_screens && <Note tone="info">You need Menu screens access to place the menu screens.</Note>}
       {!places.length && <p className="text-sm text-muted-foreground">This plan has no place for a till, a kiosk or a screen.</p>}
       {places.length > 0 && <>

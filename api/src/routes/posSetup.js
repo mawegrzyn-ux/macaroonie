@@ -92,7 +92,7 @@ import { MAX_TIMERS, TIMER_PER, TIMER_FROM_WHEN, normaliseTimers, timerProblems,
 import { PULL_TIMES } from '../../../shared/pos/pullTimes.js'
 import { cleanOrderRange, rangesOverlap, freeOrderRange, ORDER_NO_MAX } from '../../../shared/pos/numbers.js'
 import { deviceOrigin, installerOrigin } from '../services/platformHost.js'
-import { linkCodeHash } from '../services/linkCodes.js'
+import { giveKey, linkCodeHash } from '../services/linkCodes.js'
 import { standAt, whoPlays } from '../services/sceneSvc.js'
 import { hubRelease } from '../services/hubRelease.js'
 import { hubFirstWait } from '../services/hubFirstSvc.js'
@@ -1326,12 +1326,7 @@ export default async function posSetupRoutes(app) {
         if (d.kind !== kind) throw httpError(422, `That code is on ${LINK_KIND_NAME[kind]}, not ${LINK_KIND_NAME[d.kind] || 'that device'}`)
         const settings = d.revoked_at ? await cleanDeviceSettings(tx, req.tenantId, venueId, d.settings) : d.settings
         if (d.revoked_at && NUMBERED_KINDS.includes(kind)) settings.order_numbers = await orderRangeFor(tx, req.tenantId, venueId, d.id, settings.order_numbers)
-        await tx`
-          UPDATE pos_devices
-             SET secret_hash = ${p.secret_hash}, pairing_code_hash = NULL, pairing_expires_at = NULL, paired_at = now(),
-                 last_seen_at = NULL, app_version = ${info.app_version || null}, user_agent = ${info.ua || null},
-                 revoked_at = NULL, settings = ${tx.json(settings || {})}
-           WHERE id = ${d.id} AND tenant_id = ${req.tenantId}`
+        await giveKey(tx, { tenantId: req.tenantId, deviceId: d.id, secretHash: p.secret_hash, info, settings })
         id = d.id
       } else {
         if (!body.name) throw httpError(422, 'Give the device a name')
