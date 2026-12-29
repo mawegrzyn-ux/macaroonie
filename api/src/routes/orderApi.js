@@ -12,6 +12,7 @@
 //   POST /venues/:venueId/promo-code                check a promo code (migration 131)
 //   GET  /venues/:venueId                           menu, settings, dates, payment methods
 //   GET  /venues/:venueId/slots?date=YYYY-MM-DD     collection times for a day
+//   POST /venues/:venueId/postcode                  whether a delivery postcode exists: { state: found | retired | unknown | null }
 //   POST /venues/:venueId/quote                     price a basket (display only)
 //   POST /venues/:venueId/voucher                   the Gift voucher box: what each code would take off this basket (O1, migration 358)
 //   POST /venues/:venueId/orders                    place an order, start its payment (409 words_changed: the privacy words changed)
@@ -34,6 +35,7 @@ import {
   createOrder, startPayment, applyPaymentResult, loadPublicOrderByToken, publicOrder, localParts,
   collectsFrom, deliversTo, orderGateways, specialDay, dayWindows,
 } from '../services/orderSvc.js'
+import { postcodeState } from '../services/postcodeCheck.js'
 import { onlineFlows, publicFlows, flowDishIds } from '../services/orderFlowSvc.js'
 import { cleanFlowsOff } from '../../../shared/pos/orderFlows.js'
 import { priceBasket } from '../../../shared/orderPricing.js'
@@ -326,6 +328,16 @@ export default async function orderApiRoutes(app) {
     const { venue, settings } = await requireOrderingVenue(req.params.venueId)
     const body = QuoteBody.parse(req.body)
     return priceQuote(venue, settings, body)
+  })
+
+  // Whether the postcode exists, once it is in one of the areas. It never stops
+  // an order (services/postcodeCheck.js): the page only asks the guest to look
+  // again. In the body, so the postcode isn't in the server's log.
+  app.post('/venues/:venueId/postcode', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (req) => {
+    const { settings } = await requireOrderingVenue(req.params.venueId)
+    const { postcode } = z.object({ postcode: z.string().trim().max(12) }).parse(req.body || {})
+    const where = checkPostcode(deliversTo(settings), postcode)
+    return { state: where.ok ? await postcodeState(where.postcode, { ip: req.ip }) : null }
   })
 
   // The checkout's Gift voucher box (O1, docs/VOUCHERS.md 6.7, 13): the

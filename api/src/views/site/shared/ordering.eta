@@ -220,6 +220,7 @@ const cfgJson = JSON.stringify(cfg).split('<').join('\\u003c')
 .mo .mo-field input.mo-postcode { text-transform: uppercase; }
 .mo .mo-how-says { margin: 0; }
 .mo .mo-how-says.is-no { color: #b91c1c; font-weight: 600; }
+.mo .mo-how-says.is-check { margin-top: 8px; padding: 10px 12px; border-radius: var(--r-md, 8px); background: #fef3c7; color: #78350f; }
 .mo .mo-day { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
 .mo .mo-day p { flex: 1 1 220px; margin: 0; }
 .mo .mo-tab[disabled] { opacity: .5; cursor: not-allowed; }
@@ -573,13 +574,31 @@ async function startOrdering() {
     if (w.ok) {
       const parts = [w.area.fee_pence ? 'Delivery is ' + money(w.area.fee_pence) : 'Delivery is free']
       if (w.area.min_order_pence) parts.push('the minimum order is ' + money(w.area.min_order_pence))
-      return '<p class="mo-how-says" data-delivers>We deliver to ' + esc(w.postcode) + '. ' + parts.join(' and ') + '.</p>'
+      return '<p class="mo-how-says" data-delivers>We deliver to ' + esc(w.postcode) + '. ' + parts.join(' and ') + '.</p>' + realHtml(w.postcode)
     }
     if (w.code === 'outside') return '<p class="mo-how-says is-no" data-no-delivery>' + esc(w.error) + '.' + (collects() ? ' You can still order for collection.' : '') + '</p>'
     if (late && w.code === 'postcode') return '<p class="mo-how-says is-no">' + esc(w.error) + '.</p>'
     return '<p class="mo-how-says mo-muted">We check we deliver to you, and what it costs.</p>'
   }
+  // Whether the postcode exists (POST /postcode): asked once for each, and only
+  // ever a reason to look again. Said by itself: the page isn't drawn again.
+  const real = {}
+  function askReal() {
+    const w = where()
+    if (!w.ok || w.postcode in real) return
+    real[w.postcode] = null
+    api('/venues/' + venue.id + '/postcode', { method: 'POST', body: { postcode: w.postcode } }).then(r => {
+      real[w.postcode] = r.state
+      const says = root.querySelector('[data-how-says]')
+      if (says && realHtml(w.postcode) && where().postcode === w.postcode) says.innerHTML = saysHtml(state.postcodeLeft)
+    }).catch(() => {})
+  }
+  function realHtml(postcode) {
+    const why = { unknown: "We can't find " + postcode + '.', retired: 'Royal Mail no longer uses ' + postcode + '.' }[real[postcode]]
+    return why ? '<p class="mo-how-says is-check" data-check-postcode>' + esc(why) + ' Please check it. If it is right, carry on: our list may be out of date.</p>' : ''
+  }
   function postcodeHtml() {
+    askReal()
     return '<label class="mo-field"><span>Your postcode</span><input data-postcode class="mo-postcode" autocomplete="postal-code" autocapitalize="characters" spellcheck="false" maxlength="12" value="' + esc(state.postcode) + '"></label>' +
       '<div data-how-says aria-live="polite">' + saysHtml(state.postcodeLeft) + '</div>'
   }
@@ -616,6 +635,7 @@ async function startOrdering() {
   function postcodeTyped() {
     const says = root.querySelector('[data-how-says]')
     if (says) says.innerHTML = saysHtml(false)
+    askReal()
     clearTimeout(typing)
     typing = setTimeout(() => { if (state.step === 'menu' || state.step === 'checkout') drawTyping() }, 150)
   }

@@ -147,6 +147,12 @@ export function Section() {
         charge as its own line, and at checkout they type the address and a note for the driver. The address isn&apos;t
         checked: only the postcode decides whether you deliver.
       </P>
+      <P>
+        Macaroonie also looks up whether the postcode exists, on a free list. If it isn&apos;t there, or Royal Mail no
+        longer uses it, the page asks the guest to check it. They can still order, because the list can be up to three
+        months old and a new street may be missing. Northern Ireland postcodes (BT) aren&apos;t looked up, and nothing is
+        said when the list can&apos;t be reached. There is nothing to set up.
+      </P>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
         <li>The time a guest picks is when the food reaches them. The kitchen sees it that many minutes on the road earlier.</li>
         <li>On Online orders a delivery says so on its card with its postcode. Open it for the address, the note for the

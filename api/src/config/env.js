@@ -117,6 +117,10 @@ const schema = z.object({
   // number, saved sealed on the Guest chats page.
   WHATSAPP_API_URL:      z.string().url().default('https://graph.facebook.com/v24.0'),
 
+  // Whether a delivery postcode exists (services/postcodeCheck.js): free, no
+  // key. Tests and browser checks reach nothing unless they start a stand-in.
+  POSTCODES_API_URL:     z.string().url().default(process.env.NODE_ENV === 'test' ? 'http://127.0.0.1:9' : 'https://api.postcodes.io'),
+
   // Loyverse POS API (migration 154). Only changed for testing against a
   // stand-in server; tokens are per tenant, saved in Cash Recon settings.
   LOYVERSE_API_URL:      z.string().url().default('https://api.loyverse.com/v1.0'),
