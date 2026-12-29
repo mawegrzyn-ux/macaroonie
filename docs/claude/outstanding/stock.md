@@ -173,7 +173,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 
 
 **553. Stock: what the central kitchen left for later** *(26 Dec 2026, inventory.central-kitchen, migration 420)*
-- **For the owner: money.** Food goes to a venue at what it cost the kitchen. No charge or mark-up between venues, and the kitchen's labour is in nobody's food cost. Say if either is wanted.
+- **Decided by the owner (28 Dec 2026): cost is enough.** Food goes to a venue at what it cost the kitchen, with no charge or mark-up between venues; the kitchen's labour is in nobody's food cost.
 - **A kept prep recipe is kept at every venue** (item 550): a venue that isn't supplied and logs no batches goes below zero. The set-up names them; there is still no choice by venue.
 - **The kitchen's own ordering doesn't look at open requests**: Suggest there works from what it used and sent, so a first big request can leave it short of ingredients. The list says what to make, not which ingredients are missing.
 - **No planning from the forecast**: only what was asked for, plus what is kept back.
