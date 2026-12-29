@@ -23,7 +23,11 @@ window.shoot = async columns => {
   renderer.shadowMap.type = THREE.PCFSoftShadowMap
   renderer.setPixelRatio(2) // twice as large and then half, so that thin things aren't ragged
   renderer.setSize(WIDE, HIGH, false)
-  const mats = makeMaterials(renderer)
+  // A made up logo and picture, so that the list shows what they are for.
+  const drawn = (w, h, how) => { const c = document.createElement('canvas'); Object.assign(c, { width: w, height: h }); how(c.getContext('2d')); return c.toDataURL('image/png') }
+  const logo = drawn(720, 300, g => { g.fillStyle = '#7a1f2b'; g.beginPath(); g.arc(150, 150, 112, 0, 7); g.fill(); g.fillStyle = '#efeae1'; g.beginPath(); g.moveTo(98, 118); g.lineTo(202, 118); g.lineTo(178, 206); g.lineTo(122, 206); g.fill(); g.fillStyle = '#7a1f2b'; g.font = 'bold 104px sans-serif'; g.fillText('Your logo'.slice(0, 4), 296, 142); g.fillText('logo', 296, 244) })
+  const photo = drawn(640, 480, g => { const sky = g.createLinearGradient(0, 0, 0, 480); sky.addColorStop(0, '#f2b36b'); sky.addColorStop(1, '#f7dfb8'); g.fillStyle = sky; g.fillRect(0, 0, 640, 480); g.fillStyle = '#fff4d8'; g.beginPath(); g.arc(450, 150, 54, 0, 7); g.fill(); g.fillStyle = '#4d6b58'; g.beginPath(); g.moveTo(0, 480); g.lineTo(0, 330); g.lineTo(190, 190); g.lineTo(380, 370); g.lineTo(500, 280); g.lineTo(640, 390); g.lineTo(640, 480); g.fill() })
+  const mats = makeMaterials(renderer, { logo })
   const around = reflected(renderer).texture
   const lit = new THREE.MeshBasicMaterial({ map: litScreen() })
   const sheet = document.createElement('canvas')
@@ -35,11 +39,12 @@ window.shoot = async columns => {
   plan = { ...plan, accent: 0x7a1f2b }
   const two = addLevel(plan, 'over')
   const above = two.plan ?? two
+  await fetchModels(['picture:' + logo, 'picture:' + photo])
   await fetchModels(things.flatMap(t => (t.file || t.kind === 'globeLamp' ? [t.kind] : [])))
   for (const [i, thing] of things.entries()) {
     const { plan: next, id } = addThing(isWay(thing) || thing.kind === 'void' ? above : plan, thing, [12000, 12000])
     // Standing by itself, facing the camera, whatever wall it went to; a lamp as if the room were low.
-    const item = { ...find(next, id), ...(isWay(thing) ? {} : { faces: 'south' }), ...(thing.on === 'ceiling' && !thing.flush ? { z: [1900, 2600] } : {}) }
+    const item = { ...find(next, id), ...(thing.kind === 'picture' ? { options: { image: photo } } : {}), ...(isWay(thing) ? {} : { faces: 'south' }), ...(thing.on === 'ceiling' && !thing.flush ? { z: [1900, 2600] } : {}) }
     const level = onLevel({ ...next, items: [item] }, item.level)
     const room = buildRoom({ ...level, rooms: [], walls: [] }, mats)
     for (const s of room.slots) s.face.material = lit

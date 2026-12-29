@@ -624,7 +624,7 @@ Agent time with checks, by what the last scene steps took (`docs/claude/estimate
 | 2. Tiles, panels and paint (built 28 Dec 2026) | 4.1's kinds that come from numbers, for a room's floor, a wall and part of a wall; brand colours; trims. No files at all | 75 to 120 min |
 | 3. The library itself (built 28 Dec 2026) | The list with pictures and search, looks to choose, the loader, the script, the register and its test, and the first 10 files: chairs, stools, plants, lamps. Timed on a modern tablet | 75 to 120 min |
 | 4. Seating, lighting and coffee (built 28 Dec 2026) | Booths, banquettes, tables with their seats, pendants, the coffee bar | 75 to 120 min |
-| 5. Finishes from pictures | Wood, terrazzo, leather, fabric; worktops and seats; ceilings; a group's own pictures and logo | 60 to 90 min |
+| 5. Finishes from pictures (built 29 Dec 2026) | Wood, terrazzo, leather, fabric; worktops and seats; ceilings; a group's own pictures and logo | 60 to 90 min |
 | 6. The full kitchen | The rest of Cooking, Preparing, Cold and Washing, in code | 90 to 120 min |
 | 7. The rest, and styles | Doors and windows, toilets, bar, signs, safety, outdoor; one-tap styles | 90 to 120 min |
 

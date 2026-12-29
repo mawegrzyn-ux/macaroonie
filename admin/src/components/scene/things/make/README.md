@@ -20,6 +20,14 @@ made plans. `shared/test/scene-things.test.mjs` checks the files, the register, 
 A file: the length of its head (4 bytes), the head in JSON (`size` in metres, `looks` with their pictures, `sets` of
 triangles by part), then the data it points into. `three/models.js` reads it.
 
+## The surfaces
+
+`surfaces.mjs` makes `../surfaces/*.webp`, `../surfaces.webp` (small ones for the picker) and `../surfaces.json` (the register) from
+Poly Haven and ambientCG, both CC0 1.0. `FROM` in it says what each is made from and how it is changed; `STUFFS` in
+`shared/scene/stuffs.js` has its name and its true size. `node surfaces.mjs <Poly Haven folder> <ambientCG folder> <folder with sharp>`:
+a folder a surface in each, with `colour.jpg`, `normal.jpg`, `rough.jpg` (Poly Haven, 1K) or `Color.jpg`, `NormalGL.jpg`,
+`Roughness.jpg` (ambientCG, 1K). `shared/test/scene-stuffs.test.mjs` checks them.
+
 ## The pictures of the list
 
 `node pictures.mjs <folder with sharp>` draws every thing in `things.js` with the live restaurant's own code and writes

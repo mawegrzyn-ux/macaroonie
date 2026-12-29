@@ -10,7 +10,7 @@
 //                          finished ones: numbers and progress only, never a
 //                          guest's name or what they ordered; the saved floor
 //                          plan's version (null: none), the links to it and the
-//                          brand's colours, which floors and walls may be made in
+//                          brand's colours and logo, which a plan may use
 //   GET    /venues/:venueId/plan    the saved floor plan
 //   PUT    /venues/:venueId/plan    saves one, checked by checkPlan(); a link
 //                          the new plan has no fitting place for goes
@@ -57,6 +57,7 @@ import { makeSeat } from '../services/deviceSeats.js'
 import { PACES, beat, crewView, seenNow, setCrew } from '../services/practiceCrew.js'
 import { atPracticeLocation, isPractice } from '../services/practice.js'
 import { checkPlan } from '../../../shared/scene/plan.js'
+import { LOGO, picturesOn } from '../../../shared/scene/stuffs.js'
 import { lostPlaces, placesOf } from '../../../shared/scene/places.js'
 import { deviceOnline, seenState, SCREEN_ONLINE_MS } from '../../../shared/techBoard.js'
 
@@ -98,6 +99,31 @@ async function keepPlan(tx, tenantId, venueId) {
   await tx`
     DELETE FROM scene_plan_versions WHERE tenant_id = ${tenantId} AND venue_id = ${venueId}
        AND id NOT IN (SELECT id FROM scene_plan_versions WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} ORDER BY created_at DESC, id LIMIT ${KEPT})`
+}
+
+/**
+ * Refuses a picture that isn't the group's: each is a file of its Media, or was on a plan of this venue
+ * already (deleted from Media since, or come with a practice copy). A plan is drawn in everyone's browser,
+ * so it may not point one at any address.
+ */
+async function ownPictures(tx, tenantId, venueId, plan) {
+  const urls = picturesOn(plan).filter(u => u !== LOGO)
+  if (!urls.length) return
+  const mine = new Set((await tx`SELECT DISTINCT url FROM media_items WHERE tenant_id = ${tenantId} AND url = ANY(${urls})`).map(r => r.url))
+  if (urls.every(u => mine.has(u))) return
+  const before = await tx`
+    SELECT plan FROM scene_plans WHERE tenant_id = ${tenantId} AND venue_id = ${venueId}
+    UNION ALL SELECT plan FROM scene_plan_versions WHERE tenant_id = ${tenantId} AND venue_id = ${venueId}`
+  for (const r of before) for (const u of picturesOn(r.plan)) mine.add(u)
+  if (!urls.every(u => mine.has(u))) throw httpError(422, 'A picture on the plan isn\'t in your Media any more. Pick another one.')
+}
+
+/** The group's logo for a venue, the venue's own where it has one: an address, or null. */
+async function logoOf(tx, tenantId, venueId) {
+  const [own] = await tx`SELECT logo_url FROM website_config WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND use_brand_override`
+  if (own?.logo_url) return own.logo_url
+  const [group] = await tx`SELECT logo_url FROM tenant_site WHERE tenant_id = ${tenantId}`
+  return group?.logo_url || null
 }
 
 const pieces = items => (items || []).filter(i => !i.voided_at)
@@ -149,7 +175,7 @@ export default async function sceneRoutes(app) {
         plan_version: plan?.version ?? null,
         links: links.filter(l => canScreens || !l.screen_id),
         // What floors and walls made in the brand's colours are drawn in.
-        brand: await brandColours(tx, req.tenantId, venueId),
+        brand: { ...await brandColours(tx, req.tenantId, venueId), logo: await logoOf(tx, req.tenantId, venueId) },
         can_screens: canScreens,
         practice,
         can_play: mayPlay,
@@ -185,6 +211,7 @@ export default async function sceneRoutes(app) {
       await tx`SELECT id FROM venues WHERE id = ${venueId} AND tenant_id = ${req.tenantId} FOR UPDATE`
       const [now] = await tx`SELECT version, plan = ${tx.json(plan)}::jsonb AS same FROM scene_plans WHERE tenant_id = ${req.tenantId} AND venue_id = ${venueId}`
       if (base !== undefined && (now?.version ?? null) !== base && !now?.same) throw httpError(409, 'Someone else saved this floor plan while you were changing it.', { code: 'plan_changed' })
+      await ownPictures(tx, req.tenantId, venueId, plan)
       if (now && !now.same) await keepPlan(tx, req.tenantId, venueId)
       // Written first: the row's lock holds off a save of links to the plan it replaces.
       const [row] = await tx`
