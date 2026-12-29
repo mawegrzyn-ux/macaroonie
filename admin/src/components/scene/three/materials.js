@@ -8,7 +8,7 @@ import * as THREE from 'three'
 import { colourIn, lookIn, repeatOf } from '@shared/scene/finishes.js'
 import { LOGO, STUFFS } from '@shared/scene/stuffs.js'
 import { modelOf } from './models.js'
-import { paintLook } from './looks.js'
+import { SHINE, paintLook } from './looks.js'
 import { blotches, brushed, dice, grey, paint, planks, rgb, specks } from './paint.js'
 
 export const BACK = 0x15131a // behind the room
@@ -358,7 +358,7 @@ export function makeMaterials(renderer, brand = null) {
     const made = old || (() => {
       if (l.sort === 'stuff' || l.sort === 'picture') {
         const r = repeatOf(now)
-        const m = std(l.sort === 'stuff' ? { ...from, color: STUFFS[l.of].dye ? now.colour ?? STUFFS[l.of].colour : 0xffffff } : { map: from.map, roughness: 0.8 })
+        const m = std(l.sort === 'stuff' ? { ...from, color: STUFFS[l.of].dye ? now.colour ?? STUFFS[l.of].colour : 0xffffff } : { map: from.map, roughness: SHINE[l.shine] ?? 0.8, ...(l.relief ? { bumpMap: from.bump, bumpScale: 1.1 } : {}) })
         m.userData = { look: true, shared: true, wide: r.wide / 1000, tall: r.tall / 1000, stands: false, turn: on === 'floor' ? (now.turn || 0) * Math.PI / 180 : 0 }
         return m
       }
@@ -403,7 +403,7 @@ export function makeMaterials(renderer, brand = null) {
     return once('picture:' + url, () => {
       const map = texture(m.canvas)
       const clear = m.clear ? { transparent: true, alphaTest: 0.02 } : {}
-      return { shape: m.shape, map, plain: std({ map, roughness: 0.62, ...clear }), lit: std({ map, roughness: 0.6, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.75, ...clear }), dispose() { this.plain.dispose(); this.lit.dispose() } }
+      return { shape: m.shape, map, get bump() { return once('bump:' + url, () => texture(m.canvas, false)) }, plain: std({ map, roughness: 0.62, ...clear }), lit: std({ map, roughness: 0.6, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.75, ...clear }), dispose() { this.plain.dispose(); this.lit.dispose() } }
     })
   }
   /** Words painted, in chalk or in lit tubes: { shape (wide by high), plain }. */
@@ -467,6 +467,6 @@ export function makeMaterials(renderer, brand = null) {
     wanted() { const names = [...missing]; missing.clear(); return names },
     /** A colour as a number: the group's own where it names one. */
     colour: v => colourIn(v, brand),
-    dispose() { for (const m of looks.values()) letGo(m); for (const m of made.values()) m.dispose(); for (const t of textures) t.dispose() },
+    dispose() { for (const m of looks.values()) letGo(m); for (const m of made.values()) m.dispose?.(); for (const t of textures) t.dispose() },
   }
 }

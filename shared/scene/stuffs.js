@@ -46,5 +46,5 @@ export const isPicture = v => v === LOGO || (typeof v === 'string' && v.length <
 /** Every picture on a plan, each once. */
 export function picturesOn(plan) {
   const of = f => (f && typeof f === 'object' && f.sort === 'picture' ? [f.image] : [])
-  return [...new Set([...plan.items.flatMap(i => (i.options?.image ? [i.options.image] : [])), ...plan.walls.flatMap(w => [...of(w.finish), ...of(w.band?.finish)])])]
+  return [...new Set([...plan.items.flatMap(i => (i.options?.image ? [i.options.image] : [])), ...plan.rooms.flatMap(r => [...of(r.floor), ...(r.zones || []).flatMap(z => of(z.floor))]), ...plan.walls.flatMap(w => [...of(w.finish), ...of(w.band?.finish)])])]
 }

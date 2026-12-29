@@ -11,7 +11,7 @@ import { blotches, brushed, dice, grey, paint, planks, rgb, specks } from './pai
 const SHARP = 1024
 const parts = c => [c >> 16 & 255, c >> 8 & 255, c & 255]
 const css = c => rgb(parts(c), 0)
-const SHINE = { gloss: 0.16, satin: 0.42, matt: 0.8 }
+export const SHINE = { gloss: 0.16, satin: 0.42, matt: 0.8 }
 
 /** The tiles of one repeat: [{ pts or [x, y, w, h], n }] in millimetres, those over an edge drawn on its other side too. */
 function tilesOf(l, r) {

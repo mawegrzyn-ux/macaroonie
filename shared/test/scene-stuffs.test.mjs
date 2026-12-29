@@ -78,6 +78,9 @@ test('own pictures: a file or the logo, found wherever they are, and not too man
   assert.match(checkPlan(wall({ sort: 'picture', image: 'http://example.com/a.png', wide: 2000 })), /can't be drawn/)
   const banded = (p => changeWall(p, p.walls[1].id, { band: { from: 0, up: 1000, finish: { sort: 'picture', image: '/uploads/x/two.png', wide: 500 } } }))(one)
   assert.deepEqual(picturesOn(banded), [URL1, '/uploads/x/two.png'])
+  const floor = image => ({ sort: 'picture', image, wide: 400 })
+  const laid = { ...room(), rooms: room().rooms.map(r => ({ ...r, floor: floor('/uploads/x/floor.png'), zones: [{ floor: floor('/uploads/x/mat.png') }, { floor: 'wood' }] })) }
+  assert.deepEqual(picturesOn(laid), ['/uploads/x/floor.png', '/uploads/x/mat.png'], 'a floor\'s pictures are checked to be the group\'s own too')
   let many = room()
   for (let i = 0; i <= MAX_PICTURES; i += 1) many = put(many, `/uploads/x/${i}.png`)
   assert.match(checkPlan(many), /over 24 different pictures/)

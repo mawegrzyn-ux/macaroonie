@@ -105,13 +105,28 @@ export function Section() {
         <li><strong>Show ideas</strong> has ready ones to tap, such as white metro tiles, slatted oak, old brick, steel sheets or a checkerboard floor. Change anything about them after.</li>
         <li><strong>Your own</strong>: pick tiles, brick, wood boards, slatted wood, wall sheets or paint, then the pattern, the size, the colours and how shiny it is. Tiles are drawn at their real size.</li>
         <li><strong>Real materials</strong>: terrazzo, marble, concrete, carpet and more for floors and walls. Boards, slats and herringbone can be real oak or walnut: pick it under <strong>Wood</strong>.</li>
-        <li><strong>Your own picture on a wall</strong>: pick <strong>Picture</strong>, then one from your Media. Say how wide one is: small ones repeat like wallpaper, or tap <strong>As wide as the wall</strong> for one large one.</li>
+        <li><strong>Your own picture</strong>, on a wall or a floor: pick <strong>Picture</strong>, then one from your Media. Say how wide one is: small ones repeat like wallpaper, or tap <strong>As wide as the wall</strong> for one large one.</li>
         <li><strong>Ceiling</strong>: tap a room&apos;s floor to choose plaster, square panels, wood slats or an open one with ducts. You see it when you walk inside.</li>
         <li><strong>Your brand&apos;s colours</strong> come first among the colours. Change them in Brand &amp; theme and the restaurant changes too. Any other colour you pick stays as it is.</li>
         <li><strong>Part of a wall</strong>: tick <strong>Something else in a band</strong> for tiles below and paint above. Say from where up to where, and what runs along its edge. For part of a wall&apos;s length, such as behind the cookers, <strong>Split it in two</strong> first.</li>
         <li><strong>A floor laid at an angle</strong>: straight, at 45 degrees or at 90.</li>
       </ul>
       <P>A plan can have up to 16 different finishes of your own.</P>
+
+      <H3>Tiles, panels or a floor from a photo</H3>
+      <P>
+        Where you choose what a floor or a wall is made of, tap <strong>From a photo</strong> and take or choose a picture of the real thing.
+      </P>
+      <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li>Drag the four corners round a piece you have measured. The photo can be taken at a slant: it is laid flat. For tiles, take a few whole ones, from the middle of a joint to the middle of a joint.</li>
+        <li>Say what you marked: <strong>Whole tiles or panels</strong>, or <strong>Part of a surface</strong> such as stone or wood, whose edges then fade into each other.</li>
+        <li>Type how wide the piece is. The height is worked out; type it too if yours is different. If the photo is dark, tap <strong>Lighter</strong>.</li>
+        <li>Pick one of two. <strong>Your photo</strong> is the picture itself, repeated: best for patterned tiles, stone and real wood. <strong>Match it</strong> asks Pepper to set up the same finish from sizes and colours: best for plain tiles, brick, boards, slats and sheets, always sharp, and you can change every part of it.</li>
+      </ol>
+      <P>
+        Pepper sees only the piece you marked, and only when you tap Match it. It says when the match is close but not the same. The piece you use
+        is kept in your Media. Raised panels look flatter than they are. Nothing is kept on the floor plan until you save it.
+      </P>
 
       <H3>Change the shape of a room</H3>
       <P>Tap <strong>Rooms</strong> on the left, then tap a room on the floor. Its corners, its sides and how long they are show in blue.</P>

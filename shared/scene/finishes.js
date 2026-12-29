@@ -9,7 +9,7 @@
 //   { sort: 'sheets', wide: 1220, strip: 30, stuff: 'steel' or 'plastic', colour }
 //   { sort: 'paint', colour }
 //   { sort: 'stuff', of: 'terrazzo', colour }             from a picture (stuffs.js); colour only where it is dyed
-//   { sort: 'picture', image, wide }                      the group's own, on a wall
+//   { sort: 'picture', image, wide, shine, relief }       the group's own; relief: what is light in it stands out a little
 //
 // Boards, slats and a herringbone may be `of` a wood of stuffs.js: then they have no colour.
 //
@@ -34,7 +34,7 @@ export const SORTS = {
   slats: { name: 'Slatted wood', on: ['wall'] },
   sheets: { name: 'Wall sheets', on: ['wall'] },
   stuff: { name: 'Real materials', on: ['floor', 'wall'] },
-  picture: { name: 'Picture', on: ['wall'] },
+  picture: { name: 'Picture', on: ['floor', 'wall'] },
 }
 export const BONDS = [['brick', 'Like brick'], ['third', 'A third over'], ['stack', 'In line'], ['check', 'Checkerboard'], ['herringbone', 'Herringbone'], ['hex', 'Hexagons']].map(([value, label]) => ({ value, label }))
 export const SHINES = [['gloss', 'Shiny'], ['satin', 'Satin'], ['matt', 'Matt']].map(([value, label]) => ({ value, label }))
@@ -104,7 +104,7 @@ const FITS = {
   sheets: l => num(l.wide, 200, 3000) && num(l.strip, 0, 100) && one(l.stuff, ['steel', 'plastic']),
   paint: () => true,
   stuff: l => isStuff(l.of) && !WOODS.includes(l.of) && (l.colour === undefined || !!STUFFS[l.of].dye),
-  picture: l => (l.image === null || isPicture(l.image)) && num(l.wide, 200, 20000),
+  picture: l => (l.image === null || isPicture(l.image)) && num(l.wide, 20, 20000) && optional(l.shine, v => one(v, SHINES)) && optional(l.relief, v => typeof v === 'boolean'),
 }
 // What needs no colour, and what may be of a wood.
 const OWN = new Set(['stuff', 'picture'])

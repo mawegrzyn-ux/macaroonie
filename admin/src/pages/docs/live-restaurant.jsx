@@ -69,6 +69,7 @@ export function Section() {
           ['POST /api/scene/venues/:venueId/seat/off', 'pos_setup manage, a practice group', '{ place }: the device there was switched off in the picture, so it counts as off at once and not after 5 minutes. Asking for a seat counts it as on.'],
           ['PUT /api/scene/venues/:venueId/crew', 'pos_setup manage, a practice group', '{ running, pace: quiet, steady or busy }: staff and customers that run by themselves. Answers what the venue read has under crew: { running, pace, tills, kiosks, stations, works, yours, asking, why }.'],
           ['POST /api/scene/venues/:venueId/crew/beat', 'pos_setup manage, a practice group', 'Their next step: { did }, the events made. The page asks every 3 seconds while they run.'],
+          ['POST /api/ai/scene/finish', 'pos_setup manage and ai_assistant view, Pepper on', '{ on: floor or wall, wide, tall (mm), colours: [{ colour, share }], picture (base64, 3 MB) }: { look, what, differs, fits: good, near or poor }. look is a finish or null when none is like it. 10 a minute; nothing is saved (routes/sceneReadAi.js).'],
           ['POST /api/scene/venues/:venueId/seat', 'pos_setup manage (view at a practice location)', '{ place, take }: { url, device_id, expires_at }, a 12-hour link that opens a till, kiosk or kitchen screen at that place on the saved plan. For practice device_id is the device that stands there, which it starts as; null and the app shows a code to link. 409 seat_taken while someone else has that device, unless take. At a live venue device_id is always null: it is a device of its own (below).'],
         ]}
       />
@@ -116,6 +117,13 @@ export function Section() {
         <Mono>surfaces.json</Mono>): a finish of the sort <Mono>stuff</Mono>, the wood of boards, or what a part is made of. A group&apos;s own pictures are kept as the address of a
         file in Media, 24 a plan at most, the logo as <Mono>brand:logo</Mono>. <Mono>PUT .../plan</Mono> answers 422 for a picture that isn&apos;t in the tenant&apos;s Media and
         wasn&apos;t on a plan of that venue before. A room&apos;s <Mono>ceiling</Mono> is drawn only for who is inside.
+      </P>
+      <P>
+        A finish from a photo (29 Dec 2026): <Mono>designer/photo.jsx</Mono> marks four corners; <Mono>shared/scene/photo.js</Mono> works out the piece&apos;s shape from how it is
+        seen (<Mono>shapeOf()</Mono>), lays it flat (<Mono>flatten()</Mono>), evens its light and makes its edges meet (<Mono>repeating()</Mono>), all in the browser.
+        It is uploaded to Media only when it is taken, as a finish of the sort <Mono>picture</Mono>, on floors too now, with a <Mono>shine</Mono> and a <Mono>relief</Mono> (light parts stand out).
+        For a match the model gets the flat piece, its size and its colours by letter; it counts and names, and <Mono>finishFrom()</Mono> in <Mono>shared/scene/match.js</Mono> makes the
+        numbers, so sizes come from the person and colours from the photo. The use is <Mono>store_designer</Mono>.
       </P>
       <H3>Drawing</H3>
       <P>

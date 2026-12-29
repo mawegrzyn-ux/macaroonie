@@ -5,7 +5,10 @@
 // options), after the infrastructure (docs/PARALLEL_WORK.md 3.5).
 
 import sceneRoutes from '../routes/scene.js'
+import sceneReadAiRoutes from '../routes/sceneReadAi.js'
 
 export const routes = [
   [sceneRoutes, { prefix: '/api/scene' }],
+  // Pepper reads a picture for the store designer: under /api/ai/ for the proxy timeout.
+  [sceneReadAiRoutes, { prefix: '/api/ai/scene' }],
 ]
