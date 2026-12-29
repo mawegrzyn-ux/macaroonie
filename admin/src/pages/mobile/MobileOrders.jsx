@@ -9,6 +9,8 @@ import { useQuery } from '@tanstack/react-query'
 import { Ban } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { OrderBoard, AvailabilityModal, PauseButton, HoursButton, HoursNotice, useOrders, todayIn } from '@/components/orders/shared'
+import { shortDay } from '@/components/orders/orderWords'
+import { Btn } from '@/components/kit'
 import { usePermission } from '@/hooks/usePermission'
 
 export default function MobileOrders() {
@@ -20,7 +22,11 @@ export default function MobileOrders() {
     if (venues.length && !venues.some(v => v.id === venueId)) setVenueId(venues[0].id)
   }, [venues, venueId])
   const venue = venues.find(v => v.id === venueId)
-  const date = todayIn(venue?.timezone)
+  const today = todayIn(venue?.timezone)
+  // Another day only when its orders were asked for (the note above the board).
+  const [day, setDay] = useState(null)
+  const date = day || today
+  useEffect(() => { setDay(null) }, [venueId])
   const board = useOrders(venueId, date)
   const ordering = board.data?.ordering
   const { canManage } = usePermission('web_orders')
@@ -51,7 +57,10 @@ export default function MobileOrders() {
           {venues.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
         </select>
       )}
-      {venueId && <OrderBoard venueId={venueId} date={date} compact tools={tools} banner={banner} />}
+      {day && day !== today && (
+        <Btn onClick={() => setDay(null)} className="w-full min-h-[48px]" data-testid="orders-back-today">Orders for {shortDay(day)}: back to today</Btn>
+      )}
+      {venueId && <OrderBoard venueId={venueId} date={date} compact tools={tools} banner={banner} onDay={setDay} />}
       {soldOut && <AvailabilityModal venueId={venueId} onClose={() => setSoldOut(false)} />}
     </div>
   )

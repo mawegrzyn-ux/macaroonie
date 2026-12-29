@@ -531,7 +531,7 @@ export const MODULE_GROUPS = [
   {
     key:    'web_ordering',
     label:  'Online ordering',
-    description: 'Orders for collection from your website.',
+    description: 'Orders for collection and delivery from your website.',
     moduleKeys: ['web_orders', 'web_ordering_setup', 'promotions'],
   },
   {

@@ -211,6 +211,18 @@ const cfgJson = JSON.stringify(cfg).split('<').join('\\u003c')
 .mo .mo-who { background: var(--c-bg, #fff); color: inherit; font: inherit; min-height: 64px; touch-action: manipulation; }
 .mo .mo-who:hover { border-color: var(--c-primary, #630812); }
 .mo .mo-consent { align-items: flex-start; }
+.mo .mo-how { margin: 12px 0 16px; }
+.mo .mo-how-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; max-width: 420px; }
+.mo .mo-how-pick .mo-slot { font-weight: 600; }
+.mo .mo-how-post { max-width: 420px; margin: 12px 0 0; }
+.mo .mo-how-post input { text-transform: uppercase; }
+.mo .mo-how-post .mo-field { margin-bottom: 8px; }
+.mo .mo-field input.mo-postcode { text-transform: uppercase; }
+.mo .mo-how-says { margin: 0; }
+.mo .mo-how-says.is-no { color: #b91c1c; font-weight: 600; }
+.mo .mo-day { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.mo .mo-day p { flex: 1 1 220px; margin: 0; }
+.mo .mo-tab[disabled] { opacity: .5; cursor: not-allowed; }
 .mo .mo-consent input { margin-top: 2px; flex-shrink: 0; }
 :is(.mo, .mo-sheet-back) .mo-slots { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(88px, 100%), 1fr)); gap: 8px; }
 :is(.mo, .mo-sheet-back) .mo-slot { min-height: 48px; border-radius: var(--r-md, 8px); border: 1px solid var(--c-border, #e5e7eb); background: var(--c-surface, #fff); color: inherit; }
@@ -297,7 +309,7 @@ const cfgJson = JSON.stringify(cfg).split('<').join('\\u003c')
 <div class="<%= rootClass %>" id="mo-root">
 <% if (view === 'pick') { %>
   <% if (!it.orderHideTitle) { %><h1>Order online</h1><% } %>
-  <p class="mo-muted" style="margin-bottom: 24px;">Choose where you'd like to collect from.</p>
+  <p class="mo-muted" style="margin-bottom: 24px;">Choose the restaurant to order from.</p>
   <div class="mo-locs">
     <% const pickVenues = it.orderVenues || [] %>
     <% pickVenues.forEach(function (v) { %>
@@ -305,7 +317,7 @@ const cfgJson = JSON.stringify(cfg).split('<').join('\\u003c')
       <a class="mo-loc" href="/locations/<%= v.slug %>/order">
         <div style="font-size: 1.1rem; font-weight: 600;"><%= v.name %></div>
         <% if (addr) { %><div class="mo-muted" style="margin-top: 4px;"><%= addr %></div><% } %>
-        <div style="margin-top: 12px; color: var(--c-primary); font-weight: 600;">Order for collection &rsaquo;</div>
+        <div style="margin-top: 12px; color: var(--c-primary); font-weight: 600;">See the menu and order &rsaquo;</div>
       </a>
     <% }) %>
   </div>
@@ -322,6 +334,7 @@ import { resolveSteps, stepRule, countParts, askedChoices, withDealPicks } from 
 import { venueNow, noticeText, promoSummary, promoTerms, covers, coversIds, isLiveAt } from '/order-api/promotions.js'
 import { allergenKey, noticeOf } from '/order-api/menuTags.js'
 import { pointsFor, pointsText } from '/order-api/loyalty.js'
+import { checkPostcode, addressLine } from '/order-api/delivery.js'
 import { askFlowsFor, askChoices, addedDishes, basketOrder, askedAfter, promptStyle, promptBackground } from '/order-api/pos/orderFlows.js'
 
 const CFG = JSON.parse(document.getElementById('mo-config').textContent)
@@ -406,6 +419,10 @@ function fmtDay(dateStr, today) {
   const d = new Date(dateStr + 'T12:00:00Z')
   return new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' }).format(d)
 }
+// A whole date in words: Thursday 31 December.
+function dayWords(dateStr) {
+  return new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(dateStr + 'T12:00:00Z'))
+}
 
 if (CFG.view === 'status') startStatus()
 else startOrdering()
@@ -441,6 +458,13 @@ async function startOrdering() {
   const FLOWS = data.flows || null
   const FKEY = 'maca_flows_' + venue.id
 
+  // Delivery (migration 433, shared/delivery.js): the areas the venue
+  // delivers to with their charges and minimums, or null. The guest's choice
+  // and postcode are kept on this device, never the address.
+  let DEL = ord.delivery || null
+  const HKEY = 'maca_how_' + venue.id
+  const SPECIAL = Object.fromEntries((ord.special_days || []).map(d => [d.date, d]))
+
   const KEY = 'maca_basket_' + venue.id
   // Start on the first menu that is on now (menu schedules, migration 130).
   const firstOn = Math.max(0, data.menus.findIndex(m => m.on_now !== false))
@@ -449,11 +473,13 @@ async function startOrdering() {
     basket: loadBasket(),
     step: 'menu',          // menu | checkout | pay
     when: null,            // 'asap' | slot ISO
-    date: ord.dates[0],
+    date: ord.dates.find(d => !SPECIAL[d] || SPECIAL[d].open) || ord.dates[0],
     slots: null,
     tip: 0,
+    how: 'collection',     // collection | delivery
+    postcode: '',          // as typed
     method: (ord.payment_methods[0] || {}).key || null,
-    form: { name: '', email: '', phone: '', allergy_note: '', notes: '', data_consent: false, marketing_opt_in: false },
+    form: { name: '', email: '', phone: '', allergy_note: '', notes: '', line1: '', line2: '', town: '', instructions: '', data_consent: false, marketing_opt_in: false },
     error: null,
     busy: false,
     pay: null,             // { token, payment }
@@ -487,12 +513,96 @@ async function startOrdering() {
     if (saved.off && typeof saved.off === 'object') state.flowsOff = saved.off
     if (saved.asked && typeof saved.asked === 'object') state.flowsAsked = saved.asked
   } catch {}
+  if (DEL) {
+    try {
+      const saved = JSON.parse(localStorage.getItem(HKEY) || '{}')
+      if (typeof saved.postcode === 'string') state.postcode = saved.postcode.slice(0, 12)
+      if (saved.how === 'delivery') setHow('delivery')
+    } catch {}
+    // Nothing to pay a collection with: delivery is the way to order.
+    if (!ord.payment_methods.length) setHow('delivery')
+  }
   const PROMO_KEY = 'maca_promos_' + venue.id
   try {
     const saved = JSON.parse(localStorage.getItem(PROMO_KEY) || '{}')
     if (Array.isArray(saved.chosen)) state.chosen = saved.chosen.filter(id => typeof id === 'string')
     state.savedCodes = Array.isArray(saved.codes) ? saved.codes.filter(c => typeof c === 'string').slice(0, 5) : []
   } catch { state.savedCodes = [] }
+
+  // ── Collection or delivery ───────────────────────────────────
+  function delivering() { return !!DEL && state.how === 'delivery' }
+  // What the postcode typed so far means: { ok, postcode, area } or the reason.
+  function where() { return checkPostcode(DEL ? DEL.areas : [], state.postcode) }
+  function areaNow() { const w = delivering() ? where() : null; return w && w.ok ? w.area : null }
+  function payMethods() { return delivering() ? DEL.payment_methods : ord.payment_methods }
+  function minOrder() {
+    if (!delivering()) return ord.min_order_pence || 0
+    return (areaNow() || {}).min_order_pence || 0
+  }
+  function flowsNow() {
+    if (!FLOWS) return null
+    return delivering() ? { ...FLOWS, order_type_id: FLOWS.delivery_order_type_id } : FLOWS
+  }
+  function setHow(how) {
+    state.how = DEL && how === 'delivery' ? 'delivery' : 'collection'
+    // A dish whose VAT differs on a delivery is priced with that rate.
+    for (const list of [itemsById, comboCtx.itemsById]) {
+      for (const i of Object.values(list)) {
+        if (i.vat_rate_delivery == null) continue
+        if (i.vat_rate_collection == null) i.vat_rate_collection = i.vat_rate
+        i.vat_rate = state.how === 'delivery' ? i.vat_rate_delivery : i.vat_rate_collection
+      }
+    }
+    if (!payMethods().some(m => m.key === state.method)) state.method = (payMethods()[0] || {}).key || null
+    state.when = null
+    saveHow()
+  }
+  function saveHow() {
+    try { localStorage.setItem(HKEY, JSON.stringify({ how: state.how, postcode: state.postcode })) } catch {}
+  }
+  // What the postcode box says under it. late: the guest has left the box, so an unfinished postcode is said too.
+  function saysHtml(late) {
+    const w = where()
+    if (w.ok) {
+      const parts = [w.area.fee_pence ? 'Delivery is ' + money(w.area.fee_pence) : 'Delivery is free']
+      if (w.area.min_order_pence) parts.push('the minimum order is ' + money(w.area.min_order_pence))
+      return '<p class="mo-how-says" data-delivers>We deliver to ' + esc(w.postcode) + '. ' + parts.join(' and ') + '.</p>'
+    }
+    if (w.code === 'outside') return '<p class="mo-how-says is-no" data-no-delivery>' + esc(w.error) + '. You can still order for collection.</p>'
+    if (late && w.code === 'postcode') return '<p class="mo-how-says is-no">' + esc(w.error) + '.</p>'
+    return '<p class="mo-how-says mo-muted">We check we deliver to you, and what it costs.</p>'
+  }
+  function postcodeHtml() {
+    return '<label class="mo-field"><span>Your postcode</span><input data-postcode class="mo-postcode" autocomplete="postal-code" autocapitalize="characters" spellcheck="false" maxlength="12" value="' + esc(state.postcode) + '"></label>' +
+      '<div data-how-says aria-live="polite">' + saysHtml(state.postcodeLeft) + '</div>'
+  }
+  function howHtml(withPostcode) {
+    if (!DEL) return ''
+    const b = (key, label) => '<button type="button" class="mo-slot' + (state.how === key ? ' is-on' : '') + '" data-how="' + key + '" aria-pressed="' + (state.how === key) + '">' + label + '</button>'
+    return '<div class="mo-how"><div class="mo-how-pick" role="group" aria-label="Collection or delivery">' + b('collection', 'Collection') + b('delivery', 'Delivery') + '</div>' +
+      (withPostcode && delivering() ? '<div class="mo-how-post">' + postcodeHtml() + '</div>' : '') + '</div>'
+  }
+  // Days with a name of their own that can be ordered for already (New Year's Eve).
+  function specialDaysHtml() {
+    return (ord.special_days || []).filter(d => d.name && d.open && d.date > ord.today).map(d => {
+      const on = state.date === d.date
+      return '<div class="mo-banner mo-day" data-special-day="' + d.date + '"><p>' + (on ? 'You are ordering for ' : 'You can order now for ') + '<strong>' + esc(d.name) + '</strong>, ' + esc(dayWords(d.date)) + '.' + (on ? ' Choose the time at checkout.' : '') + '</p>' +
+        (on ? '' : '<button type="button" class="mo-btn" data-pick-day="' + d.date + '">Order for this day</button>') + '</div>'
+    }).join('')
+  }
+  // Redrawn while the guest types their postcode: the box keeps its focus.
+  function drawTyping() {
+    const el = document.activeElement
+    const at = el && 'postcode' in (el.dataset || {}) ? el.selectionStart : null
+    draw()
+    if (at == null) return
+    const box = root.querySelector('[data-postcode]')
+    if (box) { box.focus({ preventScroll: true }); box.setSelectionRange(at, at) }
+  }
+  function toPostcode() {
+    toAppTop(false)
+    root.querySelector('[data-postcode]')?.focus()
+  }
 
   // ── Loyalty (migration 211) ──────────────────────────────────
   // The guest signs in with a code emailed to them (the loyalty web app's own
@@ -585,7 +695,8 @@ async function startOrdering() {
   function quote() {
     return priceBasket(itemsById, state.basket, {
       tipPercent: state.tip, promos: promosInPlay(), promoCtx: promoCtx(), combos: { ctx: comboCtx, auto: autoCombos }, rewards: LOY ? pickedRewards() : null,
-      flows: FLOWS ? { ...FLOWS, off: state.flowsOff } : null,
+      flows: FLOWS ? { ...flowsNow(), off: state.flowsOff } : null,
+      delivery: areaNow() ? { fee_pence: areaNow().fee_pence } : null,
     })
   }
 
@@ -608,7 +719,7 @@ async function startOrdering() {
     if (!FLOWS || !FLOWS.list.length) return []
     const q = quote()
     const order = basketOrder({
-      lines: q.lines, revenue_stream_id: FLOWS.revenue_stream_id, order_type_id: FLOWS.order_type_id,
+      lines: q.lines, revenue_stream_id: FLOWS.revenue_stream_id, order_type_id: flowsNow().order_type_id,
       flows_off: state.flowsOff, flows_asked: state.flowsAsked,
     })
     return askFlowsFor(FLOWS.list, order, { trigger, here: FLOWS.here, added: line ? addedOf(line) : null })
@@ -865,6 +976,7 @@ async function startOrdering() {
   function basketBody() {
     return {
       lines: state.basket, tip_percent: state.tip,
+      fulfilment: delivering() ? 'delivery' : 'collection', postcode: areaNow() ? where().postcode : undefined,
       promo_codes: state.unlocked.map(p => p.code), promo_ids: state.chosen,
       loyalty: LOY && loy.session ? { session: loy.session, rewards: pickedRewards().map(r => (r.member_reward_id ? { member_reward_id: r.member_reward_id } : { reward_id: r.reward_id })) } : null,
       flows_off: Object.keys(state.flowsOff),
@@ -1175,14 +1287,17 @@ async function startOrdering() {
     h += '<div class="mo-row' + (q.discount_pence ? '' : ' mo-total') + '" style="margin-top:8px;"><span>Subtotal</span><span>' + money(q.subtotal_pence) + '</span></div>'
     h += promoRowsHtml(q)
     h += flowChargesHtml(q)
+    if (areaNow() && !areaNow().fee_pence) h += '<div class="mo-row"><span>Delivery</span><span>Free</span></div>'
     if ((q.discount_pence || q.charges_pence) && !compact) h += '<div class="mo-row mo-total"><span>Total</span><span>' + money(q.subtotal_pence - q.discount_pence + (q.charges_pence || 0)) + '</span></div>'
     // At checkout the VAT line goes under the Total instead.
     if (!compact && OPT.showVat && q.vat_pence) h += '<div class="mo-row mo-muted" style="font-size:.9rem;"><span>Includes VAT</span><span>' + money(q.vat_pence) + '</span></div>'
     h += promoExtrasHtml(q)
-    if (ord.min_order_pence && q.own_subtotal_pence < ord.min_order_pence) {
-      h += '<p class="mo-muted" style="font-size:.9rem;">Minimum order ' + money(ord.min_order_pence) + '</p>'
+    if (minOrder() && q.own_subtotal_pence < minOrder()) {
+      h += '<p class="mo-muted" style="font-size:.9rem;" data-min-order>Minimum order ' + money(minOrder()) + (areaNow() ? ' for delivery to ' + esc(where().postcode) : '') + '</p>'
     }
-    if (!compact) {
+    if (!compact && delivering() && !areaNow() && !ord.is_paused) {
+      h += '<button class="mo-btn mo-btn-block" data-to-postcode style="margin-top:12px;">' + (where().code === 'outside' ? 'Change your postcode' : 'Type your postcode') + '</button>'
+    } else if (!compact) {
       h += '<button class="mo-btn mo-btn-block" data-checkout style="margin-top:12px;"' + (canCheckout(q) ? '' : ' disabled') + '>Checkout</button>'
     }
     return h
@@ -1257,7 +1372,7 @@ async function startOrdering() {
     return h
   }
   function canCheckout(q) {
-    return !ord.is_paused && q.lines.length && !q.errors.length && q.own_subtotal_pence >= (ord.min_order_pence || 0)
+    return !ord.is_paused && q.lines.length && !q.errors.length && q.own_subtotal_pence >= minOrder() && (!delivering() || !!areaNow())
   }
 
   // ── Dish sheet ──
@@ -1636,7 +1751,7 @@ async function startOrdering() {
     try {
       // The basket's dishes decide which times are offered (menu schedules).
       const items = [...new Set(state.basket.map(l => l.item_id))].join(',')
-      state.slots = await api('/venues/' + venue.id + '/slots?date=' + state.date + (items ? '&items=' + encodeURIComponent(items) : ''))
+      state.slots = await api('/venues/' + venue.id + '/slots?date=' + state.date + (items ? '&items=' + encodeURIComponent(items) : '') + (delivering() ? '&how=delivery' : ''))
       // A time picked earlier may be gone (e.g. the basket changed).
       const stillOk = state.when === 'asap' ? state.slots.asap.available
         : state.slots.slots.some(s => s.at === state.when && s.available)
@@ -1655,7 +1770,7 @@ async function startOrdering() {
     const q = quote()
     const f = state.form
     let h = '<button class="mo-btn mo-btn-ghost" data-back style="margin-bottom:12px;">&larr; Back to menu</button>'
-    h += '<h1>Checkout</h1><p class="mo-muted">Collection from ' + esc(venue.name) + (venue.address_line1 ? ', ' + esc(venue.address_line1) : '') + '</p>'
+    h += '<h1>Checkout</h1><p class="mo-muted">' + (delivering() ? 'Delivery from ' + esc(venue.name) : 'Collection from ' + esc(venue.name) + (venue.address_line1 ? ', ' + esc(venue.address_line1) : '')) + '</p>'
     if (state.error) h += '<div class="mo-error">' + esc(state.error) + '</div>'
 
     // Loyalty member or guest, first (migration 211 loyalty, online channel).
@@ -1666,24 +1781,38 @@ async function startOrdering() {
         '<button type="button" class="mo-link" data-loy="member">Sign in or join ' + esc(LOY.name) + ' instead</button></p>'
     }
 
+    h += howHtml(false)
+    if (delivering()) {
+      h += '<div class="mo-panel" data-address><h2 style="margin-top:0;">Where to</h2>' +
+        '<label class="mo-field"><span>House number and street</span><input data-f="line1" autocomplete="address-line1" value="' + esc(f.line1) + '" maxlength="160"></label>' +
+        '<label class="mo-field"><span>Flat or building (optional)</span><input data-f="line2" autocomplete="address-line2" value="' + esc(f.line2) + '" maxlength="160"></label>' +
+        '<label class="mo-field"><span>Town (optional)</span><input data-f="town" autocomplete="address-level2" value="' + esc(f.town) + '" maxlength="80"></label>' +
+        postcodeHtml() +
+        '<label class="mo-field" style="margin:14px 0 0;"><span>Notes for the driver (optional)</span><textarea data-f="instructions" maxlength="300" placeholder="The blue door, ring twice">' + esc(f.instructions) + '</textarea></label>' +
+        '</div>'
+    }
+
     h += '<div class="mo-panel"><h2 style="margin-top:0;">When</h2>'
     if (ord.dates.length > 1) {
-      h += '<div class="mo-tabs" style="position:static;">' + ord.dates.map(d => '<button class="mo-tab' + (d === state.date ? ' is-on' : '') + '" data-date="' + d + '">' + esc(fmtDay(d, ord.today)) + '</button>').join('') + '</div>'
+      h += '<div class="mo-tabs" style="position:static;">' + ord.dates.map(d => {
+        const sp = SPECIAL[d] || { name: '', open: true }
+        return '<button class="mo-tab' + (d === state.date ? ' is-on' : '') + '" data-date="' + d + '"' + (sp.open ? '' : ' disabled') + '>' + esc(fmtDay(d, ord.today)) + (sp.name ? ', ' + esc(sp.name) : '') + (sp.open ? '' : ': closed') + '</button>'
+      }).join('') + '</div>'
     }
     if (!state.slots) h += '<p class="mo-muted">Loading times&hellip;</p>'
     else if (!state.slots.is_open) h += '<p class="mo-muted">We are not taking orders for this day.</p>'
     else {
       if (state.slots.asap.available) {
-        h += '<label class="mo-choice' + (state.when === 'asap' ? ' is-on' : '') + '"><input type="radio" name="when" data-when="asap"' + (state.when === 'asap' ? ' checked' : '') + '><span style="flex:1;">As soon as possible</span><span class="mo-muted">ready about ' + fmtTime(state.slots.asap.promised_at, venue.timezone) + '</span></label>'
+        h += '<label class="mo-choice' + (state.when === 'asap' ? ' is-on' : '') + '"><input type="radio" name="when" data-when="asap"' + (state.when === 'asap' ? ' checked' : '') + '><span style="flex:1;">As soon as possible</span><span class="mo-muted">' + (delivering() ? 'with you about ' : 'ready about ') + fmtTime(state.slots.asap.promised_at, venue.timezone) + '</span></label>'
       }
       const avail = state.slots.slots.filter(s => s.available || s.full)
       if (avail.length) {
-        h += '<p class="mo-muted" style="margin:12px 0 8px;">Or choose a time</p><div class="mo-slots">' +
+        h += '<p class="mo-muted" style="margin:12px 0 8px;">' + (state.slots.asap.available ? 'Or choose a time' : 'Choose a time') + (delivering() ? ' for it to reach you' : '') + '</p><div class="mo-slots">' +
           avail.map(s => '<button class="mo-slot' + (state.when === s.at ? ' is-on' : '') + '" data-slot="' + esc(s.at) + '"' + (s.available ? '' : ' disabled title="Fully booked"') + '>' + esc(s.time) + '</button>').join('') + '</div>'
       } else if (!state.slots.asap.available) {
         h += '<p class="mo-muted">' + (state.slots.off_menu
-          ? 'The dishes in your basket are not all served at the same time on this day. Try another day, or remove some to see collection times.'
-          : 'No collection times left for this day.') + '</p>'
+          ? 'The dishes in your basket are not all served at the same time on this day. Try another day, or remove some to see ' + (delivering() ? 'delivery' : 'collection') + ' times.'
+          : 'No ' + (delivering() ? 'delivery' : 'collection') + ' times left for this day.' + (ord.dates.length > 1 ? ' Try another day.' : '')) + '</p>'
       }
       if (state.slots.off_menu && (avail.length || state.slots.asap.available)) {
         h += '<p class="mo-muted" style="margin-top:8px;font-size:.9rem;">Some dishes in your basket are only served at certain times, so only those times are shown.</p>'
@@ -1705,7 +1834,7 @@ async function startOrdering() {
     // records the same text on the order.
     const pv = data.privacy || {}
     h += '<div class="mo-panel"><h2 style="margin-top:0;">Your privacy</h2>' +
-      '<label class="mo-choice mo-consent' + (f.data_consent ? ' is-on' : '') + '"><input type="checkbox" data-f="data_consent"' + (f.data_consent ? ' checked' : '') + '><span>' + esc(pv.data_text || '') + ' <span class="mo-muted">(required)</span></span></label>' +
+      '<label class="mo-choice mo-consent' + (f.data_consent ? ' is-on' : '') + '"><input type="checkbox" data-f="data_consent"' + (f.data_consent ? ' checked' : '') + '><span>' + esc((delivering() && pv.delivery_text) || pv.data_text || '') + ' <span class="mo-muted">(required)</span></span></label>' +
       '<label class="mo-choice mo-consent' + (f.marketing_opt_in ? ' is-on' : '') + '"><input type="checkbox" data-f="marketing_opt_in"' + (f.marketing_opt_in ? ' checked' : '') + '><span>' + esc(pv.marketing_text || '') + '</span></label>' +
       (pv.policy_url ? '<p class="mo-muted" style="font-size:.9rem;margin:4px 0 0;">See our <a href="' + esc(pv.policy_url) + '" target="_blank" rel="noopener">privacy policy</a> for how we look after your data and your rights.</p>' : '') +
       '</div>'
@@ -1722,8 +1851,8 @@ async function startOrdering() {
     if (gv && gv.covered) h += '<p style="margin:0;">Your gift vouchers pay for the whole order.</p>'
     else {
       if (gv && gv.pence) h += '<p class="mo-muted" style="margin:0 0 8px;">Choose how to pay the rest: ' + money(gv.due) + '</p>'
-      if (!ord.payment_methods.length) h += '<p class="mo-muted">Online ordering is not taking payments right now.</p>'
-      for (const m of ord.payment_methods) {
+      if (!payMethods().length) h += '<p class="mo-muted">Online ordering is not taking payments right now.</p>'
+      for (const m of payMethods()) {
         h += '<label class="mo-choice' + (state.method === m.key ? ' is-on' : '') + '"><input type="radio" name="pm" data-method="' + esc(m.key) + '"' + (state.method === m.key ? ' checked' : '') + '><span>' + esc(m.label) + '</span></label>'
       }
     }
@@ -1739,12 +1868,12 @@ async function startOrdering() {
     }
     h += '</div>'
 
-    const m = ord.payment_methods.find(x => x.key === state.method)
+    const m = payMethods().find(x => x.key === state.method)
     const ready = readyToPlace()
     const toPay = gv ? gv.due : q.total_pence
     h += '<button class="mo-btn mo-btn-block" data-place' + (ready && !state.busy ? '' : ' disabled') + '>' +
       (state.busy ? 'Placing order&hellip;' : (m && m.online && !(gv && gv.covered) ? 'Continue to payment' : 'Place order') + ' · ' + money(toPay)) + '</button>'
-    if (!ready && !state.busy) h += '<p class="mo-muted" style="font-size:.9rem;margin-top:8px;">Choose a time, fill in your name, email and phone, and agree to how we use your details to continue.</p>'
+    if (!ready && !state.busy) h += '<p class="mo-muted" style="font-size:.9rem;margin-top:8px;">' + (delivering() ? 'Type your address, choose a time, fill in your name, email and phone, and agree to how we use your details to continue.' : 'Choose a time, fill in your name, email and phone, and agree to how we use your details to continue.') + '</p>'
     return h
   }
 
@@ -1860,9 +1989,9 @@ async function startOrdering() {
   function readyToPlace() {
     const f = state.form
     return !!(canCheckout(quote()) && state.when && f.name.trim() && /.+@.+\..+/.test(f.email.trim()) &&
-      f.phone.trim().length >= 5 && f.data_consent && !state.voucherBusy &&
+      (!delivering() || f.line1.trim()) && f.phone.trim().length >= 5 && f.data_consent && !state.voucherBusy &&
       (state.vouchers.length ? !!voucherTakes() : true) &&
-      ((voucherTakes() || {}).covered || ord.payment_methods.some(x => x.key === state.method)))
+      ((voucherTakes() || {}).covered || payMethods().some(x => x.key === state.method)))
   }
 
   async function placeOrder() {
@@ -1876,6 +2005,7 @@ async function startOrdering() {
         body: {
           ...basketBody(), when: state.when,
           customer: { name: f.name.trim(), email: f.email.trim(), phone: f.phone.trim() },
+          delivery: delivering() ? { line1: f.line1.trim(), line2: f.line2.trim() || null, town: f.town.trim() || null, postcode: state.postcode.trim(), instructions: f.instructions.trim() || null } : undefined,
           notes: f.notes.trim() || null, allergy_note: f.allergy_note.trim() || null,
           data_consent: !!f.data_consent, marketing_opt_in: !!f.marketing_opt_in,
           // Gift vouchers that pay for everything need no payment method (O1).
@@ -1907,6 +2037,8 @@ async function startOrdering() {
       state.busy = false
       state.error = e.message
       if (e.data && e.data.code === 'slot_unavailable') { state.when = null; loadSlots() }
+      // Delivery was switched off while the page was open: collection is left.
+      if (e.data && e.data.code === 'delivery_off') { DEL = null; setHow('collection'); loadSlots() }
       if (e.data && e.data.code === 'promo_invalid') await refreshPromos(state.unlocked.map(p => p.code))
       if (e.data && (e.data.code === 'reward_invalid' || e.data.code === 'loyalty_signed_out')) { loy.picks = []; await loadLoyalty() }
       // Gift vouchers: one that can't be used now comes off (its words shown),
@@ -2030,9 +2162,12 @@ async function startOrdering() {
       if (!CFG.hideTitle) h += '<h1>' + esc(OPT.title ? fill(OPT.title) : venue.name) + '</h1>'
       if (!OPT.hideSubtitle) {
         h += '<p class="mo-muted">' + (OPT.subtitle ? esc(fill(OPT.subtitle)).split('\n').join('<br>')
-          : 'Order for collection' + (venue.address_line1 ? ' · ' + esc(venue.address_line1) : '')) + '</p>'
+          : (DEL ? 'Order for collection or delivery' : 'Order for collection') + (venue.address_line1 ? ' · ' + esc(venue.address_line1) : '')) + '</p>'
       }
-      if (ord.collection_instructions) h += '<p class="mo-muted">' + esc(ord.collection_instructions) + '</p>'
+      h += howHtml(true)
+      const note = delivering() ? DEL.note : ord.collection_instructions
+      if (note) h += '<p class="mo-muted">' + esc(note) + '</p>'
+      if (!ord.is_paused) h += specialDaysHtml()
       const q = quote()
       const promoList = boxPromos()
       h += promoBoxHtml('top', q, promoList)
@@ -2053,6 +2188,9 @@ async function startOrdering() {
     }
     root.innerHTML = h
     if (state.step === 'menu') { spy(); syncPromoBoxes(false) }
+    // The day chosen is in sight on a phone (the days scroll sideways).
+    const chosen = root.querySelector('[data-date].is-on')
+    if (chosen) chosen.parentElement.scrollLeft = chosen.offsetLeft - chosen.parentElement.offsetLeft - 16
     syncVouchers()
   }
 
@@ -2072,6 +2210,7 @@ async function startOrdering() {
       else if (changeQty(t)) { render(); draw(); if (!state.basket.length) close() }
       else if (t.dataset.flowOff || t.dataset.flowOn) { flowOff(t.dataset.flowOff || t.dataset.flowOn, !!t.dataset.flowOn); render() }
       else if ('checkout' in t.dataset) { close(); goCheckout() }
+      else if ('toPostcode' in t.dataset) { close(); toPostcode() }
       else if (t.dataset.promoDish) { close(); showPromoDish(t.dataset.promoDish, t.dataset.part) }
       else promoClick(t, () => { render(); draw() })
     })
@@ -2124,6 +2263,15 @@ async function startOrdering() {
     else if (t.dataset.flowOff) flowOff(t.dataset.flowOff, false)
     else if (t.dataset.flowOn) flowOff(t.dataset.flowOn, true)
     else if ('checkout' in t.dataset) goCheckout()
+    else if (t.dataset.how) {
+      setHow(t.dataset.how)
+      state.postcodeLeft = false
+      if (state.step === 'checkout') return loadSlots()
+      draw()
+      if (delivering() && !areaNow()) root.querySelector('[data-postcode]')?.focus({ preventScroll: true })
+    }
+    else if ('toPostcode' in t.dataset) toPostcode()
+    else if (t.dataset.pickDay) { state.date = t.dataset.pickDay; state.when = null; draw() }
     else if ('openBasket' in t.dataset) openBasketSheet()
     else if ('back' in t.dataset) { state.step = 'menu'; state.error = null; draw() }
     else if (t.dataset.date) { state.date = t.dataset.date; state.when = null; loadSlots() }
@@ -2162,7 +2310,13 @@ async function startOrdering() {
   })
   root.addEventListener('change', e => {
     const d = e.target.dataset
-    if (d.when) { state.when = d.when; draw() }
+    if ('postcode' in d) {
+      // Left the box: an unfinished postcode is said now, not while typing.
+      state.postcodeLeft = true
+      const box = root.querySelector('[data-how-says]')
+      if (box) box.innerHTML = saysHtml(true)
+    }
+    else if (d.when) { state.when = d.when; draw() }
     else if (d.method) { state.method = d.method; draw() }
     else if (d.f === 'marketing_opt_in' || d.f === 'data_consent') { state.form[d.f] = e.target.checked; draw() }
     else if (d.lc) { loy[d.lc] = e.target.checked; draw() }
@@ -2170,6 +2324,14 @@ async function startOrdering() {
   root.addEventListener('input', e => {
     const d = e.target.dataset
     if ('codeInput' in d) { state.codeText = e.target.value; return }
+    if ('postcode' in d) {
+      const before = JSON.stringify(where())
+      state.postcode = e.target.value
+      state.postcodeLeft = false
+      saveHow()
+      if (JSON.stringify(where()) !== before) drawTyping()
+      return
+    }
     if ('voucherInput' in d) { state.voucherText = e.target.value; return }
     if (d.lf) { loy[d.lf] = e.target.value; return }
     if ('search' in d) {
@@ -2347,8 +2509,11 @@ async function runPayment(token, payment, outcome) {
 // ════════════════════════════════════════════════════════════
 
 async function startStatus() {
-  const STEPS = [
+  const COLLECT_STEPS = [
     ['placed', 'Order received'], ['accepted', 'Accepted'], ['ready', 'Ready to collect'], ['completed', 'Collected'],
+  ]
+  const DELIVER_STEPS = [
+    ['placed', 'Order received'], ['accepted', 'Accepted'], ['ready', 'Ready and waiting for the driver'], ['completed', 'On its way'],
   ]
   const RANK = { placed: 0, accepted: 1, preparing: 1, ready: 2, completed: 3 }
   let payState = null
@@ -2367,6 +2532,12 @@ async function startStatus() {
     const o = order
     const money = p => formatPence(p, o.currency)
     const tz = o.venue ? o.venue.timezone : 'Europe/London'
+    const toHome = o.fulfilment === 'delivery'
+    const STEPS = toHome ? DELIVER_STEPS : COLLECT_STEPS
+    // The time it is for, with the day when that isn't today.
+    const dayOf = at => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(at)
+    const due = dayOf(new Date(o.promised_at))
+    const dueWords = (o.is_asap || toHome ? 'around ' : 'at ') + fmtTime(o.promised_at, tz) + (due === dayOf(new Date()) ? '' : ' on ' + dayWords(due))
     let h = ''
     if (payState) {
       if (payState.payment.type === 'stripe') {
@@ -2389,17 +2560,20 @@ async function startStatus() {
       const r = RANK[o.status] ?? 0
       h += '<div class="mo-steps">' + STEPS.map((s, i) => '<div class="mo-step' + (i <= r ? ' is-on' : '') + '"></div>').join('') + '</div>'
       h += '<p style="font-size:1.25rem;font-weight:700;margin:0;">' + esc(STEPS[r][1]) + '</p>'
-      if (o.status !== 'completed') {
-        h += '<p class="mo-muted">' + (o.status === 'ready' ? 'Your order is waiting for you.' : 'Ready ' + (o.is_asap ? 'around ' : 'at ') + fmtTime(o.promised_at, tz)) + '</p>'
+      if (toHome) h += '<p class="mo-muted">With you ' + esc(dueWords) + '</p>'
+      else if (o.status !== 'completed') {
+        h += '<p class="mo-muted">' + (o.status === 'ready' ? 'Your order is waiting for you.' : 'Ready ' + esc(dueWords)) + '</p>'
       }
       // What is still due at the counter, whatever the method: all of it (Pay
       // when you collect), or what the card and gift vouchers didn't pay (O1;
       // a voucher put back before the order was placed leaves its part).
       const left = (o.total_pence || 0) - (o.paid_pence || 0)
       if (o.payment_status !== 'paid' && left > 0) {
-        h += '<p data-still-due>Please pay ' + (o.paid_pence > 0 ? money(left) + ' ' : '') + 'when you collect.</p>'
+        const some = o.paid_pence > 0 ? money(left) : ''
+        h += '<p data-still-due>' + (toHome ? 'Please pay the driver' + (some ? ' ' + some : '') : 'Please pay ' + (some ? some + ' ' : '') + 'when you collect') + '.</p>'
       }
     }
+    if (toHome) h += '<p data-delivery-to>To ' + esc(addressLine(o.delivery)) + '</p>'
     h += '<div class="mo-panel" style="margin-top:20px;">'
     for (const i of o.items) {
       h += '<div class="mo-line"><div style="flex:1;min-width:0;">' + i.qty + ' &times; <strong>' + esc(i.name) + '</strong>' +

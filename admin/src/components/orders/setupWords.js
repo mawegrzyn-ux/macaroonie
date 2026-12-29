@@ -1,8 +1,11 @@
+import { areasProblem, areaName, readPostcodes } from '../../../../shared/delivery.js'
+
 // Online ordering setup in words: whether guests can order at a venue, what
 // still stops them, and what a Save would be refused for. Relative imports
 // only: api/test reads this file (ordering-setup-words.test.mjs).
 
 const count = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : many)
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 const list = a => (a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a.at(-1))
 
 export const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
@@ -15,6 +18,8 @@ export const windowsOf = (settings, day) => (settings.hours || []).find(h => h.d
 export const withDay = (settings, day, windows) => DAY_ORDER.map(d => ({ day: d, windows: d === day ? windows : windowsOf(settings, d) }))
 /** The days guests can collect on, in the week's order. */
 export const openDays = settings => DAY_ORDER.filter(d => windowsOf(settings, d).length)
+/** The dates with times of their own that guests can order for. */
+export const extraDays = settings => (settings.special_days || []).filter(d => d.windows?.length)
 
 /**
  * What stops a guest from ordering, beside the switch itself and a pause:
@@ -26,7 +31,7 @@ export function whatStops({ settings, menus, site, stripeReady }) {
   const out = []
   if (site && !site.is_published) out.push({ key: 'site', text: 'Your website is switched off, and guests order on it.', to: '/website', go: 'Open Website' })
   if (!menus.length) out.push({ key: 'menus', text: 'No menu is on the website here, so there is nothing to order.', to: '/menus/times', go: 'Open Menu times' })
-  if (!openDays(settings).length) out.push({ key: 'hours', text: 'There are no ordering hours, so there is no time to collect.', part: 'hours', go: 'Set the hours' })
+  if (!openDays(settings).length && !extraDays(settings).length) out.push({ key: 'hours', text: 'There are no ordering hours, so there is no time to collect.', part: 'hours', go: 'Set the hours' })
   const pays = settings.payment_methods || []
   if (!pays.length) out.push({ key: 'pay', text: 'There is no way to pay.', part: 'payment', go: 'Choose how guests pay' })
   else if (pays.every(k => k === 'stripe') && stripeReady === false) {
@@ -41,7 +46,52 @@ export function setupSentence({ venue, settings, stops }) {
   if (stops.length) return 'Online ordering is on at ' + venue + ', but guests can\'t order yet: ' + count(stops.length, 'thing') + ' to put right.'
   if (settings.is_paused) return 'Online ordering is paused at ' + venue + ': guests see the menu and can\'t order.'
   const days = openDays(settings)
-  return 'Guests can order from ' + venue + ', to collect ' + (days.length === 7 ? 'every day' : days.length > 3 ? count(days.length, 'day') + ' a week' : 'on ' + list(days.map(d => DAY_NAMES[d]))) + '.'
+  const areas = settings.delivery_enabled ? (settings.delivery_areas || []).length : 0
+  return 'Guests can order from ' + venue + ', to collect ' + (!days.length ? 'on ' + list(extraDays(settings).map(d => d.name || d.date)) : days.length === 7 ? 'every day' : days.length > 3 ? count(days.length, 'day') + ' a week' : 'on ' + list(days.map(d => DAY_NAMES[d]))) + '.' +
+    (areas ? ' You deliver to ' + count(areas, 'area') + '.' : '')
+}
+
+// ── Delivery ──
+
+/** An area's postcodes as the box shows them: as typed, else the saved ones. */
+export const postcodesText = area => area.text ?? (area.postcodes || []).join(', ')
+/** An area with its postcodes typed again: what can be read is kept, the text stays while the box is typed in. */
+export const withPostcodes = (area, text) => ({ ...area, postcodes: readPostcodes(text).postcodes, text })
+/** What is wrong with an area's postcodes as typed, or null. */
+export const postcodesProblem = area => (area.text == null ? null : readPostcodes(area.text).problems[0] || null)
+/** The settings as they are sent: without the text of a box. */
+export const toSave = f => ({ ...f, delivery_areas: (f.delivery_areas || []).map(({ text: _text, ...a }) => a) })
+/** A new area: nothing to pay, the venue's own smallest order. */
+export const newArea = id => ({ id, name: '', postcodes: [], fee_pence: 0, min_order_pence: null })
+
+/** What keeps Delivery off the ordering page although it is switched on, or null. gateways: [{ key, online }]. */
+export function deliveryUnpaid({ settings, gateways, stripeReady }) {
+  if (!settings.delivery_enabled || settings.delivery_pay_on_arrival) return null
+  const online = (gateways || []).filter(g => g.online && settings.payment_methods.includes(g.key)).map(g => g.key)
+  if (!online.length) return 'Guests can\'t choose Delivery yet: take card payments (Payment), or let them pay the driver.'
+  if (online.every(k => k === 'stripe') && stripeReady === false) return 'Guests can\'t choose Delivery yet: your Stripe account can\'t take payments. Finish it on Payment, or let them pay the driver.'
+  return null
+}
+
+// ── Special days ──
+
+export const sortDays = days => [...days].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
+const usualOn = (settings, date) => windowsOf(settings, new Date(date + 'T00:00:00Z').getUTCDay())
+/** A new special day: that weekday's usual times, so a save before they are changed closes nothing. */
+export const newDay = (settings, date) => ({ date, name: '', windows: usualOn(settings, date), early: false })
+/** A special day on another date: times not changed yet follow the weekday. */
+export const moveDay = (settings, day, date) => ({ ...day, date, windows: same(day.windows, usualOn(settings, day.date)) ? usualOn(settings, date) : day.windows })
+/** What is wrong with the special days, or null: { date, text }. */
+export function daysProblem(days) {
+  for (const d of days || []) {
+    const name = d.name || d.date
+    if ((days || []).filter(x => x.date === d.date).length > 1) return { date: d.date, text: d.date + ' is there twice: keep one.' }
+    for (const w of d.windows || []) {
+      if (!w.open || !w.close) return { date: d.date, text: name + ' has a time left empty.' }
+      if (w.close < w.open) return { date: d.date, text: name + ' closes at ' + w.close + ', before it opens at ' + w.open + '.' }
+    }
+  }
+  return null
 }
 
 /** What the API would refuse the settings for, the first thing only: { text, part }, or null. */
@@ -53,10 +103,19 @@ export function setupProblem(f) {
       if (w.close < w.open) return { text: DAY_NAMES[d] + ' closes at ' + w.close + ', before it opens at ' + w.open + '. For a night that runs past midnight, end it at 23:59 and start the next day at 00:00.', part: 'hours' }
     }
   }
+  const day = daysProblem(f.special_days)
+  if (day) return { text: day.text, part: 'hours' }
+  const areas = f.delivery_areas || []
+  for (const a of areas) {
+    const wrong = postcodesProblem(a)
+    if (wrong) return { text: (a.name || areaName(a) || 'An area') + ': ' + wrong, part: 'delivery' }
+  }
+  const area = areasProblem(areas)
+  if (area) return { text: area.text, part: 'delivery' }
+  if (f.delivery_enabled && !areas.length) return { text: 'Add the postcodes you deliver to, or switch delivery off.', part: 'delivery' }
   return null
 }
 
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 /**
  * The settings as they are now, with what was changed on this page kept on
  * top, a setting at a time. Staff pause and take orders later from the

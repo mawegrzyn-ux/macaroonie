@@ -7,14 +7,14 @@
 const NAMES = {
   'booking.confirmation': 'Booking confirmed', 'booking.reminder': 'Booking reminder', 'booking.modification': 'Booking changed',
   'booking.deposit_request': 'Deposit request', 'booking.cancellation': 'Booking cancelled',
-  'order.confirmation': 'Order confirmed', 'order.ready': 'Order ready', 'order.cancelled': 'Order cancelled',
+  'order.confirmation': 'Order confirmed', 'order.delivery': 'Delivery confirmed', 'order.ready': 'Order ready', 'order.sent': 'Order on its way', 'order.cancelled': 'Order cancelled',
   'voucher.gift': 'Voucher sent as a gift', 'voucher.own': 'Voucher to its holder', 'voucher.receipt': "Buyer's receipt for a gift",
   'loyalty.code': 'Sign-in code', 'kiosk.receipt': 'Kiosk receipt', 'pepper.booking_code': 'Booking change code',
 }
 // What the senders write in email_log.template_type where it isn't the kind's id.
 const LOGGED_AS = {
   confirmation: 'booking.confirmation', reminder: 'booking.reminder', modification: 'booking.modification', cancellation: 'booking.cancellation',
-  deposit_request: 'booking.deposit_request', order_confirmation: 'order.confirmation', order_ready: 'order.ready', order_cancelled: 'order.cancelled',
+  deposit_request: 'booking.deposit_request', order_confirmation: 'order.confirmation', order_ready: 'order.ready', order_sent: 'order.sent', order_cancelled: 'order.cancelled',
   ai_access_code: 'pepper.booking_code',
 }
 

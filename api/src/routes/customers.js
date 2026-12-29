@@ -29,6 +29,7 @@ import { forgetPersonalFiles, removeStored } from '../reports/fileErasure.js'
 import { CustomInput, customValues, writeCustom, loadDefinitions } from '../services/customFields.js'
 import { importColumns, importValues } from '../../../shared/customFields.js'
 import { phoneKey, phoneSearch } from '../../../shared/phone.js'
+import { addressLine } from '../../../shared/delivery.js'
 
 // Customers permission: view reads (including the booking screens' guest
 // search), manage changes, anonymise and export.
@@ -562,6 +563,7 @@ export default async function customersRoutes(app) {
                guest_phone  = null,
                notes        = null,
                allergy_note = null,
+               delivery     = NULL,
                consent      = '{}'::jsonb
          WHERE customer_id = ${req.params.id} AND tenant_id = ${req.tenantId}
       `
@@ -619,7 +621,7 @@ export default async function customersRoutes(app) {
 
     const orders = await withTenant(req.tenantId, tx => tx`
       SELECT o.id, o.order_number, o.service_date::text AS service_date, o.status, o.fulfilment,
-             o.guest_name, o.guest_email, o.guest_phone, o.notes, o.allergy_note,
+             o.guest_name, o.guest_email, o.guest_phone, o.delivery, o.notes, o.allergy_note,
              o.marketing_opt_in, o.data_consent_at, o.consent,
              o.total_pence, o.currency, o.created_at, v.name AS venue_name,
              COALESCE((SELECT json_agg(json_build_object('name', i.name, 'qty', i.qty, 'options', i.options, 'note', i.note)
@@ -666,6 +668,8 @@ export default async function customersRoutes(app) {
         name:             o.guest_name,
         email:            o.guest_email,
         phone:            o.guest_phone,
+        fulfilment:       o.fulfilment,
+        delivery:         o.delivery ? { address: addressLine(o.delivery), instructions: o.delivery.instructions } : null,
         notes:            o.notes,
         allergy_note:     o.allergy_note,
         items:            o.items,
