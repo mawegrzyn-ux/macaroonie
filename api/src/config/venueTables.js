@@ -52,14 +52,14 @@ export const VENUE_TABLES = Object.fromEntries([
     tax_rate_values venue_email_settings venue_schedule_templates venue_sections venue_sittings website_config venues`),
   ...list('every', `
     cost_scenarios email_templates ext_map_rules gloriafood_map_rules inv_preferred kds_flows local_info_items menus
-    no_order_rules pepper_rules print_design_uses recipe_links stock_key_lists team_suggestions website_pages`),
+    no_order_rules pepper_rules print_design_uses recipe_links stock_key_lists team_suggestions website_pages whatsapp_numbers`),
   ...list('open', 'home_pins inv_price_history'),
   ...list('unknown', `
     ai_actions loyalty_ledger loyalty_redemptions purchase_invoices review_scrape_jobs reviews voucher_history
-    voucher_holds voucher_issues voucher_sales`),
+    voucher_holds voucher_issues voucher_sales whatsapp_chats`),
   ...list('ends', 'kitchen_asks stock_transfers'),
   ...list('parent', `
-    ai_attachments ai_booking_codes ai_booking_grants ai_decks ai_messages ai_pending_actions
+    ai_attachments ai_booking_codes ai_booking_grants ai_decks ai_messages ai_pending_actions whatsapp_messages
     cash_expenses cash_fill_values cash_income_entries cash_sc_entries cash_takings_entries cash_wage_entries
     checklist_instance_items checklist_template_items ext_check_discounts ext_check_lines ext_check_payments
     ext_check_taxes ext_line_parts hs_dashboard_widgets local_info_feedback menu_callouts menu_item_dietary
@@ -99,6 +99,7 @@ export const VENUE_TABLES = Object.fromEntries([
 const P = (parent, col, names) => names.trim().split(/\s+/).map(n => [n, [col, parent]])
 export const VENUE_PARENTS = Object.fromEntries([
   ...P('ai_conversations', 'conversation_id', 'ai_attachments ai_decks ai_messages ai_pending_actions'),
+  ...P('whatsapp_chats', 'chat_id', 'whatsapp_messages'),
   ...P('bookings', 'booking_id', 'ai_booking_codes ai_booking_grants notification_log payments'),
   ...P('cash_daily_reports', '?', 'cash_expenses cash_fill_values cash_income_entries cash_sc_entries cash_takings_entries'),
   ...P('cash_wage_reports', '?', 'cash_wage_entries'),

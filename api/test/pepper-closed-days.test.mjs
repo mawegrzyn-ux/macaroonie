@@ -100,7 +100,7 @@ test('1: the chat is given the days closed or with other hours, and a usual week
   await ok(owner.post('/api/website/config', { venue_id: V }), 'website settings')
   await ok(owner.patch(`/api/website/config?venue_id=${V}`, { opening_hours_source: 'manual' }), 'typed hours')
   const typed = await details(ids.a, V)
-  assert.ok(typed.opening_hours.every(d => d.hours === 'closed'), 'none typed yet')
+  assert.match(typed.opening_hours, /^not known: the guest should ask/, 'none typed yet: never "closed every day"')
   assert.deepEqual(typed.other_days, r.other_days)
   const plain = await details(ids.b, VB)
   assert.deepEqual(plain.other_days, [], 'none set: an empty list')

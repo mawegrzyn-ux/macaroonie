@@ -20,6 +20,7 @@
 
 import { withTenant } from '../config/db.js'
 import { usageMonth, usageDay, unitsCost } from './context.js'
+import { MONTHLY_UNITS } from '../../../shared/whatsapp.js'
 import { PICTURE_WINDOW_MINUTES, PICTURES_PER_PERSON_MAX, PICTURES_PER_DAY_MAX } from '../../../shared/imageMakers.js'
 
 export { chatConfigured } from './apiKey.js'
@@ -110,9 +111,11 @@ export async function monthUsage(tenantId) {
   }
 }
 
-/** Remaining chat units this month (0 or less = allowance used up). */
-export async function chatUnitsLeft(tenantId) {
+/** Remaining chat units this month (0 or less = allowance used up). WhatsApp's
+ *  guests have an allowance of their own, so they never use up the staff's. */
+export async function chatUnitsLeft(tenantId, channel = null) {
   const [settings, usage] = await Promise.all([getAiSettings(tenantId), monthUsage(tenantId)])
+  if (channel === 'guest_whatsapp') return MONTHLY_UNITS - (usage.channels.guest_whatsapp?.units || 0)
   return settings.monthly_token_limit - usage.chat_units
 }
 

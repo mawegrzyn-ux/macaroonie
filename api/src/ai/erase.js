@@ -13,6 +13,8 @@
 // on. The audit (ai_actions) has the identifiers replaced in its input and
 // result, and so has a picture's instructions (ai_images, migration 336). A
 // first name on its own, or a phone written another way, isn't matched.
+// Their WhatsApp chats (migration 434) are deleted whole instead, found by
+// phone in any spelling and by the bookings made in them.
 //
 // cleanUpAi(log): the hourly clean-up (jobs/ai-cleanup.js). Chats idle longer
 // than the tenant's chat_retention_days are deleted with their messages,
@@ -22,6 +24,9 @@
 // per-person usage after 400 days.
 
 import { sql, systemSql, withTenant } from '../config/db.js'
+import { eraseWhatsAppChats } from '../services/whatsappErase.js'
+export { customerWhatsApp } from '../services/whatsappErase.js'   // for the customer's data export
+import { phoneKey } from '../../../shared/phone.js'
 
 const REMOVED = '[removed]'
 const MIN_LENGTH = 3
@@ -76,7 +81,15 @@ function scrubMessage(content, re) {
 const likesOf = identifiers =>
   identifiers.map(s => '%' + JSON.stringify(s).slice(1, -1).replace(/[\\%_]/g, '\\$&') + '%')
 
-export async function eraseFromAi(tx, tenantId, values) {
+/** The phone numbers among the identifiers, by what makes two the same (shared/phone.js). */
+export const phoneKeysOf = values => [...new Set(values.filter(v => /^[\d\s()+.-]+$/.test(String(v ?? ''))).map(phoneKey).filter(Boolean))]
+
+export const emailsOf = values => [...new Set(values.map(v => String(v ?? '').trim()).filter(v => /^\S+@\S+\.\S+$/.test(v)))]
+
+export async function eraseFromAi(tx, tenantId, values, { bookingIds = [] } = {}) {
+  // Their WhatsApp chats go whole (migration 434): WhatsApp writes a number
+  // its own way, so the words below would miss it.
+  await eraseWhatsAppChats(tx, tenantId, { phoneKeys: phoneKeysOf(values), emails: emailsOf(values), bookingIds })
   const identifiers = cleanIdentifiers(values)
   if (!identifiers.length) return { chats: 0, actions: 0 }
   const re = matcher(identifiers)
@@ -139,6 +152,14 @@ export async function eraseFromAi(tx, tenantId, values) {
     `
   }
 
+  // What is left on WhatsApp is other people's: only this guest's words come out.
+  const written = await tx`
+    SELECT m.id, m.body FROM whatsapp_messages m WHERE m.tenant_id = ${tenantId} AND m.body ILIKE ANY(${likes}::text[])`
+  for (const m of written.filter(m => hit(m.body))) await tx`UPDATE whatsapp_messages SET body = ${scrub(m.body, re)} WHERE id = ${m.id} AND tenant_id = ${tenantId}`
+  const named = await tx`
+    SELECT id, profile_name FROM whatsapp_chats WHERE tenant_id = ${tenantId} AND profile_name ILIKE ANY(${likes}::text[])`
+  for (const c of named.filter(c => hit(c.profile_name))) await tx`UPDATE whatsapp_chats SET profile_name = NULL WHERE id = ${c.id} AND tenant_id = ${tenantId}`
+
   const candidates = await tx`
     SELECT id, input, result FROM ai_actions
      WHERE tenant_id = ${tenantId}
@@ -191,6 +212,10 @@ export async function cleanUpAi(log) {
              AND (running_until IS NULL OR running_until < now())
           RETURNING id
         `
+        // WhatsApp (migration 434): what was written longer ago than that, in a
+        // chat that goes on too, and a chat nobody has written in since.
+        await tx`DELETE FROM whatsapp_messages WHERE tenant_id = ${t.id} AND sent_at < now() - make_interval(days => ${t.days})`
+        await tx`DELETE FROM whatsapp_chats WHERE tenant_id = ${t.id} AND last_message_at < now() - make_interval(days => ${t.days})`
         const audit = await tx`
           UPDATE ai_actions SET input = '{}'::jsonb, result = NULL, redacted_at = now()
            WHERE tenant_id = ${t.id} AND created_at < now() - interval '365 days'

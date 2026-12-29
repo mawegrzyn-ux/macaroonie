@@ -49,7 +49,7 @@ export const usedPct = t => (t.monthly_token_limit ? Math.min(100, Math.round((t
 
 export function usageLine(t) {
   const on = [t.staff_enabled && 'staff', t.guest_mcp_enabled && 'guest apps', t.guest_chat_enabled && 'website chat', t.staff_enabled && t.web_search && 'web search'].filter(Boolean)
-  return (t.monthly_token_limit ? usedPct(t) + '% of the limit used: ' : 'The limit is 0, so chats are stopped: ') + count(t.chat_units, 'chat unit') + '. ' + count(t.mcp_calls, 'call') + ' from AI apps. '
+  return (t.monthly_token_limit ? usedPct(t) + '% of the limit used: ' : 'The limit is 0, so chats are stopped: ') + count(t.chat_units, 'chat unit') + '. ' + count(t.mcp_calls, 'call') + ' from AI apps. ' + (t.whatsapp_units ? count(t.whatsapp_units, 'WhatsApp unit') + ' for guests, on an allowance of their own. ' : '')
     + (on.length ? 'On for ' + on.join(', ') + '.' : 'Everything is off.')
 }
 /** A monthly limit as typed: a whole number of units up to a billion, or null. */

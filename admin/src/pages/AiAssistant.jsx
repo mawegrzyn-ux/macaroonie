@@ -340,6 +340,8 @@ function MonthCard({ info }) {
   const figures = [
     { label: 'answers to your staff', value: n('staff_chat') },
     { label: 'answers on your website', value: n('guest_chat') },
+    // An allowance of its own (Guest chats), so not in the bar above.
+    ...(n('guest_whatsapp') > 0 ? [{ label: 'answers on WhatsApp, counted apart', value: n('guest_whatsapp') }] : []),
     { label: 'requests from staff AI apps', value: n('staff_mcp') },
     { label: 'requests from guests\' AI apps', value: n('guest_mcp') },
     // Once the group has web search on, or has made any.

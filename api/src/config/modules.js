@@ -256,6 +256,14 @@ export const MODULES = [
     default: { owner: 'manage', admin: 'manage', operator: 'view', viewer: 'none' },
   },
   {
+    key:    'guest_chats',
+    label:  'Guest chats',
+    group:  'pepper',
+    description: 'What guests write to your WhatsApp number and what the assistant answers. Shows their names and numbers.',
+    use: 'Stop the assistant on a number, and mark a chat as dealt with. Connecting a number needs Manage.',
+    default: { owner: 'manage', admin: 'manage', operator: 'use', viewer: 'none' },
+  },
+  {
     key:    'team',
     label:  'Logins',
     core:   true,
@@ -549,8 +557,8 @@ export const MODULE_GROUPS = [
   {
     key:    'pepper',
     label:  'Pepper',
-    description: 'The assistant that answers and does things for your team.',
-    moduleKeys: ['ai_assistant'],
+    description: 'The assistant that answers and does things for your team, and the one that answers guests on WhatsApp.',
+    moduleKeys: ['ai_assistant', 'guest_chats'],
   },
   {
     key:    'support',
