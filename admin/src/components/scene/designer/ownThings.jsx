@@ -39,21 +39,25 @@ function Turning({ thing, brand, hold }) {
   const from = useRef(null)
   const [failed, setFailed] = useState(false)
   useEffect(() => {
-    try { portrait.current = makePortrait(at.current, brand) } catch { setFailed(true); return undefined }
+    // A canvas of its own each time: one that was let go can't be drawn on again.
+    const canvas = document.createElement('canvas')
+    canvas.style.cssText = 'display:block;width:100%;height:100%;pointer-events:none'
+    at.current.appendChild(canvas)
+    try { portrait.current = makePortrait(canvas, brand) } catch (e) { console.warn('No 3D here', e); setFailed(true); return undefined }
     hold.current = portrait.current
     const seen = new ResizeObserver(() => portrait.current?.draw())
     seen.observe(at.current)
-    return () => { seen.disconnect(); portrait.current.dispose(); portrait.current = null; hold.current = null }
+    return () => { seen.disconnect(); portrait.current.dispose(); portrait.current = null; hold.current = null; canvas.remove() }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { portrait.current?.show(alone(thing), thing.on) }, [thing])
+  useEffect(() => { portrait.current?.show(alone(thing), thing.on); at.current?.scrollIntoView({ block: 'nearest' }) }, [thing])
   if (failed) return <Note>This browser can&apos;t draw in 3D, so there is nothing to look at here.</Note>
   const key = e => {
     const by = { ArrowLeft: [-0.2, 0], ArrowRight: [0.2, 0], ArrowUp: [0, 0.15], ArrowDown: [0, -0.15] }[e.key]
     if (by) { e.preventDefault(); portrait.current?.turn(...by) }
   }
   return (
-    <canvas ref={at} role="img" aria-label="The thing in 3D. Drag it, or use the arrow keys, to turn it." tabIndex={0} data-testid="own-portrait"
-      className="block h-72 w-full rounded-lg border touch-none cursor-grab active:cursor-grabbing outline-none focus-visible:ring-4 focus-visible:ring-primary" onKeyDown={key}
+    <div ref={at} role="img" aria-label="The thing in 3D. Drag it, or use the arrow keys, to turn it." tabIndex={0} data-testid="own-portrait"
+      className="h-72 w-full overflow-hidden rounded-lg border touch-none cursor-grab active:cursor-grabbing outline-none focus-visible:ring-4 focus-visible:ring-primary" onKeyDown={key}
       onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); from.current = [e.clientX, e.clientY] }}
       onPointerMove={e => { if (!from.current) return; const [x, y] = from.current; from.current = [e.clientX, e.clientY]; portrait.current?.turn((x - e.clientX) * 0.01, (e.clientY - y) * 0.008) }}
       onPointerUp={() => { from.current = null }} onPointerCancel={() => { from.current = null }} />
@@ -148,7 +152,7 @@ export function ThingFromPhoto({ brand, limited, onAdd, onClose }) {
         <div className="space-y-4" data-testid="own-result">
           {now.thing && closest && <Segmented label="Which one" value={which} onChange={setShow} disabled={busy} testid="own-which" options={[{ value: 'built', label: 'Built from your photo' }, { value: 'closest', label: 'Closest in the list' }]} />}
           {which === 'closest' ? <p className="text-sm">{!now.thing && 'It couldn\'t be built from the photo. '}{closest.name} from the list, in the size{now.closest.look ? ' and colours' : ''} of yours{closest.file ? ', as near as its shape allows' : ''}.</p> : <>
-            {now.differs && <p className="text-sm">{now.differs}</p>}
+            {now.differs && <p className="text-sm">Different from your photo: {now.differs}</p>}
             <Field label="Name"><input value={name ?? ''} maxLength={OWN_NAME} disabled={busy} onChange={e => setName(e.target.value)} className={inputCls} data-testid="own-name" /></Field>
             <Field label="What should be different?" hint={'Say what is wrong and ' + ASSISTANT_NAME + ' builds it again. Colours are easier to change once it is on the plan.'}>
               <textarea value={change} maxLength={400} rows={2} disabled={busy} onChange={e => setChange(e.target.value)} placeholder="The legs are thinner, and there are three shelves" className={inputCls + ' h-auto py-2'} data-testid="own-change" />

@@ -49,6 +49,19 @@ test('a board cut to an outline and a box that narrows reach as far as they are 
   assert.equal(detailOf(back), 20)
 })
 
+test('the other side of a shape is its mirror image, also when it is a board of its own shape turned on its edge', () => {
+  // A chair's back post seen from the side: upright, its top leaning back. Both posts stand at the back.
+  const post = madeFrom({ parts: PARTS, shapes: [
+    full({ at: [0, 450, 0], size: [430, 20, 540] }),
+    full({ kind: 'cut', at: [195, 0, -200], size: [0, 0, 40], turn: [0, -90, 0], points: [[-30, 0], [10, 0], [10, 450], [-30, 960], [-70, 960], [-30, 450]], mirror: true }),
+  ] }, [430, 960, 540])
+  const seen = solidsIn(post).filter(s => s.kind === 'cut').map(s => boundsOf({ ...post, shapes: [{ ...s, mirror: undefined }] }))
+  assert.equal(seen.length, 2)
+  const [[a, b], [c, d]] = seen
+  assert.ok(near([c[0], c[1], c[2]], [-b[0], a[1], a[2]]) && near([d[0], d[1], d[2]], [-a[0], b[1], b[2]]), JSON.stringify(seen))
+  assert.ok(b[2] < 0, 'at the back')
+})
+
 test('nonsense in an answer is left out; nothing left is no thing', () => {
   const size = [500, 500, 500]
   const m = madeFrom({ parts: [{ name: '', of: 'gold', colour: 'red' }], shapes: [

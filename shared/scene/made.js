@@ -79,7 +79,7 @@ export function solidsIn(made) {
       const at = s.at.map((v, k) => v + by[k])
       const one = { kind: s.kind, part: s.part, at, size: s.size, turn: s.turn || [0, 0, 0], edge: s.edge || 0, top: s.top ?? 1, points: s.kind === 'pipe' ? s.points.map(p => p.map((v, k) => v + by[k])) : s.points }
       out.push(one)
-      if (s.mirror) out.push({ ...one, at: [-at[0], at[1], at[2]], turn: [one.turn[0], -one.turn[1], -one.turn[2]], ...(s.kind === 'pipe' ? { points: one.points.map(([x, y, z]) => [-x, y, z]) } : {}) })
+      if (s.mirror) out.push({ ...one, at: [-at[0], at[1], at[2]], turn: [one.turn[0], -one.turn[1], -one.turn[2]], ...(s.kind === 'pipe' || s.kind === 'cut' ? { points: one.points.map(([x, ...rest]) => [-x, ...rest]) } : {}) })
     }
   }
   return out
@@ -173,7 +173,7 @@ function shapeFrom(raw, parts) {
     ...(n > 1 && step.length === 3 && step.some(v => v) ? { copies: Math.min(100, Math.round(n)), step: step.map(round) } : {}),
   }
   // Only what is there twice is worth another hand: one in the middle would lie in itself.
-  if (s.mirror && kind !== 'pipe' && Math.abs(s.at[0]) < 1 && !s.turn && !s.step?.[0]) delete s.mirror
+  if (s.mirror && kind !== 'pipe' && kind !== 'cut' && Math.abs(s.at[0]) < 1 && !s.turn && !s.step?.[0]) delete s.mirror
   return isShape(s, parts) ? s : null
 }
 

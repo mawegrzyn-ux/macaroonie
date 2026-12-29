@@ -163,3 +163,14 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - A photo in a phone's own format (HEIC) opens only where the browser reads it, as Safari does; else it asks for a JPG or PNG.
 - Each piece taken from a photo adds a picture to Media, also when it is changed again after.
 - Not tried on a real tablet, nor with a tablet's camera.
+
+**816. A thing from a photo: what it doesn't do** *(29 Dec 2026)*
+- Only tried with a stand-in for the model: try real photos of furniture, equipment and odd things, and see how often the first answer is good enough, how long it takes and what it costs.
+- One photo only. A second from another side would settle the depth and the back.
+- The photo itself is never on the thing: a sign's picture, a menu holder's sheet or a label comes out as a plain board.
+- A table built so has no seats, and nothing built so stands on another thing by itself: its height above the floor is typed.
+- Soft and irregular things come out plain. A service that makes a model from a photo (about 20 dollars a month) was not tried.
+- Not tried on a real tablet, nor with a tablet's camera.
+
+**817. No test opens and closes the 3D picture** *(29 Dec 2026)*
+- The fault of 29 Dec (the page stopped on leaving 3D with marble on a wall) passed every check: nothing in CI runs `admin/src/components/scene/three/`. A small one could make `makeMaterials()` with a stand-in renderer, ask for every look and dispose of it; a real one needs a browser in CI.
