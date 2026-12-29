@@ -184,3 +184,11 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - A practice copy doesn't take the drawing: the plan it takes is the same, and an architect's sheet has no use there.
 - The drawing moves and doesn't turn: one that lies askew is laid straight by its four corners when it is added.
 - Not tried on a real tablet, nor with a tablet's camera.
+
+**819. A group's own 3D models: what they don't do** *(29 Dec 2026)*
+- GLB only (and a glTF that holds everything itself). OBJ, FBX, STEP, SketchUp and Revit files are refused with a word on how to save a GLB; pictures packed as KTX2 too.
+- No parts to colour, no light to switch on, nothing that moves: a door in a file with movement stands as the file has it.
+- A table has no seats and a chair no guest: only the list's own do.
+- One that is on the list can't be turned or made another size there: its size changes on the plan, and one that faces the wrong way is added again.
+- Models nothing uses are deleted only when the group has 100.
+- Tried with three free models (a chair, a plant, a lantern), the same chair packed in two ways and lying down in centimetres, and one made up with 600,000 triangles. Not tried: a maker's own file of a piece of kitchen equipment, nor a real tablet, where a large file may take long or run out of memory.

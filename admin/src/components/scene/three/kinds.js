@@ -143,8 +143,9 @@ export function toolsFor(group, mats, item, f, [z1, z2], accent) {
     if (!m) { t.box(t.W, high, t.D, ['matte', 0xd8d1c4], 0, y + high / 2, 0); return }
     for (const s of m.sets) {
       const v = t.o.look?.[s.part]?.colour ?? t.o.look?.[s.part]
-      const one = new THREE.Mesh(s.geometry.clone(), s.part === lit ? s.lit : v == null ? s.plain : s.dyed)
-      one.userData.tint = v == null ? undefined : mats.colour(v)
+      const one = new THREE.Mesh(s.geometry.clone(), lit && s.part === lit ? s.lit : v == null ? s.plain : s.dyed)
+      if (s.dyes) one.userData.dyed = true
+      else one.userData.tint = v == null ? s.paint : mats.colour(v)
       one.position.set(0, y, 0)
       one.scale.set(t.W / m.size[0], high / m.size[1], t.D / m.size[2])
       group.add(one)
@@ -543,7 +544,7 @@ KINDS.counter = (t, { flat, panels }) => {
   panels(front)
   flat(...t.look('top', ['marble', undefined], 'satin'), t.z2, t.z2 - 0.05, 0.03)
 }
-Object.assign(KINDS, FURNITURE, LAMPS, BAR, SIGNS, HOT, BACK, DOORS, WASHROOM, DECOR, { made })
+Object.assign(KINDS, FURNITURE, LAMPS, BAR, SIGNS, HOT, BACK, DOORS, WASHROOM, DECOR, { made, model(t) { t.model('own:' + t.o.model.id) } })
 const box = t => t.box(t.W, t.H, t.D, STEEL, 0, (t.z1 + t.z2) / 2, 0)
 
 export const builderOf = kind => (Object.hasOwn(KINDS, kind) ? KINDS[kind] : isModel(kind) ? t => t.model(kind) : box)

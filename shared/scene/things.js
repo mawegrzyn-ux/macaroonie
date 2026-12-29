@@ -14,12 +14,14 @@
 //   parts       what can have a colour of its own: { key: [what it is called, 'wood' when woods suit it] },
 //               kept in options.look as { key: colour }, a colour as a finish has one (finishes.js)
 //   made        a group's own, of simple shapes: not in this list but in the group's (made.js)
+//   model       a group's own 3D model, from a file it gave (model.js): in the group's list too
 //   file: true  drawn from a file (the office's scene/things): FLEX is how far its size may go
 //
 // A kind is never taken away or given another shape: plans have it. One that is
 // no longer offered goes from here and is still drawn.
 
 import { madeOf } from './made.js'
+import { ownModelOf } from './model.js'
 
 const wall = { on: 'wall', solid: false }
 const top = { on: 'top', solid: false }
@@ -285,7 +287,7 @@ export const sortOf = item => sortsOf(item?.kind).find(t => ['burners', 'front',
 const BY_KIND = new Map(GROUPS.flatMap(g => g.things.map(t => [t.kind, { ...t, group: g.name }])).reverse())
 
 /** The catalogue's thing for an item on a plan, or what one of the group's own is (undefined for a kind it doesn't offer). */
-export const thingOf = item => (item?.kind === 'made' ? madeOf(item) : BY_KIND.get(item?.kind))
+export const thingOf = item => (item?.kind === 'made' ? madeOf(item) : item?.kind === 'model' ? ownModelOf(item) : BY_KIND.get(item?.kind))
 /** From how high to how high one hangs from a ceiling at `top`: right under it as tall as it was, or down to where it hung. */
 export const hangFrom = (thing, z, top) => (thing.flush ? [Math.max(0, top - (z[1] - z[0])), top] : [Math.max(0, Math.min(z[0], top - 600)), top])
 /** 'wall', 'top', 'ceiling' or null: a kitchen screen on an arm or a stand is as its plan says. */

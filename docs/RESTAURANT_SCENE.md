@@ -525,3 +525,21 @@ section 18: "You can't walk into the cold room", "No cook stands at the teppan t
 - **Again**: what it read, drawn in colour over the drawing, and the words of what should be different go with the same two pictures.
 - **Tried** on a made-up restaurant of 14.2 by 9.6 m drawn as a DXF, read by two stand-ins who saw only the picture and the instructions: all six rooms and 22 things each,
   9 and 8 doors and windows. The first one's building came out 14.205 by 9.598 m.
+
+## 23. A group's own 3D models
+
+29 Dec 2026, migration 439. The owner's ask: "can i upload models to macaroonie?".
+
+- **What is taken**: a GLB file of up to 100 MB (or a glTF that holds everything itself), as makers of furniture and equipment and most 3D programs give them. Shapes packed with
+  Draco or meshopt are opened. Nothing the file points to elsewhere is fetched. What isn't taken says what to do instead.
+- **Made small in the browser** (`designer/glb.js`, loaded only by that window): every piece in one space, pieces drawn alike joined, points that are the same made one, then
+  meshoptimizer's simplifier brings it to 16,000 triangles or so (a chair of the list has 1000, a plant 5000). Pictures become 1024 points at most, 12 looks keep
+  pictures of their own and the smaller ones take the colour theirs come to. A plant of 176,000 triangles came to 16,000, 530 KB as kept from 8.8 MB; a chair of 8,900 kept them all, 250 KB from 2.6 MB.
+- **The right way up** is asked for, as a file only half says it: Turn it and Stand it up are quarter turns written into the model (`stood()`), so its front is a plan's front ever after.
+- **Its size** is the file's when that is likely for a thing in a restaurant (2 cm to 8 m); otherwise it is typed. A size typed takes the others along until told not to.
+- **What is kept** (`shared/scene/model.js`): our own bytes, a head in JSON and then points, directions and pictures, as the list's own things are files. `openModel()` reads them piece by
+  piece and gives null for anything it doesn't know. The API (`keepModel()`) reads what was sent, draws its pictures again and writes it anew, 4 MB at most.
+- **Where**: a row of `scene_models`, not Media, whose files open for whoever has the address. A model bought or fetched may often be used and not passed on, so whoever
+  adds one says they have the right, and that is kept with it (`licence_by`).
+- **On a plan** it is a thing of kind `model`: `options.model` is its id, its triangles and what it stands on. A plan and the list may name only one the group has; a
+  plan has 30 different ones at most and shares the limit on detail with what was built from photos. A practice copy gets its own files with its own ids.

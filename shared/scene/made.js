@@ -103,11 +103,12 @@ export function isMade(m) {
   if (!Array.isArray(m.shapes) || !m.shapes.length || m.shapes.length > MAX_SHAPES || !m.shapes.every(s => isShape(s, m.parts.length))) return false
   return m.shapes.reduce((n, s) => n + timesOf(s), 0) <= MAX_SOLIDS && detailOf(m) <= MAX_DETAIL
 }
-/** What is wrong with all of them on a plan together, in words, or null. Each is fine by itself. */
+/** What is wrong with a group's own things on a plan together, in words, or null: these and its models (model.js). Each is fine by itself. */
 export function tooMuchMade(items) {
   const all = items.filter(i => i.kind === 'made').map(i => i.options.made)
-  if (all.reduce((n, m) => n + m.shapes.length, 0) <= PLAN_SHAPES && all.reduce((n, m) => n + detailOf(m), 0) <= PLAN_DETAIL) return null
-  return 'The things from photos on this plan have too much detail together. Remove some of them, or use simpler ones from the list.'
+  const models = items.reduce((n, i) => n + (i.kind === 'model' ? i.options.model.faces : 0), 0)
+  if (all.reduce((n, m) => n + m.shapes.length, 0) <= PLAN_SHAPES && all.reduce((n, m) => n + detailOf(m), models) <= PLAN_DETAIL) return null
+  return 'The things of your own on this plan have too much detail together. Remove some of them, or use simpler ones from the list.'
 }
 
 // ── How far they reach ───────────────────────────────────────────
@@ -238,9 +239,12 @@ function stretched(s, by, mid) {
 const HEIGHTS = { floor: h => [0, h], top: h => [900, 900 + h], wall: h => [Math.max(0, 1500 - h / 2), Math.max(0, 1500 - h / 2) + h], ceiling: h => [Math.max(0, 2700 - h), 2700] }
 /** One of a group's own as the list has the others: what addThing() takes. */
 export function madeThing(name, made) {
-  const [w, h, d] = made.size.map(Math.round)
-  const on = made.on || 'floor'
-  return { key: 'own', kind: 'made', name, size: [Math.max(20, w), Math.max(10, d)], z: HEIGHTS[on](Math.max(5, h)).map(Math.round), ...onOf(made), options: { made } }
+  return { key: 'own', kind: 'made', name, ...putOn(made.on || 'floor', made.size), options: { made } }
+}
+/** Where one `size` [wide, high, deep] goes when it is put down on, against or under `on`. */
+export function putOn(on, size) {
+  const [w, h, d] = size.map(Math.round)
+  return { size: [Math.max(20, w), Math.max(10, d)], z: HEIGHTS[on](Math.max(5, h)).map(Math.round), ...onOf({ on, size }) }
 }
 /** What the list says of a thing in places.js's words: hangs, stands on something, nobody walks round it. */
 function onOf({ on, size }) {

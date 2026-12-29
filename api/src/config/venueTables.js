@@ -91,7 +91,7 @@ export const VENUE_TABLES = Object.fromEntries([
   ...list('group', `
     address_lookup_days ai_access_tokens ai_images ai_oauth_grants ai_requests ai_usage ai_usage_people customers feature_request_upvotes
     feature_requests home_suggestion_hides issue_log loyalty_codes loyalty_member_rewards loyalty_members
-    loyalty_sessions pos_pairings push_devices remote_pairings report_schedules report_stars reports screen_pairings
+    loyalty_sessions pos_pairings push_devices remote_pairings report_schedules report_stars reports scene_models screen_pairings
     stock_batches usage_events user_notify user_office_pins users voucher_emails voucher_tries vouchers`),
 ])
 

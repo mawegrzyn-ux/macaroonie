@@ -95,6 +95,8 @@ export function makePortrait(canvas, brand = null) {
   return {
     show(next, on) { item = next; hangs = on === 'wall' || on === 'ceiling'; build() },
     turn(by, up) { turn += by; tilt = Math.max(-0.5, Math.min(1.45, tilt + up)); draw() },
+    /** Seen from the usual side again. */
+    home() { [turn, tilt] = [0.62, 0.3]; draw() },
     draw,
     /** A small one from the usual side, whichever way it is turned here. */
     picture(w, h, type = 'image/webp', how = 0.82) {

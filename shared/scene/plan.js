@@ -7,6 +7,7 @@
 import { MAX_LOOKS, isCeiling, isDressed, isFinish, isPart, looksOn } from './finishes.js'
 import { MAX_LEVELS } from './levels.js'
 import { isMade, tooMuchMade } from './made.js'
+import { PLAN_MODELS, isOwnModel, modelsOn } from './model.js'
 import { CHAIRS } from './seats.js'
 import { MAX_PICTURES, isPicture, picturesOn } from './stuffs.js'
 import { MAX_PARTS, MAX_ROOMS, MAX_THINGS, MAX_WALLS } from './sizes.js'
@@ -89,6 +90,7 @@ export function checkPlan(plan) {
     if (!plain(i.options) || !list(i.options?.bowls, 20, () => true)) return what + ' has options that can\'t be read.'
     if (!plain(i.options?.look) || Object.keys(i.options?.look || {}).length > MAX_PARTS || !Object.values(i.options?.look || {}).every(isPart)) return what + ' has a colour that isn\'t one.'
     if (i.kind === 'made' && !isMade(i.options?.made)) return what + ' is made of shapes that can\'t be drawn.'
+    if (i.kind === 'model' && !isOwnModel(i.options?.model)) return what + ' is a 3D model that can\'t be drawn.'
     if (i.options?.image != null && !isPicture(i.options.image)) return what + ' has a picture that can\'t be shown.'
     if (!words(i.options?.words, 24)) return what + ' has words of over 24 letters.'
     if (!whole(i.options?.seats, 0, 24) || !oneOf(i.options?.chair, CHAIRS)) return what + ' has seats that can\'t be drawn.'
@@ -101,6 +103,7 @@ export function checkPlan(plan) {
     if (i.kind === 'menuScreens' && !whole(i.options?.count, 1, MAX_IN_A_ROW)) return what + ' must be between 1 and ' + MAX_IN_A_ROW + ' screens.'
   }
   if (tooMuchMade(plan.items)) return tooMuchMade(plan.items)
+  if (modelsOn(plan.items).length > PLAN_MODELS) return 'The plan has over ' + PLAN_MODELS + ' different 3D models of your own. Use one of them twice.'
   if (plan.items.filter(i => i.kind === 'void').length > MAX_OPENINGS) return 'The plan has over ' + MAX_OPENINGS + ' openings in its floors.'
   if (plan.walls?.length > MAX_WALLS) return 'The plan has over ' + MAX_WALLS + ' walls.'
   if (!Array.isArray(plan.walls) || !plan.walls.every(w => points(w?.line, 2) && w.line.length === 2)) return 'A wall on the plan has no line.'

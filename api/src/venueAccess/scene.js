@@ -8,6 +8,8 @@ export const answers = {
   ...open('POST /api/ai/scene/finish', 'POST /api/ai/scene/thing', 'POST /api/ai/scene/plan'),
   // The group's own list of things to put on a plan is every venue's: read by everybody, changed by whoever has them all.
   ...open('GET /api/scene/things'),
+  // A 3D model of the group's, fetched by whoever sees a plan with it, added for the plan they are drawing.
+  ...open('GET /api/scene/models/:modelId', 'POST /api/scene/models'),
   ...group('POST /api/scene/things', 'PATCH /api/scene/things/:thingId', 'DELETE /api/scene/things/:thingId'),
   // The database gives a limited person only their venues.
   ...open(
