@@ -2606,6 +2606,7 @@
     "api/src/services/apifySvc.js",
     "api/src/services/siteDataSvc.js",
     "api/src/services/themeAi.js",
+    "api/src/services/mediaAltAi.js",
     "api/src/services/brandFontsSvc.js",
     "admin/src/components/website-builder/useBrandFonts.js",
     "shared/brandFonts.js",
