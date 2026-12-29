@@ -474,3 +474,17 @@ section 18: "You can't walk into the cold room", "No cook stands at the teppan t
   above its walls are cut at 1.1 m, as walls between rooms are; its upper walls and roof are `roofs`, seen only from inside. One under 1.4 by 1.1 m is a box.
 - **Where a cook stands** is `cookAt()` (`people.js`): before a thing, behind a teppan table, in the middle of a cold room. A teppan table with no
   room behind it gets nobody. A cold room comes last in a cook's round and is never the only place in one, or they would wait in it.
+
+## 20. A finish from a photo
+
+29 Dec 2026, no migration. The owner's ask: "i would like to do wall tiles or panel based on photo i took".
+
+- **Marked, then two results** (`designer/photo.jsx`): four corners round a measured piece, one size typed, then the photo itself or Pepper's match.
+- **The photo itself** (`shared/scene/photo.js`, pure, run in the browser): `shapeOf()` tells how wide the piece is by its height from the way its sides run
+  together, with an ordinary phone's lens when it was taken straight on; `flatten()` lays it flat; `evenLight()` takes out light that falls off to one side, by what
+  opposite edges should have in common; then `met()` brings the edges of whole tiles together over 5%, or `faded()` lays a surface's end over its start (16% of it goes).
+  It becomes an ordinary `picture` finish: 1024 points on its long side, in Media only once it is taken.
+- **Pepper's match** (`POST /api/ai/scene/finish`, `services/sceneReadAi.js`): the model gets the flat piece, its size and its colours by letter. It says what it is, how many lie
+  along and up, and which colour is which. `finishFrom()` (`shared/scene/match.js`) makes a finish of it: a size is what was measured divided by the count,
+  taken as a size tiles are sold in when within 7%, and a colour is the photo's. Whatever is said, only what `isFinish()` lets through comes back, or null.
+- A `picture` lies on floors too, from 2 cm wide, with a `shine` and a `relief` (what is light in it stands out a little).

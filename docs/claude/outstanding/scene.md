@@ -155,3 +155,11 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - The handles go in steps of 5 degrees; a finer angle is typed. The plan from above has no handles to lean or tip, the panel beside it does.
 - With Up and Down the row of buttons takes two lines in the designer's 3D room below about 1400 px wide.
 - Not tried on a real tablet.
+
+**815. A finish from a photo: what it doesn't do** *(29 Dec 2026)*
+- Pepper's match was only tried with a stand-in model: try it with real photos of plain tiles, brick, boards, slats and sheets, and see how often the count is right.
+- Light that falls off to a side is evened; a shadow, a lamp's glare or a flash in the middle stays. A warm lamp's colour stays too: Light only makes it brighter.
+- Raised panels are flat: relief takes what is light as high, which suits tiles and their joints alone.
+- A photo in a phone's own format (HEIC) opens only where the browser reads it, as Safari does; else it asks for a JPG or PNG.
+- Each piece taken from a photo adds a picture to Media, also when it is changed again after.
+- Not tried on a real tablet, nor with a tablet's camera.

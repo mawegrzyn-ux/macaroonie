@@ -4,6 +4,8 @@
 import { open, group, later } from './answers.js'
 
 export const answers = {
+  // Reads the picture it is sent and nothing of a venue's.
+  ...open('POST /api/ai/scene/finish'),
   // The database gives a limited person only their venues.
   ...open(
     'GET /api/scene/venues/:venueId',

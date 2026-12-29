@@ -10,6 +10,7 @@ import { changeWall } from '@shared/scene/rooms.js'
 import { cn } from '@/lib/utils'
 import { paintLook } from '../three/looks.js'
 import { fetchModels, modelOf, surfaceUrl } from '../three/models.js'
+import { FromPhoto } from './photo'
 import thumbs from '../things/surfaces.webp'
 import surfaces from '../things/surfaces.json'
 import { PicturePick } from '@/components/media/PicturePick'
@@ -66,7 +67,7 @@ function useWood(of) {
 /** A finish as it looks, `across` millimetres of it. */
 export function Piece({ look, across, className }) {
   if (look.sort === 'stuff') return <Surface of={look.of} colour={look.colour} across={across} className={className} />
-  if (look.sort === 'picture') return null
+  if (look.sort === 'picture') return look.image && look.image !== LOGO ? <span aria-hidden className={cn('block w-full rounded-lg border', className)} style={{ backgroundImage: `url("${look.image}")`, backgroundSize: `${look.wide / (across || 1200) * 100}% auto` }} /> : null
   return <Painted look={look} across={across} className={className} />
 }
 
@@ -159,6 +160,7 @@ const Wood = ({ look, set }) => <Field label="Wood" group><Surfaces label="Wood"
 /** What it is made of: `on` 'floor' or 'wall'. onChange(finish). */
 export function FinishPick({ label, on, value, onChange, testid, long }) {
   const [ideas, setIdeas] = useState(false)
+  const [photo, setPhoto] = useState(false)
   const look = value && typeof value === 'object' ? value : null
   const set = more => onChange({ ...look, ...more })
   const sorts = Object.entries(SORTS).filter(([, s]) => s.on.includes(on))
@@ -172,7 +174,8 @@ export function FinishPick({ label, on, value, onChange, testid, long }) {
           options={[...sorts.map(([k, s]) => ({ value: '#' + k, label: s.name + ', your own' })), ...READY[on], ...(look || NAMES[on][ready] ? [] : [{ value: ready, label: 'As the plan has it' }])]} />
       </Field>
       {look && <><Piece look={look} across={on === 'floor' ? 2000 : 1200} className="h-28" /><p className="text-sm">{finishName(look)}</p></>}
-      <Btn aria-expanded={ideas} onClick={() => setIdeas(!ideas)}>{ideas ? 'Hide the ideas' : 'Show ideas'}</Btn>
+      <div className="flex flex-wrap gap-2"><Btn aria-expanded={ideas} onClick={() => setIdeas(!ideas)}>{ideas ? 'Hide the ideas' : 'Show ideas'}</Btn><Btn onClick={() => setPhoto(true)} data-testid="finish-photo">From a photo</Btn></div>
+      {photo && <FromPhoto on={on} Piece={Piece} onTake={onChange} onClose={() => setPhoto(false)} />}
       {ideas && (
         <div className="grid grid-cols-2 gap-2" role="group" aria-label="Ideas">
           {mine.map(i => (
@@ -200,12 +203,14 @@ export function FinishPick({ label, on, value, onChange, testid, long }) {
   )
 }
 
-/** A picture of the group's own on a wall: one large one, or a pattern that repeats. */
+/** A picture of the group's own on a wall or a floor: one large one, or a pattern that repeats. */
 function OwnPicture({ look, set, long }) {
   return (
     <>
-      <div className="flex items-center gap-3"><PicturePick url={look.image === LOGO ? null : look.image} onChange={image => set({ image })} label="wall picture" testId="finish-picture" /><p className="text-sm">{look.image ? 'It repeats along the wall and up it.' : 'Pick one from your Media, or drop one here.'}</p></div>
-      <Cm label="How wide one is, cm" value={look.wide} min={200} max={20000} onChange={wide => set({ wide })} />
+      <div className="flex items-center gap-3"><PicturePick url={look.image === LOGO ? null : look.image} onChange={image => set({ image })} label="picture for it" testId="finish-picture" /><p className="text-sm">{look.image ? 'It repeats both ways.' : 'Pick one from your Media, or drop one here.'}</p></div>
+      <Cm label="How wide one is, cm" value={look.wide} min={20} max={20000} onChange={wide => set({ wide })} />
+      <Field label="Surface" group><Segmented label="Surface" value={look.shine || 'matt'} onChange={shine => set({ shine })} options={SHINES} /></Field>
+      <Check label="Light parts stand out a little, as tiles do from their joints" checked={!!look.relief} onChange={relief => set({ relief: relief || undefined })} />
       {long && <Btn onClick={() => set({ wide: Math.round(Math.min(20000, Math.max(200, long))) })}>As wide as the wall</Btn>}
     </>
   )
