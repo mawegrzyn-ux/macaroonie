@@ -1023,7 +1023,9 @@ GET /robots.txt`}</Code>
         and compares it with the live History row&apos;s <Mono>snapshot</Mono> (<Mono>tenant_site.live_publish_id</Mono>)
         through <Mono>canonical()</Mono> (<Mono>shared/blockLocks.js</Mono>: keys sorted, null and missing keys
         dropped, so jsonb key order and fields added to the lists since don&apos;t count). It returns{' '}
-        <Mono>{'{ exists, publish_id, published_at, how, by_name, scheduled_publish_at, never_published, in_sync, changes: [{ label, kind, ref? }] }'}</Mono>:
+        <Mono>{'{ exists, publish_id, published_at, how, by_name, scheduled_publish_at, never_published, in_sync, changes: [{ label, kind, ref? }] }'}</Mono>{' '}
+        (the length of <Mono>changes</Mono>, <Mono>waitingCount()</Mono>, is the number on the Publish button,{' '}
+        <Mono>PublishButton</Mono> in <Mono>components/website/publish.jsx</Mono>):
         tenant fields grouped by <Mono>TENANT_AREAS</Mono> (Home page, Header, Footer, Brand &amp; theme, On Google, …,
         anything else Other settings; rows made before 23 Dec 2026 hold the older names, which <Mono>changeName()</Mono> in{' '}
         <Mono>components/website/websiteWords.js</Mono> shows as these), pages by id (added / changed / moved to / now at / removed or hidden, and one Page order entry per scope: see Pages inside pages), per location its page
