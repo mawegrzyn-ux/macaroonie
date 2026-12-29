@@ -552,8 +552,8 @@ need for ever. The request being changed is left out of its own sum.
 **Who supplies an item at a venue.** With a kitchen supplying it, the kitchen does: the supplier order form marks it
 "From <kitchen>", and Fill, Suggest and Pepper's suggested order leave it out. It can still be typed in.
 
-**Money.** Food goes at what it cost the kitchen: the transfer's own cost (`itemCostsAt()`). A charge or mark-up
-between venues, and the kitchen's labour, are the owner's question.
+**Money.** Food goes at what it cost the kitchen: the transfer's own cost (`itemCostsAt()`). No charge or
+mark-up between venues, and no kitchen labour: the owner's decision (28 Dec 2026, "Cost is enough").
 
 **Kept for the whole group.** A kept prep recipe takes the batch off at every venue that sells it (item 550). At a
 venue that makes its own, batches are logged there as now, and what it made and what it was sent are one average. A
