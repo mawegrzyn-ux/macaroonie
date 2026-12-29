@@ -51,8 +51,9 @@ export function Section() {
         keeps its name, what it shows, its size and its place in a wall.
       </P>
       <P>
-        Each screen is a row: a small picture of what it shows now, whether it is working (or when it was
-        last seen), and which board or playlist it shows. Drag the rows into the order you like.{' '}
+        Each screen is a row: a small picture of what it shows (for a screen in a wall, its part of the wall&apos;s board), whether it is working (or when it was
+        last seen), and which board or playlist it shows. A blue label with the wall&apos;s name says it is part
+        of a wall, and where. Drag the rows into the order you like.{' '}
         <strong>Which one is it?</strong> shows its name on the screen for 20 seconds, so you can tell which
         is which. <strong>Settings</strong> changes what it shows, its name and size, and <strong>How it
         hangs</strong>: turn the board for a screen hung on its side (for TVs that can&apos;t turn it

@@ -34,6 +34,13 @@ export function screenShows(s, now = Date.now()) {
   return (on ? 'Shows ' : 'Set to show ') + part + from + '.'
 }
 
+/** The board to draw for a screen: the one it shows now, else the one picked for it (or its playlist's first), its wall's when it is in one. An id, or null. */
+export function boardToDraw(s, playlists, now = Date.now()) {
+  const on = seenState(s.last_seen_at, SCREEN_ONLINE_MS, { linked: !!s.paired, now }) === 'online'
+  const { design_id, playlist_id } = s.wall || s
+  return (on && s.status?.showing?.design_id) || (playlist_id ? playlists.find(p => p.id === playlist_id)?.items?.[0]?.design_id : design_id) || null
+}
+
 /** The size a screen with no device yet starts with: that of the board it is given, or of its playlist's first; else Full HD. */
 export function sizeForContent({ design_id, playlist_id }, designs, playlists) {
   const id = playlist_id ? playlists.find(p => p.id === playlist_id)?.items?.[0]?.design_id : design_id
@@ -50,8 +57,8 @@ export function placeName({ cols, rows, col, row }) {
   return [r, c].filter(Boolean).join(' ') || 'the whole wall'
 }
 
-/** The rest of a screen's row: its wall. */
-export const screenWall = s => (s.wall ? 'In the wall ' + s.wall.name + ', ' + placeName(s.wall) + '.' : '')
+/** The flag on a screen that is part of a wall: the wall, and its place there. */
+export const screenWall = s => (s.wall ? 'Wall: ' + s.wall.name + ', ' + placeName(s.wall) : '')
 
 /** The page's sentence: "3 menu screens, 2 working. Window was last seen 3 hours ago." */
 export function screensSentence(screens, now = Date.now()) {

@@ -117,7 +117,7 @@ function screenView(s, names) {
     width: s.width, height: s.height, rotation: s.rotation, fit: s.fit,
     design_id: s.design_id, playlist_id: s.playlist_id,
     // In a wall, the wall's boards show (its own design / playlist wait).
-    wall: wall ? { id: wall.id, name: wall.name, cols: wall.cols, rows: wall.rows, col: s.wall_col, row: s.wall_row } : null,
+    wall: wall ? { id: wall.id, name: wall.name, cols: wall.cols, rows: wall.rows, gap: wall.gap, col: s.wall_col, row: s.wall_row, design_id: wall.design_id, playlist_id: wall.playlist_id } : null,
     shows: wall ? showsOf(wall, names) : showsOf(s, names),
     paired: !!s.secret_hash, paired_at: s.paired_at, last_seen_at: s.last_seen_at, online,
     app_version: s.app_version, device_info: s.device_info || {}, status: s.status || {},
@@ -129,7 +129,7 @@ async function loadNames(tx, tenantId) {
   const [designs, playlists, walls] = await Promise.all([
     tx`SELECT id, name FROM screen_designs WHERE tenant_id = ${tenantId}`,
     tx`SELECT id, name FROM screen_playlists WHERE tenant_id = ${tenantId}`,
-    tx`SELECT id, name, cols, rows, design_id, playlist_id FROM screen_walls WHERE tenant_id = ${tenantId}`,
+    tx`SELECT id, name, cols, rows, gap, design_id, playlist_id FROM screen_walls WHERE tenant_id = ${tenantId}`,
   ])
   return {
     designs: new Map(designs.map(d => [d.id, d.name])),
