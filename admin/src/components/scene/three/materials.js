@@ -5,7 +5,8 @@
 // same stuff in different colours are drawn together.
 
 import * as THREE from 'three'
-import { colourIn, lookIn } from '@shared/scene/finishes.js'
+import { colourIn, lookIn, repeatOf } from '@shared/scene/finishes.js'
+import { LOGO, STUFFS } from '@shared/scene/stuffs.js'
 import { modelOf } from './models.js'
 import { paintLook } from './looks.js'
 import { blotches, brushed, dice, grey, paint, planks, rgb, specks } from './paint.js'
@@ -348,12 +349,20 @@ export function makeMaterials(renderer, brand = null) {
   // A finish made of numbers (looks.js), the ones used last kept.
   const looks = new Map()
   function look(l, on) {
-    const now = lookIn(l, brand)
-    const key = on + JSON.stringify(now)
+    const from = l.sort === 'stuff' ? surfaceOf(l.of) : l.sort === 'picture' ? l.image && picture(l.image) : l.of ? want('stuff:' + l.of) : null
+    if ((l.sort === 'stuff' || l.sort === 'picture') && !from) return look({ sort: 'paint', colour: l.colour ?? STUFFS[l.of]?.colour ?? 0xd9d5cc }, on)
+    const now = { ...lookIn(l, brand), ...(l.sort === 'picture' ? { shape: from.shape } : {}) }
+    const key = on + (from ? '+' : '') + JSON.stringify(now)
     const old = looks.get(key)
     looks.delete(key)
     const made = old || (() => {
-      const p = paintLook(now)
+      if (l.sort === 'stuff' || l.sort === 'picture') {
+        const r = repeatOf(now)
+        const m = std(l.sort === 'stuff' ? { ...from, color: STUFFS[l.of].dye ? now.colour ?? STUFFS[l.of].colour : 0xffffff } : { map: from.map, roughness: 0.8 })
+        m.userData = { look: true, shared: true, wide: r.wide / 1000, tall: r.tall / 1000, stands: false, turn: on === 'floor' ? (now.turn || 0) * Math.PI / 180 : 0 }
+        return m
+      }
+      const p = paintLook(now, undefined, from?.colour)
       const put = (canvas, colour) => { const t = texture(canvas, colour); textures.pop(); return t }
       const m = std({ map: put(p.colour(), true), roughness: p.rough ? 1 : p.dull ?? 0.6, metalness: p.metal || 0, ...(p.rough ? { roughnessMap: put(p.rough(), false) } : {}), ...(p.bump ? { bumpMap: put(p.bump(), false), bumpScale: 1.4 } : {}) })
       // Lying boards stand up on a wall. A floor's turn is by hand.
@@ -368,8 +377,8 @@ export function makeMaterials(renderer, brand = null) {
   // A thing from a file (models.js): its pictures, and each part in its own colours or dyed.
   /** The parts of a thing from a file: [{ part, geometry, plain, dyed }] with its `size`; null until it is here, when `missing` names it. */
   function model(name) {
-    const m = modelOf(name)
-    if (!m) { missing.add(name); return null }
+    const m = want(name)
+    if (!m) return null
     return once('model:' + name, () => {
       const looks = m.looks.map(l => {
         const put = (image, colour) => { const t = texture(image, colour); t.flipY = false; return t }
@@ -378,8 +387,30 @@ export function makeMaterials(renderer, brand = null) {
       return { size: m.size, sets: m.sets.map(s => ({ ...s, plain: once('model:' + name + s.look, () => std(looks[s.look])), get dyed() { return once('dyed:' + name + s.part + s.look, () => dyed(std(looks[s.look]), s.light)) }, get lit() { return once('lit:' + name, () => std({ ...looks[s.look], emissive: 0xffd9a0, emissiveIntensity: 0.6 })) } })), dispose() {} }
     })
   }
+  // A surface from a picture (stuffs.js): its three pictures, shared by all that is made of it.
+  const surfaceOf = name => { const m = want('stuff:' + name); return m && once('surface:' + name, () => ({ map: texture(m.colour), normalMap: texture(m.normal, false), roughnessMap: texture(m.rough, false), roughness: 1 })) }
+  /** A thing's part in it, at its true size; plain until it is here. */
+  function stuffed(name) {
+    const maps = surfaceOf(name)
+    const [wide, tall] = STUFFS[name].across
+    return maps ? once('stuffed:' + name, () => laid(wide / 1000, wide / tall, maps)) : once('satin', FINISHES.satin)
+  }
+  /** A group's own picture ('brand:logo' is its logo): { shape (wide by high), plain, lit }, or null while there is none. */
+  function picture(of) {
+    const url = of === LOGO ? brand?.logo : of
+    const m = url && want('picture:' + url)
+    if (!m) return null
+    return once('picture:' + url, () => {
+      const map = texture(m.canvas)
+      const clear = m.clear ? { transparent: true, alphaTest: 0.02 } : {}
+      return { shape: m.shape, map, plain: std({ map, roughness: 0.62, ...clear }), lit: std({ map, roughness: 0.6, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.75, ...clear }), dispose() { this.plain.dispose(); this.lit.dispose() } }
+    })
+  }
   const missing = new Set()
-  const letGo = m => { for (const k of ['map', 'bumpMap', 'roughnessMap']) m[k]?.dispose(); m.dispose() }
+  const asked = new Set()
+  /** What a file holds, or null; what isn't here yet is remembered for wanted(). */
+  function want(name) { asked.add(name); const m = modelOf(name); if (m === undefined) missing.add(name); return m || null }
+  const letGo = m => { if (!m.userData.shared) for (const k of ['map', 'bumpMap', 'roughnessMap']) m[k]?.dispose(); m.dispose() }
   const wear = () => once('wear', () => texture(layers(256, clouds(256, 63, 4), clouds(256, 65, 6)), false))
   function surface(table, prefix, name, other) {
     if (name && typeof name === 'object') return look(name, prefix.slice(0, -1))
@@ -395,7 +426,7 @@ export function makeMaterials(renderer, brand = null) {
     })
   }
   return {
-    finish: name => once(name, FINISHES[name]),
+    finish: name => (name.startsWith('stuff:') ? stuffed(name.slice(6)) : once(name, FINISHES[name])),
     floor: name => surface(FLOORS, 'floor:', name, 'stone'),
     wall: name => surface(WALLS, 'wall:', name, 'cream'),
     /** What people wear and are made of (person.js). */
@@ -405,6 +436,9 @@ export function makeMaterials(renderer, brand = null) {
     /** The things they hold. */
     held: () => once('held', () => std({ vertexColors: true, roughness: 0.6 })),
     model,
+    picture,
+    /** What was asked for since this was last called: a room keeps the names it needs (house.js). */
+    asked() { const names = new Set(asked); asked.clear(); return names },
     /** Which things from files were asked for and weren't here yet; asking empties it. */
     wanted() { const names = [...missing]; missing.clear(); return names },
     /** A colour as a number: the group's own where it names one. */

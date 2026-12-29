@@ -1,0 +1,194 @@
+[
+ {
+  "name": "oak",
+  "files": {
+   "colour": "76b9329ca6fc223c784cd8986ba1f84f34fbb44b9a69c64645faeec2755b1a88",
+   "normal": "a0924a86b46ad2189c06842f3ff9667479d763d19b6f0ac6ca81463cd0343785",
+   "rough": "b1a3e3a44297bb3348470886634ec9ec67ac7f81d83f9bf699b40c5795f8b81c"
+  },
+  "bytes": 112142,
+  "from": "Poly Haven, oak_veneer_01",
+  "address": "https://polyhaven.com/a/oak_veneer_01",
+  "licence": "CC0 1.0",
+  "licence_read": "https://polyhaven.com/license",
+  "read_on": "2026-12-28",
+  "source_sha256": "1ab45c73bd7e155b6bfb4ae9afa7bdf516c1ed1e53bdd86d5d5be700e5502710",
+  "changed": "Smaller"
+ },
+ {
+  "name": "walnut",
+  "files": {
+   "colour": "a0e720cc8782a39ca1fcca26735c3685403166cd343bbda3b870388e4bf7d8d8",
+   "normal": "e3806ebd2ac022427be5ca957e9f4a766f69cfb0c75de1ba9eef7e2ece5217fa",
+   "rough": "8c6af1e6ab93915cd98692050cd3f6f140c4b14f1d328da21cf46e0f57686a7b"
+  },
+  "bytes": 51664,
+  "from": "Poly Haven, black_walnut_veneer_01",
+  "address": "https://polyhaven.com/a/black_walnut_veneer_01",
+  "licence": "CC0 1.0",
+  "licence_read": "https://polyhaven.com/license",
+  "read_on": "2026-12-28",
+  "source_sha256": "1ba2db6f8ea1ecd0fa14c790e045867ab4a99ef0736949030b525674b6b67d30",
+  "changed": "Smaller, its colour changed"
+ },
+ {
+  "name": "marble",
+  "files": {
+   "colour": "5d98d9216681fa26deded018536cca3c1ec8d5c5fd11a69624a9b44cbf942a25",
+   "normal": "9e81007d445be57802f7082b9d277ad09e35a6fa818d5f71a792796da1e2601e",
+   "rough": "21cd59e5af3470662e9bac518eaa1f15d56db6eda1dd59bd3fbb649773baf4d7"
+  },
+  "bytes": 179562,
+  "from": "ambientCG, Marble012",
+  "address": "https://ambientcg.com/view?id=Marble012",
+  "licence": "CC0 1.0",
+  "licence_read": "https://docs.ambientcg.com/license/",
+  "read_on": "2026-12-28",
+  "source_sha256": "9da29bdb5b730fd764991affd1e434dd0db06c7ec4cde17c3244eedd3356fde1",
+  "changed": "Smaller, its colour changed"
+ },
+ {
+  "name": "blackMarble",
+  "files": {
+   "colour": "200785c00b233a17e075f5163413d47a8ab8e9fc416dc883f9c53fe52f6dbca6",
+   "normal": "9d86590d1e27455460ccc412093a1c58642f4ca81fc61694286454b46ac0bc03",
+   "rough": "847ade0ac3cf512cdb931f57731060b6a27b4276aea4ff7fbeab53717b4e333d"
+  },
+  "bytes": 187510,
+  "from": "ambientCG, Marble006",
+  "address": "https://ambientcg.com/view?id=Marble006",
+  "licence": "CC0 1.0",
+  "licence_read": "https://docs.ambientcg.com/license/",
+  "read_on": "2026-12-28",
+  "source_sha256": "763b52d03355ed2bedc2043ef4e55142dbe42812b06d5f144a41e285b0f7d76d",
+  "changed": "Smaller"
+ },
+ {
+  "name": "terrazzo",
+  "files": {
+   "colour": "03bb308cce614ec1f626aa2e0accc0fd18c89b361e451e1f0dfac31b610991bd",
+   "normal": "0c26aac7846532aa25a87fa0f71b7673e9dd34a121d380ca56058220f61315c5",
+   "rough": "1076cc412085bdf0eef8df328712f247464f41bf29f2b61bbf6b36f1e22eba5f"
+  },
+  "bytes": 127082,
+  "from": "ambientCG, Terrazzo013",
+  "address": "https://ambientcg.com/view?id=Terrazzo013",
+  "licence": "CC0 1.0",
+  "licence_read": "https://docs.ambientcg.com/license/",
+  "read_on": "2026-12-28",
+  "source_sha256": "53e64cb47ad55e23ff18a3ea8ef0558a58d09247a90a01c2d00c8805fc326b3c",
+  "changed": "Smaller"
+ },
+ {
+  "name": "fineTerrazzo",
+  "files": {
+   "colour": "cdfece056c417e9f96a070bf3105f5fb9950c5e23176d66427a685d0f2d1c607",
+   "normal": "2814c90c262e9e3202e37452b42e67cd59af57f4b34a23180dff789c3bb3e919",
+   "rough": "ed0196fc19aa5937e3c20fa7932530cdd890515f91cadef0382f877756867912"
+  },
+  "bytes": 241968,
+  "from": "ambientCG, Terrazzo005",
+  "address": "https://ambientcg.com/view?id=Terrazzo005",
+  "licence": "CC0 1.0",
+  "licence_read": "https://docs.ambientcg.com/license/",
+  "read_on": "2026-12-28",
+  "source_sha256": "5d6d433ebb36ffff4833db699cc0aacc3657963984b11ace6323f0af875dd15a",
+  "changed": "Smaller"
+ },
+ {
+  "name": "concrete",
+  "files": {
+   "colour": "d911ee8e20806e358d6b0ddd6c06d8120b3e9e77ad0666daa8722c9054585c16",
+   "normal": "466ebd8b1692533f36503fee0f87c77ed6bd903ac1b11495633cf9f968e496fc",
+   "rough": "c0212e3d886f5604d398512c1fd60ff6c425b440a9a8da4d6b50947d2aea6765"
+  },
+  "bytes": 36694,
+  "from": "ambientCG, Concrete034",
+  "address": "https://ambientcg.com/view?id=Concrete034",
+  "licence": "CC0 1.0",
+  "licence_read": "https://docs.ambientcg.com/license/",
+  "read_on": "2026-12-28",
+  "source_sha256": "a5ccf1c70aedbed656e1376cdaf738f984e34d47fa3608baaf41c20244b48454",
+  "changed": "Smaller, its colour taken out"
+ },
+ {
+  "name": "carpet",
+  "files": {
+   "colour": "a1d1339c1d6e53cd2dd494f6ff8d7d7490dc610a619a370b3c61f0180cf7016b",
+   "normal": "022c482d2cc836a191db0fdba7cd847967f5178b079b3aaa1372b2a2d936a9e2",
+   "rough": "6d430c1d64c47bc6099fa61fe6b1454d4c517d4f80d23bc39d451e472f0434e0"
+  },
+  "bytes": 203464,
+  "from": "ambientCG, Carpet012",
+  "address": "https://ambientcg.com/view?id=Carpet012",
+  "licence": "CC0 1.0",
+  "licence_read": "https://docs.ambientcg.com/license/",
+  "read_on": "2026-12-28",
+  "source_sha256": "db7de1c9b635724be83cdb39e518725839692cb3ad3fd91fa56a5120f8a03b09",
+  "changed": "Smaller, its colour taken out"
+ },
+ {
+  "name": "leather",
+  "files": {
+   "colour": "55d4662d78d55143532fb52e108dee18cd9b1f01d5061c8088df7746e8dbafed",
+   "normal": "4e313cac664b2adc49fd3edfc6a3d733668275b554a729baa51ac133a85a3c71",
+   "rough": "ae29e185dd5f9e044ae50b1fb5003c0126989a38df065c36d3650e90ec6ca2eb"
+  },
+  "bytes": 23022,
+  "from": "Poly Haven, leather_white",
+  "address": "https://polyhaven.com/a/leather_white",
+  "licence": "CC0 1.0",
+  "licence_read": "https://polyhaven.com/license",
+  "read_on": "2026-12-28",
+  "source_sha256": "1a3e65ea449a8aa6eb75674f6c81df38d5eb4ef6ed36c755badb0358485cf716",
+  "changed": "Smaller, its colour taken out"
+ },
+ {
+  "name": "quilted",
+  "files": {
+   "colour": "7dff78efa87e8231e7cb228c4393d73d268c2937e31248aad40652c21dbfba96",
+   "normal": "13110cf1d0b57f0faefce3cfc8b9617b7a0a617327d57aa8a0c6cb4ae3b9c73f",
+   "rough": "930fb198dbeace0f465f8e99b5d64fc938fab482aeb4a5c5f37f590f0a2cb017"
+  },
+  "bytes": 143632,
+  "from": "ambientCG, Leather035A",
+  "address": "https://ambientcg.com/view?id=Leather035A",
+  "licence": "CC0 1.0",
+  "licence_read": "https://docs.ambientcg.com/license/",
+  "read_on": "2026-12-28",
+  "source_sha256": "085515eb3c017f4ec48ea918e7b04e84d029425ba64f81b02eef1197ab6a0d34",
+  "changed": "Smaller, its colour taken out"
+ },
+ {
+  "name": "linen",
+  "files": {
+   "colour": "a83d13492c18c906ab324f8919cabe886b2f4eea69751caa8b6df53ff37304e2",
+   "normal": "bd7770e482aeb054b08114edac659b1a6e3762a391718b2fe1f4149384969842",
+   "rough": "f4cc9a632b4eca08cbcbcdf9f42cb74006762b1349d0d9d0ecfc61f8fba78e64"
+  },
+  "bytes": 76022,
+  "from": "Poly Haven, rough_linen",
+  "address": "https://polyhaven.com/a/rough_linen",
+  "licence": "CC0 1.0",
+  "licence_read": "https://polyhaven.com/license",
+  "read_on": "2026-12-28",
+  "source_sha256": "fc9118fed7923d936aeb7715b5be292dc1c3b93148d6a7f38ac51affe2744a9f",
+  "changed": "Smaller, its colour taken out"
+ },
+ {
+  "name": "velvet",
+  "files": {
+   "colour": "4a0b6e6e1070197fcb96ab4655e88ab5dd1cd862e5455062a61352e81c498d48",
+   "normal": "21c3eaf3199eaabf1d60b2b59b9abbc7f8954c00c1b393ff981545d038fa24d5",
+   "rough": "fb80e0d05dd44583505ecc6da94c98c5caad61f195c264adbf832d5a0ddeb585"
+  },
+  "bytes": 85750,
+  "from": "Poly Haven, velour_velvet",
+  "address": "https://polyhaven.com/a/velour_velvet",
+  "licence": "CC0 1.0",
+  "licence_read": "https://polyhaven.com/license",
+  "read_on": "2026-12-28",
+  "source_sha256": "e6ac65ada59e256c573333cf79d21a2378914aa01ab5af53b4bc039b49f19921",
+  "changed": "Smaller, its colour taken out"
+ }
+]

@@ -5,6 +5,7 @@
 // No three.js here: the store designer's swatches use it as well.
 
 import { repeatOf } from '@shared/scene/finishes.js'
+import { STUFFS } from '@shared/scene/stuffs.js'
 import { blotches, brushed, dice, grey, paint, planks, rgb, specks } from './paint.js'
 
 const SHARP = 1024
@@ -47,7 +48,7 @@ function tilesOf(l, r) {
   return out
 }
 
-function tiled(l, side) {
+function tiled(l, side, picture) {
   const r = repeatOf(l)
   const brick = l.sort === 'bricks'
   const wood = l.bond === 'herringbone'
@@ -78,7 +79,7 @@ function tiled(l, side) {
         for (const [by, up] of [[0, 90], [0.3, 150], [0.6, 192], [1, 214]]) { grey(g, up + v * (brick ? 16 : 6)); fill(o, thin + by * deep) }
       } else { grey(g, (dull + v * 0.05) * 255); fill(o, thin) }
     }
-    if (wood && what === 'colour') grain(g, all, kx, ky, R)
+    if (wood && what === 'colour') { if (picture) veneer(g, all, own, kx, ky, R, picture, l); else grain(g, all, kx, ky, R) }
     if (what === 'colour') { blotches(g, R, W, H, 16, brick ? 0.08 : 0.025); specks(g, R, W, H, W * 3, brick ? 0.09 : 0.025) }
     if (brick && what !== 'rough') for (let i = 0; i < W * 0.9; i += 1) { g.fillStyle = `rgba(0,0,0,${R(0.05, what === 'bump' ? 0.45 : 0.2)})`; g.fillRect(R(0, W), R(0, H), R(1, 4) * W / 1024, R(1, 2.4) * W / 1024) }
     if (what === 'rough') { blotches(g, R, W, H, 12, 0.1, '255,255,255'); blotches(g, R, W, H, 8, 0.08, '0,0,0') }
@@ -107,12 +108,67 @@ function grain(g, all, kx, ky, R) {
   }
 }
 
-function wooden(l) {
+/** Each board of a herringbone floor cut from a picture of the wood, along it. */
+function veneer(g, all, own, kx, ky, R, picture, l) {
+  const [across, up] = STUFFS[l.of].across
+  const cuts = own.map(() => [R(0, 1), R(0, 1)])
+  for (const { box: [x, y, w, h], n } of all) {
+    const [long, thin] = [Math.max(w, h), Math.min(w, h)]
+    const [sw, sh] = [Math.min(1, long / across) * picture.naturalWidth, Math.min(1, thin / up) * picture.naturalHeight]
+    const [a, b] = cuts[n % cuts.length]
+    g.save()
+    g.translate(x * kx, y * ky)
+    if (h > w) { g.translate(w * kx, 0); g.rotate(Math.PI / 2) }
+    const [dw, dh] = h > w ? [h * ky, w * kx] : [w * kx, h * ky]
+    g.drawImage(picture, a * (picture.naturalWidth - sw), b * (picture.naturalHeight - sh), sw, sh, 0.5, 0.5, dw - 1, dh - 1)
+    const v = own[n % own.length]
+    g.fillStyle = v > 0 ? `rgba(255,236,205,${v * 0.13})` : `rgba(30,14,4,${-v * 0.2})`
+    g.fillRect(0.5, 0.5, dw - 1, dh - 1)
+    g.restore()
+  }
+}
+
+/** Boards lying down, each cut from another spot of a picture of the wood: { colour, bump } of one repeat. */
+function boardsOf(l, r, picture, slats) {
+  const [W, H] = [1536, Math.max(128, Math.round(1536 * r.tall / r.wide))]
+  const [across, up] = STUFFS[l.of].across
+  const one = H / r.n
+  const high = one * l.wide / (l.wide + (l.gap || 0))
+  const R = dice(83)
+  const rows = Array.from({ length: r.n }, () => ({ ends: slats ? [R(0, 1)] : [R(0, 0.45), R(0.5, 0.95)], cuts: [0, 1, 2].map(() => [R(0, 1), R(0, 1), R(-1, 1)]) }))
+  const draw = what => paint(W, H, g => {
+    g.fillStyle = what ? '#000' : '#1d130b'
+    g.fillRect(0, 0, W, H)
+    rows.forEach(({ ends, cuts }, i) => {
+      const y = i * one
+      // From one end to the next, the last over the repeat's edge.
+      ends.forEach((from, k) => {
+        const to = ends[k + 1] ?? ends[0] + 1
+        const w = (to - from) * W
+        for (const x of [from * W, from * W - W]) {
+          if (x + w < 0 || x > W) continue
+          const [a, b, v] = cuts[k]
+          const gap = slats ? 0 : 1
+          if (what) { grey(g, 205 + v * 14); g.fillRect(x + gap, y + gap, w - gap * 2, high - gap * 2); continue }
+          const sw = Math.min(1, (to - from) * r.wide / across) * picture.naturalWidth
+          const sh = Math.min(1, l.wide / up) * picture.naturalHeight
+          g.drawImage(picture, a * (picture.naturalWidth - sw), b * (picture.naturalHeight - sh), sw, sh, x + gap, y + gap, w - gap * 2, high - gap * 2)
+          g.fillStyle = v > 0 ? `rgba(255,236,205,${v * 0.12})` : `rgba(30,14,4,${-v * 0.2})`
+          g.fillRect(x + gap, y + gap, w - gap * 2, high - gap * 2)
+        }
+      })
+    })
+  })
+  return draw
+}
+
+function wooden(l, picture) {
   const r = repeatOf(l)
   const soft = l.painted ? 0.25 : 1
   const slats = l.sort === 'slats'
+  const cut = picture && boardsOf(l, r, picture, slats)
   const put = bump => {
-    const c = planks(61, parts(l.colour), r.n, bump, soft)
+    const c = cut ? cut(bump) : planks(61, parts(l.colour), r.n, bump, soft)
     if (!slats) return c
     // What is behind shows between them, darker by the slat it lies beside.
     const g = c.getContext('2d')
@@ -164,10 +220,10 @@ const painted = l => ({
 
 /**
  * { r (repeatOf()), colour(), bump(), rough(): each makes a canvas; dull: how rough it
- * is with no picture of that; metal; lies: painted lying down }. Its colours are numbers already (lookIn()).
+ * is with no picture of that; metal; lies: painted lying down }. Its colours are numbers already (lookIn()). `picture`: of the wood it is `of`, once that is here.
  */
-export function paintLook(l, side = SHARP) {
-  if (l.sort === 'tiles' || l.sort === 'bricks') return tiled(l, side)
-  if (l.sort === 'boards' || l.sort === 'slats') return wooden(l)
+export function paintLook(l, side = SHARP, picture = null) {
+  if (l.sort === 'tiles' || l.sort === 'bricks') return tiled(l, side, picture)
+  if (l.sort === 'boards' || l.sort === 'slats') return wooden(l, picture)
   return l.sort === 'sheets' ? sheet(l, side) : painted(l)
 }

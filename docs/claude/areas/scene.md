@@ -30,6 +30,7 @@ Key files and mistakes to avoid for this area: read it before changing code here
 - Tiles, panels and paint (section 14): `shared/scene/finishes.js` (sorts, ideas, `isFinish()`, `isDressed()`, `lookIn()`, `repeatOf()`, `layersOf()`; tests `shared/test/scene-finishes.test.mjs`), `three/looks.js` (`paintLook()`), `three/paint.js` (canvas helpers), `look()` in `three/materials.js`, `designer/finishes.jsx` (`FinishPick`, `WallLook`), `roomAt()` in `three/world.js`. Brand colours come from `brandColours()` with the venue.
 - The list and things from files (section 15): `designer/things.jsx` (`AddThings`, `PartColours`), `findThings()` and `parts` in `shared/scene/things.js`, `colourPart()` and `limitsOf()` in `edit.js`, `three/models.js` (`fetchModels()`), `model()` and `wanted()` in `three/materials.js`, `t.model()` and `t.look()` in `three/kinds.js`, `three/furniture.js` (booth, combi oven, coffee machine, lamp), `came()` in `three/house.js`, `scene/things/` (files, register, pictures, `make/README.md`). Tests: `shared/test/scene-things.test.mjs`.
 - Tables with seats, lamps, the bar (section 16): `shared/scene/seats.js` (`seatsOf()`, `mostSeats()`, `chairOf()`, `partsOf()`), `tableOf()` in `frame.js`, `hangFrom()` in `things.js`, `hungAgain()` in `levelEdit.js`, `t.put()` and `t.seats()` in `three/kinds.js`, `three/furniture.js`, `three/lamps.js`, `three/bar.js`. Tests: `shared/test/scene-seats.test.mjs`.
+- Real materials, ceilings, own pictures (section 17): `shared/scene/stuffs.js` (`STUFFS`, `stuffsFor()`, `isPicture()`, `picturesOn()`), `isPart()` and `CEILINGS` in `finishes.js`, `surfaceOf()`, `picture()`, `want()` in `three/materials.js`, `veneer()` and `boardsOf()` in `three/looks.js`, `ceilings()` in `three/room.js`, `three/signs.js`, `Surfaces` in `designer/finishes.jsx`, `ownPictures()` and `logoOf()` in `api/src/routes/scene.js`, `scene/things/surfaces/`. Tests: `shared/test/scene-stuffs.test.mjs`.
 
 ## Mistakes to avoid
 
@@ -116,5 +117,8 @@ Key files and mistakes to avoid for this area: read it before changing code here
 - **A colour picked for a part is on `options.look`**, so a builder draws it with `t.look(part, asItComes)`, never with a finish of its own, or the colour does nothing.
 - **`frameOf`'s and `onLevel()`'s heights are metres, an item's `z` is millimetres.**
 - **A table's size isn't what it covers**: `frameOf()` and `boxOf()` are the table alone, `footprintOf()` has its seats in it. What asks whether something is free, in the way or tapped takes the footprint.
-- **A thing's files may be another's**: a table needs its chair's. `needs()` in `house.js` says which things are built again when a file comes; a new kind made of others goes there too.
+- **What a room needs from files is what it asked for while it was built** (`mats.asked()`, kept as `wants` in `house.js`): a level is built again when one of those comes. Ask for all of it then, also what is drawn only later (a wall's band), or it stays plain.
 - **An item's parts are `partsOf(item)`, not `thingOf(item).parts`**: a table has its seats' as well.
+- **A part's look may be an object** (`{ of, colour }`), as a finish may: draw it through `t.look()`, check it with `isPart()`.
+- **A picture's address on a plan is checked twice**: its shape by `checkPlan()`, that it is the tenant's by `ownPictures()` in the route. A new place for a picture goes in `picturesOn()`, or neither sees it.
+- **Surfaces share their pictures between materials** (`userData.shared`): never dispose a finish's maps without looking at that.

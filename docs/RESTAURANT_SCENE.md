@@ -404,3 +404,18 @@ Step 4 of `docs/SCENE_ASSETS.md` (28 Dec 2026, no migration, no new files to fet
   room, as before. They go along when their ceiling is raised or lowered.
 - **The bar and coffee corner**: counter, back bar, taps, sink, wine, glasses, grinder, blender and the rest.
 - A thing can be made of others (`t.put()` in `kinds.js`): a booth with its table is two booths and a table.
+
+## 17. Real materials, ceilings, own pictures and the logo
+
+Step 5 of `docs/SCENE_ASSETS.md` (29 Dec 2026, no migration).
+
+- **Twelve surfaces from free pictures** (`STUFFS` in `shared/scene/stuffs.js`): oak, walnut, two marbles, two terrazzos, concrete, carpet, leather
+  plain and quilted, linen, velvet. Made by `things/make/surfaces.mjs`, fetched only when a plan has one. Those that are dyed have their own
+  colour taken out, so the colour picked shows as itself.
+- **On floors and walls** `{ sort: 'stuff', of: 'terrazzo' }`; wood is cut into boards, slats or a herringbone from its picture
+  (`{ sort: 'boards', of: 'oak' }`). **On things** a part is `{ of: 'leather', colour }`: `stuffsFor()` says which suit it. Things from files keep
+  their own picture and take colours alone.
+- **A group's own pictures**: a framed one (`picture`), a wall's finish that repeats or fills it, and its logo (`brand:logo`, whatever it is then).
+  The plan keeps the address of a file in Media. The route refuses any other: a plan is drawn in everyone's browser.
+- **Ceilings**: plaster, square panels, wood slats, or open with ducts, a room each, on top of its walls. Only who is inside sees them; an
+  opening in the floor over it is left out.

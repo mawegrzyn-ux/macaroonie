@@ -156,7 +156,9 @@ export const GROUPS = [
     { key: 'window', kind: 'window', words: 'glass', name: 'Window', size: [1500, 100], z: [900, 2100], ...wall },
     { key: 'hatch', kind: 'hatch', words: 'pass kitchen window', name: 'Serving hatch', size: [1200, 100], z: [950, 1600], ...wall },
   ] },
-  { name: 'Signs and columns', short: 'Signs', things: [
+  { name: 'Signs, pictures and columns', short: 'Signs', things: [
+    { key: 'logo', kind: 'logo', name: 'Your logo', words: 'sign brand name', size: [1200, 60], z: [1500, 2100], options: { image: 'brand:logo' }, ...wall },
+    { key: 'picture', kind: 'picture', name: 'Picture', words: 'photo poster art frame print wall', size: [800, 40], z: [1300, 1900], ...wall, parts: { frame: ['Frame', 'wood'] } },
     { key: 'sign', kind: 'wallSign', words: 'logo name', name: 'Sign', size: [1000, 50], z: [2100, 2350], parts: { all: ['Colour'] }, ...wall },
     { key: 'panel', kind: 'accentPanel', words: 'accent board', name: 'Coloured panel', size: [1200, 40], z: [0, 2600], parts: { all: ['Colour'] }, ...wall },
     { key: 'column', kind: 'plainColumn', words: 'pillar post', name: 'Column', size: [300, 300], z: [0, 3000], parts: { all: ['Colour'] } },

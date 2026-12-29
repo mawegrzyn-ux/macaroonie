@@ -10,10 +10,12 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { kioskOf, SCREEN_THICK, screenFront, tillOf } from '@shared/scene/frame.js'
 import { chairLook, chairOf, seatsOf, thingFor } from '@shared/scene/seats.js'
 import { BAR } from './bar.js'
+import { STUFFS } from '@shared/scene/stuffs.js'
 import { CLIMBING } from './climbing.js'
 import { COOKING } from './cooking.js'
 import { FURNITURE } from './furniture.js'
 import { LAMPS } from './lamps.js'
+import { SIGNS } from './signs.js'
 import { isModel } from './models.js'
 import { BLACK, BOTTLES, C, DARK, FOOD, GREY, METAL, PLATINUM, STEEL, WHITE, glow, luck } from './palette.js'
 
@@ -119,13 +121,20 @@ export function toolsFor(group, mats, item, f, [z1, z2], accent) {
     if (arm > 0.03) t.box(0.05, 0.05, arm, METAL, x, y, -t.D / 2 + arm / 2, 0)
   }
   /** What a part is drawn in: the colour picked for it (`dyed` is the finish that shows one as itself), or as it comes. */
-  t.look = (part, as, dyed = as[0]) => { const v = t.o.look?.[part]; return v == null ? as : [dyed, mats.colour(v)] }
+  t.look = (part, as, dyed = as[0]) => { const v = t.o.look?.[part]
+    if (v == null) return as
+    if (typeof v !== 'object') return [dyed, mats.colour(v)]
+    return ['stuff:' + v.of, STUFFS[v.of].dye ? mats.colour(v.colour ?? STUFFS[v.of].colour) : undefined]
+  }
+  /** One of the group's own pictures: mats.picture()'s, or null. */
+  t.picture = of => (of ? mats.picture(of) : null)
+  t.plane = (material, w, h, x, y, z, uv) => { const g = new THREE.PlaneGeometry(w, h); if (uv) g.attributes.uv.array.forEach((v, i, all) => { all[i] = 0.5 + (v - 0.5) * uv[i % 2] }); const m = new THREE.Mesh(g, material); m.position.set(x, y, z); group.add(m) }
   /** A thing from a file as large as its place, or `high` (and as wide as goes with that) with its foot at `y`. A box until it is here. */
   t.model = (name, { y = z1, high = t.H, lit } = {}) => {
     const m = mats.model(name)
     if (!m) { t.box(t.W, high, t.D, ['matte', 0xd8d1c4], 0, y + high / 2, 0); return }
     for (const s of m.sets) {
-      const v = t.o.look?.[s.part]
+      const v = t.o.look?.[s.part]?.colour ?? t.o.look?.[s.part]
       const one = new THREE.Mesh(s.geometry.clone(), s.part === lit ? s.lit : v == null ? s.plain : s.dyed)
       one.userData.tint = v == null ? undefined : mats.colour(v)
       one.position.set(0, y, 0)
@@ -526,7 +535,7 @@ KINDS.counter = (t, { flat, panels }) => {
   panels(front)
   flat(...t.look('top', ['marble', undefined], 'satin'), t.z2, t.z2 - 0.05, 0.03)
 }
-Object.assign(KINDS, FURNITURE, LAMPS, BAR)
+Object.assign(KINDS, FURNITURE, LAMPS, BAR, SIGNS)
 const box = t => t.box(t.W, t.H, t.D, STEEL, 0, (t.z1 + t.z2) / 2, 0)
 
 export const builderOf = kind => (Object.hasOwn(KINDS, kind) ? KINDS[kind] : isModel(kind) ? t => t.model(kind) : box)

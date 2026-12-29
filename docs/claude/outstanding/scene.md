@@ -108,3 +108,12 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - Only the three strongest lamps light the room; the others glow.
 - Nobody sits, and nobody works at the bar or the coffee machine.
 - Not built from the plan's lists: a chandelier, a lit line under a shelf, an outdoor bistro set and a sofa from files.
+
+**801. What real materials, ceilings and own pictures left** *(29 Dec 2026)*
+- Not tried on a real tablet. All twelve surfaces are 1.4 MB, fetched one by one as a plan uses them.
+- Things from files (padded chair, armchair, high stools) take colours, not materials.
+- A lamp hangs from its level's height. Where the walls are lower than that, as in the sample plan, a ceiling on top of them hides a light that is right under the level's.
+- A picture on a wall starts at the wall's foot and its first corner: it can't be moved along it, and doors and windows cut it.
+- If pictures are ever kept on another host than the page's (`STORAGE_DRIVER=s3`), that host must allow the office to read them (CORS), or they stay blank in 3D.
+- Pictures without words of what they show: the 3D room has none for a screen reader anyway.
+- Fabrics have no sheen, and marble joints aren't drawn on tops.
