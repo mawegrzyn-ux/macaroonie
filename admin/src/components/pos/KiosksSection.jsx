@@ -28,10 +28,10 @@ import { useUnsavedWork } from '@/components/layout/leaveGuard'
 import { Fold } from './shared'
 import { TechPage } from './TechPage'
 import { Facts, WindowFoot, useAtVenue, useLiveSetup, useSetupChanged } from './deviceParts'
-import { agoWords, codeProblem, deviceNow, devicesSentence } from './deviceWords'
+import { agoWords, codeProblem, deviceNow, devicesSentence, laterWords } from './deviceWords'
 import {
-  DeviceRow, InstallerLine, LinkDeviceButton, LinkDeviceModal, OrderNumbersField, RemovedDevices, ReusePick, ShownCodeField, TakeOff,
-  codeReady, defaultReuse, deviceUrl, linkShownCode, orderRangeOf, orderRangeReady, reuseLabel,
+  DeviceRow, InstallerLine, LinkDeviceButton, LinkDeviceModal, LinkLater, OrderNumbersField, RemovedDevices, ReusePick, ShownCodeField, TakeOff, WaitingAdded,
+  addWaiting, codeReady, defaultReuse, deviceUrl, linkShownCode, orderRangeOf, orderRangeReady, reuseLabel,
 } from './TillsSection'
 import { CardMachinePick, useCardReaders } from './CardMachinesSection'
 import { designGoes, designOf, designsSentence, kioskLines, kiosksShowing, showsOn } from './kioskSetupWords'
@@ -149,13 +149,13 @@ function KioskSettings({ venueId, setup, device, now, onReplace, onClose }) {
   )
 }
 
-// ── Add a kiosk: the code, a name, linked ──────────────
+// ── Add a kiosk: the code, a name, linked; or a name now and the code later ──────────────
 
 function AddKiosk({ venueId, setup, now, onSettings, onClose }) {
   const atVenue = useAtVenue(venueId)
   const api = useApi()
   const changed = useSetupChanged(venueId)
-  const [step, setStep] = useState('code')
+  const [step, setStep] = useState('code') // code | name | done, or later | added
   const [code, setCode] = useState('')
   const [reuseId, setReuseId] = useState(() => defaultReuse(setup, 'kiosk'))
   const [form, setForm] = useState(() => formOf(null))
@@ -170,6 +170,10 @@ function AddKiosk({ venueId, setup, now, onSettings, onClose }) {
   const link = useMutation({
     mutationFn: () => linkShownCode(api, venueId, 'kiosk', code, reuseId ? { device_id: reuseId } : bodyOf(form, null)),
     onSuccess: () => { changed(); setStep('done') },
+  })
+  const later = useMutation({
+    mutationFn: () => addWaiting(api, venueId, 'kiosk', bodyOf(form, null)),
+    onSuccess: () => { changed(); setStep('added') },
   })
   const next = () => { if (codeReady(code) && !check.isPending) check.mutate() }
 
@@ -187,6 +191,30 @@ function AddKiosk({ venueId, setup, now, onSettings, onClose }) {
       </Modal>
     )
   }
+  if (step === 'added') {
+    const { device } = later.data
+    return (
+      <WaitingAdded device={device} onSettings={onSettings} onClose={onClose} onAnother={() => { later.reset(); setForm(f => ({ ...f, name: '' })); setStep('later') }}>
+        {problemsOf(setup, device.settings || {}).map(p => <Note key={p}>{p}</Note>)}
+      </WaitingAdded>
+    )
+  }
+  const fields = (
+    <>
+      <NameField form={form} set={set} />
+      <KioskFields venueId={venueId} setup={setup} device={null} form={form} set={set} />
+    </>
+  )
+  if (step === 'later') {
+    return (
+      <Modal title={'Add a kiosk' + atVenue} onClose={onClose} testid="device-later-window"
+        footer={<WindowFoot testid="device-later-save" label="Add the kiosk" busy={later.isPending} disabled={!form.name.trim()} onSave={() => later.mutate()} error={later.error}
+          onCancel={() => { later.reset(); setStep('code') }} cancel="Back" />}>
+        <p className="text-sm">{laterWords('kiosk').waits}</p>
+        <ReadOnlyFieldset disabled={later.isPending} className="space-y-4">{fields}</ReadOnlyFieldset>
+      </Modal>
+    )
+  }
   const naming = step === 'name'
   return (
     <Modal title={'Add a kiosk' + atVenue} onClose={onClose} testid="kiosk-add-window"
@@ -198,16 +226,14 @@ function AddKiosk({ venueId, setup, now, onSettings, onClose }) {
       )}>
       <ReadOnlyFieldset disabled={check.isPending || link.isPending} className="space-y-4">
         {!naming ? (
-          <ShownCodeField setup={setup} kind="kiosk" value={code} onChange={v => { setCode(v); check.reset() }} onEnter={next} autoFocus />
+          <>
+            <ShownCodeField setup={setup} kind="kiosk" value={code} onChange={v => { setCode(v); check.reset() }} onEnter={next} autoFocus />
+            <LinkLater kind="kiosk" onClick={() => { check.reset(); setStep('later') }} />
+          </>
         ) : (
           <>
             <ReusePick setup={setup} kind="kiosk" value={reuseId} onChange={setReuseId} />
-            {!reuseId && (
-              <>
-                <NameField form={form} set={set} />
-                <KioskFields venueId={venueId} setup={setup} device={null} form={form} set={set} />
-              </>
-            )}
+            {!reuseId && fields}
           </>
         )}
       </ReadOnlyFieldset>

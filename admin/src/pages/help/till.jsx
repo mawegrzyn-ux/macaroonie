@@ -348,6 +348,20 @@ export function Section() {
         <strong>Take it off</strong> in its settings instead.
       </P>
 
+      <H3>Adding a till, kitchen screen or kiosk before you have it</H3>
+      <P>
+        In <strong>Add a till</strong>, <strong>Add a kitchen screen</strong> or <strong>Add a kiosk</strong>, tap{' '}
+        <strong>Link it later</strong>. Give it a name and its settings, then <strong>Add the till</strong> (the
+        screen, the kiosk). <strong>Add another</strong> does the next one. Each is listed as{' '}
+        <strong>Not linked</strong>, and you can change its settings while it waits. A till or kiosk already has
+        its counter order numbers.
+      </P>
+      <P>
+        When the tablet or screen is there, open the address on it, tap <strong>Link a device</strong> on its row
+        and type the code it shows. With the installer on your phone, scan the code and choose{' '}
+        <strong>One already here</strong>.
+      </P>
+
       <H3>Reusing a till, kitchen screen, kiosk or menu screen</H3>
       <P>
         A device showing a new code (after Disconnect, a reset or a new tablet) doesn&apos;t need a new till

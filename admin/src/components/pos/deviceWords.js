@@ -58,6 +58,16 @@ const CHECK = {
   hub: 'Check the mini PC is switched on and on the network. The printers it prints for wait until it is back.',
 }
 
+/** One added before there is a device to link: the question in its Add window, what its window says, and what to do once it is added. */
+export function laterWords(kind) {
+  const w = DEVICE_WORDS[kind]
+  return {
+    ask: 'No ' + w.on + ' to link yet? Add the ' + w.one + ' now, with its name and settings.',
+    waits: 'It waits here until you link the ' + (w.on === w.one ? 'real one' : w.on) + '.',
+    then: name => 'When the ' + w.on + ' is there, tap Link a device beside ' + name + ' and type the code it shows.',
+  }
+}
+
 /** How a device stands now: { word, tone } for its Chip and `todo`, what to do when it isn't working. */
 export function deviceNow(d, now = Date.now()) {
   const w = DEVICE_WORDS[d.kind] || DEVICE_WORDS.terminal

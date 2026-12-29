@@ -38,6 +38,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - Words only: no Pepper for dish names, descriptions, section names (the menu's own, in Menus), the Price block's "from" word, the Sold out wording, a picture's words or a playlist; and no "suggest a layout" that adds, removes or moves blocks.
 - Pepper's chat can't write a board's words (as for the email designer, item 340).
 
-**811. Adding a device before there is one: only menu screens** *(29 Dec 2026)*
-- Kitchen screens, tills, kiosks and venue hubs are still added only with the code a device shows (`POST /api/pos/venues/:venueId/link`), though their rows can wait unlinked too (a location opened like another one makes them so). Asked of the owner on 29 Dec.
-- With several menu screens waiting, a code typed in Add a menu screen (or scanned with the installer) starts on "A new one"; only when exactly one waits is it picked already. Link a device on the right row avoids the choice.
+**811. Adding a device before there is one** *(29 Dec 2026)*
+- Menu screens, tills, kitchen screens and kiosks can be added now and linked later. A venue hub can't: its installer makes it on the PC.
+- The installer app only adds one with its code: adding one to wait is done in the office.
+- With several waiting, a code typed in an Add window (or scanned with the installer) starts on "A new one"; only when exactly one waits is it picked already. Link a device on the right row avoids the choice.

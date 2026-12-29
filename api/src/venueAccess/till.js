@@ -58,6 +58,7 @@ export const answers = {
     'GET /api/pos/venues/:venueId/kitchen-report',
     'GET /api/pos/venues/:venueId/kitchen-report.csv',
     'POST /api/pos/venues/:venueId/kitchen-test',
+    'POST /api/pos/venues/:venueId/devices',
     'POST /api/pos/venues/:venueId/link',
     'GET /api/pos/venues/:venueId/print-jobs',
     'POST /api/pos/venues/:venueId/printers',

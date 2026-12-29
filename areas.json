@@ -2065,6 +2065,7 @@
     "api/test/card-machines.test.mjs",
     "api/test/device-addresses.test.mjs",
     "api/test/device-numbers.test.mjs",
+    "api/test/devices-link-later.test.mjs",
     "api/test/installer.test.mjs",
     "api/test/live-pull.test.mjs",
     "api/test/order-flows-guests.test.mjs",

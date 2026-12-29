@@ -37,9 +37,9 @@ import KitchenFlow, { useKitchenDesigns, printAsWords, KIND_STRIP } from './Kitc
 import ScreenDesignsCard, { useScreenDesigns } from './KitchenDesigns'
 import { PrepTimesCard } from './KitchenPrepTimes'
 import { StationModal } from './KitchenStation'
-import { DeviceRow, InstallerLine, ShownCodeField, LinkDeviceModal, LinkDeviceButton, TakeOff, linkShownCode, codeReady, ReusePick, defaultReuse, reuseLabel, RemovedDevices, deviceUrl } from './TillsSection'
+import { DeviceRow, InstallerLine, ShownCodeField, LinkDeviceModal, LinkDeviceButton, TakeOff, linkShownCode, codeReady, ReusePick, defaultReuse, reuseLabel, RemovedDevices, deviceUrl, LinkLater, WaitingAdded, addWaiting } from './TillsSection'
 import { WindowFoot, useAtVenue, useLiveSetup, useSetupChanged } from './deviceParts'
-import { deviceNow } from './deviceWords'
+import { deviceNow, laterWords } from './deviceWords'
 import { Fold, Picks, useDraft } from './shared'
 import { changedOnly } from './tillWords'
 import { TechPage } from './TechPage'
@@ -71,7 +71,9 @@ function ScreenModal({ venueId, setup, device, now, onReplace, onClose }) {
   const qc = useQueryClient()
   const s = device?.settings || {}
   const [code, setCode] = useState('')
-  const [reuseId, setReuseId] = useState(() => device ? null : defaultReuse(setup, 'kds'))
+  const [later, setLater] = useState(false) // added now, its code typed another day
+  const [reusePick, setReuseId] = useState(() => device ? null : defaultReuse(setup, 'kds'))
+  const reuseId = later ? null : reusePick
   const [form, setForm] = useState({
     name: device?.name || '',
     station_ids: s.station_ids || [],
@@ -110,14 +112,19 @@ function ScreenModal({ venueId, setup, device, now, onReplace, onClose }) {
   const save = useMutation({
     mutationFn: () => device
       ? api.patch(`/pos/devices/${device.id}`, body())
-      : linkShownCode(api, venueId, 'kds', code, reuseId ? { device_id: reuseId } : body()),
-    onSuccess: () => { refresh(); onClose() },
+      : later
+        ? addWaiting(api, venueId, 'kds', body())
+        : linkShownCode(api, venueId, 'kds', code, reuseId ? { device_id: reuseId } : body()),
+    onSuccess: () => { refresh(); if (!later) onClose() },
   })
   const toggle = id => set({ station_ids: form.station_ids.includes(id) ? form.station_ids.filter(x => x !== id) : [...form.station_ids, id] })
-  const missing = !device && !codeReady(code) ? 'Type the code the screen shows.' : !reuseId && !form.name.trim() ? 'Give it a name first.' : null
+  const missing = !device && !later && !codeReady(code) ? 'Type the code the screen shows.' : !reuseId && !form.name.trim() ? 'Give it a name first.' : null
   const dirty = !!code || JSON.stringify(form) !== opened.current
   const go = () => { if (!missing && !save.isPending) save.mutate() }
   const st = device && deviceNow(device, now)
+  if (later && save.isSuccess) {
+    return <WaitingAdded device={save.data.device} onClose={onClose} onAnother={() => { save.reset(); set({ name: '' }) }} />
+  }
 
   const tickets = (
     <>
@@ -149,11 +156,15 @@ function ScreenModal({ venueId, setup, device, now, onReplace, onClose }) {
     </div>
   )
   return (
-    <Modal title={device ? device.name : 'Add a kitchen screen' + atVenue} onClose={onClose} testid="screen-window" dirty={dirty}
+    <Modal title={device ? device.name : 'Add a kitchen screen' + atVenue} onClose={onClose} testid={later ? 'device-later-window' : 'screen-window'} dirty={dirty}
       footer={<WindowFoot label={device ? 'Save changes' : reuseId ? reuseLabel(setup, reuseId) : 'Add the screen'} onSave={go} busy={save.isPending} disabled={!!missing}
-        onCancel={onClose} error={save.error} why={missing} testid="device-save" />}>
-      {!device && <ShownCodeField setup={setup} kind="kds" value={code} onChange={setCode} onEnter={go} autoFocus />}
-      {!device && <ReusePick setup={setup} kind="kds" value={reuseId} onChange={setReuseId} />}
+        onCancel={later ? () => { save.reset(); setLater(false) } : onClose} cancel={later ? 'Back' : 'Cancel'} error={save.error} why={missing} testid={later ? 'device-later-save' : 'device-save'} />}>
+      {later && <p className="text-sm">{laterWords('kds').waits}</p>}
+      {!device && !later && <>
+        <ShownCodeField setup={setup} kind="kds" value={code} onChange={setCode} onEnter={go} autoFocus />
+        <LinkLater kind="kds" onClick={() => { save.reset(); setLater(true) }} />
+        <ReusePick setup={setup} kind="kds" value={reuseId} onChange={setReuseId} />
+      </>}
       {!reuseId && <>
         <Field label="Name" hint="Say where it is or what it is for.">
           <input className={inputCls} value={form.name} maxLength={60} onChange={e => set({ name: e.target.value })} placeholder="e.g. Grill screen" />
