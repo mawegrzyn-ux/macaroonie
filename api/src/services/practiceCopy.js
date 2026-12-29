@@ -2,7 +2,8 @@
 //
 // Copies one restaurant (a group's venue) into a practice group
 // (services/practice.js; docs/RESTAURANT_SCENE.md 8), so that what is tried out
-// there starts from its real menus, tills, kiosks, kitchen and floor plan.
+// there starts from its real menus, tills, kiosks, kitchen, menu screens and
+// floor plan.
 //
 //   practiceSources()                 the groups and venues there are to copy
 //   copyToPractice({ to, venueId, by })
@@ -28,8 +29,12 @@ import { announceMenus, contentHash } from './menuReleases.js'
 import { isPracticeGroup } from './practice.js'
 import { ensureSettings } from './posSvc.js'
 import { hashPin, weakPin } from '../../../shared/pos/pin.js'
+import { copiedId, withIds } from '../utils/copiedIds.js'
+import { broadcast } from '../config/ws.js'
+import { roomForCopies, tenantRoom } from './screenSvc.js'
+import { saveLinks } from './sceneSvc.js'
 
-const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi
+export { copiedId, withIds }
 export const LEFT_OUT = new Set(['tenant_id', 'created_by', 'updated_by', 'updated_at'])
 
 const name = r => String(r.name).trim().toLowerCase()
@@ -89,24 +94,16 @@ export const TABLES = [
   { t: 'scene_plans', from: 'venue', pk: ['venue_id'], change: r => ({ ...r, version: crypto.randomUUID() }) },
   // Each as a device not linked yet: switched on in the picture, its code makes it this one.
   { t: 'pos_devices', from: 'venue', columns: ['id', 'venue_id', 'kind', 'name', 'short_code', 'settings', 'created_at'], only: r => ['terminal', 'kiosk', 'kds'].includes(r.kind) && !r.revoked_at && !r.scene_place },
+  { t: 'screen_designs', from: 'group' },
+  { t: 'screen_playlists', from: 'group' },
+  { t: 'screen_playlist_items', from: ['playlist_id', 'screen_playlists'], whole: true },
+  { t: 'screen_walls', from: 'venue' },
+  // Each with no TV yet: one linked to it there stays (roomForCopies() first).
+  { t: 'screens', from: 'venue', columns: ['id', 'venue_id', 'name', 'short_code', 'width', 'height', 'rotation', 'fit', 'playlist_id', 'design_id', 'wall_id', 'wall_col', 'wall_row', 'sort_order', 'created_at'] },
 ]
 
 /** The tables copied, by name. */
 export const COPIED = TABLES.map(t => t.t)
-
-/** The id a row of the real group has in the practice group `to`. */
-export function copiedId(to, id) {
-  const h = crypto.createHash('sha256').update(to + ' ' + String(id).toLowerCase()).digest('hex')
-  return [h.slice(0, 8), h.slice(8, 12), '5' + h.slice(13, 16), '8' + h.slice(17, 20), h.slice(20, 32)].join('-')
-}
-
-/** Every id anywhere in a value through `idOf`, keys too. */
-export function withIds(v, idOf) {
-  if (typeof v === 'string') return v.includes('/') ? v : v.replace(UUID, idOf)
-  if (Array.isArray(v)) return v.map(x => withIds(x, idOf))
-  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [withIds(k, idOf), withIds(x, idOf)]))
-  return v
-}
 
 /** The groups with a venue to copy, never a practice group's. */
 export async function practiceSources() {
@@ -131,7 +128,7 @@ export async function readAll(tx, tenantId, venueId, { own = false } = {}) {
     out[t] = rows.map(x => x.r).filter(only)
   }
   out.scene_links = await tx`
-    SELECT place, device_id FROM scene_links WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND device_id IS NOT NULL`
+    SELECT place, device_id, screen_id FROM scene_links WHERE tenant_id = ${tenantId} AND venue_id = ${venueId}`
   // What guests see now: the newest release already live of each menu.
   out.releases = await tx`
     SELECT DISTINCT ON (menu_id) menu_id, snapshot FROM menu_releases
@@ -161,6 +158,20 @@ export async function write(tx, to, { t, pk = ['id'], whole, from, oneDefault },
     ON CONFLICT (${quoted(tx, pk)}) ${set.length
       ? tx`DO UPDATE SET ${tx.unsafe(set.map(c => `"${c}" = EXCLUDED."${c}"`).join(', '))} WHERE ${table}.tenant_id = ${to}`
       : tx`DO NOTHING`}`
+}
+
+/**
+ * What stands where on the real one's floor plan stands there in the copy. A
+ * place where another device was put since keeps it, as it may be in use; a
+ * menu screen hangs where the real one does.
+ */
+export async function copyLinks(tx, to, venueId, rows, idOf) {
+  const [devices, screens] = [rows.pos_devices, rows.screens].map(l => new Set(l.map(r => r.id)))
+  for (const l of rows.scene_links.filter(x => devices.has(x.device_id))) {
+    await tx`INSERT INTO scene_links (tenant_id, venue_id, place, device_id) VALUES (${to}, ${venueId}, ${l.place}, ${idOf(l.device_id)}) ON CONFLICT DO NOTHING`
+  }
+  const hung = rows.scene_links.filter(x => screens.has(x.screen_id))
+  if (hung.length) await saveLinks(tx, to, venueId, hung.map(l => ({ place: l.place, screen_id: idOf(l.screen_id) })))
 }
 
 /** Someone to sign in to the tills with, when nobody at the practice venue has a PIN: { name, pin }, the PIN told once. */
@@ -227,16 +238,14 @@ export async function copyToPractice({ to, venueId, by = null, log = null }) {
           INSERT INTO pos_card_readers (id, tenant_id, venue_id, provider, name) VALUES (${reader}, ${to}, ${venue}, 'test', 'Test card machine')
           ON CONFLICT (id) DO UPDATE SET removed_at = NULL WHERE pos_card_readers.tenant_id = ${to}`
       }
+      if (name === 'screens') await roomForCopies(tx, to, venue, ready, parents.screen_walls)
       await write(tx, to, table, ready, parents)
       parents[name] = ready.map(r => r.id)
     }
     for (const m of rows.menus.filter(x => x.print_design_id)) {
       await tx`UPDATE menus SET print_design_id = ${idOf(m.print_design_id)} WHERE id = ${idOf(m.id)} AND tenant_id = ${to}`
     }
-    // A place where another device was put here since keeps it.
-    for (const l of rows.scene_links.filter(x => rows.pos_devices.some(d => d.id === x.device_id))) {
-      await tx`INSERT INTO scene_links (tenant_id, venue_id, place, device_id) VALUES (${to}, ${venue}, ${l.place}, ${idOf(l.device_id)}) ON CONFLICT DO NOTHING`
-    }
+    await copyLinks(tx, to, venue, rows, idOf)
 
     const live = []
     for (const r of rows.releases) {
@@ -256,11 +265,12 @@ export async function copyToPractice({ to, venueId, by = null, log = null }) {
     const [role] = await tx`SELECT id FROM pos_roles WHERE tenant_id = ${to} ORDER BY (SELECT count(*) FROM jsonb_each_text(permissions) p WHERE p.value = 'true') DESC, sort_order LIMIT 1`
     return {
       menuIds: live, venue_id: venue, venue_name: rows.venues[0].name,
-      menus: rows.menus.length, dishes: rows.menu_items.length, devices: rows.pos_devices.length, plan: rows.scene_plans.length > 0,
+      menus: rows.menus.length, dishes: rows.menu_items.length, devices: rows.pos_devices.length, screens: rows.screens.length, plan: rows.scene_plans.length > 0,
       staff: await someoneToSignIn(tx, to, venue, role?.id),
     }
   })
   const { menuIds, ...told } = out
   announceMenus(to, menuIds, log)
+  broadcast(tenantRoom(to), { type: 'screens.changed' })
   return told
 }

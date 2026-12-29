@@ -29,7 +29,9 @@ export function Section() {
       <P>
         <Mono>shared/scene/places.js</Mono> says which places a plan has and what each takes
         (<Mono>placesOf()</Mono>), and which device is at each (<Mono>placeDevices()</Mono>: linked ones first, then
-        by kind and order). Plans that come with Macaroonie are in <Mono>shared/scene/plans/index.js</Mono>
+        by kind and order). A menu screen picked for a tapped place is sent by <Mono>hang()</Mono> with every other menu screen where it
+        is seen now, so nobody else moves; <Mono>wallAt()</Mono> says where a wall&apos;s screens go in a row. A board is cut to its part of a
+        wall by <Mono>partOf()</Mono> in <Mono>components/scene/live.jsx</Mono>, as the player does it. Plans that come with Macaroonie are in <Mono>shared/scene/plans/index.js</Mono>
         (<Mono>READY_PLANS</Mono>).
       </P>
       <H3>The plan&apos;s format and its levels (migration 430)</H3>
@@ -62,7 +64,7 @@ export function Section() {
           ['GET /api/scene/venues/:venueId/screens/:id', 'screens view', 'What that menu screen shows (screenConfig(), as the screen itself is told), with the order numbers when a board needs them.'],
           ['GET /api/scene/venues/:venueId/screen-choices', 'pos_setup view and screens manage', 'What a menu screen set up here can show: { boards, playlists, menus: [{ id, name, parts: [{ id, title }] }] }, the menus live at this venue.'],
           ['POST /api/scene/venues/:venueId/screens', 'pos_setup view and screens manage', '{ name, show, place? }: a row of screens with no secret, so no TV yet (addScreen()), linked to the place on the saved plan. show is one of { design_id }, { playlist_id }, { menu_id, section_id? } or { orders: true }; the last two make a board (shared/screenBoards.js), or use the same one made before. Answers { id, left_out }: the parts of the menu that did not fit. 409 place_taken.'],
-          ['PUT /api/scene/venues/:venueId/screens/:id', 'pos_setup view and screens manage', '{ show }: what it shows, only while it has no TV (409 has_tv) and is in no wall.'],
+          ['PUT /api/scene/venues/:venueId/screens/:id', 'pos_setup view and screens manage', '{ show }: what it shows, only while it has no TV (409 has_tv) and is in no wall (409 in_wall).'],
           ['POST /api/scene/venues/:venueId/kitchen-link', 'pos_setup view', 'A 12-hour link to the kitchen\'s live view that can never bump, with watch=1.'],
           ['POST /api/scene/venues/:venueId/seat/off', 'pos_setup manage, a practice group', '{ place }: the device there was switched off in the picture, so it counts as off at once and not after 5 minutes. Asking for a seat counts it as on.'],
           ['PUT /api/scene/venues/:venueId/crew', 'pos_setup manage, a practice group', '{ running, pace: quiet, steady or busy }: staff and customers that run by themselves. Answers what the venue read has under crew: { running, pace, tills, kiosks, stations, works, yours, asking, why }.'],

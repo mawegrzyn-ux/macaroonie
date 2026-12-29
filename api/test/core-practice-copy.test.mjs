@@ -22,6 +22,12 @@ before(async () => {
   owner = as(A.owner, ids.a)
   platform = as(PLATFORM, ids.a)
   V = (await fillTenant(A.owner, ids.a, { loyalty: false, reports: false })).ids.venue
+  // Two of its menu screens on the wall the fixtures make, one of them on the floor plan.
+  const [wall] = await ok(owner.get('/api/screens/walls'))
+  const on = []
+  for (const name of ['Left', 'Right']) on.push((await ok(owner.post('/api/screens/screens', { venue_id: V, name }))).id)
+  await ok(owner.put('/api/screens/walls/' + wall.id, { ...wall, playlist_id: (await ok(owner.get('/api/screens/playlists')))[0].id, design_id: null, places: on.map((screen_id, col) => ({ col, row: 0, screen_id })) }))
+  await ok(owner.put(`/api/scene/venues/${V}/links`, { links: [{ place: 'menu-screens:2', screen_id: on[0] }] }))
   P = (await ok(platform.post('/api/platform/tenants', { name: 'Practice', slug: 'practice', auto_provision: false, is_practice: true }))).id
   there = as(PLATFORM, P)
 })
@@ -96,11 +102,26 @@ test('its devices wait for a code at their places, with their settings and no se
   assert.equal(await count('cash_staff', P), 1)
 })
 
+test('its menu screens show their boards, on their wall and at their places, with no TV yet', async () => {
+  const { screens } = await ok(there.get('/api/screens/screens'))
+  const real = (await ok(owner.get('/api/screens/screens'))).screens.filter(s => s.venue_id === V)
+  const said = l => l.map(s => [s.short_code, s.name, s.shows?.kind, s.shows?.name, s.wall && [s.wall.name, s.wall.col]])
+  assert.deepEqual(said(screens), said(real))
+  assert.equal(first.screens, real.length)
+  assert.ok(screens.every(s => !s.paired && s.venue_id === first.venue_id))
+  const scene = await ok(there.get('/api/scene/venues/' + first.venue_id))
+  const left = screens.find(s => s.name === 'Left')
+  assert.equal(scene.links.find(l => l.place === 'menu-screens:2').screen_id, left.id)
+  const { config } = await ok(there.get(`/api/scene/venues/${first.venue_id}/screens/${left.id}`))
+  assert.ok(config.playlist.items.length > 0 && Object.keys(config.designs).length > 0)
+  assert.deepEqual([config.wall.cols, config.wall.col], [2, 0])
+})
+
 test('copied again: brought up to date, nothing twice, and what was made or linked there stays', async () => {
   const mine = await ok(there.post('/api/menus', { name: 'Tried here', slug: 'tried-here' }))
   const [till] = await sql`UPDATE pos_devices SET secret_hash = 'x' WHERE tenant_id = ${P} AND kind = 'terminal' RETURNING id`
   const before = {}
-  const counted = ['menus', 'menu_sections', 'menu_items', 'menu_dietary_tags', 'order_types', 'tax_rates', 'pos_devices', 'kds_stations', 'scene_links', 'menu_releases', 'cash_staff', 'venues', 'kiosk_designs']
+  const counted = ['menus', 'menu_sections', 'menu_items', 'menu_dietary_tags', 'order_types', 'tax_rates', 'pos_devices', 'kds_stations', 'scene_links', 'menu_releases', 'cash_staff', 'venues', 'kiosk_designs', 'screens', 'screen_walls', 'screen_designs', 'screen_playlists', 'screen_playlist_items']
   for (const t of counted) before[t] = await count(t, P)
   const again = await ok(copy())
   assert.equal(again.venue_id, first.venue_id)

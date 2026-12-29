@@ -130,3 +130,5 @@ Key files and mistakes to avoid for this area: read it before changing code here
 - **A finish's name must be one of `FINISHES`** (`materials.js`): any other stops the whole room with "make is not a function". Tests don't see it; the pictures' script does.
 - **A cook's round begins where they wait**: never put a place there that nobody would stand at for long.
 - **A menu screen here needs no device** (`ScreenHere.jsx`, `POST /venues/:venueId/screens`): it is a `screens` row with no secret, drawn from `screenConfig()`. Ask `paired`, never `online`, whether there is a TV; what one with a TV shows is never changed from this page.
+- **A place with nothing linked is filled by itself, so linking one alone moves the others** (29 Dec 2026): the screen pushed out took the next free place and everyone after it moved on. A pick in the picture sends every menu screen's place, as `hang()` (`shared/scene/places.js`) works out from what is seen.
+- **A menu screen in a wall shows its part of the wall's board**: a board is drawn at `partOf(config, design)`'s size (`components/scene/live.jsx`), never the design's own.

@@ -60,6 +60,35 @@ export function placeDevices(plan, devices, links = {}) {
   return { at, linked, rest: [...left] }
 }
 
+/**
+ * What to link so that `put` ({ place: menu screen's id }) hangs there and
+ * every other menu screen stays where it is seen now (`at`, from
+ * placeDevices()): [{ place, screen_id }], a place for each. One that hung
+ * somewhere else leaves its place to the one it pushed out.
+ */
+export function hang(plan, at, put) {
+  const places = placesOf(plan).filter(p => p.takes === 'screen').map(p => p.place)
+  const moved = new Set(Object.values(put))
+  const out = Object.keys(put).map(p => at[p]?.id).filter(id => id && !moved.has(id))
+  return places.map(place => {
+    const now = at[place]?.id ?? null
+    return { place, screen_id: put[place] ?? (moved.has(now) ? out.shift() ?? null : now) }
+  })
+}
+
+/**
+ * Where a wall's screens go when it is hung at `place` ({ place: screen id }),
+ * side by side as they are on the wall ({ cols, rows, screens: [{ id, col }] }).
+ * Null when the row of menu screens there has no room for it.
+ */
+export function wallAt(plan, place, wall) {
+  const all = placesOf(plan).filter(p => p.takes === 'screen')
+  const row = all.filter(p => p.item === all.find(x => x.place === place)?.item)
+  if (wall.rows !== 1 || wall.cols < 2 || row.length < wall.cols) return null
+  const from = Math.min(row.findIndex(p => p.place === place), row.length - wall.cols)
+  return Object.fromEntries(wall.screens.filter(s => s.col < wall.cols).map(s => [row[from + s.col].place, s.id]))
+}
+
 /** The places in `links` ({ place, takes }) that `plan` has no fitting thing for: what a new plan would unlink. */
 export function lostPlaces(plan, links) {
   const has = new Map(placesOf(plan).map(p => [p.place, p.takes]))

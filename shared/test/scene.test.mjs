@@ -10,7 +10,7 @@ import { APART, makeCrowd } from '../scene/crowd.js'
 import { FLATTEST, HOME, STEEPEST, makeCamera } from '../scene/camera.js'
 import { asked, compared, served, together } from '../scene/asking.js'
 import { checkPlan } from '../scene/plan.js'
-import { lostPlaces, placeDevices, placesOf } from '../scene/places.js'
+import { hang, lostPlaces, placeDevices, placesOf, wallAt } from '../scene/places.js'
 import { SAMPLE_PLAN } from '../scene/plans/sample.js'
 import { READY_PLANS } from '../scene/plans/index.js'
 
@@ -130,6 +130,28 @@ test('a linked device is at its place; the others take what is left by kind and 
   assert.deepEqual(ids(placeDevices(SAMPLE_PLAN, devices, { 'till-1': 'gone', 'till-2': 'k1' })), ids(placeDevices(SAMPLE_PLAN, devices)))
   // More than the plan has room for.
   assert.deepEqual(placeDevices({ items: [] }, devices).rest.length, 7)
+})
+
+test('a menu screen hung somewhere leaves the others where they are seen, and changes places with one that hung there', () => {
+  const at = { 'menu-screens:1': { id: 'a' }, 'menu-screens:2': { id: 'b' }, 'order-status': { id: 'n' }, 'till-1': { id: 't' } }
+  const hung = (put, seen = at) => Object.fromEntries(hang(SAMPLE_PLAN, seen, put).map(l => [l.place, l.screen_id]))
+  // One that hung nowhere: the one before it is out, and nobody else moves.
+  assert.deepEqual(hung({ 'menu-screens:1': 'c' }), { 'menu-screens:1': 'c', 'menu-screens:2': 'b', 'menu-screens:3': null, 'order-status': 'n' })
+  assert.deepEqual(hung({ 'menu-screens:1': 'b' }), { 'menu-screens:1': 'b', 'menu-screens:2': 'a', 'menu-screens:3': null, 'order-status': 'n' })
+  assert.deepEqual(hung({ 'menu-screens:3': 'a' }), { 'menu-screens:1': null, 'menu-screens:2': 'b', 'menu-screens:3': 'a', 'order-status': 'n' })
+  // A whole wall: each screen once, and only one pushed out has a place left to go to.
+  assert.deepEqual(hung({ 'menu-screens:1': 'x', 'menu-screens:2': 'n' }), { 'menu-screens:1': 'x', 'menu-screens:2': 'n', 'menu-screens:3': null, 'order-status': 'a' })
+  assert.deepEqual(hung({ 'menu-screens:1': 'b', 'menu-screens:2': 'a' }), { 'menu-screens:1': 'b', 'menu-screens:2': 'a', 'menu-screens:3': null, 'order-status': 'n' })
+})
+
+test('a wall hangs side by side where the row has room for it', () => {
+  const wall = (cols, rows = 1) => ({ cols, rows, screens: Array.from({ length: cols }, (_, col) => ({ id: 's' + col, col })).reverse() })
+  assert.deepEqual(wallAt(SAMPLE_PLAN, 'menu-screens:2', wall(3)), { 'menu-screens:1': 's0', 'menu-screens:2': 's1', 'menu-screens:3': 's2' })
+  assert.deepEqual(wallAt(SAMPLE_PLAN, 'menu-screens:2', wall(2)), { 'menu-screens:2': 's0', 'menu-screens:3': 's1' })
+  assert.deepEqual(wallAt(SAMPLE_PLAN, 'menu-screens:3', wall(2)), { 'menu-screens:2': 's0', 'menu-screens:3': 's1' })
+  // A place on the wall with no screen yet, and one left from when it was wider.
+  assert.deepEqual(wallAt(SAMPLE_PLAN, 'menu-screens:1', { cols: 2, rows: 1, screens: [{ id: 'b', col: 1 }, { id: 'old', col: 4 }] }), { 'menu-screens:2': 'b' })
+  for (const [place, w] of [['menu-screens:1', wall(4)], ['menu-screens:1', wall(2, 2)], ['menu-screens:1', wall(1)], ['order-status', wall(2)], ['till-1', wall(2)], ['gone', wall(2)]]) assert.equal(wallAt(SAMPLE_PLAN, place, w), null, place)
 })
 
 test('a new plan unlinks only what it has no place for', () => {

@@ -13,7 +13,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Note } from '@/components/kit'
 import { makeWalk } from '@shared/scene/walk.js'
 import { makeCast } from '@shared/scene/people.js'
-import { Board, KITCHEN_SIZE, KitchenScreen, useBoardNow } from './live'
+import { Board, KITCHEN_SIZE, KitchenScreen, partOf, useBoardNow } from './live'
 import { SEAT_WIDE, SeatFrame } from './Seat'
 import { LevelButtons, Stick, ViewButtons, useView } from './View'
 import { makeWorld } from './three/world.js'
@@ -49,7 +49,8 @@ function Laid({ slot, w, h, keep, front = null, children }) {
 function LaidBoard({ data, ...at }) {
   const now = useBoardNow(data.config)
   if (!now) return null
-  return <Laid {...at} w={now.design?.width || 1920} h={now.design?.height || 1080}><Board {...data} design={now.design} from={now.from} /></Laid>
+  const { w, h } = partOf(data.config, now.design)
+  return <Laid {...at} w={w} h={h}><Board {...data} design={now.design} from={now.from} /></Laid>
 }
 
 const middle = s => s.o.map((v, i) => v + (s.u[i] + s.v[i]) / 2)

@@ -191,8 +191,8 @@ export function Section() {
       </P>
       <P>
         A new practice group is empty. Open it on the Platform page and use <strong>Copy a restaurant into it</strong>: pick the
-        restaurant group and the venue, then <strong>Copy it</strong>. Its menus, till and kiosk screens, kitchen, floor plan and
-        its devices&apos; settings come across. The real restaurant is only read.
+        restaurant group and the venue, then <strong>Copy it</strong>. Its menus, till and kiosk screens, kitchen, menu screens
+        with their boards and playlists, floor plan and its devices&apos; settings come across. The real restaurant is only read.
       </P>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
         <li>The first time, it shows a <strong>PIN</strong> to sign in to the practice tills with. Note it: it isn&apos;t shown again. You can change it under Till staff and PINs.</li>

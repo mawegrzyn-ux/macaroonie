@@ -33,6 +33,8 @@ import { statusOf } from '../../../shared/pos/kitchen.js'
 import { pullTimes } from '../../../shared/pos/pullTimes.js'
 import { SCREEN_ONLINE_MS } from '../../../shared/techBoard.js'
 import { loadBrandFonts } from './brandFontsSvc.js'
+import { practiceNow } from '../config/venueLimit.js'
+import { copiedId, withIds } from '../utils/copiedIds.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 export const PLAYER_DIR = path.resolve(__dirname, '..', '..', '..', 'screen')
@@ -216,7 +218,22 @@ async function screenDesigns(tx, tenantId, s) {
   const designs = designIds.length ? await tx`
     SELECT id, name, width, height, layout FROM screen_designs
      WHERE tenant_id = ${tenantId} AND id = ANY(${designIds}::uuid[])` : []
-  return { wall, playlist, designs }
+  return { wall, playlist, designs: await withCopiedMenus(tx, tenantId, s.venue_id, designs) }
+}
+
+/**
+ * The group's boards as a practice copy of a venue shows them: one that names
+ * a menu only the real venue has shows the copy's own copy of it
+ * (services/practicePlace.js). At a real venue they are as they are.
+ */
+async function withCopiedMenus(tx, tenantId, venueId, designs) {
+  if (practiceNow() !== venueId) return designs
+  const named = new Map(designs.flatMap(d => boardMenuIds(d.layout)).map(id => [copiedId(venueId, id), id]))
+  const there = new Set((await tx`
+    SELECT id FROM menus WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND id = ANY(${[...named.keys()]}::uuid[])`).map(m => named.get(m.id)))
+  if (!there.size) return designs
+  const block = b => (there.has(b?.opts?.menu_id) ? { ...b, opts: withIds(b.opts, id => copiedId(venueId, id)) } : b)
+  return designs.map(d => ({ ...d, layout: { ...d.layout, blocks: (d.layout.blocks || []).map(block) } }))
 }
 
 /**
@@ -415,9 +432,9 @@ export async function checkContent(tx, tenantId, { design_id, playlist_id }) {
   }
 }
 
-async function nextShortCode(tx, tenantId) {
+async function nextShortCode(tx, tenantId, also = []) {
   const rows = await tx`SELECT short_code FROM screens WHERE tenant_id = ${tenantId}`
-  const used = new Set(rows.map(r => r.short_code))
+  const used = new Set([...rows.map(r => r.short_code), ...also])
   for (let i = 1; i < 10_000; i++) if (!used.has('S' + i)) return 'S' + i
   throw httpError(422, 'Too many screens')
 }
@@ -438,6 +455,29 @@ export async function addScreen(tx, tenantId, { venue_id, name, width = 1920, he
             ${secret_hash}, ${secret_hash ? new Date() : null}, ${tx.json(device_info)}, ${device_info.app_version || null}, ${next})
     RETURNING id`
   return row
+}
+
+/**
+ * Room for a venue's menu screens as they are copied into its practice copy
+ * (practiceCopy.js; `rows` as they go in, `wallIds` the walls copied): those
+ * copied before that the real one has no more go, the copied walls are empty,
+ * and another screen with a number one of these has takes the next free one.
+ * `practice`: the practice location, whose numbers are counted apart.
+ */
+export async function roomForCopies(tx, tenantId, venueId, rows, wallIds, practice = null) {
+  const ids = rows.map(r => r.id)
+  const codes = rows.map(r => r.short_code)
+  // A copied row's id is version 5 (utils/copiedIds.js); one made there stays.
+  await tx`DELETE FROM screens WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND substr(id::text, 15, 1) = '5' AND id <> ALL(${ids}::uuid[])`
+  await tx`DELETE FROM screen_walls WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND substr(id::text, 15, 1) = '5' AND id <> ALL(${wallIds}::uuid[])`
+  await tx`UPDATE screens SET wall_id = NULL, wall_col = NULL, wall_row = NULL WHERE tenant_id = ${tenantId} AND wall_id = ANY(${wallIds}::uuid[])`
+  // Two that swapped numbers would stand in each other's way.
+  await tx`UPDATE screens SET short_code = id::text WHERE tenant_id = ${tenantId} AND id = ANY(${ids}::uuid[])`
+  for (const { id } of await tx`
+    SELECT id FROM screens WHERE tenant_id = ${tenantId} AND practice_venue_id IS NOT DISTINCT FROM ${practice}::uuid AND short_code = ANY(${codes})
+     ORDER BY sort_order, created_at`) {
+    await tx`UPDATE screens SET short_code = ${await nextShortCode(tx, tenantId, codes)} WHERE id = ${id} AND tenant_id = ${tenantId}`
+  }
 }
 
 /** A board made ready (shared/screenBoards.js) put with the group's boards: its id. The same one made before is used again. */

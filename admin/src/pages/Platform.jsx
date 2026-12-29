@@ -288,7 +288,7 @@ function CopyVenue({ group: g }) {
   const pick = id => { setVenueId(id); setAsking(false); copy.reset() }
   return (
     <Section title="Copy a restaurant into it" testid="copy-venue"
-      hint="Its menus, till and kiosk screens, kitchen, floor plan and its devices' settings. Nobody's name, no sales and no keys are copied. The real restaurant is only read.">
+      hint="Its menus, till and kiosk screens, kitchen, menu screens with their boards, floor plan and its devices' settings. Nobody's name, no sales and no keys are copied. The real restaurant is only read.">
       <ErrorNote error={sources.error || copy.error} />
       <div className="grid sm:grid-cols-2 gap-4">
         <Field label="Restaurant group"><Pick value={from} onChange={v => { setFrom(v); const only = groups.find(x => x.id === v)?.venues; pick(only?.length === 1 ? only[0].id : '') }} className="w-full" data-testid="copy-group"
@@ -298,7 +298,7 @@ function CopyVenue({ group: g }) {
       </div>
       {done && (
         <Note tone="done" testid="copy-done">
-          <p className="font-semibold">{done.venue_name} is copied: {done.menus === 1 ? '1 menu' : done.menus + ' menus'}, {done.dishes === 1 ? '1 dish' : done.dishes + ' dishes'}, {done.devices === 1 ? '1 device' : done.devices + ' devices'}{done.plan ? ' and its floor plan' : ''}.</p>
+          <p className="font-semibold">{done.venue_name} is copied: {done.menus === 1 ? '1 menu' : done.menus + ' menus'}, {done.dishes === 1 ? '1 dish' : done.dishes + ' dishes'}, {done.devices === 1 ? '1 device' : done.devices + ' devices'}, {done.screens === 1 ? '1 menu screen' : done.screens + ' menu screens'}{done.plan ? ' and its floor plan' : ''}.</p>
           {!done.plan && <p className="mt-1">It has no floor plan saved: open one in the practice group&apos;s Live restaurant.</p>}
           {done.staff && <p className="mt-1">Sign in to its tills as <strong>{done.staff.name}</strong> with PIN <strong className="tabular-nums">{done.staff.pin}</strong>. Note it now: it isn&apos;t shown again.</p>}
         </Note>
