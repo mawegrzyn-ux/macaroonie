@@ -2,6 +2,7 @@
 // cold, stores and washing.
 
 import * as THREE from 'three'
+import { coldRoomOf } from '@shared/scene/frame.js'
 import { bar, legs, shell } from './hot.js'
 import { BLACK, C, DARK, FOOD, GREY, METAL, STEEL, WHITE, glow, luck } from './palette.js'
 
@@ -236,25 +237,49 @@ export const BACK = {
     t.box(0.18, 0.06, 0.004, glow(0x59b8ff), 0, t.z2 - 0.1, t.D / 2 - 0.008, 0)
     for (let i = 0; i < 3; i += 1) t.can(0.014, 0.014, 0.006, GREY, 0.14 + i * 0.045, t.z2 - 0.1, t.D / 2 - 0.008, 14).rotation.x = Math.PI / 2
   },
-  /** A room of white panels with a heavy door. */
+  /** A room of white panels, its heavy door open. From above its walls are cut low and its roof is off, as a room's. */
   coldRoom(t) {
-    const n = Math.max(2, Math.round(t.W / 1.2))
-    const k = Math.max(2, Math.round(t.D / 1.2))
-    const mid = (t.z1 + t.z2) / 2
-    t.box(t.W, t.H, t.D, WHITE, 0, mid, 0, 0.01)
-    for (let i = 1; i < n; i += 1) for (const s of [-1, 1]) t.box(0.008, t.H - 0.02, 0.004, GREY, (i / n - 0.5) * t.W, mid, s * (t.D / 2 + 0.001), 0)
-    for (let i = 1; i < k; i += 1) for (const s of [-1, 1]) t.box(0.004, t.H - 0.02, 0.008, GREY, s * (t.W / 2 + 0.001), mid, (i / k - 0.5) * t.D, 0)
-    const [w, h, x, f] = [Math.min(0.95, t.W * 0.6), Math.min(2, t.H - 0.12), 0, t.D / 2]
-    t.box(w + 0.12, h + 0.06, 0.03, ['metal', 0xb9bec3], x, t.z1 + h / 2 + 0.03, f + 0.005, 0)
-    t.box(w, h, 0.08, WHITE, x, t.z1 + h / 2 + 0.01, f + 0.04, 0.012)
-    t.box(0.035, 0.26, 0.05, METAL, x + w / 2 - 0.08, t.z1 + 1.05, f + 0.1, 0.01)
-    t.box(0.14, 0.035, 0.05, METAL, x + w / 2 - 0.04, t.z1 + 1.05, f + 0.085, 0.008)
-    for (const y of [0.35, h - 0.3]) t.box(0.12, 0.07, 0.03, METAL, x - w / 2, t.z1 + y, f + 0.085, 0.006)
-    t.box(0.16, 0.09, 0.012, BLACK, x + w / 2 + 0.2, t.z1 + 1.5, f + 0.006, 0)
-    t.box(0.1, 0.04, 0.004, glow(0x59b8ff), x + w / 2 + 0.2, t.z1 + 1.51, f + 0.014, 0)
-    // What makes it cold, on its roof.
-    t.box(Math.min(0.7, t.W * 0.4), 0.28, Math.min(0.5, t.D * 0.3), GREY, -t.W * 0.2, t.z2 + 0.14, -t.D * 0.2, 0.02)
-    t.can(0.1, 0.1, 0.01, BLACK, -t.W * 0.2, t.z2 + 0.285, -t.D * 0.2, 24)
+    const cut = Math.min(t.H, 1.1)
+    const { door, wall } = coldRoomOf(t.item)
+    const [f, side] = [t.D / 2, (t.W - door) / 2]
+    const high = Math.min(2, t.H - 0.12)
+    const walls = (y1, y2) => {
+      const [h, y] = [y2 - y1, (y1 + y2) / 2]
+      if (h < 0.02) return
+      t.box(t.W, h, wall, WHITE, 0, y, -f + wall / 2, 0)
+      for (const s of [-1, 1]) {
+        t.box(wall, h, t.D, WHITE, s * (t.W - wall) / 2, y, 0, 0)
+        t.box(side, h, wall, WHITE, s * (t.W - side) / 2, y, f - wall / 2, 0)
+      }
+      // Where its panels meet.
+      const [n, k] = [Math.max(2, Math.round(t.W / 1.2)), Math.max(2, Math.round(t.D / 1.2))]
+      for (let i = 1; i < n; i += 1) t.box(0.008, h, 0.004, GREY, (i / n - 0.5) * t.W, y, -f - 0.001, 0)
+      for (let i = 1; i < k; i += 1) for (const s of [-1, 1]) t.box(0.004, h, 0.008, GREY, s * (t.W / 2 + 0.001), y, (i / k - 0.5) * t.D, 0)
+    }
+    const leaf = (y1, y2) => {
+      const m = t.box(door, y2 - y1, 0.07, WHITE, -door / 2 - Math.sin(0.25) * door / 2, (y1 + y2) / 2, f + 0.03 + Math.cos(0.25) * door / 2, 0)
+      m.rotation.y = -Math.PI / 2 - 0.25
+    }
+    walls(t.z1, t.z1 + cut)
+    const posts = (y1, y2) => { if (y2 > y1) for (const s of [-1, 1]) t.box(0.04, y2 - y1, wall + 0.03, METAL, s * (door / 2 + 0.01), (y1 + y2) / 2, f - wall / 2, 0) }
+    posts(t.z1, t.z1 + Math.min(cut, high))
+    leaf(t.z1 + 0.02, t.z1 + Math.min(cut, high))
+    t.box(0.035, 0.05, 0.16, METAL, -door / 2 - Math.sin(0.25) * door * 0.86 + 0.06, t.z1 + 1, f + Math.cos(0.25) * door * 0.86, 0.01)
+    t.box(t.W - wall * 2, 0.012, t.D - wall, ['steel', 0xcfd4d8], 0, t.z1 + 0.014, 0, 0)
+    t.within('roof', () => {
+      walls(t.z1 + cut, t.z2)
+      posts(t.z1 + cut, t.z1 + high)
+      if (high > cut) leaf(t.z1 + cut, t.z1 + high)
+      t.box(door, t.z2 - t.z1 - high, wall, WHITE, 0, (t.z2 + t.z1 + high) / 2, f - wall / 2, 0)
+      t.box(t.W, 0.08, t.D, WHITE, 0, t.z2 - 0.04, 0, 0)
+      t.box(t.W * 0.5, 0.02, 0.09, glow(0xf4fbff), 0, t.z2 - 0.09, 0.1, 0)
+      // What makes it cold.
+      const w = Math.min(0.9, t.W * 0.5)
+      t.box(w, 0.26, 0.3, GREY, 0, t.z2 - 0.24, -f + wall + 0.17, 0.02)
+      for (const s of [-1, 1]) t.can(0.09, 0.09, 0.01, BLACK, s * w * 0.24, t.z2 - 0.24, -f + wall + 0.325, 24).rotation.x = Math.PI / 2
+      t.box(0.16, 0.09, 0.012, BLACK, door / 2 + 0.2, t.z1 + 1.5, f + 0.006, 0)
+      t.box(0.1, 0.04, 0.004, glow(0x59b8ff), door / 2 + 0.2, t.z1 + 1.51, f + 0.014, 0)
+    })
   },
   iceMachine(t) {
     const base = legs(t, 0.1)

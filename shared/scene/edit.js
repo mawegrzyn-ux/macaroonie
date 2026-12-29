@@ -18,14 +18,14 @@
 // levelEdit.js. What is asked of a level (what is near, what is free) is asked
 // of onLevel(), never of the whole plan.
 
-import { degreesOf, footprintOf, frameOf } from './frame.js'
-import { CUTS, onLevel } from './floor.js'
+import { degreesOf, footprintOf, frameOf, solidsOf } from './frame.js'
+import { CUTS, PASSES, onLevel } from './floor.js'
 import { GROUND, groundOf, levelOf, nextTo } from './levels.js'
 import { MAX_IN_A_ROW } from './plan.js'
 import { addRoom, outlineOf, roomProblems } from './rooms.js'
 import { inside, linesCross as sidesCross, sidesOf as cornersSides, toLine } from './shape.js'
 import { gatesOf, isWay, settleWays, trouble } from './ways.js'
-import { standAt } from './people.js'
+import { cookAt, standAt } from './people.js'
 import { FLEX, hangFrom, standsOn, thingOf } from './things.js'
 import { makeWalk } from './walk.js'
 
@@ -272,7 +272,7 @@ const COUNTERS = ['counter', 'barCounter', 'cabinet', 'drawerBench', 'sinkTable'
 const nearFirst = mid => (a, b) => Math.hypot(a.mid[0] - mid[0], a.mid[1] - mid[1]) - Math.hypot(b.mid[0] - mid[0], b.mid[1] - mid[1])
 /** The first of these ({ mid, faces }) that `fits`, the nearest first. */
 const firstFit = (places, mid, fits) => places.sort(nearFirst(mid)).find(fits)
-const over = (a, b) => (a.z?.[0] ?? 0) < (b.z?.[1] ?? 900) - 20 && (b.z?.[0] ?? 0) < (a.z?.[1] ?? 900) - 20 && onTop(drawnIn(a, TOUCH), drawnIn(b, TOUCH))
+const over = (a, b) => (a.z?.[0] ?? 0) < (b.z?.[1] ?? 900) - 20 && (b.z?.[0] ?? 0) < (a.z?.[1] ?? 900) - 20 && solidsOf(a).some(p => solidsOf(b).some(q => onTop(drawnIn(p, TOUCH), drawnIn(q, TOUCH))))
 /** Someone can stand on this side of it (1 its front, -1 its back). */
 const roomBy = (walk, item, side, reach) => { const { at } = standAt(item, side, reach); const p = walk.near(at); return Math.hypot(p[0] - at[0], p[1] - at[1]) < 0.45 }
 
@@ -355,7 +355,7 @@ function onBoth(plan, item, mid) {
   const [x1, y1, x2, y2] = plan.view
   const places = []
   for (let y = y1; y <= y2; y += 250) for (let x = x1; x <= x2; x += 250) for (const faces of ['south', 'east', 'north', 'west']) places.push({ mid: [grid(x), grid(y)], faces })
-  const solids = levels.map(l => l.items.filter(i => i.solid !== false).map(i => drawnIn(i, TOUCH)))
+  const solids = levels.map(l => l.items.filter(i => i.solid !== false).flatMap(solidsOf).map(i => drawnIn(i, TOUCH)))
   return firstFit(places, mid, p => {
     const i = { ...item, spot: p.mid, faces: p.faces }
     const [pts, small] = [cornersOf(i), drawnIn(i, TOUCH)]
@@ -415,7 +415,8 @@ export function emptyRoom({ wide, deep, name = 'My restaurant', shape = 'rect', 
 
 // ── Where people stand ───────────────────────────────────────────
 
-const COOKING = ['wokCooker', 'gasHob', 'fryer', 'fryBin', 'sauceTable', 'drawerBench', 'drawerWarmer', 'chargrill', 'noodleBoiler', 'pizzaOven', 'domeOven', 'pizzaCounter', 'saladCounter', 'butcherBlock']
+const COOKING = ['wokCooker', 'gasHob', 'fryer', 'fryBin', 'sauceTable', 'drawerBench', 'drawerWarmer', 'chargrill', 'noodleBoiler', 'pizzaOven', 'domeOven', 'pizzaCounter', 'saladCounter', 'butcherBlock', 'teppanTable', 'griddle', 'kebabGrill', 'contactGrill', 'salamander', 'inductionHob', 'convectionOven', 'coldRoom']
+const MUST_REACH = new Set(['teppanTable', 'griddle', 'kebabGrill', 'contactGrill', 'salamander', 'inductionHob', 'convectionOven', 'coldRoom'])
 /** With `spots.auto`, the door, the queue, the collection point and the cooks follow what is on the plan. */
 export function peopleOn(plan) {
   if (!plan.spots?.auto) return plan
@@ -426,7 +427,7 @@ export function peopleOn(plan) {
   if (!street.length) return { ...plan, spots: { auto: true } }
   const [x1, y1, x2, y2] = street.reduce((e, r) => r.outline.reduce((a, [x, y]) => [Math.min(a[0], x), Math.min(a[1], y), Math.max(a[2], x), Math.max(a[3], y)], e), [Infinity, Infinity, -Infinity, -Infinity])
   // In from the street: the sliding doors, else a door that is no door between two rooms.
-  const doors = plan.items.filter(i => i.level === ground && ['slidingDoors', 'plainDoor', 'doorway'].includes(i.kind))
+  const doors = plan.items.filter(i => i.level === ground && PASSES.has(i.kind) && i.kind !== 'stripCurtain')
   const outer = i => [1, -1].some(side => { const p = standAt(i, side, 0.6).at.slice(0, 2).map(v => v * MM); return !street.some(r => inside(r.outline, p)) })
   const way = doors.find(i => i.kind === 'slidingDoors') || doors.find(outer)
   const inward = way && [1, -1].find(side => { const p = standAt(way, side, 0.6).at.slice(0, 2).map(v => v * MM); return street.some(r => inside(r.outline, p)) })
@@ -450,8 +451,12 @@ export function peopleOn(plan) {
     }
     if (wait.length) spots.wait = wait
   }
-  const stations = plan.items.filter(i => COOKING.includes(i.kind)).slice(0, 9).map(i => i.id)
-  const cooks = [0, 1, 2].map(k => stations.filter((_, i) => i % 3 === k)).filter(r => r.length)
+  // Where a cook can stand at it: a table against a wall has nobody behind it.
+  const stations = plan.items.filter(i => COOKING.includes(i.kind) && (!MUST_REACH.has(i.kind) || (({ at }) => { const p = walk.near(at); return Math.hypot(p[0] - at[0], p[1] - at[1]) < 0.6 })(cookAt(i)))).slice(0, 24)
+  // Nobody works in a cold room: a cook goes there last, on a round that begins where they wait.
+  const [work, cold] = [false, true].map(c => stations.filter(i => (i.kind === 'coldRoom') === c).map(i => i.id))
+  const cooks = [0, 1, 2].map(k => work.filter((_, i) => i % 3 === k)).filter(r => r.length)
+  if (cooks.length) cold.forEach((id, i) => cooks[i % cooks.length].push(id))
   if (cooks.length) spots.cooks = cooks
   return { ...plan, spots }
 }
@@ -528,11 +533,11 @@ function problemsOn(plan, walk) {
   const lines = rooms.flatMap(pts => pts.map((p, i) => [p, pts[(i + 1) % pts.length]]))
   const indoors = p => rooms.some(r => inside(r, p)) || lines.some(l => toLine(p, l).far < 250)
   const solids = plan.items.filter(i => i.solid !== false)
-  const small = new Map(solids.map(i => [i.id, drawnIn(i, TOUCH)]))
+  const small = new Map(solids.map(i => [i.id, solidsOf(i).map(p => drawnIn(p, TOUCH))]))
   solids.forEach((a, n) => {
     if (!isWay(a) && !cornersOf(a).every(indoors)) return say(a, called(a) + ' is outside the room.')
     const [lo, hi] = a.z || [0, 900]
-    const other = solids.slice(0, n).find(b => { const [l, h] = b.z || [0, 900]; return lo < h - 20 && l < hi - 20 && onTop(small.get(a.id), small.get(b.id)) })
+    const other = solids.slice(0, n).find(b => { const [l, h] = b.z || [0, 900]; return lo < h - 20 && l < hi - 20 && small.get(a.id).some(p => small.get(b.id).some(q => onTop(p, q))) })
     if (other) say(a, called(a) + ' and ' + called(other) + ' are on top of each other.')
     return undefined
   })

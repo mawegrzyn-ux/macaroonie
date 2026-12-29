@@ -120,7 +120,13 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 
 **808. What the full kitchen left** *(29 Dec 2026)*
 - Not tried on a real tablet.
-- A cold room is a closed box: it can't be walked into, and its door doesn't open.
-- Nobody cooks at a teppan table: a cook would stand behind it, and cooks stand at a thing's front. Nor at things that stand on a counter (a griddle, a kebab grill).
-- Three cooks at most, at the first nine things to work at, as before.
+- Three cooks at most, at the first 24 things to work at.
 - Extraction hoods don't follow the thing under them.
+
+**810. What styles, doors and signs left** *(29 Dec 2026)*
+- Not tried on a real tablet.
+- Doors are drawn shut and people walk through them; only a cold room's and a toilet cubicle's stand open. Nobody uses the toilets.
+- A wall has one finish for both its sides, so a style on a room also shows on the other side of a wall it shares.
+- An awning hangs on the inside of a wall: the street isn't drawn.
+- A mirror is a pale pane, it reflects nothing. A clock always says ten past ten.
+- A painted menu board has lines where the dishes would be, never the real menu: menu screens do that.

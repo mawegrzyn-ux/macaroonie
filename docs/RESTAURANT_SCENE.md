@@ -431,3 +431,20 @@ Step 6 of `docs/SCENE_ASSETS.md` (29 Dec 2026, no migration, no files to fetch).
 - **A pizza oven has `options.decks`**, 1 to 3 (the list offers 1 and 2), changed on the floor as a hob's burners are.
 - **A teppan table takes seats** at its front, as a window bar does.
 - **Cooks work at the new ones** (`COOKING` in `edit.js`, `WORK` in `people.js`), and small things stand on a counter fridge and a butcher's block (`COUNTERS`).
+
+## 19. Doors, toilets, signs, safety, outdoors, and a style in one tap
+
+Step 7, the last, of `docs/SCENE_ASSETS.md` (29 Dec 2026, no migration, no files to fetch), with two asks of the owner's on
+section 18: "You can't walk into the cold room", "No cook stands at the teppan table, or at things that sit on a counter".
+
+- **49 more things in code**: doors, shop front, awning and air (`three/doors.js`), toilets (`three/washroom.js`), signs, plants, dividers, safety and
+  outdoors (`three/decor.js`). Three new groups: Toilets, Safety, Outdoor (where the picnic table, parasol and patio heater went).
+- **Doors people walk through** are in `PASSES` (`floor.js`), and any of them may be the way in from the street (not a strip curtain). A shop front only cuts its wall.
+- **Words on signs**: `options.words`, 24 letters at most, painted by `mats.words()` plain, in chalk or in neon.
+- **A style** (`styles.js`): eight sets of a floor, walls, a band, a ceiling, the seats that come with tables, and colours by part. `dress()` puts one on some
+  rooms; `guestRooms()` leaves kitchens and toilets out. It is an ordinary change to the plan: nothing of the style's name is kept. Its strong
+  colour may be `brand:primary`, which then changes with the brand.
+- **A cold room is five walls to people**: `solidsOf()` (`frame.js`) gives what of a thing is in the way, so there is a way in and things stand in it. From
+  above its walls are cut at 1.1 m, as walls between rooms are; its upper walls and roof are `roofs`, seen only from inside. One under 1.4 by 1.1 m is a box.
+- **Where a cook stands** is `cookAt()` (`people.js`): before a thing, behind a teppan table, in the middle of a cold room. A teppan table with no
+  room behind it gets nobody. A cold room comes last in a cook's round and is never the only place in one, or they would wait in it.

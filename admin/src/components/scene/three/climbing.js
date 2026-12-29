@@ -204,7 +204,7 @@ export function cabin(t) {
 }
 
 /** A frame in a hole in a wall, as deep as the wall. */
-function frame(t, sill, look = ['darkWood']) {
+export function frame(t, sill, look = ['darkWood']) {
   const deep = Math.max(t.D, 0.1) + 0.05
   const bit = 0.06
   for (const k of [-1, 1]) t.box(bit, t.H, deep, look, k * (t.W - bit) / 2, (t.z1 + t.z2) / 2, 0, 0.006)

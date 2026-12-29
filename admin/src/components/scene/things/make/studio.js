@@ -50,7 +50,7 @@ window.shoot = async columns => {
     for (const s of room.slots) s.face.material = lit
     for (const f of [...room.devices.values()].flat()) f.material = lit
     const scene = new THREE.Scene()
-    scene.background = new THREE.Color(thing.on === 'ceiling' || /[lL]amp|festoon/.test(thing.kind) ? 0x9c9184 : 0xe9e2d6)
+    scene.background = new THREE.Color(thing.on === 'ceiling' || /[lL]amp|festoon|neon|lightStrip|stripCurtain/.test(thing.kind) ? 0x9c9184 : 0xe9e2d6)
     scene.environment = around
     scene.environmentIntensity = 0.62
     scene.add(new THREE.HemisphereLight(0xdfe6f5, 0x9a8672, 0.9), room.group)
