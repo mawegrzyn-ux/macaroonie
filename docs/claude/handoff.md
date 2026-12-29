@@ -8,7 +8,7 @@ Each section is replaced, not added to; git keeps the earlier ones. Check a clai
 code before acting on it, as with a compacted summary. Names and where things live only, never a
 credential or secret value.
 
-Last written: 29 Dec 2026 at about 16:10Z. Merged since the file before this one, on the owner's word and with every
+Last written: 29 Dec 2026 at about 16:45Z. Merged since the file before this one, on the owner's word and with every
 check green on the merged head:
 - The hub's printer test on an address of its own, and the file before this one (#774).
 - The live restaurant's view moves freely: walk and fly inside, full screen (#775, no migration).
@@ -51,9 +51,9 @@ check green on the merged head:
 - Delivery by postcode, and days with their own times such as New Year's Eve, in online ordering (#794, migration 433,
   `docs/claude/history/ordering.md`, outstanding 803). The owner sets it up for New Year's Eve themselves and places one real
   order first; the VAT on the delivery charge is for their accountant.
-- Each venue offers collection only, delivery only, or both (#802, migration 435, `docs/claude/history/ordering.md`). The owner
-  chose a free postcode check, then an address list (29 Dec): built in a session of its own on `claude/ordering-postcode-check`,
-  migration 436, and it waits there for the owner's word. Check whether it is on `main`.
+- Each venue offers collection only, delivery only, or both (#802, migration 435, `docs/claude/history/ordering.md`). A free
+  check that a delivery postcode exists, and Find my address (#806, migration 436, outstanding ordering 812): the list stays off
+  until a group saves its own Ideal Postcodes key on Online ordering setup, Delivery. Neither has met the real service yet.
 - The website chat tells guests the days that are closed or have other hours, and a booking or a loyalty join with no phone
   keeps the number on file (no migration, `docs/claude/history/pepper.md` and `bookings.md`).
 
@@ -62,7 +62,7 @@ accepted the plan's eight recommendations on 28 Dec and said yes to the merge on
 connected. It waits for the owner's own jobs with Meta (section 12 there) and has met neither the real WhatsApp nor the real
 model; steps 2 to 6 are to be started on their word (`docs/claude/outstanding/pepper.md` 804 to 807).
 
-The highest migration on `main` is 435 (two each of 406, 407, 408, 410 and 414; the runner tracks names).
+The highest migration on `main` is 436 (two each of 406, 407, 408, 410 and 414; the runner tracks names).
 The next session starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be started
 without them.
 
