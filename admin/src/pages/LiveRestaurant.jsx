@@ -28,7 +28,7 @@ import { Crew } from '@/components/scene/Crew'
 import { ScreenHere } from '@/components/scene/ScreenHere'
 import { AtMyTill, Wish } from '@/components/scene/Guest'
 import { DraftPlan, FloorPlan, PlaceLinks } from '@/components/scene/Setup'
-import { Board, KITCHEN_SIZE, KitchenScreen, useBoardNow } from '@/components/scene/live'
+import { Board, KITCHEN_SIZE, KitchenScreen, partOf, useBoardNow } from '@/components/scene/live'
 import { groundOf } from '@shared/scene/levels.js'
 import { SAMPLE_PLAN } from '@shared/scene/plans/sample.js'
 import { placeDevices, placesOf } from '@shared/scene/places.js'
@@ -70,7 +70,8 @@ function Fitted({ w, h, children }) {
 
 function OpenBoard({ data }) {
   const now = useBoardNow(data.config)
-  return <Fitted w={now?.design?.width || 1920} h={now?.design?.height || 1080}><Board {...data} design={now?.design} from={now?.from} /></Fitted>
+  const { w, h } = partOf(data.config, now?.design)
+  return <Fitted w={w} h={h}><Board {...data} design={now?.design} from={now?.from} /></Fitted>
 }
 
 /** What a till, kiosk or kitchen screen of a practice group is doing: yours here, run by the simulated staff, or nothing. */
@@ -85,7 +86,7 @@ const State = ({ online }) => <Chip tone={online ? 'done' : 'plain'}>{online ? '
 /** A menu screen set up here has no TV until one is linked: neither on nor off. */
 const ScreenState = ({ on }) => (on.takes === 'screen' && !on.paired ? <Chip tone="plain">No TV yet</Chip> : <State online={on.online} />)
 
-function Opened({ works, venueId, picked, at, linked, shown, plan, live, kitchenLink, canSwitch, canScreen, seats, onTall, onClose }) {
+function Opened({ works, venueId, picked, at, linked, shown, plan, live, kitchenLink, canSwitch, canScreen, canHang, seats, onTall, onClose }) {
   const key = picked.screen || picked.item
   const place = placesOf(plan).find(p => p.place === key)
   const item = plan.items.find(i => i.id === (place?.item || key))
@@ -93,8 +94,9 @@ function Opened({ works, venueId, picked, at, linked, shown, plan, live, kitchen
   const guest = picked.asks ? live?.crew?.asking.find(g => g.id === picked.asks) : null
   const order = picked.order ? live?.orders.find(o => o.id === picked.order) : null
   // A tall board gets a narrow card, so no black stands beside it.
-  const tall = Object.values(on?.board?.config?.designs || {})[0]
-  const width = tall && tall.height > tall.width ? 'w-[17rem]' : 'w-[min(46%,34rem)] min-w-[17rem]'
+  const design = Object.values(on?.board?.config?.designs || {})[0]
+  const part = design && partOf(on.board.config, design)
+  const width = part && part.h > part.w ? 'w-[17rem]' : 'w-[min(46%,34rem)] min-w-[17rem]'
   const title = picked.asks ? guest?.name || 'A customer' : picked.order ? 'Order ' + (order?.number || '') : on?.name || place?.name || item?.name || 'Nothing here'
   // Switched on here: the device itself is in front of the picture, under this card (Stage.jsx).
   const card = useRef(null)
@@ -134,8 +136,8 @@ function Opened({ works, venueId, picked, at, linked, shown, plan, live, kitchen
       </div>
       {on?.kitchen && kitchenLink && <Fitted {...KITCHEN_SIZE}><KitchenScreen link={kitchenLink} id={on.id} name={on.name} /></Fitted>}
       {on?.board && <OpenBoard data={on.board} />}
-      {place && !on && !(canScreen && place.takes === 'screen') && <p className="px-4 pb-4 text-sm text-muted-foreground">{place.takes === 'screen' && live && !live.can_screens ? 'You need Menu screens access to see this screen.' : 'None of this venue\'s devices is here yet.'}</p>}
-      {canScreen && (on ? on.takes === 'screen' && !on.paired : place?.takes === 'screen') && <ScreenHere key={key} venueId={venueId} place={place} screen={on} placed={!!live.plan_version} onGone={onClose} />}
+      {place && !on && !((canScreen || canHang) && place.takes === 'screen') && <p className="px-4 pb-4 text-sm text-muted-foreground">{place.takes === 'screen' && live && !live.can_screens ? 'You need Menu screens access to see this screen.' : 'None of this venue\'s devices is here yet.'}</p>}
+      {(canScreen || canHang) && (on || place)?.takes === 'screen' && <ScreenHere key={key} venueId={venueId} plan={plan} place={place} at={at} screen={on} placed={!!live.plan_version} canSet={canScreen} canHang={canHang} onGone={onClose} />}
       {on && !on.online && (real || !canSwitch) && on.takes !== 'screen' && <p className="px-4 pb-4 text-sm text-muted-foreground">{live?.practice ? 'Save a floor plan first, then it can be switched on here.' : 'It shows On when the device itself is running.'}</p>}
       {canSwitch && real && place && place.takes !== 'screen' && <OpenReal place={place} device={own} stands={on} starting={seats.starting.includes(key)} onStart={() => seats.turnOn(key)} />}
       {canSwitch && !real && place && place.takes !== 'screen' && <SwitchOn device={on} starting={seats.starting.includes(key)} onStart={o => seats.turnOn(key, o)} />}
@@ -226,6 +228,8 @@ function Restaurant({ venueId, venue }) {
   const practice = !!live?.practice
   // A menu screen needs no device to hang here: it is set up in the picture, at a live venue too.
   const canScreen = !!live?.can_screens && screensPerm.canManage && !draft
+  // Which of the venue's menu screens hangs at a place is said on the saved plan, as where each device is.
+  const canHang = !!live?.can_screens && perm.canManage && !!version && !draft
   const places = useMemo(() => (plan ? placesOf(plan) : []), [plan])
   const seats = useSeats(venueId, places, canSwitch, live?.practice)
   // What hangs in the picture, then those the plan has no place for: they are in the list below it.
@@ -256,7 +260,7 @@ function Restaurant({ venueId, venue }) {
   // At a practice copy a tapped device is yours at once, unless someone else has it.
   function pick(tapped) {
     // A row of menu screens tapped where none hangs yet: its first free place.
-    const free = tapped?.item && canScreen ? places.find(p => p.item === tapped.item && p.takes === 'screen' && !at[p.place]) : null
+    const free = tapped?.item && (canScreen || canHang) ? places.find(p => p.item === tapped.item && p.takes === 'screen' && !at[p.place]) : null
     const next = free ? { screen: free.place } : tapped
     setPicked(next)
     const place = next?.screen || next?.item
@@ -284,7 +288,7 @@ function Restaurant({ venueId, venue }) {
   const looks = plan?.looks || []
   // Those that can be used are in the list above it.
   const hung = Object.entries(shown).filter(([key, d]) => !(canSwitch && practice && d.takes !== 'screen' && places.some(p => p.place === key)))
-  const bare = canScreen ? places.filter(p => p.takes === 'screen' && !at[p.place]) : []
+  const bare = canScreen || canHang ? places.filter(p => p.takes === 'screen' && !at[p.place]) : []
 
   return (
     <div className="h-full overflow-y-auto" ref={top}>
@@ -298,7 +302,7 @@ function Restaurant({ venueId, venue }) {
         {/* kit-ok: the picture itself, full screen; it can't be moved into a window without its devices starting again */}
         <div ref={frame} className={full ? 'fixed inset-0 z-50 bg-black' : 'relative min-h-[440px]'}>
           {plan && <Stage plan={plan} brand={live?.brand} level={level} onLevel={id => { setLevel(id); if (near !== 'all') setNear('all') }} orders={orders} taken={takenTills} asking={asking} shown={shown} on={on} kitchenLink={kitchen?.url} look={looks.find(l => l.name === near) || null} using={using} full={full} onFull={onFull} onPick={pick} />}
-          {picked && plan && <Opened works={works} venueId={venueId} canSwitch={canSwitch} canScreen={canScreen} seats={seats} onTall={setTaken} linked={linked} picked={picked} at={at} shown={shown} plan={plan} live={live} kitchenLink={kitchen?.url} onClose={() => setPicked(null)} />}
+          {picked && plan && <Opened works={works} venueId={venueId} canSwitch={canSwitch} canScreen={canScreen} canHang={canHang} seats={seats} onTall={setTaken} linked={linked} picked={picked} at={at} shown={shown} plan={plan} live={live} kitchenLink={kitchen?.url} onClose={() => setPicked(null)} />}
         </div>
         {live?.crew && <Crew venueId={venueId} crew={live.crew} can={!!live.can_play} onStart={() => top.current?.scrollTo({ top: 0 })} />}
         {canSwitch && !practice && places.some(p => p.takes !== 'screen') && (
@@ -325,7 +329,7 @@ function Restaurant({ venueId, venue }) {
           )}
           {bare.length > 0 && (
             <div className="space-y-2" data-testid="scene-bare-screens">
-              <p className="text-sm">Set up a menu screen. No TV needed: pick a place and what it shows.</p>
+              <p className="text-sm">Nothing hangs here yet. Pick a place, then one of your menu screens for it, or a new one. No TV needed.</p>
               <div className="flex flex-wrap gap-2">
                 {bare.map(p => <Btn key={p.place} onClick={() => show(p.place)} aria-pressed={picked?.screen === p.place}><Plus className="w-4 h-4" /> {p.name}</Btn>)}
               </div>

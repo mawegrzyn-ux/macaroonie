@@ -212,7 +212,8 @@ export function Section() {
         each table and which rows. A row&apos;s new id is worked out from its old one and the practice group&apos;s, so copying
         again updates the same rows, and every id inside a row (jsonb too) goes the same way: no id of the real group is
         written. Rows every new group starts with (order types, tax rates, tags) are matched by name. The live release of each menu is copied as it
-        is, so guests there see what guests see now. Devices come without a secret, at their places on the plan.
+        is, so guests there see what guests see now. Devices and menu screens come without a secret, at their places on the plan;
+        the group&apos;s boards and playlists and the venue&apos;s walls come with them.
       </P>
     </section>
   )

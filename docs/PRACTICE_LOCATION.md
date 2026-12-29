@@ -80,7 +80,7 @@ date and removes it. Only the venue's own rows are copied; what the group shares
 restaurant's devices, staff and customers work there.
 
 **Left**:
-- menu screens and printers aren't copied, and a promotion only for the real venue isn't there;
+- printers aren't copied (menu screens and walls are since 29 Dec 2026), and a promotion only for the real venue isn't there;
 - its tills and kiosks don't say Practice themselves: they show the location's name;
 - what the group shares can be changed from it: order lists, purchasing settings, designs, a shared kitchen flow, items
   (`FOR_EVERYONE` in the sweep). On purpose for now, as the menu is;

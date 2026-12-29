@@ -201,7 +201,7 @@ export default async function sceneRoutes(app) {
       const screens = canScreens ? await tx`
         SELECT id, name, short_code, last_seen_at, secret_hash IS NOT NULL AS paired FROM screens
          WHERE tenant_id = ${req.tenantId} AND venue_id = ${venueId}
-         ORDER BY sort_order, created_at` : []
+         ORDER BY min(sort_order) OVER (PARTITION BY COALESCE(wall_id, id)), wall_id, wall_row, wall_col, created_at` : []
       const orders = await tx`
         SELECT state, (SELECT c.state->>'opened_device_id' FROM pos_checks c WHERE c.id = kds_orders.check_id AND c.tenant_id = kds_orders.tenant_id) AS device_id
           FROM kds_orders
@@ -381,7 +381,8 @@ export default async function sceneRoutes(app) {
         SELECT width, height, wall_id, secret_hash IS NOT NULL AS paired FROM screens
          WHERE id = ${id} AND venue_id = ${venueId} AND tenant_id = ${req.tenantId} FOR UPDATE`
       if (!s) throw httpError(404, 'Screen not found')
-      if (s.paired || s.wall_id) throw httpError(409, 'This one is a real TV now: change what it shows on Menu screens', { code: 'has_tv' })
+      if (s.paired) throw httpError(409, 'This one is a real TV now: change what it shows on Menu screens', { code: 'has_tv' })
+      if (s.wall_id) throw httpError(409, 'This one is part of a wall: change what the wall shows on Menu screens, Walls', { code: 'in_wall' })
       const { left_out: left, ...content } = await toShow(tx, req, venueId, show, { width: s.width, height: s.height })
       await tx`UPDATE screens SET design_id = ${content.design_id}, playlist_id = ${content.playlist_id} WHERE id = ${id} AND tenant_id = ${req.tenantId}`
       return left

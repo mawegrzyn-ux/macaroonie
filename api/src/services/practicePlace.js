@@ -25,7 +25,8 @@ import { ensureSettings } from './posSvc.js'
 import { broadcast } from '../config/ws.js'
 import { hashPin, weakPin } from '../../../shared/pos/pin.js'
 import { SAMPLE_PLAN } from '../../../shared/scene/plans/sample.js'
-import { LEFT_OUT, TABLES, copiedId, readAll, withIds, write } from './practiceCopy.js'
+import { LEFT_OUT, TABLES, copiedId, copyLinks, readAll, withIds, write } from './practiceCopy.js'
+import { roomForCopies, tenantRoom } from './screenSvc.js'
 
 const inBoth = (tenantId, reason, fn) => atPractice('both', reason, () => withTenant(tenantId, async tx => {
   // One at a time, or two asked for at once would both be made.
@@ -126,6 +127,11 @@ export async function copyPlace({ tenantId, venueId, by = null, log = null }) {
           INSERT INTO pos_card_readers (id, tenant_id, venue_id, provider, name) VALUES (${reader}, ${tenantId}, ${at}, 'test', 'Test card machine')
           ON CONFLICT (id) DO UPDATE SET removed_at = NULL WHERE pos_card_readers.tenant_id = ${tenantId}`
       }
+      if (t === 'screens') {
+        // Its number is counted apart from the real ones' (migration 424).
+        for (const s of ready) s.practice_venue_id = at
+        await roomForCopies(tx, tenantId, at, ready, parents.screen_walls, at)
+      }
       await write(tx, tenantId, table, ready, parents)
       parents[t] = ready.map(r => r.id)
     }
@@ -135,10 +141,6 @@ export async function copyPlace({ tenantId, venueId, by = null, log = null }) {
       const words = (await tx`SELECT lang, key, to_jsonb(x) AS r FROM menu_translations x WHERE tenant_id = ${tenantId}`)
         .filter(w => withIds(w.key, idOf) !== w.key).map(w => ({ ...withIds(w.r, idOf) }))
       await write(tx, tenantId, { t: 'menu_translations', pk: ['tenant_id', 'lang', 'key'] }, words, parents)
-    }
-    // A place where another device was put there since keeps it.
-    for (const l of rows.scene_links.filter(x => rows.pos_devices.some(d => d.id === x.device_id))) {
-      await tx`INSERT INTO scene_links (tenant_id, venue_id, place, device_id) VALUES (${tenantId}, ${at}, ${l.place}, ${idOf(l.device_id)}) ON CONFLICT DO NOTHING`
     }
     const live = []
     for (const r of rows.releases) {
@@ -155,15 +157,17 @@ export async function copyPlace({ tenantId, venueId, by = null, log = null }) {
     if (parents.menus.length) await tx`UPDATE menus SET needs_first_release = false WHERE tenant_id = ${tenantId} AND id = ANY(${parents.menus}::uuid[])`
     // With none of its own there is still a floor to stand the devices on.
     if (!rows.scene_plans.length) await tx`INSERT INTO scene_plans (venue_id, tenant_id, plan, updated_by) VALUES (${at}, ${tenantId}, ${tx.json(SAMPLE_PLAN)}, ${by}) ON CONFLICT (venue_id) DO NOTHING`
+    await copyLinks(tx, tenantId, at, rows, idOf)
     const staff = await copyStaff(tx, { tenantId, from: real.id, at, salt: rows.pos_settings[0]?.pin_salt, pin })
     await tx`UPDATE practice_venues SET copied_at = now() WHERE venue_id = ${at} AND tenant_id = ${tenantId}`
     return {
-      id: at, made: !has, copied: real.name, devices: rows.pos_devices.length, tables: rows.tables.length, plan: rows.scene_plans.length > 0,
+      id: at, made: !has, copied: real.name, devices: rows.pos_devices.length, screens: rows.screens.length, tables: rows.tables.length, plan: rows.scene_plans.length > 0,
       staff, pin, menuIds: live,
     }
   })
   announceMenus(tenantId, menuIds, log)
   broadcast('pos:' + told.id, { type: 'pos.config' })
+  broadcast(tenantRoom(tenantId), { type: 'screens.changed' })
   return told
 }
 

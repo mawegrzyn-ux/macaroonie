@@ -5,7 +5,7 @@
 // lays that box on a wall of the picture or shows it large.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { boardContext, itemsOnAt, localParts, playlistPosition, renderBoardHtml, startBoardMotion } from '@shared/screenLayout.js'
+import { boardContext, itemsOnAt, localParts, playlistPosition, renderBoardHtml, startBoardMotion, wallRegion } from '@shared/screenLayout.js'
 import { useScreenCss, useBoardFonts } from '@/components/screens/shared'
 
 export const KITCHEN_SIZE = { w: 1280, h: 800 }
@@ -32,7 +32,10 @@ export function useBoardNow(config) {
   return now
 }
 
-/** A menu screen's board at its full size (design.width x design.height). */
+/** What of a board its screen shows, as the player cuts it: all of it, or its own part when it is in a wall. { x, y, w, h } */
+export const partOf = (config, design) => wallRegion(design?.width || 1920, design?.height || 1080, config?.wall)
+
+/** What a menu screen shows of its board, at its full size (partOf()). */
 export function Board({ config, orders, design, from }) {
   const box = useRef(null)
   useScreenCss()
@@ -51,8 +54,13 @@ export function Board({ config, orders, design, from }) {
     const board = box.current?.querySelector('.sl-board')
     if (board) startBoardMotion(board, { startMs: from || Date.now(), nowMs: Date.now() })
   }, [html, from])
-  if (!design) return <div className="own-look bg-black" style={{ width: 1920, height: 1080 }} />
-  return <div ref={box} className="own-look bg-black overflow-hidden" style={{ width: design.width, height: design.height }} dangerouslySetInnerHTML={{ __html: html }} />
+  const { x, y, w, h } = partOf(config, design)
+  if (!design) return <div className="own-look bg-black" style={{ width: w, height: h }} />
+  return (
+    <div className="own-look bg-black overflow-hidden" style={{ width: w, height: h }}>
+      <div ref={box} style={{ width: design.width, height: design.height, transform: x || y ? `translate(${-x}px, ${-y}px)` : undefined }} dangerouslySetInnerHTML={{ __html: html }} />
+    </div>
+  )
 }
 
 /** A kitchen screen, the app itself, watched. */

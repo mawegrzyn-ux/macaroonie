@@ -159,7 +159,7 @@ with a code as a real one does, and type that code into the office to link it.
 
 **Built 25 Dec 2026** (migration 414), for tills, kiosks and kitchen screens, in a practice group: the owner's
 "Go live, then devices". A venue is copied into a practice group from the Platform page (26 Dec 2026,
-`api/src/services/practiceCopy.js`), its devices too. Left: menu screens (outstanding 782). One thing differs from the scope below: the code is typed in beside the device, in the picture, as
+`api/src/services/practiceCopy.js`), its devices too. Its menu screens with their boards, playlists and walls came on 29 Dec 2026. One thing differs from the scope below: the code is typed in beside the device, in the picture, as
 leaving the page for Store tech would switch the device off.
 
 **Since 28 Dec 2026 a place that has its device needs none of steps 1 to 3**: tapped, it opens as that
@@ -212,6 +212,11 @@ up one in a browser using links") are not switched on but set up: the picture al
 the player, so what was missing was only a screen with no device. A free place is tapped, what it shows is
 picked, and it is one of the venue's menu screens, waiting for a TV. Nothing it does can sell or bump, so it
 is the same at a live venue and a practice copy (`ScreenHere.jsx`, outstanding 809).
+
+**The venue's own screens, the same day** (the owner: "i need to link these to menu screens with actual menu
+screens set up in config"). A tapped place, empty or not, takes one of the venue's menu screens or a whole
+wall; the one that hung there changes places with it. The rest are saved where they are seen, or filling the
+free places by itself would move them (`hang()`). A practice copy has the real venue's screens at the real places.
 
 **In steps**, each a pull request: (a) the practice group's mark, what it stops, and copying a group's
 menus and floor plan into it; (b) a seat for each device in the till, kitchen and kiosk apps; (c)

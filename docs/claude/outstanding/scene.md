@@ -33,7 +33,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - The Arena plan's heights are mostly estimates, and its tables and kiosks stand where they were placed by eye. A venue that saved the first, half plan keeps it until Use the Arena plan is saved again; its links hold.
 
 **782. What switching devices on left** *(25 Dec 2026)*
-- What a copy into a practice group leaves out (`practiceCopy.js`): recipes and stock, promotions, loyalty and vouchers, the website and brand, uploaded fonts (a kiosk design with one shows another), receipt and ticket designs, printers, menu screens. A menu removed in the real group stays in the practice one. Pictures are shown from the real group's files.
+- What a copy into a practice group leaves out (`practiceCopy.js`): recipes and stock, promotions, loyalty and vouchers, the website and brand, uploaded fonts (a kiosk design with one shows another), receipt and ticket designs, printers. A menu removed in the real group stays in the practice one. Pictures are shown from the real group's files.
 - ~~Menu screens can't be switched on~~: since 29 Dec 2026 one is set up in the picture with no device (809).
 - A kitchen screen that wasn't copied has no stations picked when it is linked: set them in Store tech, Kitchen screens.
 - The link to a device lasts 12 hours. One left on longer goes on working, but shows nothing if its page loads again: switch it off and on.
@@ -138,4 +138,12 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - A board made ready stays with the group's boards when its screen is taken away, one made at a practice copy too.
 - With no saved floor plan it takes the first free place, not the one tapped.
 - At a live venue it counts as a menu screen that isn't linked on Menu screens and in Store tech until a TV is.
+- Not tried on a real tablet.
+
+**813. What hanging the venue's own menu screens left** *(29 Dec 2026)*
+- A wall with more than one row is hung screen by screen: a row of menu screens in the picture has one row.
+- A practice copy made before 29 Dec 2026 gets its menu screens when it is brought up to date. One set up there by hand stays, and keeps its place unless the real venue has one linked there.
+- At a practice copy a board that names a menu only the real venue has shows the copy's in the picture and on a TV, not in the board designer. A till layout or kiosk design that names one was not looked at: by the code it still names the real venue's, which isn't there.
+- A picture block, video and font on a board come from the group's own files; a practice group shows another font for an uploaded one (782).
+- A turned screen (Rotation) hangs unturned, as before.
 - Not tried on a real tablet.

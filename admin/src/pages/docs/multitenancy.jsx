@@ -112,7 +112,11 @@ const rows = await sql\`SELECT * FROM venues WHERE id = \${venueId}\``}</Code>
       </P>
       <P>
         <Mono>copyPlace()</Mono> in <Mono>services/practicePlace.js</Mono> makes it from a real venue: that venue&apos;s own rows, by the table list of{' '}
-        <Mono>practiceCopy.js</Mono>, with ids worked out from the real ones so copying again updates the same rows. Shared rows aren&apos;t copied.
+        <Mono>practiceCopy.js</Mono>, with ids worked out from the real ones (<Mono>utils/copiedIds.js</Mono>) so copying again updates the same rows. Shared rows aren&apos;t copied.
+        Menu screens and walls are the venue&apos;s, so they are copied, without a TV; <Mono>roomForCopies()</Mono> in{' '}
+        <Mono>services/screenSvc.js</Mono> first takes away the ones the real venue has no more and frees their numbers and wall places. Boards and
+        playlists are the group&apos;s: one that names a menu only the real venue has is shown with the copy&apos;s menu by{' '}
+        <Mono>screenConfig()</Mono>. <Mono>copyLinks()</Mono> puts devices and menu screens at the real ones&apos; places on the floor plan.
         Its staff keep their PINs (the copy has the venue&apos;s PIN salt), without their pay. <Mono>scene_links.taken_by</Mono> says who has a device in
         its live restaurant, where View on Store tech may play.
       </P>
@@ -120,7 +124,7 @@ const rows = await sql\`SELECT * FROM venues WHERE id = \${venueId}\``}</Code>
         head={['Route', 'Who', 'What']}
         rows={[
           ['GET /api/practice-location', 'signed in', '{ practices: [{ id, name, copied_from, copied, copied_at }], pin, venues }: the copies, their PIN and the real venues, whichever the office is at. A limited login gets its venues and their copies.'],
-          ['POST /api/practice-location', 'owner, admin', '{ copy: venue id }: makes the venue\'s copy or brings it up to date. { id, made, copied, devices, tables, plan, staff, pin }.'],
+          ['POST /api/practice-location', 'owner, admin', '{ copy: venue id }: makes the venue\'s copy or brings it up to date. { id, made, copied, devices, screens, tables, plan, staff, pin }.'],
           ['DELETE /api/practice-location/:practiceId', 'owner, admin', 'Takes a copy away with everything done there.'],
         ]}
       />
