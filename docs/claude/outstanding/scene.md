@@ -107,7 +107,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - Seats are spread evenly: none can be left out on one side, as for a table against a wall (type fewer seats, or use a wall bench and a table alone).
 - Only the three strongest lamps light the room; the others glow.
 - Nobody sits, and nobody works at the bar or the coffee machine.
-- Not built from the plan's lists: a chandelier, a lit line under a shelf, an outdoor bistro set and a sofa from files.
+- Not built from the plan's lists: an outdoor bistro set and a sofa from files.
 
 **801. What real materials, ceilings and own pictures left** *(29 Dec 2026)*
 - Not tried on a real tablet. All twelve surfaces are 1.4 MB, fetched one by one as a plan uses them.
@@ -120,10 +120,16 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 
 **808. What the full kitchen left** *(29 Dec 2026)*
 - Not tried on a real tablet.
-- A cold room is a closed box: it can't be walked into, and its door doesn't open.
-- Nobody cooks at a teppan table: a cook would stand behind it, and cooks stand at a thing's front. Nor at things that stand on a counter (a griddle, a kebab grill).
-- Three cooks at most, at the first nine things to work at, as before.
+- Three cooks at most, at the first 24 things to work at.
 - Extraction hoods don't follow the thing under them.
+
+**810. What styles, doors and signs left** *(29 Dec 2026)*
+- Not tried on a real tablet.
+- Doors are drawn shut and people walk through them; only a cold room's and a toilet cubicle's stand open. Nobody uses the toilets.
+- A wall has one finish for both its sides, so a style on a room also shows on the other side of a wall it shares.
+- An awning hangs on the inside of a wall: the street isn't drawn.
+- A mirror is a pale pane, it reflects nothing. A clock always says ten past ten.
+- A painted menu board has lines where the dishes would be, never the real menu: menu screens do that.
 
 **809. What menu screens set up in the picture left** *(29 Dec 2026)*
 - The picture draws the board as the office does, not the player app itself: nothing is seen of the player's own code screen, its settings or what it does offline.

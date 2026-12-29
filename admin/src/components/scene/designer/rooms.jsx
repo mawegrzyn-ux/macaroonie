@@ -13,6 +13,7 @@ import { MAX_LEVELS, groundOf, levelOf } from '@shared/scene/levels.js'
 import { ROOM_SHAPES, addCorner, addRoom, addWall, bowSide, changeRoom, changeWall, insideAngle, longSide, moveCorner, moveRoom, moveSide, moveWallEnd, outlineOf, removeCorner, removeRoom, removeWall, roomOf, roundCorner, slantOf, splitWall, thingsIn, turnSide, wallById, wallOff, wallsAlong, wallsOf } from '@shared/scene/rooms.js'
 import { areaOf, far, sidesOf } from '@shared/scene/shape.js'
 import { Colour, FinishPick, WallLook } from './finishes'
+import { Styles } from './styles'
 import { CEILINGS } from '@shared/scene/finishes.js'
 
 const CEILING_COLOURS = { plaster: 0xf0ebe0, panels: 0xf1efe9, open: 0x2a2b2e }
@@ -141,6 +142,7 @@ export function PickedPart({ plan, part, onPlan, onPart, onDone }) {
       <Field label="Name"><input value={room.name || ''} maxLength={60} placeholder="Kitchen, terrace..." onChange={e => onPlan(changeRoom(plan, room.id, { name: e.target.value }))} className={inputCls} /></Field>
       <FinishPick label="Floor" on="floor" value={room.floor || 'stone'} onChange={floor => onPlan(changeRoom(plan, room.id, { floor }))} testid="finish-floor" />
       <Ceiling value={room.ceiling} onChange={ceiling => onPlan(changeRoom(plan, room.id, { ceiling }))} />
+      <Styles plan={plan} level={room.level} room={room} onPlan={onPlan} />
       {own.length > 0 && <div className="border-t pt-4"><WallLook label="All its walls" walls={own} plan={plan} onPlan={onPlan} /></div>}
       <Field label="A corner or a side of it" hint="Or tap it on the plan. The + in a side adds a corner.">
         <Pick className="w-full" value="" onChange={v => { const [kind, i] = v.split(':'); if (kind) onPart({ kind, room: room.id, i: +i }) }}

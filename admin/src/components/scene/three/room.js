@@ -5,7 +5,7 @@
 
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { footprintOf, frameOf, heightsOf, slotsOf } from '@shared/scene/frame.js'
+import { footprintOf, frameOf, heightsOf, slotsOf, solidsOf } from '@shared/scene/frame.js'
 import { TRIMS, layersOf } from '@shared/scene/finishes.js'
 import { holesOf, wallPieces } from '@shared/scene/floor.js'
 import { along, cutOut, inside, rightWay, sidesOf, toLine } from '@shared/scene/shape.js'
@@ -14,9 +14,9 @@ import { makeAir } from './air.js'
 import { builderOf, toolsFor } from './kinds.js'
 
 const WHITE = new THREE.Color(1, 1, 1)
-const ON_LEGS = new Set(['roundTable', 'slatStool', 'rack', 'drinksTower', 'paddedChair', 'woodenChair', 'plasticChair', 'armchair', 'highStool', 'roundStool', 'metalChair', 'mouldedChair', 'childChair', 'diningTable', 'highTable', 'windowBar', 'lowTable', 'picnicTable', 'patioHeater', 'wireShelving', 'storeShelves', 'rinseSink', 'hoodWasher', 'butcherBlock'])
+const ON_LEGS = new Set(['roundTable', 'slatStool', 'rack', 'drinksTower', 'paddedChair', 'woodenChair', 'plasticChair', 'armchair', 'highStool', 'roundStool', 'metalChair', 'mouldedChair', 'childChair', 'diningTable', 'highTable', 'windowBar', 'lowTable', 'picnicTable', 'patioHeater', 'wireShelving', 'storeShelves', 'rinseSink', 'hoodWasher', 'butcherBlock', 'barrier', 'bikeRack', 'parkBench', 'pavementSign', 'wetFloor', 'washBasins', 'toiletRails'])
 // Flat things that hang on a wall, and go when it goes.
-const ON_WALLS = new Set(['accentPanel', 'logo', 'picture', 'wallSign', 'wallLamp', 'wineRack', 'potRail', 'soapTowels', 'videoWall', 'insectKiller', 'plainDoor', 'electricCupboard', 'doorway', 'window', 'hatch'])
+const ON_WALLS = new Set(['accentPanel', 'logo', 'picture', 'wallSign', 'wallLamp', 'wineRack', 'potRail', 'soapTowels', 'glassDoor', 'swingDoor', 'stripCurtain', 'shopFront', 'rollerShutter', 'awning', 'radiator', 'airCon', 'urinal', 'babyTable', 'handDryer', 'mirror', 'toiletSign', 'neonSign', 'hangingSign', 'menuBoard', 'wallClock', 'greenWall', 'lightStrip', 'fireExtinguisher', 'fireBlanket', 'alarmButton', 'exitSign', 'firstAid', 'handNotice', 'securityCamera', 'videoWall', 'insectKiller', 'plainDoor', 'electricCupboard', 'doorway', 'window', 'hatch'])
 const CUT = 1.1 // a wall between two rooms is cut to this height, or it would hide the room behind it
 const POSTS = 2.1 // metres between a window's posts
 const FOOT = 0.55 // metres of floor in a wall's shade
@@ -359,7 +359,7 @@ function wallShadow() {
  * Builds the room: { group, ceiling (hidden until someone is inside), walls, slots, devices, lights, air, picks, moves, peeks, corners, dispose() }.
  * `slots` are the real screens' faces by place, `devices` the tills' (each its list of faces) by item id;
  * `picks` are plain shapes for finding what was tapped, never drawn, in `found`. `moves` are told how the lifts
- * and escalators are; `peeks` is what is seen through a hole while this level is shown alone.
+ * and escalators are; `peeks` is what is seen through a hole while this level is shown alone, `roofs` what only someone inside sees.
  * `skip` is a thing left out of it, as it is drawn on its own (house.js, `loose`): a hole it makes in a wall stays.
  */
 export function buildRoom(plan, mats, skip = null) {
@@ -369,7 +369,7 @@ export function buildRoom(plan, mats, skip = null) {
   const picks = []
   const lights = []
   const [airs, lamps] = [[], []]
-  const [moves, peeks] = [[], []]
+  const [moves, peeks, roofs] = [[], [], []]
   const found = new THREE.Group()
   const devices = new Map()
   const pick = (geometry, data) => { const m = new THREE.Mesh(geometry); m.userData = data; picks.push(m); found.add(m); return m }
@@ -417,7 +417,7 @@ export function buildRoom(plan, mats, skip = null) {
       place.add(holder)
       holder.traverse(m => { if (m.isInstancedMesh) m.layers.enable(SOLID) })
       if (made) holder.add(bake(made))
-      if (name) { place.visible = false; peeks.push(place) }
+      if (name) { place.visible = false; (name === 'roof' ? roofs : peeks).push(place) }
       group.add(place)
     }
     moves.push(...t.moves)
@@ -434,6 +434,9 @@ export function buildRoom(plan, mats, skip = null) {
     airs.push(...t.airs.map(e => ({ ...there(e), ...(e.over ? { across: turned(e.over[0], 0), along: turned(0, e.over[1]) } : {}) })))
 
     const seated = item.options?.seats > 0 // a table is tapped at its chairs too
+    // One people walk into is tapped at its walls, so what stands in it can be tapped too.
+    const parts = solidsOf(item)
+    if (parts.length > 1) { for (const p of parts) pick(block(footprintOf(p), z1, Math.min(z2, z1 + CUT)), { item: item.id, wall }); continue }
     const m = pick(f.outline || seated ? block(pts, z1, z2) : new THREE.BoxGeometry(Math.max(f.size[0], 0.05), Math.max(z2 - z1, 0.05), Math.max(f.size[1], 0.05)), { item: item.id, wall })
     if (!f.outline && !seated) { m.position.set(f.mid[0], (z1 + z2) / 2, f.mid[1]); m.rotation.y = own.rotation.y }
     if (item.solid !== false && !f.outline && !ON_LEGS.has(item.kind) && z1 < 0.3 && z2 > 0.1) {
@@ -475,7 +478,7 @@ export function buildRoom(plan, mats, skip = null) {
   const kept = outlines.flat().filter(([x, y]) => x >= x1 - 0.01 && x <= x2 + 0.01 && y >= y1 - 0.01 && y <= y2 + 0.01)
   const corners = (kept.length > 2 ? kept : [[x1, y1], [x2, y1], [x2, y2], [x1, y2]]).flatMap(([x, y]) => [[x, y, 0], [x, y, high]])
   return {
-    group, ceiling, walls, slots, devices, lights, air, picks, found, moves, peeks, corners, box: [x1, y1, x2, y2], high,
+    group, ceiling, walls, slots, devices, lights, air, picks, found, moves, peeks, roofs, corners, box: [x1, y1, x2, y2], high,
     dispose() {
       air.dispose()
       group.traverse(m => m.geometry?.dispose())

@@ -14,11 +14,14 @@ import { BAR } from './bar.js'
 import { STUFFS } from '@shared/scene/stuffs.js'
 import { CLIMBING } from './climbing.js'
 import { COOKING } from './cooking.js'
+import { DECOR } from './decor.js'
+import { DOORS } from './doors.js'
 import { FURNITURE } from './furniture.js'
 import { HOT } from './hot.js'
 import { LAMPS } from './lamps.js'
 import { SIGNS } from './signs.js'
 import { isModel } from './models.js'
+import { WASHROOM } from './washroom.js'
 import { BLACK, BOTTLES, C, DARK, FOOD, GREY, METAL, PLATINUM, STEEL, WHITE, glow, luck } from './palette.js'
 
 /** What a builder draws with: shapes in the thing's own frame, added to `group`. */
@@ -48,7 +51,7 @@ export function toolsFor(group, mats, item, f, [z1, z2], accent) {
   // For what moves or is not always seen (climbing.js): made in a group of its own, joined by room.js.
   /** Shapes that move together: gives the group to move. */
   t.apart = make => { const was = group; const own = new THREE.Group(); group = own; make(); group = was; const holder = new THREE.Group(); was.add(holder); t.parts.push({ own, holder }); return holder }
-  /** Shapes shown only at times: `peek`, from above, while this level is shown alone. */
+  /** Shapes shown only at times: `peek`, from above, while this level is shown alone; `roof`, while someone is inside. */
   let inside = null
   t.within = (name, make) => { inside = name; const was = group; const own = new THREE.Group(); const holder = new THREE.Group(); group = own; make(); group = was; inside = null; was.add(holder); t.parts.push({ own, holder, name }) }
   /** One shape `n` times over, each put in its place by its matrix. */
@@ -130,7 +133,9 @@ export function toolsFor(group, mats, item, f, [z1, z2], accent) {
   }
   /** One of the group's own pictures: mats.picture()'s, or null. */
   t.picture = of => (of ? mats.picture(of) : null)
-  t.plane = (material, w, h, x, y, z, uv) => { const g = new THREE.PlaneGeometry(w, h); if (uv) g.attributes.uv.array.forEach((v, i, all) => { all[i] = 0.5 + (v - 0.5) * uv[i % 2] }); const m = new THREE.Mesh(g, material); m.position.set(x, y, z); group.add(m) }
+  t.plane = (material, w, h, x, y, z, uv) => { const g = new THREE.PlaneGeometry(w, h); if (uv) g.attributes.uv.array.forEach((v, i, all) => { all[i] = 0.5 + (v - 0.5) * uv[i % 2] }); const m = new THREE.Mesh(g, material); m.position.set(x, y, z); group.add(m); return m }
+  /** Words on a sign (mats.words()), or null with none. */
+  t.words = (text, colour, how) => (text?.trim() ? mats.words(text.trim(), colour, how) : null)
   /** A thing from a file as large as its place, or `high` (and as wide as goes with that) with its foot at `y`. A box until it is here. */
   t.model = (name, { y = z1, high = t.H, lit } = {}) => {
     const m = mats.model(name)
@@ -537,7 +542,7 @@ KINDS.counter = (t, { flat, panels }) => {
   panels(front)
   flat(...t.look('top', ['marble', undefined], 'satin'), t.z2, t.z2 - 0.05, 0.03)
 }
-Object.assign(KINDS, FURNITURE, LAMPS, BAR, SIGNS, HOT, BACK)
+Object.assign(KINDS, FURNITURE, LAMPS, BAR, SIGNS, HOT, BACK, DOORS, WASHROOM, DECOR)
 const box = t => t.box(t.W, t.H, t.D, STEEL, 0, (t.z1 + t.z2) / 2, 0)
 
 export const builderOf = kind => (Object.hasOwn(KINDS, kind) ? KINDS[kind] : isModel(kind) ? t => t.model(kind) : box)

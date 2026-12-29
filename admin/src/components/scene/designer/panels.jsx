@@ -127,6 +127,7 @@ export function Picked({ plan, item, onPlan, onCopy, onRemove, onDone }) {
       {item.kind === 'logo' && <>
         {logo ? <Check label="Lit from inside" checked={!!item.options?.lit} onChange={v => opt({ lit: v || null })} /> : <p className="text-sm">You have no logo yet. Add it in Brand &amp; theme and it shows here.</p>}
       </>}
+      {thingOf(item)?.options?.words && <Words value={item.options?.words || ''} onChange={words => opt({ words })} />}
       <PartColours plan={plan} item={item} onPlan={onPlan} />
       <Field label="Which way it looks" group hint={item.kind === 'void' ? null : isWay(item) ? 'People step on at the bottom from the side it faces.' : 'The thick line on the plan is its front.'}>
         <div className="flex flex-wrap items-center gap-1">
@@ -152,6 +153,13 @@ export function Picked({ plan, item, onPlan, onCopy, onRemove, onDone }) {
       </Field>
     </Section>
   )
+}
+
+/** What a sign says: painted when it is typed, not letter by letter. */
+function Words({ value, onChange }) {
+  const [typed, setTyped] = useState(null)
+  const done = () => { const now = typed?.trim(); setTyped(null); if (now && now !== value) onChange(now) }
+  return <Field label="What it says" hint="24 letters at most."><input value={typed ?? value} maxLength={24} onChange={e => setTyped(e.target.value)} onBlur={done} onKeyDown={e => e.key === 'Enter' && done()} className={inputCls} data-testid="designer-words" /></Field>
 }
 
 const hex = n => '#' + (n ?? 0x9a3222).toString(16).padStart(6, '0')

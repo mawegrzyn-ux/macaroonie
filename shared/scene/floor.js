@@ -8,8 +8,8 @@ import { far } from './shape.js'
 import { isWay, wayAt } from './ways.js'
 
 /** What makes a hole in the wall it is on, and which of those people walk through. */
-export const CUTS = new Set(['doorway', 'plainDoor', 'slidingDoors', 'window', 'hatch'])
-export const PASSES = new Set(['doorway', 'plainDoor', 'slidingDoors'])
+export const CUTS = new Set(['doorway', 'plainDoor', 'slidingDoors', 'glassDoor', 'swingDoor', 'stripCurtain', 'rollerShutter', 'window', 'shopFront', 'hatch'])
+export const PASSES = new Set(['doorway', 'plainDoor', 'slidingDoors', 'glassDoor', 'swingDoor', 'stripCurtain', 'rollerShutter'])
 
 /** A plan of one level only. `high` is its height in metres. A plan with no levels is one already. */
 export function onLevel(plan, id = groundOf(plan)) {
