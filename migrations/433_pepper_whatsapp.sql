@@ -122,8 +122,8 @@ BEGIN
              OR current_setting('app.bypass_rls', true) = 'on')$p$, t);
   END LOOP;
 END $$;
--- A number is set up for the group. A chat with no venue: not known, so hidden from someone limited.
-SELECT venue_policy('whatsapp_numbers', 'shared');
+-- Someone limited sees the numbers of their venues and those for every venue. A chat with no venue: not known, so hidden from them.
+SELECT venue_policy('whatsapp_numbers', 'every');
 SELECT venue_policy('whatsapp_chats', 'unknown');
 SELECT venue_policy('whatsapp_messages', 'parent', 'chat_id', 'whatsapp_chats');
 SELECT practice_policy('whatsapp_numbers');

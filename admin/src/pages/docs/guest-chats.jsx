@@ -54,7 +54,7 @@ export function Section() {
       <DataTable
         head={['Table', 'What it holds', 'Limited to certain venues']}
         rows={[
-          ['whatsapp_numbers', 'Meta\'s id, the sealed access_token and app_secret, hook_token, verify_word, is_on, monthly_messages', 'shared'],
+          ['whatsapp_numbers', 'Meta\'s id, the sealed access_token and app_secret, hook_token, verify_word, is_on, monthly_messages', 'every (theirs, and those for every venue)'],
           ['whatsapp_chats', 'One per guest and number, by wa_user_id (WhatsApp\'s id for the person here) and else by phone; booking_ids made in it; needs_person_at', 'unknown (no venue: hidden)'],
           ['whatsapp_messages', 'Both ways, with status; author guest, assistant or fixed', 'parent'],
           ['ai_conversations.whatsapp_chat_id', 'The assistant\'s side, deleted with the chat', 'scope'],

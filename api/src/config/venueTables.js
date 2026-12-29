@@ -52,7 +52,7 @@ export const VENUE_TABLES = Object.fromEntries([
     tax_rate_values venue_email_settings venue_schedule_templates venue_sections venue_sittings website_config venues`),
   ...list('every', `
     cost_scenarios email_templates ext_map_rules gloriafood_map_rules inv_preferred kds_flows local_info_items menus
-    no_order_rules pepper_rules print_design_uses recipe_links stock_key_lists team_suggestions website_pages`),
+    no_order_rules pepper_rules print_design_uses recipe_links stock_key_lists team_suggestions website_pages whatsapp_numbers`),
   ...list('open', 'home_pins inv_price_history'),
   ...list('unknown', `
     ai_actions loyalty_ledger loyalty_redemptions purchase_invoices review_scrape_jobs reviews voucher_history
@@ -86,7 +86,7 @@ export const VENUE_TABLES = Object.fromEntries([
     rota_shifts screen_designs screen_playlist_items screen_playlists staff_roles staging_access stock_settings
     supplier_closures suppliers tax_rates tenant_business_details tenant_modules tenant_roles tenant_site
     tip_pot_lines tip_pots user_venues voucher_batches voucher_designs voucher_settings waste_reasons
-    website_preview_links website_publishes whatsapp_numbers`),
+    website_preview_links website_publishes`),
   // Made or changed by a day's work (a guest, a loyalty visit, a voucher spent) or a person's own.
   ...list('group', `
     ai_access_tokens ai_images ai_oauth_grants ai_requests ai_usage ai_usage_people customers feature_request_upvotes
