@@ -7,6 +7,7 @@ export const answers = {
   // The database gives a limited person only their venues.
   ...open(
     'GET /api/orders',
+    'GET /api/orders/address-lookup',
     'GET /api/orders/:id',
     'POST /api/orders/:id/mark-paid',
     'POST /api/orders/:id/promised',
@@ -27,6 +28,8 @@ export const answers = {
   ),
   // Changes something every venue shares.
   ...group(
+    'DELETE /api/orders/address-lookup',
+    'PUT /api/orders/address-lookup',
     'POST /api/promotions',
     'DELETE /api/promotions/:id',
     'PUT /api/promotions/:id',

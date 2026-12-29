@@ -205,6 +205,10 @@ const cfgJson = JSON.stringify(cfg).split('<').join('\\u003c')
 :is(.mo, .mo-sheet-back) .mo-field span { display: block; font-size: .9rem; font-weight: 600; margin-bottom: 6px; }
 :is(.mo, .mo-sheet-back) .mo-field input, :is(.mo, .mo-sheet-back) .mo-field textarea { width: 100%; min-height: 48px; padding: 10px 12px; border: 1px solid var(--c-border, #d1d5db); border-radius: var(--r-md, 8px); font: inherit; background: #fff; color: #111827; }
 :is(.mo, .mo-sheet-back) .mo-field textarea { min-height: 72px; }
+.mo .mo-field select { width: 100%; min-height: 48px; padding: 10px 12px; border: 1px solid var(--c-border, #d1d5db); border-radius: var(--r-md, 8px); font: inherit; background: #fff; color: #111; text-overflow: ellipsis; }
+.mo .mo-find { margin: 12px 0 18px; }
+.mo .mo-find .mo-field { margin-bottom: 0; }
+.mo .mo-find p { margin: 8px 0 0; font-size: .9rem; }
 :is(.mo, .mo-sheet-back) .mo-choice { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 8px 12px; border: 1px solid var(--c-border, #e5e7eb); border-radius: var(--r-md, 8px); margin-bottom: 8px; cursor: pointer; }
 :is(.mo, .mo-sheet-back) .mo-choice input { width: 20px; height: 20px; }
 :is(.mo, .mo-sheet-back) .mo-choice.is-on { border-color: var(--c-primary, #630812); }
@@ -481,6 +485,7 @@ async function startOrdering() {
     tip: 0,
     how: 'collection',     // collection | delivery
     postcode: '',          // as typed
+    find: null,            // the addresses at a postcode: { postcode, busy, list, picked, off }
     method: (ord.payment_methods[0] || {}).key || null,
     form: { name: '', email: '', phone: '', allergy_note: '', notes: '', line1: '', line2: '', town: '', instructions: '', data_consent: false, marketing_opt_in: false },
     error: null,
@@ -602,6 +607,54 @@ async function startOrdering() {
     return '<label class="mo-field"><span>Your postcode</span><input data-postcode class="mo-postcode" autocomplete="postal-code" autocapitalize="characters" spellcheck="false" maxlength="12" value="' + esc(state.postcode) + '"></label>' +
       '<div data-how-says aria-live="polite">' + saysHtml(state.postcodeLeft) + '</div>'
   }
+  // Find my address (POST /addresses): the addresses at the postcode, to pick
+  // from. It costs the venue each time, so only when tapped, and the list is
+  // kept while the page is open. The boxes under it are always there to type in.
+  function findHtml() {
+    const w = where()
+    const s = state.find
+    if (s && s.off) return '<p class="mo-find mo-muted" role="status" data-find-off>We can\'t show a list of addresses right now. Type yours below.</p>'
+    if (!w.ok) return ''
+    if (!s || s.postcode !== w.postcode || s.busy) {
+      const busy = !!s && s.postcode === w.postcode
+      return '<div class="mo-find"><button type="button" class="mo-btn mo-btn-block" data-find' + (busy ? ' disabled' : '') + '>' + (busy ? 'Looking for addresses...' : 'Find my address') + '</button>' +
+        '<p class="mo-muted">Or type it below. Only your postcode is sent, to Ideal Postcodes, who keep the list of addresses.</p></div>'
+    }
+    if (!s.list.length) return '<p class="mo-find mo-muted" role="status" data-find-none>We have no addresses for ' + esc(w.postcode) + '. Type yours below.</p>'
+    return '<div class="mo-find"><label class="mo-field"><span>Your address</span><select data-pick>' +
+      '<option value="">Pick your address (' + s.list.length + ')</option>' +
+      s.list.map((a, i) => '<option value="' + i + '"' + (s.picked === i ? ' selected' : '') + '>' + esc([a.line1, a.line2].filter(Boolean).join(', ')) + '</option>').join('') +
+      '</select></label><p class="mo-muted">Not in the list? Type it below. You can change it there too.</p></div>'
+  }
+  async function findAddress() {
+    const w = where()
+    if (!w.ok || (state.find && state.find.busy)) return
+    const mine = state.find = { postcode: w.postcode, busy: true, list: [], picked: null }
+    drawTyping()
+    let r = null
+    try { r = await api('/venues/' + venue.id + '/addresses', { method: 'POST', body: { postcode: w.postcode } }) } catch {}
+    mine.busy = false
+    if (r && r.addresses) mine.list = r.addresses
+    else mine.off = true
+    if (state.step !== 'checkout') return
+    drawTyping()
+    if (mine.list.length && (document.activeElement === document.body || !document.activeElement)) root.querySelector('[data-pick]')?.focus({ preventScroll: true })
+  }
+  const ADDRESS = ['line1', 'line2', 'town']
+  function pickAddress(i) {
+    const s = state.find
+    s.picked = i === '' ? null : +i
+    if (s.picked != null) for (const k of ADDRESS) state.form[k] = s.list[s.picked][k]
+    drawTyping()
+  }
+  // Another postcode: the address picked for the last one isn't there. One the guest typed or changed stays.
+  function dropPicked() {
+    const s = state.find
+    const a = s && s.picked != null && s.list[s.picked]
+    if (!a || !where().ok || where().postcode === s.postcode) return
+    if (ADDRESS.every(k => state.form[k] === a[k])) for (const k of ADDRESS) state.form[k] = ''
+    s.picked = null
+  }
   function howHtml(withPostcode) {
     if (!DEL || (!collects() && !withPostcode)) return ''
     const b = (key, label) => '<button type="button" class="mo-slot' + (state.how === key ? ' is-on' : '') + '" data-how="' + key + '" aria-pressed="' + (state.how === key) + '">' + label + '</button>'
@@ -620,7 +673,7 @@ async function startOrdering() {
   function drawTyping() {
     const el = document.activeElement
     const d = (el && root.contains(el) && el.dataset) || {}
-    const box = 'postcode' in d ? '[data-postcode]' : d.f && el.type !== 'checkbox' ? '[data-f="' + d.f + '"]' : null
+    const box = 'postcode' in d ? '[data-postcode]' : 'pick' in d ? '[data-pick]' : d.f && el.type !== 'checkbox' ? '[data-f="' + d.f + '"]' : null
     const at = box ? el.selectionStart : null
     draw()
     const now = box && root.querySelector(box)
@@ -636,6 +689,7 @@ async function startOrdering() {
     const says = root.querySelector('[data-how-says]')
     if (says) says.innerHTML = saysHtml(false)
     askReal()
+    dropPicked()
     clearTimeout(typing)
     typing = setTimeout(() => { if (state.step === 'menu' || state.step === 'checkout') drawTyping() }, 150)
   }
@@ -1829,10 +1883,11 @@ async function startOrdering() {
     h += howHtml(false)
     if (delivering()) {
       h += '<div class="mo-panel" data-address><h2 style="margin-top:0;">Where to</h2>' +
+        (DEL.find_address ? postcodeHtml() + findHtml() : '') +
         '<label class="mo-field"><span>House number and street</span><input data-f="line1" autocomplete="address-line1" value="' + esc(f.line1) + '" maxlength="160"></label>' +
         '<label class="mo-field"><span>Flat or building (optional)</span><input data-f="line2" autocomplete="address-line2" value="' + esc(f.line2) + '" maxlength="160"></label>' +
         '<label class="mo-field"><span>Town (optional)</span><input data-f="town" autocomplete="address-level2" value="' + esc(f.town) + '" maxlength="80"></label>' +
-        postcodeHtml() +
+        (DEL.find_address ? '' : postcodeHtml()) +
         '<label class="mo-field" style="margin:14px 0 0;"><span>Notes for the driver (optional)</span><textarea data-f="instructions" maxlength="300" placeholder="The blue door, ring twice">' + esc(f.instructions) + '</textarea></label>' +
         '</div>'
     }
@@ -2319,6 +2374,7 @@ async function startOrdering() {
       draw()
       if (delivering() && !areaNow()) root.querySelector('[data-postcode]')?.focus({ preventScroll: true })
     }
+    else if ('find' in t.dataset) findAddress()
     else if ('toPostcode' in t.dataset) toPostcode()
     else if (t.dataset.pickDay) { state.date = t.dataset.pickDay; state.when = null; draw() }
     else if ('openBasket' in t.dataset) openBasketSheet()
@@ -2365,6 +2421,7 @@ async function startOrdering() {
       const box = root.querySelector('[data-how-says]')
       if (box) box.innerHTML = saysHtml(true)
     }
+    else if ('pick' in d) pickAddress(e.target.value)
     else if (d.when) { state.when = d.when; draw() }
     else if (d.method) { state.method = d.method; draw() }
     else if (d.f === 'marketing_opt_in' || d.f === 'data_consent') { state.form[d.f] = e.target.checked; draw() }

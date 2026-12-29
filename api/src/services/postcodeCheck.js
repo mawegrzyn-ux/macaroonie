@@ -15,12 +15,13 @@
 // who asked too often), and the page says nothing then.
 //
 // Answers and counts are kept in Redis, which the API's processes share. The
-// answers hold no guest and no venue; a visitor is counted under a hash of
-// their address that goes with the count.
+// answers hold no guest and no venue; a visitor is counted under a keyed
+// hash of their address (it can't be worked back), gone when the count is.
 
-import { createHash } from 'node:crypto'
+import { createHmac } from 'node:crypto'
 import IORedis from 'ioredis'
 import { env } from '../config/env.js'
+import { deriveKey } from './vault.js'
 
 const TIMEOUT_MS = 2000
 const DAY_S = 86400
@@ -29,6 +30,7 @@ const KEEP_S = { found: 60 * DAY_S, retired: DAY_S, unknown: DAY_S }
 /** Asks of the service one visitor can cause. An answer already kept isn't one. */
 const VISITOR = [{ max: 20, seconds: 3600 }]
 
+let secret = null
 let redis = null
 function client() {
   if (!redis) {
@@ -39,7 +41,7 @@ function client() {
 }
 
 export async function mayAsk(kind, ip, limits) {
-  const who = createHash('sha256').update('macaroonie:' + kind + ':' + ip).digest('base64url').slice(0, 22)
+  const who = createHmac('sha256', (secret ||= deriveKey('visitor-asks'))).update(kind + ':' + ip).digest('base64url').slice(0, 22)
   try {
     for (const { max, seconds } of limits) {
       const key = 'mac:asks:' + kind + ':' + seconds + ':' + who

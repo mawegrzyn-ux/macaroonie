@@ -13,6 +13,7 @@
 //   GET  /venues/:venueId                           menu, settings, dates, payment methods
 //   GET  /venues/:venueId/slots?date=YYYY-MM-DD     collection times for a day
 //   POST /venues/:venueId/postcode                  whether a delivery postcode exists: { state: found | retired | unknown | null }
+//   POST /venues/:venueId/addresses                 the addresses at a delivery postcode, on the group's key: { addresses } | { off }
 //   POST /venues/:venueId/quote                     price a basket (display only)
 //   POST /venues/:venueId/voucher                   the Gift voucher box: what each code would take off this basket (O1, migration 358)
 //   POST /venues/:venueId/orders                    place an order, start its payment (409 words_changed: the privacy words changed)
@@ -36,6 +37,7 @@ import {
   collectsFrom, deliversTo, orderGateways, specialDay, dayWindows,
 } from '../services/orderSvc.js'
 import { postcodeState } from '../services/postcodeCheck.js'
+import { canFind, findAddresses } from '../services/addressLookup.js'
 import { onlineFlows, publicFlows, flowDishIds } from '../services/orderFlowSvc.js'
 import { cleanFlowsOff } from '../../../shared/pos/orderFlows.js'
 import { priceBasket } from '../../../shared/orderPricing.js'
@@ -216,7 +218,7 @@ export default async function orderApiRoutes(app) {
   app.get('/venues/:venueId', async (req) => {
     const { venue, settings } = await requireOrderingVenue(req.params.venueId)
     const today = localParts(new Date(), venue.timezone).date
-    const [menu, privacy, promos, allergenNotice, loyalty, site, flows, giftVouchers] = await withTenant(venue.tenant_id, async tx => [
+    const [menu, privacy, promos, allergenNotice, loyalty, site, flows, giftVouchers, findAddress] = await withTenant(venue.tenant_id, async tx => [
       await loadOrderingMenu(tx, venue, settings, { dates: orderingDates(venue, settings), now: new Date() }),
       await loadPrivacy(tx, venue.tenant_id),
       await venuePromotions(tx, venue, today),
@@ -225,6 +227,7 @@ export default async function orderApiRoutes(app) {
       await tenantSite(tx, venue.tenant_id),
       await onlineFlows(tx, venue, settings),
       await vouchersOn(tx, venue.tenant_id),
+      await canFind(tx, venue.tenant_id),
     ])
     const payCtx = { venue, ...(await paymentContext(venue)) }
     const payBy = how => orderGateways(settings, payCtx, how).map(g => ({ key: g.key, label: how === 'delivery' && !g.online ? 'Pay the driver' : g.label, online: !!g.online }))
@@ -258,6 +261,8 @@ export default async function orderApiRoutes(app) {
           areas: areas.map(a => ({ id: a.id, name: a.name || '', postcodes: a.postcodes, fee_pence: a.fee_pence || 0, min_order_pence: areaMinimum(a, settings.min_order_pence) })),
           note: settings.delivery_instructions || null,
           payment_methods: byDelivery,
+          // Guests can pick their address from a list (migration 436).
+          find_address: findAddress,
         } : null,
         today: localParts(new Date(), venue.timezone).date,
         payment_methods: payBy('collection'),
@@ -338,6 +343,18 @@ export default async function orderApiRoutes(app) {
     const { postcode } = z.object({ postcode: z.string().trim().max(12) }).parse(req.body || {})
     const where = checkPostcode(deliversTo(settings), postcode)
     return { state: where.ok ? await postcodeState(where.postcode, { ip: req.ip }) : null }
+  })
+
+  // The addresses at a postcode, when the guest asks for them: it can cost the
+  // group a credit, so only for a delivery that could be ordered now
+  // (services/addressLookup.js has the limits). An address picked is a typed
+  // one from here on: the order's area and charge still come from its postcode.
+  app.post('/venues/:venueId/addresses', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req) => {
+    const { venue, settings } = await requireOrderingVenue(req.params.venueId)
+    const { postcode } = z.object({ postcode: z.string().trim().max(12) }).parse(req.body || {})
+    const where = checkPostcode(deliversTo(settings), postcode)
+    if (!where.ok || settings.is_paused) return { off: 'unavailable' }
+    return findAddresses(venue, where.postcode, { ip: req.ip })
   })
 
   // The checkout's Gift voucher box (O1, docs/VOUCHERS.md 6.7, 13): the
