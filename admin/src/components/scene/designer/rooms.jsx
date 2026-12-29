@@ -5,7 +5,7 @@
 // pressed, as half a number would make half a room.
 
 import { useState } from 'react'
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Copy, Layers, Plus, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Copy, FileUp, Layers, Plus, Trash2 } from 'lucide-react'
 import { Btn, ConfirmDelete, Field, IconBtn, NumberBox, Pick, Section, SortableRows, inputCls } from '@/components/kit'
 import { GRID } from '@shared/scene/edit.js'
 import { addLevel, changeLevel, copyLevel, growLevel, orderLevels, removeLevel, whatIsOn } from '@shared/scene/levelEdit.js'
@@ -54,7 +54,7 @@ const Nudge = ({ onMove }) => (
 )
 
 /** Rooms and walls to add to a level. onDraw(): corner by corner on the plan. */
-export function AddRooms({ plan, level, busy, onAdded, onDraw, onFull }) {
+export function AddRooms({ plan, level, busy, onAdded, onDraw, onDrawing, onFull }) {
   const sizes = { wide: 5000, deep: 4000 }
   const room = shape => { const { plan: next, id } = addRoom(plan, level, outlineOf(shape, shape === 'round' || shape === 'many' ? { wide: 5000, deep: 5000 } : sizes)); if (id) onAdded(next, { kind: 'room', room: id }); else onFull() }
   function wall() {
@@ -69,6 +69,7 @@ export function AddRooms({ plan, level, busy, onAdded, onDraw, onFull }) {
   return (
     <div className="flex flex-wrap gap-2 min-[960px]:flex-col min-[960px]:flex-nowrap overflow-y-auto min-h-0" data-testid="designer-add-rooms">
       <Btn kind="next" disabled={busy} onClick={onDraw} className="justify-start text-left">Draw a room</Btn>
+      <Btn disabled={busy} onClick={onDrawing} className="justify-start text-left" data-testid="rooms-from-drawing"><FileUp className="w-4 h-4" /> From a drawing</Btn>
       {ROOM_SHAPES.map(s => <Btn key={s.value} disabled={busy} onClick={() => room(s.value)} className="justify-start text-left"><Plus className="w-4 h-4" /> {s.label}</Btn>)}
       <Btn onClick={wall} disabled={busy || !plan.rooms.some(r => r.level === level)} className="justify-start text-left"><Plus className="w-4 h-4" /> A wall in a room</Btn>
     </div>

@@ -8,7 +8,7 @@
 // person saves them with PATCH /api/media/items/:id. The picture goes to the
 // model made smaller (pictureForModel()) and isn't kept.
 //
-//   pictureForModel(bytes, mimetype)  -> { media_type, data } or null
+//   pictureForModel(bytes, mimetype, longSide)  -> { media_type, data } or null
 //   altTextFor({ tenantId, person, picture, filename, language })
 //     -> { alt_text }  at most ALT_MAX characters
 
@@ -47,19 +47,19 @@ function pictureType(buf) {
 }
 
 /**
- * The picture as the model reads it: a JPEG at most LONG_SIDE pixels on its
- * long side, see-through parts white (a logo on nothing), the first frame
+ * The picture as the model reads it: a JPEG at most `longSide` pixels on its
+ * long side (a drawing's small print needs more than a photo), see-through parts white (a logo on nothing), the first frame
  * of a moving one; an SVG drawn the same way. Without sharp, a JPEG, PNG,
  * GIF or WebP up to 5 MB goes as it is. null when it can't be read.
  */
-export async function pictureForModel(bytes, mimetype = '') {
+export async function pictureForModel(bytes, mimetype = '', longSide = LONG_SIDE) {
   if (!bytes?.length) return null
   const sharp = await loadSharp()
   if (sharp) {
     try {
       const out = await sharp(bytes, { limitInputPixels: 40_000_000, density: /svg/.test(mimetype) ? 144 : undefined })
         .rotate()
-        .resize({ width: LONG_SIDE, height: LONG_SIDE, fit: 'inside', withoutEnlargement: true })
+        .resize({ width: longSide, height: longSide, fit: 'inside', withoutEnlargement: true })
         .flatten({ background: '#ffffff' })
         .jpeg({ quality: 82 })
         .toBuffer()

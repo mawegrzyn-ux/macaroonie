@@ -174,3 +174,13 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 
 **817. No test opens and closes the 3D picture** *(29 Dec 2026)*
 - The fault of 29 Dec (the page stopped on leaving 3D with marble on a wall) passed every check: nothing in CI runs `admin/src/components/scene/three/`. A small one could make `makeMaterials()` with a stand-in renderer, ask for every look and dispose of it; a real one needs a browser in CI.
+
+**818. A plan from a drawing: what it doesn't do** *(29 Dec 2026)*
+- Pepper's reading was only tried with stand-ins on one made-up drawing: try real ones (an architect's PDF, a kitchen supplier's plan, a photo of a printout, a sketch) and see how many rooms and things are right at the first go, how long it takes and what it costs.
+- Stairs, lifts, escalators and what hangs over a room (ceiling plans, ducts) are not read. One floor at a time: a drawing with two floors is marked twice.
+- A round wall comes out as short straight sides, as many as Pepper gives it.
+- A PDF's written scale (1:50) isn't used, though a PDF knows how large its paper is: the length is typed. A PDF with a password isn't opened.
+- A DXF's words are drawn in one plain letter, its hatching and pictures are left out, and a binary DXF is refused.
+- A practice copy doesn't take the drawing: the plan it takes is the same, and an architect's sheet has no use there.
+- The drawing moves and doesn't turn: one that lies askew is laid straight by its four corners when it is added.
+- Not tried on a real tablet, nor with a tablet's camera.

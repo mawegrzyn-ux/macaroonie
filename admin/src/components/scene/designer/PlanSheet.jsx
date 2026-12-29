@@ -8,6 +8,9 @@
 // rooms are changed instead (shared/scene/rooms.js): a corner, a side, a wall or
 // a whole room is picked (`part`) and dragged. With `draw`, a list of corners,
 // each tap adds one, and a tap on the first closes the room.
+//
+// `drawing` ({ picture, x, y, wide, deep }) lies under it all to trace; with `moving` a
+// drag moves that and nothing else (onDrawing({ x, y })).
 
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Maximize, Minus, Plus } from 'lucide-react'
@@ -88,13 +91,14 @@ function WayMarks({ item, px }) {
   )
 }
 
-export default function PlanSheet({ plan, level, picked, onPick, onPlan, wrong, middle, locked, mode = 'things', part = null, onPart, draw = null, onDraw, fit = 0, children }) {
+export default function PlanSheet({ plan, level, picked, onPick, onPlan, wrong, middle, locked, mode = 'things', part = null, onPart, draw = null, onDraw, fit = 0, drawing = null, moving = false, onDrawing, children }) {
   const brand = useContext(Brand)
   const tint = f => (f && typeof f === 'object' ? paleFloor(f, brand) : FLOORS[f] || FLOORS.stone)
   const box = useRef(null)
   const [size, setSize] = useState(null)
   const [view, setView] = useState(null)      // { x, y (the middle, mm), mm: millimetres a pixel }
   const [drag, setDrag] = useState(null)      // { plan, lines } while a thing is being moved
+  const [slid, setSlid] = useState(null)      // where the drawing is while it is being moved
   const current = drag?.plan || plan
   const shown = useMemo(() => onLevel(current, level), [current, level])
   const here = useMemo(() => onLevel(plan, level), [plan, level])
@@ -190,7 +194,8 @@ export default function PlanSheet({ plan, level, picked, onPick, onPlan, wrong, 
     const at = spot(e)
     fingers.current.set(e.pointerId, at)
     e.currentTarget.setPointerCapture?.(e.pointerId)
-    if (fingers.current.size > 1) { act.current = { kind: 'pinch' }; setDrag(null); return }
+    if (fingers.current.size > 1) { act.current = { kind: 'pinch' }; setDrag(null); setSlid(null); return }
+    if (moving && drawing) { act.current = { kind: 'drawing', from: at, view, far: 0 }; return }
     if (draw) { act.current = { kind: 'sheet', from: at, view, far: 0, draws: onFloor(at) }; return }
     if (rooms) {
       const p = partAt(onFloor(at))
@@ -221,6 +226,7 @@ export default function PlanSheet({ plan, level, picked, onPick, onPlan, wrong, 
     a.far = Math.max(a.far, Math.hypot(dx, dy))
     if (a.far <= DRAG) return
     if (a.kind === 'sheet') { setView({ ...a.view, x: a.view.x - dx * a.view.mm, y: a.view.y - dy * a.view.mm }); return }
+    if (a.kind === 'drawing') { a.now = { x: Math.round(drawing.x + dx * view.mm), y: Math.round(drawing.y + dy * view.mm) }; setSlid(a.now); return }
     if (a.kind === 'part') { a.now = dragged(a, [dx * view.mm, dy * view.mm]); setDrag(a.now); return }
     if (picked !== a.id) onPick(a.id)
     a.now = moveTo(plan, a.id, [a.mid[0] + dx * view.mm, a.mid[1] + dy * view.mm], STICK * view.mm)
@@ -231,7 +237,9 @@ export default function PlanSheet({ plan, level, picked, onPick, onPlan, wrong, 
     if (!fingers.current.delete(e.pointerId) || fingers.current.size) return
     act.current = null
     setDrag(null)
+    setSlid(null)
     if (!a || a.kind === 'pinch' || e.type !== 'pointerup') return
+    if (a.kind === 'drawing') { if (a.now) onDrawing(a.now); return }
     if (draw) {
       if (a.far > DRAG) return
       if (draw.length > 2 && far(draw[0], a.draws) < HANDLE * view.mm) { onDraw(draw, true); return }
@@ -289,9 +297,11 @@ export default function PlanSheet({ plan, level, picked, onPick, onPlan, wrong, 
             ))}
             <defs><pattern id="metre" width="1000" height="1000" patternUnits="userSpaceOnUse"><path d="M1000 0H0V1000" fill="none" stroke="#1b2026" strokeOpacity="0.1" strokeWidth={px} /></pattern></defs>
             <rect x={x1} y={y1} width={x2 - x1} height={y2 - y1} fill="url(#metre)" />
-            {shown.walls.flatMap(w => wallShapes(w, shown.items).map((p, n) => <polygon key={w.id + n} points={pointsOf(p.pts)} fill={w.finish === 'glass' ? '#9fc4d4' : '#4b4f57'} fillOpacity={p.low > 1200 ? 0.3 : 1} />))}
+            {drawing && <image href={drawing.picture} x={slid?.x ?? drawing.x} y={slid?.y ?? drawing.y} width={drawing.wide} height={drawing.deep} preserveAspectRatio="none" style={{ mixBlendMode: 'multiply' }} data-testid="designer-drawing-under" />}
+            {drawing && moving && <rect x={slid?.x ?? drawing.x} y={slid?.y ?? drawing.y} width={drawing.wide} height={drawing.deep} fill="none" stroke="#0b6bcb" strokeWidth={3 * px} strokeDasharray={`${10 * px} ${6 * px}`} />}
+            {shown.walls.flatMap(w => wallShapes(w, shown.items).map((p, n) => <polygon key={w.id + n} points={pointsOf(p.pts)} fill={w.finish === 'glass' ? '#9fc4d4' : '#4b4f57'} fillOpacity={(p.low > 1200 ? 0.3 : 1) * (drawing ? 0.55 : 1)} />))}
             {below && below.items.filter(i => i.solid !== false && !isWay(i)).map(i => <polygon key={i.id} points={pointsOf(cornersOf(i))} fill="none" stroke="#1b2026" strokeOpacity="0.22" strokeWidth={px} strokeDasharray={`${3 * px} ${3 * px}`} />)}
-            <g opacity={rooms || draw ? 0.45 : 1}>{parts.map(({ item, pts, front, wide, tall, mid }) => {
+            <g opacity={rooms || draw || moving ? 0.45 : 1}>{parts.map(({ item, pts, front, wide, tall, mid }) => {
               const on = item.id === picked
               const name = item.name || thingOf(item)?.name || ''
               const upright = tall > wide * 1.6 && wide / px < name.length * 7

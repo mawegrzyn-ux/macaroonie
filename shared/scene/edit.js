@@ -399,13 +399,29 @@ function addWay(plan, thing, at, level) {
   return { plan: to ? swap(sized, id, i => ({ ...i, spot: to.mid, faces: to.faces })) : sized, id }
 }
 
+const newItem = (whole, thing, level, mid) => ({ id: newId(whole, thing.key), level, kind: thing.kind, name: newName(whole, thing.called || thing.name), spot: mid.map(round), size: [...thing.size], z: [...thing.z], faces: 'south', ...(thing.solid === false ? { solid: false } : {}), ...(thing.options ? { options: { ...thing.options } } : {}) })
+
+/**
+ * A thing exactly where a drawing has it, not where there is room: its middle, the way it
+ * looks in degrees and its size (null: its usual). On a wall when it hangs on one, its sides
+ * along what is near (`reach`). `id` null when it is no thing to place so.
+ */
+export function placeThing(whole, thing, { mid, faces = 0, wide = null, deep = null, options = null }, level = groundOf(whole), reach = 80) {
+  if (isWay(thing)) return { plan: whole, id: null }
+  const item = { ...newItem(whole, thing, level, mid), faces: turnOf(faces) }
+  if (thing.on === 'ceiling') item.z = hangFrom(thing, thing.z, levelOf(whole, level).high)
+  if (options) item.options = { ...item.options, ...options }
+  const put = sizeTo({ ...whole, items: [...whole.items, item] }, item.id, { wide, deep })
+  return { plan: moveTo(put, item.id, mid, reach).plan, id: item.id }
+}
+
 /** Puts a thing from the catalogue (things.js) near a place: where it is free, on a counter or a wall when it goes on one. */
 export function addThing(whole, thing, at, level = groundOf(whole)) {
   if (isWay(thing)) return addWay(whole, thing, at, level)
   const plan = onLevel(whole, level)
-  const id = newId(whole, thing.key)
   const mid = at.map(round)
-  const item = { id, level, kind: thing.kind, name: newName(whole, thing.called || thing.name), spot: mid, size: [...thing.size], z: [...thing.z], faces: 'south', ...(thing.solid === false ? { solid: false } : {}), ...(thing.options ? { options: { ...thing.options } } : {}) }
+  const item = newItem(whole, thing, level, mid)
+  const { id } = item
   const to = (thing.on === 'wall' ? onFreeWall : thing.on === 'top' ? onCounter : thing.solid === false ? () => null : onFloor)(plan, item, mid)
   // From the ceiling of its own level, however high that is.
   if (thing.on === 'ceiling') item.z = hangFrom(thing, thing.z, round(plan.high * MM))
@@ -431,10 +447,11 @@ export function without(plan, id) {
   return { ...plan, items: plan.items.filter(i => i.id !== id), ...(cooks ? { spots: { ...plan.spots, cooks } } : {}) }
 }
 
+/** A plan with nothing on it yet: a room goes on it before it is shown or saved. */
+export const barePlan = name => ({ format: 2, name, accent: 0xb8452f, view: [0, 0, 2000, 2000], levels: [{ ...GROUND }], rooms: [], walls: [], items: [], looks: [], spots: { auto: true } })
 export function emptyRoom({ wide, deep, name = 'My restaurant', shape = 'rect', corners }) {
   const [w, d] = [between(wide, 2000, 38000), between(deep, 2000, 38000)]
-  const bare = { format: 2, name, accent: 0xb8452f, view: [0, 0, w, d], levels: [{ ...GROUND }], rooms: [], walls: [], items: [], looks: [], spots: { auto: true } }
-  return addRoom(bare, GROUND.id, outlineOf(shape, { wide: w, deep: d, corners }), { at: [0, 0] }).plan
+  return addRoom(barePlan(name), GROUND.id, outlineOf(shape, { wide: w, deep: d, corners }), { at: [0, 0] }).plan
 }
 
 // ── Where people stand ───────────────────────────────────────────

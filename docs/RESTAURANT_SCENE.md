@@ -505,3 +505,23 @@ section 18: "You can't walk into the cold room", "No cook stands at the teppan t
   changing a plan. Class `shared`: somebody limited to certain venues picks from it and doesn't change it; what they build goes on their plan alone.
 - **Tried** with a stand-in for the model on three pictures drawn from known sizes (a wooden chair, a tall fridge, a floor mixer): all three were told at once. The first try showed what the
   instructions missed (a board of its own shape, a leg that narrows), the second a fault in `mirror` for a board turned on its edge.
+
+## 22. A floor plan from a drawing
+
+29 Dec 2026, migration 438. The owner's ask: "can pepper generate location design based drawings (images of plans or cad drawings)".
+
+- **What goes in** (`designer/drawingFile.js`): a photo, a picture, a page of a PDF (`pdfjs-dist`, fetched only when one is opened) or an ASCII DXF
+  (`shared/scene/dxf.js`: lines, bows, rounds, blocks in blocks, words, sizes; layers can be left out). A DWG is closed: it says to save a DXF or a PDF.
+- **How large it is** comes from the person: a line on it and its length. A DXF knows by itself. A photo taken at a slant is laid flat by its four corners, and as that doesn't
+  say how deep things are it asks for a second length the other way (`scaleOf()`).
+- **Tracing**: the drawing lies under a level of the plan at its real size, multiplied over it, and can be moved, hidden and taken away. It is kept for each level in `scene_drawings`
+  (`routes/sceneDrawings.js`), saved with the plan by Save changes, and read only by who sets up that venue's floor.
+- **Pepper's draft** (`POST /api/ai/scene/plan`, `readDrawing()`): the model gets the drawing twice, once with numbered lines over it, and answers in points of the picture: rooms by
+  their corners, what is in the walls, and things by the names of the designer's own list. It never gives millimetres but the width written on the drawing, which is
+  only held against what the person measured.
+- **Its numbers are put right** (`shared/scene/drawing.js`): `draftFrom()` drops what can't be, `onto()` makes nearly straight sides straight, makes the two faces of a wall
+  one line, and lays every line on the ink nearest to it (inside faces for outer walls, the middle for a wall between two rooms), `planFrom()` builds the plan with the designer's own rules. What
+  finds no place is said by name.
+- **Again**: what it read, drawn in colour over the drawing, and the words of what should be different go with the same two pictures.
+- **Tried** on a made-up restaurant of 14.2 by 9.6 m drawn as a DXF, read by two stand-ins who saw only the picture and the instructions: all six rooms and 22 things each,
+  9 and 8 doors and windows. The first one's building came out 14.205 by 9.598 m.
