@@ -4,13 +4,15 @@ Covers: food safety logs, checklists, the H&S action log, H&S settings, H&S test
 
 Key files and mistakes to avoid for this area: read it before changing code here. What shipped and when is in `docs/claude/history/hs.md`; the index of all areas is in `CLAUDE.md`.
 
+Planned, not built: food safety manuals (`docs/FOOD_SAFETY_MANUALS.md`, outstanding 795). Its section 8.2 lists every food safety figure fixed in the code today (fridge 8, hot holding 63, cooking 75, deliveries 8 and -15) and where each is.
+
 ## Key files
 
 Under **API**, `src/...` means `api/src/...`; under **Admin portal**, `src/...` means `admin/src/...`. Other paths are from the repo root.
 
 ### API
 
-- `src/services/openDays.js` — `resolveOpenDaysForWeek(tx, tenantId, venueId, dates)`: which dates a venue is open (exception → date override → weekly template). Shared by Cash Recon's week-detail and the Rota's `GET .../weeks/:week` (`open_dates`).
+- `src/services/openDays.js` — `resolveOpenDaysForWeek(tx, tenantId, venueId, dates)`: which dates a venue is open (exception → date override → weekly template). Shared by Cash Recon's week-detail and the Rota's `GET .../weeks/:week` (`open_dates`). `specialDayHours()` beside it (29 Dec 2026): the days that aren't the usual week with their hours, for the guests' chat; both pick the exception or override through one `loadSpecialDays()`.
 - `src/routes/hsSettings.js` — tenant-wide H&S settings (`/api/hs-settings`, migration 124): `GET ?venue_id=&date=` → `{ follow_opening_days, closed }`, `PATCH { follow_opening_days }` (owner/admin). With the setting on, `openDays.js`'s `hsClosedDates()` drives `checklists.js` `/due` (`not_required` on daily templates) and `dashboardTiles.js` `computeHsStatus()` (closed venue-days expect no daily checklists or fridge/hold/cooking checks; status `closed`).
 - `src/services/hsTestDataSvc.js` — test data for H&S (migration 139): `generateHsData()` fills a past date range for one venue (fridge/freezer temps per check time, hold checks, cooking checks with random published-menu dishes, past purchase orders from the venue's order lists on each supplier's delivery days, one delivery check per received purchase order matched by `purchase_order_id`, checklists/audits completed with every task ticked) and `clearGenerated()` deletes only `is_generated` rows. Routes `POST /api/venues/:venueId/test-data/hs/generate|clear` in `routes/testData.js`; UI in `TestData.jsx`.
 - `src/routes/foodSafety.js` — SFBB food-safety logging (migrations 076, 077, 090, 142). Equipment (fridge/freezer) temp checks + capture times, deliveries, hot/cold hold checks + stations + capture times, cooking/reheat checks + sessions, cooking items (`/cooking-settings`, `/cooking-items`, picker `GET /cooking/items`), plus `GET /defaults` for built-in target/min/max per equipment type.

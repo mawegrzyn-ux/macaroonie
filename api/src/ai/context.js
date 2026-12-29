@@ -1,10 +1,11 @@
 // src/ai/context.js
 //
 // What every AI booking tool runs with (migration 148). The same tools
-// serve four front ends:
+// serve these front ends:
 //
 //   guest_mcp    /mcp                        any AI app, any guest, platform wide
 //   guest_chat   website chat block          one tenant's site
+//   guest_whatsapp  a group's WhatsApp number (services/whatsapp.js)  that group
 //   staff_mcp    /mcp/staff/:tenantSlug      a staff member's own AI app
 //   staff_chat   admin assistant panel       a logged-in staff member
 //
@@ -23,7 +24,7 @@ import { outsideRequest } from '../config/venueLimit.js'
 import { MODULES, PERMISSION_RANK } from '../config/modules.js'
 import { sharedHeaders } from '../middleware/sharedDevice.js'
 
-export const CHANNELS = ['guest_mcp', 'guest_chat', 'staff_mcp', 'staff_chat']
+export const CHANNELS = ['guest_mcp', 'guest_chat', 'guest_whatsapp', 'staff_mcp', 'staff_chat']
 
 export class ToolError extends Error {
   constructor(message, status = 400) {
@@ -50,6 +51,8 @@ export class ToolError extends Error {
  *                   isPlatformAdminPerson() reads)
  *   actor           text for the audit log (staff email, or 'guest')
  *   conversationId  chats only
+ *   guestPhone      guest_whatsapp: the number WhatsApp gave for the guest (+44...),
+ *                   put on a booking in place of what the model says
  *   rule            a rule's run (step 8B2): { id, name }, named in the audit
  */
 export function makeContext(fields) {
@@ -77,7 +80,22 @@ export const isStaff = ctx => ctx.channel === 'staff_mcp' || ctx.channel === 'st
  *  token's module levels and roles stay its person's own in the group. */
 export const isPlatformAdminPerson = principal =>
   !!(principal?.isPlatformAdmin || principal?.platformAdminToken) && !principal?.acting
-export const isChat  = ctx => ctx.channel === 'staff_chat' || ctx.channel === 'guest_chat'
+export const isChat  = ctx => ctx.channel === 'staff_chat' || isGuestChat(ctx.channel)
+
+/** A guest talking to one group's own assistant: its website or its WhatsApp number. */
+export const isGuestChat = channel => channel === 'guest_chat' || channel === 'guest_whatsapp'
+
+/**
+ * The one group a guest tool may read and book for, or null for the public
+ * connector alone, which serves every group with AI booking switched on. Any
+ * other channel is held to its context's group: a new one can't reach the
+ * others by being forgotten here, and one with no group is refused.
+ */
+export function guestGroup(ctx) {
+  if (ctx.channel === 'guest_mcp') return null
+  if (!ctx.tenantId) throw new ToolError('Not available here', 403)
+  return ctx.tenantId
+}
 
 /** In-process call to one of our own routes. Throws ToolError on 4xx/5xx
  *  with the route's own message. `file` ({ name, type, data }) sends a file

@@ -4,7 +4,7 @@
 // its own, and stairs, escalators and lifts (ways.js) join them: a place is
 // [x, y, level], the level left out being the ground floor.
 
-import { footprintOf, frameOf } from './frame.js'
+import { footprintOf, frameOf, solidsOf } from './frame.js'
 import { PASSES, onLevel, wallPieces } from './floor.js'
 import { groundOf } from './levels.js'
 import { along, inside as cross, sidesOf, toLine } from './shape.js'
@@ -30,7 +30,7 @@ function gridOf(plan) {
   const rows = Math.ceil((y2 - y1) / CELL)
   const rooms = (plan.rooms || []).map(r => r.outline.map(p => p.map(v => v / 1000)))
   const solids = [
-    ...(plan.items || []).filter(i => i.solid !== false && (i.z?.[0] ?? 0) < 1200).map(footprintOf),
+    ...(plan.items || []).filter(i => i.solid !== false && (i.z?.[0] ?? 0) < 1200).flatMap(solidsOf).map(footprintOf),
     ...(plan.walls || []).flatMap(w => { const long = Math.hypot(w.line[1][0] - w.line[0][0], w.line[1][1] - w.line[0][1]); return wallPieces(w, plan.items).filter(p => p.low < 1200).map(p => [p.from, p.to].map(v => along(...w.line, v / long).map(c => c / 1000))) }),
   ].map(pts => ({ pts, sides: sidesOf(pts) }))
   const sills = (plan.items || []).filter(i => PASSES.has(i.kind)).map(sill)

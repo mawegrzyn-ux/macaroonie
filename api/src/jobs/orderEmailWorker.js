@@ -5,11 +5,13 @@
 // services/orderSvc.js, where type is:
 //   order_confirmation  the order is placed: its lines, totals and VAT
 //   order_ready         ready to collect
+//   order_sent          a delivery has left (its order was marked Sent out)
 //   order_cancelled     rejected or cancelled (says if money is coming back)
 //
-// Each type sends a kind of shared/emails/ordering.js (KIND_OF_JOB:
-// order.confirmation, order.ready, order.cancelled), designed per venue on
-// the Guest emails page. The worker:
+// Each type sends a kind of shared/emails/ordering.js (kindOfJob():
+// order.confirmation, or order.delivery for a delivery, order.ready,
+// order.sent, order.cancelled), designed per venue on the Guest emails page.
+// The worker:
 //   1. Reads the order, its lines and promotions, the venue with its contact
 //      details, the venue's email and ordering settings and the site inside
 //      one tenant transaction, and builds the email there: the fields from
@@ -30,17 +32,17 @@
 import { withTenant } from '../config/db.js'
 import { sendEmail } from '../services/emailSvc.js'
 import { guestManageOrigin, buildGuestEmail, renderGuestEmail, mailFrom } from '../services/guestEmails.js'
-import { KIND_OF_JOB, fieldsFor, detailsFor } from '../../../shared/emails/ordering.js'
+import { KIND_OF_JOB, kindOfJob, fieldsFor, detailsFor } from '../../../shared/emails/ordering.js'
 
 export async function processOrderEmailJob({ data, log }) {
   const { orderId, tenantId, type } = data
-  const kindId = Object.hasOwn(KIND_OF_JOB, type) ? KIND_OF_JOB[type] : null
-  if (!kindId) throw new Error(`Unknown order email type '${type}'`)
+  if (!Object.hasOwn(KIND_OF_JOB, type)) throw new Error(`Unknown order email type '${type}'`)
 
   // 1. Read and build inside the tenant's transaction.
   const ctx = await withTenant(tenantId, async tx => {
     const [order] = await tx`SELECT * FROM orders WHERE id = ${orderId} AND tenant_id = ${tenantId}`
     if (!order?.guest_email) return null
+    const kindId = kindOfJob(type, order)
     const [sent] = await tx`
       SELECT 1 FROM email_log
        WHERE order_id = ${orderId} AND tenant_id = ${tenantId} AND template_type = ${type} AND status <> 'failed'
@@ -55,7 +57,7 @@ export async function processOrderEmailJob({ data, log }) {
           LEFT JOIN website_config wc ON wc.venue_id = v.id AND wc.tenant_id = v.tenant_id
          WHERE v.id = ${order.venue_id} AND v.tenant_id = ${tenantId}`,
       tx`SELECT * FROM venue_email_settings WHERE venue_id = ${order.venue_id} AND tenant_id = ${tenantId}`,
-      tx`SELECT collection_instructions, confirmation_note FROM ordering_settings WHERE venue_id = ${order.venue_id} AND tenant_id = ${tenantId}`,
+      tx`SELECT collection_instructions, confirmation_note, delivery_instructions FROM ordering_settings WHERE venue_id = ${order.venue_id} AND tenant_id = ${tenantId}`,
       tx`SELECT subdomain_slug, custom_domain, custom_domain_verified FROM tenant_site WHERE tenant_id = ${tenantId} LIMIT 1`,
       // What a refund put back on gift vouchers (the refund line says it apart from the money).
       tx`

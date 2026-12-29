@@ -23,7 +23,7 @@ import { useAuth0 } from '@auth0/auth0-react'
 import {
   Phone, Mail, AlertTriangle, Printer, CheckCircle2, ChefHat, PackageCheck,
   RotateCcw, Loader2, Volume2, VolumeX, ChevronDown, ChevronUp, Banknote, CreditCard, MapPin,
-  Pause, Play, Clock3, ShoppingBag,
+  Pause, Play, Clock3, ShoppingBag, Bike,
 } from 'lucide-react'
 import { useApi, onSignedInAgain } from '@/lib/api'
 import { usePermission } from '@/hooks/usePermission'
@@ -34,9 +34,10 @@ import { useFormFill, PepperMark, FILLED_CLASS } from '@/components/forms/fill'
 import { Ask, Btn, Chip, EmptyPage, ErrorNote, Field, IconBtn, Modal, Note, Segmented, errorText, inputCls } from '@/components/kit'
 import { formatPence } from '@shared/orderPricing.js'
 import { countParts } from '@shared/combos.js'
+import { addressLine } from '@shared/delivery.js'
 import { needsSignIn } from '@shared/signIn.js'
 import {
-  STATUS, dueWords, eventWords, isOpen, methodWords, paymentWords, refundAmount, salesWords, shortDay, stillDue, windowsWords,
+  STATUS, dueWords, eventWords, isOpen, methodWords, paymentWords, refundAmount, salesWords, shortDay, stillDue, windowsWords, delivers, statusOf, laterWords,
 } from './orderWords'
 
 export { STATUS }
@@ -44,7 +45,7 @@ export { STATUS }
 export const COLUMNS = [
   { key: 'new',      label: 'New',        statuses: ['placed'],                empty: 'No new orders.' },
   { key: 'progress', label: 'Being made', statuses: ['accepted', 'preparing'], empty: 'Nothing being made.' },
-  { key: 'ready',    label: 'Ready',      statuses: ['ready'],                 empty: 'Nothing ready to collect.' },
+  { key: 'ready',    label: 'Ready',      statuses: ['ready'],                 empty: 'Nothing waiting to go.' },
   { key: 'done',     label: 'Done',       statuses: ['completed', 'rejected', 'cancelled', 'expired', 'pending_payment'], empty: 'Nothing finished yet.' },
 ]
 
@@ -213,9 +214,11 @@ export function printTicket(order, venue) {
     <div>${esc(venue?.name || '')}</div>
     <h1>#${order.order_number}</h1>
     ${isGloriaFood(order) ? `<div><b>GloriaFood</b> · ${esc(order.type_label)}${order.table_number ? ' · Table ' + esc(order.table_number) : ''}</div>` : ''}
-    <div class="big">${order.is_asap ? 'ASAP' : isGloriaFood(order) && order.order_type === 'delivery' ? 'Deliver' : 'Collect'} ${timeOf(order.promised_at, tz)}</div>
+    <div class="big">${delivers(order) && !isGloriaFood(order) ? 'DELIVERY ' : ''}${order.is_asap ? 'ASAP' : delivers(order) ? (isGloriaFood(order) ? 'Deliver' : 'by') : 'Collect'} ${timeOf(order.promised_at, tz)}</div>
+    ${order.service_date && order.service_date !== todayIn(tz) ? `<div class="big">${esc(shortDay(order.service_date))}</div>` : ''}
     <div>${esc(order.guest_name)} · ${esc(order.guest_phone || '')}</div>
     ${isGloriaFood(order) && order.address ? `<div>${esc(order.address)}</div>` : ''}
+    ${order.delivery ? `<div class="big">${esc(addressLine(order.delivery))}</div>${order.delivery.instructions ? `<div>For the driver: ${esc(order.delivery.instructions)}</div>` : ''}` : ''}
     ${order.allergy_note ? `<div class="al">ALLERGY: ${esc(order.allergy_note)}</div>` : ''}
     ${order.notes ? `<div>Note: ${esc(order.notes)}</div>` : ''}
     <div style="margin-top:6px;">${lines}</div>
@@ -223,7 +226,7 @@ export function printTicket(order, venue) {
     ${(order.charges || []).map(x => `<div class="l"><div>${esc(x.label || x.name)}</div><div>${money(x.amount_pence, order.currency)}</div></div>`).join('')}
     ${order.tip_pence > 0 ? `<div class="l"><div>Tip</div><div>${money(order.tip_pence, order.currency)}</div></div>` : ''}
     <div class="t"><span>Total</span><span>${money(order.total_pence, order.currency)}</span></div>
-    <div>${isGloriaFood(order) ? esc(order.payment_label) : paymentWords(order)}</div>
+    <div>${isGloriaFood(order) ? esc(order.payment_label) : paymentWords(order) + (stillDue(order) ? ': take ' + money(stillDue(order), order.currency) : '')}</div>
   </body></html>`
   const frame = document.createElement('iframe')
   frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;'
@@ -247,6 +250,7 @@ function OrderCard({ o, tz, nowMs, today, onOpen, step, error }) {
   const fresh = o.status === 'placed'
   const due = today ? dueWords(o, nowMs) : null
   const take = isGloriaFood(o) ? 0 : stillDue(o)
+  const here = o.fulfilment === 'delivery'   // our own delivery (GloriaFood's says its type itself)
   // New and Ready are their column's name: a card says its status where its column holds several.
   const several = !['placed', 'ready'].includes(o.status)
   return (
@@ -274,7 +278,8 @@ function OrderCard({ o, tz, nowMs, today, onOpen, step, error }) {
         )}
         <span className="flex flex-wrap items-center gap-1.5">
           <span className={cn('text-sm font-semibold tabular-nums mr-1', o.status === 'cancelled' && 'line-through text-muted-foreground')}>{money(o.total_pence, o.currency)}</span>
-          {several && <Chip tone={STATUS[o.status]?.tone}>{STATUS[o.status]?.label}</Chip>}
+          {several && <Chip tone={statusOf(o)?.tone}>{statusOf(o)?.label}</Chip>}
+          {here && <Chip tone="info" testid="order-delivery" className="gap-1"><Bike className="w-3.5 h-3.5" /> Delivery{o.delivery?.postcode ? ', ' + o.delivery.postcode : ''}</Chip>}
           {isGloriaFood(o) && <GloriaFoodBadge />}
           {o.imported && <ImportedBadge />}
           {isGloriaFood(o) ? (
@@ -295,7 +300,8 @@ function OrderCard({ o, tz, nowMs, today, onOpen, step, error }) {
 
 /**
  * Collected, with money still due: take it now, or say it wasn't paid. In place
- * of the Collected button. m: actions.status; onCollect: what the order is moved with.
+ * of the Collected button. Never asked for a delivery: the driver is paid at
+ * the door, and it is marked paid once they are back. m: actions.status; onCollect: what the order is moved with.
  */
 function TakeFirst({ due, m: { isPending, variables }, guard, onCollect, onCancel }) {
   const collect = take => guard(() => onCollect({ take }))
@@ -320,7 +326,8 @@ const BOARD_MOVED_MS = 600
 
 // compact (the phone): `tools` (sold out, pause, hours) share one row with
 // the sound button, icons only; `banner` (paused, longer hours) goes under it.
-export function OrderBoard({ venueId, date, compact = false, showUnpaid = false, tools = null, banner = null }) {
+// onDay(date): shows another day, offered beside the orders that are in for days to come.
+export function OrderBoard({ venueId, date, compact = false, showUnpaid = false, tools = null, banner = null, onDay = null }) {
   const q = useOrders(venueId, date, { includeUnpaid: showUnpaid })
   // Online orders = View: the board and each order can be looked at; status
   // buttons, pay, refund and timing changes are hidden.
@@ -352,6 +359,16 @@ export function OrderBoard({ venueId, date, compact = false, showUnpaid = false,
     }
     seen.current = ids
   }, [orders]) // eslint-disable-line react-hooks/exhaustive-deps
+  // One for a later day isn't on this board: it chimes too, and is said above the columns.
+  const later = (q.data?.later || []).filter(d => d.date !== date)
+  const newest = (q.data?.later || []).reduce((n, d) => (d.newest && d.newest > n ? d.newest : n), '')
+  const heard = useRef(null)
+  const loaded = !!q.data
+  useEffect(() => {
+    if (!loaded) return
+    if (heard.current != null && newest > heard.current) chime.play()
+    if (heard.current == null || newest > heard.current) heard.current = newest
+  }, [newest, loaded]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const byCol = useMemo(() => Object.fromEntries(COLUMNS.map(c => [c.key, orders.filter(o => c.statuses.includes(o.status))])), [orders])
   const open = orders.find(o => o.id === openId)
@@ -365,9 +382,9 @@ export function OrderBoard({ venueId, date, compact = false, showUnpaid = false,
   const quick = o => {
     const next = { placed: 'accepted', accepted: 'ready', preparing: 'ready', ready: 'completed' }[o.status]
     if (!next || !canManage || o.imported) return null
-    const label = { accepted: 'Accept', ready: 'Ready', completed: isGloriaFood(o) && o.order_type === 'delivery' ? 'Sent' : 'Collected' }[next]
+    const label = { accepted: 'Accept', ready: 'Ready', completed: delivers(o) ? 'Sent out' : 'Collected' }[next]
     const m = isGloriaFood(o) ? actions.gfStatus : actions.status
-    const due = next === 'completed' && !isGloriaFood(o) ? stillDue(o) : 0
+    const due = next === 'completed' && !isGloriaFood(o) && !delivers(o) ? stillDue(o) : 0
     if (due && taking === o.id) return <TakeFirst due={money(due, o.currency)} m={m} guard={guard} onCollect={paid => m.mutate({ id: o.id, to: next, ...paid })} onCancel={() => setTaking(null)} />
     return (
       <Btn kind="main" className={cn(TALL, 'w-full', o.status === 'placed' && 'h-14 text-base')} disabled={m.isPending}
@@ -398,6 +415,18 @@ export function OrderBoard({ venueId, date, compact = false, showUnpaid = false,
       New orders may be missing: the board couldn&apos;t be brought up to date ({errorText(q.error)}). It tries again by itself every 30 seconds.
     </Note>
   )
+  const ahead = later.length > 0 && !past && (
+    <Note tone={later.some(d => d.fresh) ? 'due' : 'info'} className="mb-3" testid="orders-later">
+      <span className="flex flex-col gap-2">
+        {later.map(d => (
+          <span key={d.date} className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <span className={cn('flex-1 min-w-[12rem]', d.fresh && 'font-semibold')}>{laterWords(d)}</span>
+            {onDay && <Btn className={cn(TALL, 'text-foreground')} onClick={() => onDay(d.date)}>Show {shortDay(d.date)}</Btn>}
+          </span>
+        ))}
+      </span>
+    </Note>
+  )
   const waiting = COLUMNS.slice(0, 3).some(c => byCol[c.key].length)
   // Nothing can come in: its own ordering is off and GloriaFood's orders don't show here.
   const off = !!q.data?.ordering && !q.data.ordering.is_enabled && !q.data.gloriafood?.show_on_board
@@ -413,6 +442,7 @@ export function OrderBoard({ venueId, date, compact = false, showUnpaid = false,
           {banner}
           {tools && <p className="text-sm text-muted-foreground mb-2" data-testid="orders-summary">{salesWords(orders)}</p>}
           {stale}
+          {ahead}
           <div className="grid grid-cols-4 gap-1 mb-3">
             {COLUMNS.map(c => (
               // kit-ok: the phone's four columns share its width
@@ -434,6 +464,7 @@ export function OrderBoard({ venueId, date, compact = false, showUnpaid = false,
             {!past && !(off && !waiting) && soundBtn}
           </div>
           {stale}
+          {ahead}
           {waiting ? (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               {COLUMNS.slice(0, 3).map(c => (
@@ -531,6 +562,7 @@ export function OrderDetailModal({ order: summary, venue, venueId, onClose }) {
   const refundable = o.paid_pence - o.refunded_pence
   const open = isOpen(o)
   const take = stillDue(o)
+  const delivery = delivers(o)
   const refund = refundAmount(refundText, refundable, o.currency)
   const vatByRate = {}
   // Dishes, and the charges an order flow put on (migration 236).
@@ -544,24 +576,24 @@ export function OrderDetailModal({ order: summary, venue, venueId, onClose }) {
   const stopping = confirm === 'reject' || confirm === 'cancel'
   const next = !canManage || stopping ? null
     : o.status === 'placed' ? { to: 'accepted', words: 'Accept', icon: CheckCircle2 }
-    : o.status === 'accepted' || o.status === 'preparing' ? { to: 'ready', words: 'Ready to collect', icon: PackageCheck }
-    : o.status === 'ready' ? { to: 'completed', words: 'Collected', icon: CheckCircle2 }
+    : o.status === 'accepted' || o.status === 'preparing' ? { to: 'ready', words: delivery ? 'Ready to go' : 'Ready to collect', icon: PackageCheck }
+    : o.status === 'ready' ? { to: 'completed', words: delivery ? 'Sent out' : 'Collected', icon: delivery ? Bike : CheckCircle2 }
     : null
   const NextIcon = next?.icon
   // Accept, Ready and Collected stand in the same place: a double tap on one doesn't do the next.
   // Collected with money still due asks for it first, in the button's place.
-  const taking = confirm === 'collect' && next?.to === 'completed' && take > 0
+  const taking = confirm === 'collect' && next?.to === 'completed' && take > 0 && !delivery
   const guard = useStepGuard(taking ? 'take' : next?.to)
 
   const row = 'flex justify-between gap-3 text-sm'
   return (
     <Modal onClose={onClose} dirty={!!confirm && !!reason.trim()} testid="order-detail"
-      title={<span className="inline-flex flex-wrap items-center gap-2"><span data-testid="order-detail-number">#{o.order_number}</span> <Chip tone={STATUS[o.status]?.tone}>{STATUS[o.status]?.label}</Chip></span>}
+      title={<span className="inline-flex flex-wrap items-center gap-2"><span data-testid="order-detail-number">#{o.order_number}</span> <Chip tone={statusOf(o)?.tone}>{statusOf(o)?.label}</Chip>{delivery && <Chip tone="info" className="gap-1"><Bike className="w-3.5 h-3.5" /> Delivery</Chip>}</span>}
       footer={<>
         {!stopping && actions.status.error && <div className="basis-full"><ErrorNote error={actions.status.error} /></div>}
         {taking && <div className="basis-full"><TakeFirst due={money(take, o.currency)} m={actions.status} guard={guard} onCollect={paid => setStatus('completed', paid)} onCancel={() => setConfirm(null)} /></div>}
         {next && !taking && (
-          <Btn kind="main" className={TALL} disabled={busy} busy={actions.status.isPending} onClick={guard(() => (next.to === 'completed' && take > 0 ? ask('collect') : setStatus(next.to)))}><NextIcon className="w-4 h-4" /> {next.words}</Btn>
+          <Btn kind="main" className={TALL} disabled={busy} busy={actions.status.isPending} onClick={guard(() => (next.to === 'completed' && take > 0 && !delivery ? ask('collect') : setStatus(next.to)))}><NextIcon className="w-4 h-4" /> {next.words}</Btn>
         )}
         <Btn className={TALL} onClick={() => printTicket(o, venue)}><Printer className="w-4 h-4" /> Print ticket</Btn>
         <Btn className={TALL} onClick={onClose} data-testid="order-detail-close">Close</Btn>
@@ -571,7 +603,7 @@ export function OrderDetailModal({ order: summary, venue, venueId, onClose }) {
         <Note tone="late"><span className="flex gap-2"><AlertTriangle className="w-5 h-5 shrink-0" /><span><strong>Allergy:</strong> {o.allergy_note}</span></span></Note>
       )}
 
-      <OrderTime o={o} tz={tz} label={o.is_asap ? 'As soon as possible, ready by' : 'Collect at'}>
+      <OrderTime o={o} tz={tz} label={delivery ? (o.is_asap ? 'As soon as possible, with the guest by' : 'Deliver at') : o.is_asap ? 'As soon as possible, ready by' : 'Collect at'}>
         {open && canManage && (
           <div className="flex gap-2" role="group" aria-label="Running behind: move the ready time">
             {[10, 15, 30].map(m => <Btn key={m} className={cn(TALL, 'px-3')} disabled={busy} onClick={() => pushTime(m)}>+{m} min</Btn>)}
@@ -579,6 +611,14 @@ export function OrderDetailModal({ order: summary, venue, venueId, onClose }) {
         )}
       </OrderTime>
       <ErrorNote error={actions.promised.error} />
+
+      {delivery && o.delivery && (
+        <div className="rounded-xl bg-muted p-4 space-y-1" data-testid="order-address">
+          <div className="flex items-start gap-2 text-base font-semibold"><MapPin className="w-5 h-5 shrink-0 mt-0.5" /><span className="break-words min-w-0">{addressLine(o.delivery) || 'The address was erased'}</span></div>
+          {o.delivery.instructions && <p className="text-sm">For the driver: {o.delivery.instructions}</p>}
+          <p className="text-sm text-muted-foreground">{[o.delivery.area_name, o.delivery.travel_mins ? 'leaves about ' + timeOf(new Date(o.promised_at).getTime() - o.delivery.travel_mins * 60000, tz) : null].filter(Boolean).join(', ')}</p>
+        </div>
+      )}
 
       {o.status === 'placed' && canManage && !stopping && (
         <div className="space-y-2">
@@ -631,14 +671,14 @@ export function OrderDetailModal({ order: summary, venue, venueId, onClose }) {
       </div>
 
       <section className="rounded-xl bg-muted p-4 space-y-3" aria-label="Payment">
-        <div className={row}><span className="font-semibold">{paymentWords(o)}</span><span className="text-muted-foreground">{methodWords(o.payment_method)}</span></div>
+        <div className={row}><span className="font-semibold">{paymentWords(o)}</span><span className="text-muted-foreground">{methodWords(o.payment_method, delivery)}</span></div>
         {o.paid_pence > 0 && (
           <p className="text-sm">
             {money(o.paid_pence, o.currency)} paid{o.voucher_pence > 0 ? ', ' + money(o.voucher_pence, o.currency) + ' of it by gift voucher' : ''}{o.refunded_pence ? ', ' + money(o.refunded_pence, o.currency) + ' refunded' : ''}.
           </p>
         )}
         {/* Still due, whatever the method: all of it at the counter, or what the card and gift vouchers didn't pay. */}
-        {take > 0 && <p className="text-sm font-semibold" data-testid="order-still-due">{open ? 'Take ' + money(take, o.currency) + ' when the guest collects' : 'Collected without paying ' + money(take, o.currency)}</p>}
+        {take > 0 && <p className="text-sm font-semibold" data-testid="order-still-due">{delivery ? (open ? 'The driver takes ' + money(take, o.currency) + ' at the door' : 'Sent out with ' + money(take, o.currency) + ' to pay the driver: tap how it was paid when they are back') : open ? 'Take ' + money(take, o.currency) + ' when the guest collects' : 'Collected without paying ' + money(take, o.currency)}</p>}
         {take > 0 && canManage && !taking && (
           <div className="grid grid-cols-2 gap-2">
             <Btn className={TALL} disabled={busy} onClick={() => actions.markPaid.mutate({ id: o.id, method: 'cash' })}><Banknote className="w-4 h-4" /> Paid cash</Btn>
@@ -704,7 +744,7 @@ export function OrderDetailModal({ order: summary, venue, venueId, onClose }) {
               {detail.data.events.map(e => (
                 <li key={e.id} className="flex gap-3">
                   <span className="text-muted-foreground shrink-0 tabular-nums">{timeOf(e.created_at, tz)}</span>
-                  <span>{eventWords(e, o.currency)}{e.actor && e.actor !== 'system' ? ', by ' + e.actor : ''}</span>
+                  <span>{eventWords(e, o.currency, o)}{e.actor && e.actor !== 'system' ? ', by ' + e.actor : ''}</span>
                 </li>
               ))}
             </ul>
@@ -733,7 +773,7 @@ export function GloriaFoodOrderModal({ order: o, venue, venueId, onClose }) {
     { to: 'accepted', words: 'Back to Being made', icon: RotateCcw },
     { to: 'preparing', words: 'Preparing', icon: ChefHat },
     { to: 'ready', words: 'Ready', icon: PackageCheck },
-    { to: 'completed', words: delivery ? 'Sent' : 'Collected', icon: CheckCircle2 },
+    { to: 'completed', words: delivery ? 'Sent out' : 'Collected', icon: CheckCircle2 },
   ]
   const nextTo = o.status === 'ready' ? 'completed' : o.status === 'completed' ? null : 'ready'
   // A step's button gives its place to the next one: a double tap doesn't do both.
@@ -747,7 +787,7 @@ export function GloriaFoodOrderModal({ order: o, venue, venueId, onClose }) {
 
   return (
     <Modal onClose={onClose} dirty={false} testid="gloriafood-order"
-      title={<span className="inline-flex flex-wrap items-center gap-2">#{o.order_number} <Chip tone={STATUS[o.status]?.tone}>{STATUS[o.status]?.label}</Chip> <GloriaFoodBadge />{imported && <ImportedBadge />}</span>}
+      title={<span className="inline-flex flex-wrap items-center gap-2">#{o.order_number} <Chip tone={statusOf(o)?.tone}>{statusOf(o)?.label}</Chip> <GloriaFoodBadge />{imported && <ImportedBadge />}</span>}
       footer={<>
         {actions.gfStatus.error && <div className="basis-full"><ErrorNote error={actions.gfStatus.error} /></div>}
         {moves && nextTo && step(steps.find(s => s.to === nextTo), 'main')}

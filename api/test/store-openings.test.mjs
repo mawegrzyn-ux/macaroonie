@@ -54,6 +54,9 @@ test.before(async () => {
   owner = as(A.owner, ids.a)
   const filled = await fillTenant(A.owner, ids.a)
   ware = filled.ids.venue
+  // It delivers (migration 433): the postcodes round it are not the new location's.
+  await sql`UPDATE ordering_settings SET collection_enabled = false, delivery_enabled = true, delivery_pay_on_arrival = true,
+    delivery_areas = ${sql.json([{ id: ware, name: 'Ware', postcodes: ['SG12'], fee_pence: 250, min_order_pence: null }])} WHERE venue_id = ${ware}`
   hertford = filled.ids.venue2
   assert.ok(ware && hertford, 'fixtures made the venues')
   venueB = await ok(as(B.owner, ids.b).post('/api/venues', { name: 'Elsewhere', slug: 'elsewhere', timezone: 'Europe/London' }))
@@ -265,8 +268,11 @@ test('create: the location is copied whole, pointing only at its own rows', asyn
   const devices = await sql`SELECT kind, secret_hash, paired_at, settings FROM pos_devices WHERE venue_id = ${V}`
   assert.ok(devices.length >= 1)
   assert.ok(devices.every(d => d.secret_hash === null && d.paired_at === null), 'devices wait to be linked')
-  const [ordering] = await sql`SELECT is_enabled FROM ordering_settings WHERE venue_id = ${V}`
+  const [ordering] = await sql`SELECT is_enabled, collection_enabled, delivery_enabled, delivery_areas FROM ordering_settings WHERE venue_id = ${V}`
   assert.equal(ordering.is_enabled, false, 'ordering stays off until opening')
+  assert.deepEqual([ordering.collection_enabled, ordering.delivery_enabled, ordering.delivery_areas], [true, false, []], 'delivery is not copied: collection, also from one that only delivers')
+  const [there] = await sql`SELECT delivery_enabled FROM ordering_settings WHERE venue_id = ${ware}`
+  assert.equal(there.delivery_enabled, true, 'the one copied from still delivers')
   const [sv] = await sql`
     SELECT account_ref, delivery_phone, driver_instructions, slot_from::text AS slot_from, lead_days
       FROM supplier_venues WHERE venue_id = ${V}`

@@ -207,6 +207,12 @@ opens is a device of its own, never one of the restaurant's. It takes Manage on 
 nothing opens by itself, it says **Real till** while it is open, it starts with no card machine or receipt
 printer, and it has its own name in the figures (`docs/claude/areas/scene.md`).
 
+**Menu screens since 29 Dec 2026** (the owner: "right now there is no way to do it without actually setting
+up one in a browser using links") are not switched on but set up: the picture already draws a board without
+the player, so what was missing was only a screen with no device. A free place is tapped, what it shows is
+picked, and it is one of the venue's menu screens, waiting for a TV. Nothing it does can sell or bump, so it
+is the same at a live venue and a practice copy (`ScreenHere.jsx`, outstanding 809).
+
 **In steps**, each a pull request: (a) the practice group's mark, what it stops, and copying a group's
 menus and floor plan into it; (b) a seat for each device in the till, kitchen and kiosk apps; (c)
 switching on in the picture, the token, and the place linked by itself; (d) menu screens. Simulated staff
@@ -224,7 +230,7 @@ same route, so everything that reads plans stays as it is.
 **First version: the things in the room**
 
 - Start from the venue's saved plan, a ready made one, or an empty room of a typed size.
-- Add from a list grouped as people speak: Counter and tills, Kiosks, Screens, Kitchen, Fridges, Seating,
+- Add from a list grouped as people speak (now with pictures and a search: section 15): Counter and tills, Kiosks, Screens, Kitchen, Fridges, Seating,
   Doors and signs. Each comes at its usual size.
 - Drag to move (it sticks to walls, neighbours and a 5 cm grid), turn by 15 degrees or a typed angle,
   type a size, name it, copy it, remove it. Undo and redo.
@@ -357,3 +363,94 @@ day (no migration), as step 1 of `docs/SCENE_ASSETS.md`.
 - **The marks** (outline, handle, lines it sticks to, half metre squares, what is in the way in red) are an SVG over the canvas,
   drawn with each picture. The handle keeps 58 pixels from the thing's middle, so a small thing can be taken without it.
 - **The staff** stand still where they would work, worked out once the hand rests. Nothing is drawn while nothing changes.
+
+## 14. Tiles, panels and paint
+
+"Start tiles and panels", the owner, 28 Dec 2026: step 2 of `docs/SCENE_ASSETS.md`, no migration and no files.
+
+- **A finish is a name or numbers.** The names saved plans use (`stone`, `cream`...) are drawn as before. Numbers are one of six
+  sorts: tiles (six patterns), bricks, boards, slats, sheets, paint, with sizes in millimetres. `shared/scene/finishes.js` holds
+  what each may be; `checkPlan()` refuses the rest.
+- **One repeat is always whole tiles** (`repeatOf()`), about 1.5 m, so the size is true and the joints meet. A floor starts at its
+  room's first corner, turned by `turn` degrees.
+- **Part of a wall:** `band: { from, up, finish, trim }`, one a wall, by height from its level's floor. Along a wall, it is split
+  in two. `foot` is its skirting. `layersOf()` gives the pieces, round doors and windows too.
+- **The group's colours** are saved as `brand:primary` and the like, never as the number, so a new brand colours the restaurant.
+  `GET /api/scene/venues/:id` sends them.
+- **At most 16 different ones a plan**: each is three pictures on the graphics card.
+- **Slats are painted, not built**: real ones shimmer from above.
+- **Tapping a wall or floor in 3D** opens the same panel as Rooms does on the plan. Its shape is still changed on the plan.
+
+## 15. The list with pictures, colours, and things from files
+
+The owner, 28 Dec 2026, of the samples page's mock-up: "i like the look of this designer", then "Build the picture list".
+Step 3 of `docs/SCENE_ASSETS.md`, no migration.
+
+- **The list** is pictures, by group, with a search over each thing's name and other words for it (`findThings()`), and
+  **Used here**. The pictures are drawn by the app's own code into one sheet of about 160 KB (`things/make/pictures.mjs`).
+- **Colours by part:** a thing says which of its parts can change (`parts` in `things.js`); the plan keeps
+  `options.look: { seat: 'brand:primary' }`. A part from a file is dyed: its picture's light and dark stay, in the new colour.
+- **Things from files:** ten free models (chairs, stools, plants, a lamp), 53 to 215 KB each, cut down by `things/make/make.mjs` and
+  listed with their licence in `things/register.json`. Only what the plan has is fetched, once a page. A box stands in until it is here.
+- **One material a model and part**, joined like everything else, not one stack of pictures for all (`SCENE_ASSETS.md` 6.2): forty chairs are still one or two shapes to draw.
+- **New in code:** a booth, a combi oven and a coffee machine, at any size.
+- A lamp hangs from its level's ceiling. A thing from a file changes size by a fifth at most.
+
+## 16. Tables with their seats, benches, lamps and the bar
+
+Step 4 of `docs/SCENE_ASSETS.md` (28 Dec 2026, no migration, no new files to fetch).
+
+- **A table comes with its seats** as one thing: `options: { seats: 4, chair: 'paddedChair' }`. Its size is the table's; how many fit follows
+  from it, about 58 cm each. A long table fills its long sides, then its ends; a round one goes round; a window bar has them in front.
+  Tables of 95 cm and higher take high stools. Seats have colours of their own (`options.look['chair-seat']`).
+- **What it covers is both**, one rectangle: `footprintOf()`. A small thing stands on the table alone. The plan draws each seat.
+- **Benches at any length** (a booth, one with its table, a corner, along a wall), a sofa, two chairs, a child's chair, tables low, high, shared
+  and for outdoors, all in code.
+- **Lamps**: shades on cables, a row, spots, ceiling lights, a wall and a table lamp, a string of bulbs. Each glows; the three strongest light the
+  room, as before. They go along when their ceiling is raised or lowered.
+- **The bar and coffee corner**: counter, back bar, taps, sink, wine, glasses, grinder, blender and the rest.
+- A thing can be made of others (`t.put()` in `kinds.js`): a booth with its table is two booths and a table.
+
+## 17. Real materials, ceilings, own pictures and the logo
+
+Step 5 of `docs/SCENE_ASSETS.md` (29 Dec 2026, no migration).
+
+- **Twelve surfaces from free pictures** (`STUFFS` in `shared/scene/stuffs.js`): oak, walnut, two marbles, two terrazzos, concrete, carpet, leather
+  plain and quilted, linen, velvet. Made by `things/make/surfaces.mjs`, fetched only when a plan has one. Those that are dyed have their own
+  colour taken out, so the colour picked shows as itself.
+- **On floors and walls** `{ sort: 'stuff', of: 'terrazzo' }`; wood is cut into boards, slats or a herringbone from its picture
+  (`{ sort: 'boards', of: 'oak' }`). **On things** a part is `{ of: 'leather', colour }`: `stuffsFor()` says which suit it. Things from files keep
+  their own picture and take colours alone.
+- **A group's own pictures**: a framed one (`picture`), a wall's finish that repeats or fills it, and its logo (`brand:logo`, whatever it is then).
+  The plan keeps the address of a file in Media. The route refuses any other: a plan is drawn in everyone's browser.
+- **Ceilings**: plaster, square panels, wood slats, or open with ducts, a room each, on top of its walls. Only who is inside sees them; an
+  opening in the floor over it is left out.
+
+## 18. The full kitchen
+
+Step 6 of `docs/SCENE_ASSETS.md` (29 Dec 2026, no migration, no files to fetch).
+
+- **50 more things, all drawn in code**, at ordinary makes' sizes and with no maker's badge: grills, ovens, boilers and what keeps food warm in
+  `three/hot.js`; preparing, cold, stores and washing in `three/back.js`.
+- **Groups**: Cooking and Keeping warm are two again, Fridges and stores has the racks, shelves and lockers, and the drinks machines are with the bar.
+  Groups are only the list's: a plan names kinds, so nothing saved changes.
+- **A pizza oven has `options.decks`**, 1 to 3 (the list offers 1 and 2), changed on the floor as a hob's burners are.
+- **A teppan table takes seats** at its front, as a window bar does.
+- **Cooks work at the new ones** (`COOKING` in `edit.js`, `WORK` in `people.js`), and small things stand on a counter fridge and a butcher's block (`COUNTERS`).
+
+## 19. Doors, toilets, signs, safety, outdoors, and a style in one tap
+
+Step 7, the last, of `docs/SCENE_ASSETS.md` (29 Dec 2026, no migration, no files to fetch), with two asks of the owner's on
+section 18: "You can't walk into the cold room", "No cook stands at the teppan table, or at things that sit on a counter".
+
+- **49 more things in code**: doors, shop front, awning and air (`three/doors.js`), toilets (`three/washroom.js`), signs, plants, dividers, safety and
+  outdoors (`three/decor.js`). Three new groups: Toilets, Safety, Outdoor (where the picnic table, parasol and patio heater went).
+- **Doors people walk through** are in `PASSES` (`floor.js`), and any of them may be the way in from the street (not a strip curtain). A shop front only cuts its wall.
+- **Words on signs**: `options.words`, 24 letters at most, painted by `mats.words()` plain, in chalk or in neon.
+- **A style** (`styles.js`): eight sets of a floor, walls, a band, a ceiling, the seats that come with tables, and colours by part. `dress()` puts one on some
+  rooms; `guestRooms()` leaves kitchens and toilets out. It is an ordinary change to the plan: nothing of the style's name is kept. Its strong
+  colour may be `brand:primary`, which then changes with the brand.
+- **A cold room is five walls to people**: `solidsOf()` (`frame.js`) gives what of a thing is in the way, so there is a way in and things stand in it. From
+  above its walls are cut at 1.1 m, as walls between rooms are; its upper walls and roof are `roofs`, seen only from inside. One under 1.4 by 1.1 m is a box.
+- **Where a cook stands** is `cookAt()` (`people.js`): before a thing, behind a teppan table, in the middle of a cold room. A teppan table with no
+  room behind it gets nobody. A cold room comes last in a cook's round and is never the only place in one, or they would wait in it.

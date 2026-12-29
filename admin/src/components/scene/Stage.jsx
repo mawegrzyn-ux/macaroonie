@@ -55,7 +55,7 @@ function LaidBoard({ data, ...at }) {
 const middle = s => s.o.map((v, i) => v + (s.u[i] + s.v[i]) / 2)
 
 /** `level`: the level seen, an id or 'all'. onLevel(id): another is picked, or someone walking inside has come to it. */
-export default function Stage({ plan, level, onLevel, orders, taken, asking, shown, on, kitchenLink, look, using, full = false, onFull, onPick }) {
+export default function Stage({ plan, brand, level, onLevel, orders, taken, asking, shown, on, kitchenLink, look, using, full = false, onFull, onPick }) {
   const host = useRef(null)
   const glass = useRef(null)
   const tags = useRef(null)
@@ -103,7 +103,7 @@ export default function Stage({ plan, level, onLevel, orders, taken, asking, sho
     canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none'
     canvas.setAttribute('aria-hidden', 'true')
     let w
-    try { w = makeWorld(canvas, plan) } catch (e) { console.warn('No 3D here', e); setFailed(true); return undefined }
+    try { w = makeWorld(canvas, plan, brand) } catch (e) { console.warn('No 3D here', e); setFailed(true); return undefined }
     setFailed(false)
     glass.current.appendChild(canvas)
     world.current = w

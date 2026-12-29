@@ -2,9 +2,10 @@
 //
 // Online ordering setup (/orders/settings, module web_ordering_setup), at the
 // venue in the bar above. It opens on whether guests can order here and what
-// still stops them (components/orders/setupWords.js), then four parts
-// (?part=): Taking orders, Menus and times, Payment, Messages. One Save for
-// all of them, in sight on each (PUT /api/orders/settings/:venueId).
+// still stops them (components/orders/setupWords.js), then five parts
+// (?part=): Taking orders (collection, delivery or both), Menus and times (the week and the days with times
+// of their own), Delivery (the areas by postcode, with a charge and a
+// smallest order each), Payment, Messages. One Save for all of them, in sight on each (PUT /api/orders/settings/:venueId).
 //
 // The whole settings row is saved, and staff pause or take orders later from
 // the orders board while this page is open: Save reads the row again and
@@ -26,15 +27,18 @@ import StripeAccountCard, { useStripeAccount } from '@/components/orders/StripeA
 import { usePageVenue } from '@/components/layout/venue'
 import { useLeaveQuestion } from '@/components/layout/leaveGuard'
 import { PriceInput } from '@/components/menus/shared'
+import { todayIn } from '@/components/orders/shared'
+import { MAX_AREAS } from '@shared/delivery.js'
 import {
-  DAY_NAMES, DAY_ORDER, keepChanges, MOST_WINDOWS, setupProblem, setupSentence, tipsOf, tipsProblem, whatStops, windowsOf, withDay,
+  DAY_NAMES, DAY_ORDER, daysProblem, deliveryUnpaid, HOURS_TITLE, keepChanges, MOST_WINDOWS, moveDay, newArea, newDay, postcodesProblem, postcodesText, setupProblem, setupSentence,
+  sortDays, tipsOf, tipsProblem, toSave, WAYS, WAYS_HINT, waysOf, whatStops, windowsOf, withDay, withPostcodes, withWays,
 } from '@/components/orders/setupWords'
 import {
-  Btn, Check, Chip, EmptyPage, ErrorNote, Field, IconBtn, Note, NumberBox, PageHeader, Pick, SaveRow, Section, SortableRows, Switch, Tabs, ViewOnly, inputCls,
+  Btn, Check, Chip, DateButton, EmptyPage, ErrorNote, Field, IconBtn, Note, NumberBox, PageHeader, Pick, SaveRow, Section, Segmented, SortableRows, Switch, Tabs, ViewOnly, inputCls,
 } from '@/components/kit'
 
 const PARTS = [
-  { key: 'orders', label: 'Taking orders' }, { key: 'hours', label: 'Menus and times' }, { key: 'payment', label: 'Payment' }, { key: 'messages', label: 'Messages' },
+  { key: 'orders', label: 'Taking orders' }, { key: 'hours', label: 'Menus and times' }, { key: 'delivery', label: 'Delivery' }, { key: 'payment', label: 'Payment' }, { key: 'messages', label: 'Messages' },
 ]
 
 /** An on or off with its words; it waits for Save. */
@@ -61,25 +65,105 @@ const Sentence = ({ children, hint }) => (
   </div>
 )
 
-function DayHours({ day, windows, onChange, canManage }) {
+/** A day's times, or that it takes no orders, with Add times. name: the day as it is said. */
+function Times({ name, windows, onChange, canManage, none = 'No orders' }) {
   const set = (i, patch) => onChange(windows.map((w, j) => (j === i ? { ...w, ...patch } : w)))
   return (
-    <div className="flex flex-wrap items-start gap-x-3 gap-y-2 py-3" data-testid={'ordering-day-' + day}>
-      <span className="w-28 shrink-0 text-base font-semibold leading-[48px]">{DAY_NAMES[day]}</span>
+    <>
       <div className="flex-1 min-w-[19rem] space-y-2">
-        {!windows.length && <p className="text-base text-muted-foreground leading-[48px]">No orders</p>}
+        {!windows.length && <p className="text-base text-muted-foreground leading-[48px]">{none}</p>}
         {windows.map((w, i) => (
           <div key={i} className="flex items-center gap-2">
-            <input type="time" value={w.open} aria-label={DAY_NAMES[day] + ' from'} onChange={e => set(i, { open: e.target.value })} className={cn(inputCls, 'w-36')} />
+            <input type="time" value={w.open} aria-label={name + ' from'} onChange={e => set(i, { open: e.target.value })} className={cn(inputCls, 'w-36')} />
             <span>to</span>
-            <input type="time" value={w.close} aria-label={DAY_NAMES[day] + ' until'} onChange={e => set(i, { close: e.target.value })} className={cn(inputCls, 'w-36')} />
-            {canManage && <IconBtn icon={Trash2} label={'Take off ' + DAY_NAMES[day] + ' ' + w.open + ' to ' + w.close} onClick={() => onChange(windows.filter((_, j) => j !== i))} />}
+            <input type="time" value={w.close} aria-label={name + ' until'} onChange={e => set(i, { close: e.target.value })} className={cn(inputCls, 'w-36')} />
+            {canManage && <IconBtn icon={Trash2} label={'Take off ' + name + ' ' + w.open + ' to ' + w.close} onClick={() => onChange(windows.filter((_, j) => j !== i))} />}
           </div>
         ))}
       </div>
       {canManage && windows.length < MOST_WINDOWS && (
-        <Btn onClick={() => onChange([...windows, { open: '17:00', close: '21:30' }])} aria-label={'Add times on ' + DAY_NAMES[day]}><Plus className="w-4 h-4" /> Add times</Btn>
+        <Btn onClick={() => onChange([...windows, { open: '17:00', close: '21:30' }])} aria-label={'Add times on ' + name}><Plus className="w-4 h-4" /> Add times</Btn>
       )}
+    </>
+  )
+}
+
+const DayHours = ({ day, ...rest }) => (
+  <div className="flex flex-wrap items-start gap-x-3 gap-y-2 py-3" data-testid={'ordering-day-' + day}>
+    <span className="w-28 shrink-0 text-base font-semibold leading-[48px]">{DAY_NAMES[day]}</span>
+    <Times name={DAY_NAMES[day]} {...rest} />
+  </div>
+)
+
+const dayAfter = date => new Date(Date.parse(date + 'T12:00:00Z') + 86400_000).toISOString().slice(0, 10)
+
+/** Dates with times of their own (New Year's Eve), or none at all (closed). */
+function SpecialDays({ settings, today, canManage, onChange }) {
+  const days = settings.special_days || []
+  const set = (date, patch) => onChange(sortDays(days.map(d => (d.date === date ? { ...d, ...patch } : d))))
+  const add = () => {
+    let date = dayAfter(today)
+    while (days.some(d => d.date === date)) date = dayAfter(date)
+    onChange(sortDays([...days, newDay(settings, date)]))
+  }
+  const wrong = daysProblem(days)
+  return (
+    <Section title="Days with times of their own" testid="ordering-special-days" bodyClass="px-4 py-1 space-y-0 divide-y"
+      hint="New Year's Eve, a bank holiday, a day you are closed. On that date these times are used, not the week's."
+      actions={canManage && <Btn onClick={add} data-testid="ordering-add-day"><Plus className="w-4 h-4" /> Add a day</Btn>}>
+      {!days.length && <p className="py-3 text-base text-muted-foreground">None. The week&apos;s times are used every day.</p>}
+      {days.map(d => {
+        const name = d.name || d.date
+        return (
+          <div key={d.date} className="py-4 space-y-3" data-testid={'ordering-special-' + d.date}>
+            <div className="flex flex-wrap items-end gap-3">
+              <DateButton value={d.date} min={today} label={'Date of ' + name} onChange={date => { if (date !== d.date && !days.some(x => x.date === date)) set(d.date, moveDay(settings, d, date)) }} disabled={!canManage} />
+              <Field label="What it is called" className="flex-1 min-w-[12rem]">
+                <input value={d.name} maxLength={60} placeholder="e.g. New Year's Eve" onChange={e => set(d.date, { name: e.target.value })} className={inputCls} />
+              </Field>
+              {canManage && <IconBtn icon={Trash2} label={'Take off ' + name} onClick={() => onChange(days.filter(x => x.date !== d.date))} />}
+            </div>
+            <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
+              <Times name={name} windows={d.windows} canManage={canManage} none="Closed: no orders that day" onChange={windows => set(d.date, { windows })} />
+            </div>
+            {d.windows.length > 0 && (
+              <Check checked={d.early} onChange={early => set(d.date, { early })} label="Guests can order for it already"
+                hint="However far ahead it is. The ordering page says so." />
+            )}
+            {wrong?.date === d.date && <p className="text-sm text-red-700">{wrong.text}</p>}
+          </div>
+        )
+      })}
+    </Section>
+  )
+}
+
+/** One area: the postcodes, what delivery there costs and the smallest order for it. */
+function Area({ area, index, venueMinimum, canManage, onChange, onRemove }) {
+  const name = area.name || 'Area ' + (index + 1)
+  const [typing, setTyping] = useState(false)
+  const wrong = postcodesProblem(area)
+  return (
+    <div className="py-4 space-y-3" data-testid={'delivery-area-' + index}>
+      <div className="flex items-end gap-3">
+        <Field label="Name (optional)" className="flex-1">
+          <input value={area.name} maxLength={60} placeholder={'e.g. Ware town'} onChange={e => onChange({ ...area, name: e.target.value })} className={inputCls} />
+        </Field>
+        {canManage && <IconBtn icon={Trash2} label={'Take off ' + name} onClick={onRemove} />}
+      </div>
+      <Field label="Postcodes" error={!typing && wrong} hint="A whole postcode (SG12 9DP), or the start of one (SG12 9, SG12). Commas between them.">
+        <textarea rows={2} value={postcodesText(area)} className={cn(inputCls, 'h-auto py-2 uppercase')} spellCheck={false} data-testid={'delivery-postcodes-' + index}
+          onFocus={() => setTyping(true)} onChange={e => onChange(withPostcodes(area, e.target.value))}
+          onBlur={() => { setTyping(false); if (!wrong && area.text != null) { const { text: _text, ...rest } = area; onChange(rest) } }} />
+      </Field>
+      <div className="flex flex-wrap gap-x-6 gap-y-3">
+        <Field label="Delivery charge" hint="£0.00: free.">
+          <span className="flex items-center gap-2 text-base">£ <PriceInput pence={area.fee_pence} aria-label={'Delivery charge, ' + name} onChange={v => onChange({ ...area, fee_pence: Math.max(0, v ?? 0) })} className={cn(inputCls, 'w-28')} /></span>
+        </Field>
+        <Field label="Smallest order" hint={'Empty: the smallest order on Payment' + (venueMinimum ? ' (£' + (venueMinimum / 100).toFixed(2) + ').' : ' (none).')}>
+          <span className="flex items-center gap-2 text-base">£ <PriceInput pence={area.min_order_pence} aria-label={'Smallest order, ' + name} onChange={v => onChange({ ...area, min_order_pence: v == null ? null : Math.max(0, v) })} className={cn(inputCls, 'w-28')} /></span>
+        </Field>
+      </div>
     </div>
   )
 }
@@ -125,6 +209,7 @@ function OrderingSettings() {
   const f = mine?.f
   const setF = fn => setForm(x => ({ ...x, f: fn(x.f) }))
   const set = (k, v) => { setTried(false); setF(s => ({ ...s, [k]: v })) }
+  const setWays = v => { setTried(false); setF(s => withWays(s, v)) }
   // The tips as typed at this venue while one can't be offered (TipsBox).
   const [typedTips, setTips] = useState(null)
   const tips = typedTips?.venueId === venueId ? typedTips.text : null
@@ -135,7 +220,7 @@ function OrderingSettings() {
 
   const [tried, setTried] = useState(false)   // Save was pressed with something to put right
   const save = useMutation({
-    mutationFn: async ({ path, before, f: changed }) => api.put(path, keepChanges(before, changed, (await api.get(path)).settings)),
+    mutationFn: async ({ path, before, f: changed }) => api.put(path, toSave(keepChanges(before, changed, (await api.get(path)).settings))),
     onSuccess: (row, v) => {
       setForm(x => (x?.venueId === v.venueId ? { ...x, base: v.f } : x))
       qc.invalidateQueries({ queryKey: ['ordering-settings', v.venueId] })
@@ -158,9 +243,15 @@ function OrderingSettings() {
   const siteHost = site?.custom_domain && site?.custom_domain_verified ? site.custom_domain
     : site?.subdomain_slug ? `${site.subdomain_slug}.macaroonie.com` : null
   const orderUrl = siteHost && venue ? `https://${siteHost}/${venues.length > 1 ? `locations/${venue.slug}/order` : 'order'}` : null
-  const facts = s => ({ settings: s, menus: q.data?.online_menus || [], site, stripeReady: stripe ? !!stripe.ready : null })
+  const facts = s => ({ settings: s, menus: q.data?.online_menus || [], site, gateways: q.data?.gateways, stripeReady: stripe ? !!stripe.ready : null })
   const saved = q.data?.settings
   const stops = f ? whatStops(facts(f)) : []
+  const ways = f ? waysOf(f) : 'collection'
+  const collects = ways !== 'delivery'
+  const delivers = ways !== 'collection'
+  // Where delivery is all there is, this is said above the parts with what else stops guests.
+  const unpaid = f && collects ? deliveryUnpaid({ settings: f, gateways: q.data?.gateways, stripeReady: stripe ? !!stripe.ready : null }) : null
+  const areas = f?.delivery_areas || []
   const status = !saved ? null : !saved.is_enabled ? ['plain', 'Off'] : saved.is_paused ? ['due', 'Paused'] : ['done', 'On']
 
   return (
@@ -209,7 +300,7 @@ function OrderingSettings() {
               <ReadOnlyFieldset disabled={!canManage} className="space-y-4">
                 {part === 'orders' && (
                   <Section title="Taking orders" bodyClass="px-4 py-1 space-y-0 divide-y">
-                    <SwitchRow title="Take online orders for collection" checked={f.is_enabled} onChange={v => set('is_enabled', v)} testid="ordering-on"
+                    <SwitchRow title="Take online orders" checked={f.is_enabled} onChange={v => set('is_enabled', v)} testid="ordering-on"
                       hint="Guests order on your website. Nothing changes there until this is on.">
                       {orderUrl && f.is_enabled && (
                         <a href={orderUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 min-h-[48px] text-base underline underline-offset-2 break-all touch-manipulation">
@@ -217,6 +308,21 @@ function OrderingSettings() {
                         </a>
                       )}
                     </SwitchRow>
+                    <div className="py-3 space-y-2">
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                        <div className="flex-1 min-w-[18rem]">
+                          <p className="text-base font-semibold">How guests get their order</p>
+                          <p className="text-sm text-muted-foreground" data-testid="ordering-ways-hint">{WAYS_HINT[ways]}</p>
+                        </div>
+                        <Segmented value={ways} options={WAYS} onChange={setWays} disabled={!canManage} label="How guests get their order" testid="ordering-ways" />
+                      </div>
+                      {collects && delivers && !areas.length && (
+                        <div className="flex flex-wrap items-center gap-3" data-testid="ordering-no-areas">
+                          <p className="flex-1 min-w-[14rem] text-base">Say which postcodes you deliver to, and what it costs.</p>
+                          <Btn onClick={() => setPart('delivery')}>Open Delivery</Btn>
+                        </div>
+                      )}
+                    </div>
                     <SwitchRow title="Pause for now" checked={f.is_paused} onChange={v => set('is_paused', v)} testid="ordering-paused"
                       hint="Guests still see the menu but can't order. It stays paused until someone resumes it, here or on Online orders.">
                       {f.is_paused && (
@@ -232,9 +338,10 @@ function OrderingSettings() {
 
                 {part === 'hours' && (
                   <>
-                    <Section title="When guests can collect" hint="Filled in from your opening hours the first time. A day can have more than one time: lunch and dinner, say." bodyClass="px-4 py-1 space-y-0 divide-y">
+                    <Section title={HOURS_TITLE[ways]} hint="Filled in from your opening hours the first time. A day can have more than one time: lunch and dinner, say." bodyClass="px-4 py-1 space-y-0 divide-y">
                       {DAY_ORDER.map(day => <DayHours key={day} day={day} windows={windowsOf(f, day)} canManage={canManage} onChange={ws => set('hours', withDay(f, day, ws))} />)}
                     </Section>
+                    <SpecialDays settings={f} today={todayIn(venue?.timezone)} canManage={canManage} onChange={days => set('special_days', days)} />
                     <Section title="Choosing a time" bodyClass="px-4 py-1 space-y-0 divide-y">
                       <Sentence hint="How long the kitchen needs.">
                         An order is ready <NumberBox value={f.lead_time_mins} max={240} ariaLabel="Minutes to make an order" onChange={v => set('lead_time_mins', v ?? 0)} /> minutes after it comes in, at the earliest.
@@ -249,6 +356,49 @@ function OrderingSettings() {
                         Guests can order <NumberBox value={f.max_days_ahead} max={14} ariaLabel="Days ahead" onChange={v => set('max_days_ahead', v ?? 0)} /> days ahead.
                       </Sentence>
                       <Check checked={f.allow_asap} onChange={v => set('allow_asap', v)} label="Guests can ask for it as soon as possible" className="py-3" />
+                    </Section>
+                  </>
+                )}
+
+                {part === 'delivery' && (
+                  <>
+                    <Section title="Delivery" bodyClass="px-4 py-1 space-y-0 divide-y">
+                      <div className="py-3 space-y-2" data-testid="delivery-state">
+                        <div className="flex flex-wrap items-center gap-4">
+                          <div className="flex-1 min-w-[16rem]">
+                            <p className="text-base font-semibold">{!delivers ? 'Delivery is off: guests can only collect' : collects ? 'Guests choose collection or delivery' : 'Every order is delivered'}</p>
+                            <p className="text-sm text-muted-foreground">{delivers ? 'Guests type their postcode to see whether you deliver there, and what it costs. ' : ''}You bring the order to them: no courier is booked.</p>
+                          </div>
+                          {delivers ? <Btn onClick={() => setPart('orders')}>Change</Btn> : canManage && <Btn onClick={() => setWays('both')} data-testid="delivery-offer">Offer delivery</Btn>}
+                        </div>
+                        {unpaid && <Note testid="delivery-unpaid">{unpaid}</Note>}
+                      </div>
+                      <SwitchRow title="Guests can pay the driver" checked={f.delivery_pay_on_arrival} onChange={v => set('delivery_pay_on_arrival', v)} testid="delivery-at-door"
+                        hint="When this is off, a delivery is paid online when it is ordered." />
+                    </Section>
+                    <Section title="Where you deliver, and what it costs" testid="delivery-areas" bodyClass="px-4 py-1 space-y-0 divide-y"
+                      hint={(collects ? 'A guest whose postcode is in none of these can only collect.' : 'A guest whose postcode is in none of these can\'t order.') + ' Where two fit, the closer one counts: SG12 9 before SG12.'}
+                      actions={canManage && areas.length < MAX_AREAS && <Btn onClick={() => set('delivery_areas', [...areas, newArea(crypto.randomUUID())])} data-testid="delivery-add-area"><Plus className="w-4 h-4" /> Add an area</Btn>}>
+                      {!areas.length && <p className="py-3 text-base text-muted-foreground">Add an area for each charge: the postcodes nearest you, then the ones further away.</p>}
+                      {areas.map((a, i) => (
+                        <Area key={a.id} area={a} index={i} venueMinimum={f.min_order_pence} canManage={canManage}
+                          onChange={next => set('delivery_areas', areas.map(x => (x.id === a.id ? next : x)))}
+                          onRemove={() => set('delivery_areas', areas.filter(x => x.id !== a.id))} />
+                      ))}
+                    </Section>
+                    <Section title="Delivery times" hint="Guests pick from the hours on Menus and times." bodyClass="px-4 py-1 space-y-0 divide-y">
+                      <Sentence hint={'The time a guest picks is when it reaches them. As soon as possible is about ' + ((f.lead_time_mins || 0) + (f.delivery_travel_mins || 0)) + ' minutes.'}>
+                        Allow <NumberBox value={f.delivery_travel_mins} max={180} ariaLabel="Minutes on the road" onChange={v => set('delivery_travel_mins', v ?? 0)} /> minutes on the road.
+                      </Sentence>
+                      <Sentence hint="Empty: no limit of their own. They count towards the orders for each time too.">
+                        Take at most <NumberBox value={f.max_deliveries_per_slot} min={1} max={500} ariaLabel="Deliveries for each time" placeholder="any" onChange={v => set('max_deliveries_per_slot', v)} /> deliveries for each time.
+                      </Sentence>
+                    </Section>
+                    <Section title="What guests read about delivery">
+                      <Field label="Delivery message (optional)" hint="On the ordering page when they choose Delivery, and in the Delivery confirmed and Order on its way emails.">
+                        <textarea value={f.delivery_instructions || ''} onChange={e => set('delivery_instructions', e.target.value || null)} rows={3} maxLength={500}
+                          placeholder="e.g. Our driver calls when they are outside." className={cn(inputCls, 'h-auto py-2')} />
+                      </Field>
                     </Section>
                   </>
                 )}
@@ -293,10 +443,18 @@ function OrderingSettings() {
                     </Section>
                     <Section title="Tax and reports" testid="ordering-tax">
                       <div className="grid sm:grid-cols-2 gap-4">
-                        <Field label="Collection orders are" hint="It decides the tax (Menus, Tax rates) and how the order shows in the kitchen.">
-                          <Pick value={f.order_type_ids?.collection || ''} label="Order type for collection" className="w-full" onChange={v => set('order_type_ids', { ...(f.order_type_ids || {}), collection: v || null })}
-                            options={[...(f.order_type_ids?.collection ? [] : [{ value: '', label: 'No order type' }]), ...(q.data.order_types || []).filter(t => t.is_active || Object.values(f.order_type_ids || {}).includes(t.id)).map(t => ({ value: t.id, label: t.name }))]} />
-                        </Field>
+                        {collects && (
+                          <Field label="Collection orders are" hint="It decides the tax (Menus, Tax rates) and how the order shows in the kitchen.">
+                            <Pick value={f.order_type_ids?.collection || ''} label="Order type for collection" className="w-full" onChange={v => set('order_type_ids', { ...(f.order_type_ids || {}), collection: v || null })}
+                              options={[...(f.order_type_ids?.collection ? [] : [{ value: '', label: 'No order type' }]), ...(q.data.order_types || []).filter(t => t.is_active || Object.values(f.order_type_ids || {}).includes(t.id)).map(t => ({ value: t.id, label: t.name }))]} />
+                          </Field>
+                        )}
+                        {delivers && (
+                          <Field label="Delivery orders are" hint={(collects ? 'As for collection.' : 'It decides the tax (Menus, Tax rates) and how the order shows in the kitchen.') + ' The delivery charge takes the highest VAT rate in the order.'}>
+                            <Pick value={f.order_type_ids?.delivery || ''} label="Order type for delivery" className="w-full" onChange={v => set('order_type_ids', { ...(f.order_type_ids || {}), delivery: v || null })}
+                              options={[...(f.order_type_ids?.delivery ? [] : [{ value: '', label: 'No order type' }]), ...(q.data.order_types || []).filter(t => t.is_active || Object.values(f.order_type_ids || {}).includes(t.id)).map(t => ({ value: t.id, label: t.name }))]} />
+                          </Field>
+                        )}
                         <StreamPick f={f} set={set} streams={q.data.revenue_streams || []} />
                       </div>
                     </Section>
@@ -305,11 +463,13 @@ function OrderingSettings() {
 
                 {part === 'messages' && (
                   <Section title="What guests read">
-                    <Field label="Collection instructions" hint="On the ordering page, and in the Order confirmed and Order ready emails if their design has the Collection instructions field.">
-                      <textarea value={f.collection_instructions || ''} onChange={e => set('collection_instructions', e.target.value || null)} rows={3} maxLength={1000}
-                        placeholder="e.g. Come to the takeaway window on Church Street." className={cn(inputCls, 'h-auto py-2')} />
-                    </Field>
-                    <Field label="Confirmation email note" hint="In the Order confirmed email if its design has the Confirmation email note field. Left empty, its line is left out.">
+                    {collects && (
+                      <Field label="Collection instructions" hint="On the ordering page, and in the Order confirmed and Order ready emails if their design has the Collection instructions field.">
+                        <textarea value={f.collection_instructions || ''} onChange={e => set('collection_instructions', e.target.value || null)} rows={3} maxLength={1000}
+                          placeholder="e.g. Come to the takeaway window on Church Street." className={cn(inputCls, 'h-auto py-2')} />
+                      </Field>
+                    )}
+                    <Field label="Confirmation email note" hint={'In the ' + (collects ? 'Order confirmed' : 'Delivery confirmed') + ' email if its design has the Confirmation email note field. Left empty, its line is left out.'}>
                       <textarea value={f.confirmation_note || ''} onChange={e => set('confirmation_note', e.target.value || null)} rows={3} maxLength={1000} className={cn(inputCls, 'h-auto py-2')} />
                     </Field>
                   </Section>
@@ -319,7 +479,7 @@ function OrderingSettings() {
               {part === 'messages' && canSeeEmails && (
                 <Section title="The emails about an order" hint="Change their words and how they look on the Emails page.">
                   <div className="flex flex-wrap items-center gap-3" data-testid="ordering-email-links">
-                    {[['order.confirmation', 'Order confirmed'], ['order.ready', 'Order ready'], ['order.cancelled', 'Order cancelled']].map(([kind, label]) => (
+                    {[...(collects ? [['order.confirmation', 'Order confirmed'], ['order.ready', 'Order ready']] : []), ...(delivers ? [['order.delivery', 'Delivery confirmed'], ['order.sent', 'Order on its way']] : []), ['order.cancelled', 'Order cancelled']].map(([kind, label]) => (
                       <Btn key={kind} onClick={() => go(`/email-templates?kind=${kind}&venue=${venueId}`)}><Mail className="w-4 h-4" /> {label}</Btn>
                     ))}
                   </div>

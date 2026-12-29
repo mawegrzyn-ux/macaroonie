@@ -58,10 +58,19 @@ export function Section() {
         Above the list on the left you pick what you change: <strong>Things</strong> or <strong>Rooms</strong>.
       </P>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li><strong>Add</strong>: pick a group on the left, then tap a thing. It goes to the nearest free spot: a till on a counter, a screen on a wall.</li>
+        <li><strong>Add</strong>: tap a thing&apos;s picture on the left. Pick a group, or type in <strong>Find a thing</strong>: other words work too, such as sofa or espresso. <strong>Used here</strong> has what your floor has already. It goes to the nearest free spot: a till on a counter, a screen on a wall, a lamp under the ceiling.</li>
+        <li><strong>Tables with their seats</strong>: a table comes with chairs round it and moves with them. Tap it to say how many <strong>Seats</strong> and the <strong>Kind of seat</strong>; a larger table takes more. High tables and window bars take high stools. Type 0 for a table alone.</li>
+        <li><strong>Lamps</strong>: under <strong>Decor</strong> (<strong>Lights and plants</strong> on a smaller screen). They hang from the ceiling and follow it when you change its height.</li>
+        <li><strong>Colours</strong>: tap a chair, a booth, a table, a lamp, a counter, a plant pot or a sign, and pick a colour for each part. With many parts, <strong>Colour of</strong> says which one. Seats can be leather, quilted leather, linen or velvet, and tops and frames real wood, marble, terrazzo or concrete. Your brand&apos;s come first and change with your brand. <strong>As it comes</strong> takes yours away.</li>
+        <li><strong>Your logo and pictures</strong>: under <strong>Signs</strong>. The logo is the one in Brand &amp; theme and changes with it; it can be lit from inside. A picture comes from your Media and takes its shape.</li>
         <li><strong>Move</strong>: tap a thing, then drag it. It sticks to walls and to its neighbours. With a mouse you can drag it straight away.</li>
         <li><strong>Change</strong>: tap a thing for its name, size, height, which way it looks, a copy of it, or to remove it. A till&apos;s stand is low or tall, a kiosk has one side or two, and you say how many menu screens hang in a row.</li>
-        <li><strong>Kitchen equipment</strong>: under <strong>Cooking</strong> are gas hobs with 2, 4 or 6 burners, wok cookers with 1, 2 or 3 woks, or 2 or 3 with smaller burners behind, fryers, a rice cooker and a microwave. A hot cupboard is under <strong>Keeping warm</strong>. Tap a hob or a wok cooker on your floor to change how many it has. Every size can be changed to match yours.</li>
+        <li><strong>Kitchen equipment</strong>: <strong>Cooking</strong> has hobs, woks, fryers, grills, a griddle, ovens (pizza ovens on a stand, with a belt or wood fired), a kebab grill, a rotisserie, a noodle boiler and a teppan table with its seats. <strong>Warm</strong> has what keeps food hot, <strong>Prep</strong> counters, mixers and cutters, <strong>Fridges</strong> also a cold room, shelves, bins and lockers, <strong>Drinks</strong> the coffee machine and the bar, and <strong>Washing</strong> sinks, dishwashers and bins. Tap a hob, a wok cooker or a pizza oven on your floor to change how many burners, woks or decks it has. Every size can be changed to match yours; most chairs, stools and plants only a little, or they would look stretched.</li>
+        <li><strong>Cooks</strong>: they go to the hobs, woks, fryers, grills, ovens and prep counters by themselves, as long as you leave the people to it. They also stand behind a teppan table, at a griddle or a grill on a counter, and fetch things from a cold room.</li>
+        <li><strong>A cold room</strong>: its door is open, so you can walk in when you walk inside. Put shelves in it as in any room. From above its walls are low and its roof is off, so you see what is in it.</li>
+        <li><strong>A style in one tap</strong>: on the right when nothing is picked, or in a room&apos;s own panel. A style such as Diner, Coffee house or Garden gives a room a new floor, walls and ceiling, and colours its seats, tables, counters and lamps. It goes where guests are, or on the room you pick. Tick <strong>In your brand&apos;s main colour</strong> to have yours in it. Nothing moves, you can change any of it after, and Undo takes it back.</li>
+        <li><strong>Signs with your words</strong>: tap neon words, a hanging sign or a pavement sign, type under <strong>What it says</strong> and press Enter. 24 letters at most.</li>
+        <li><strong>Doors, toilets, safety and outdoor things</strong>: each has its own group. People come in through glass doors, kitchen doors, strip curtains and roller shutters. A shop front is glass from floor to top that nobody walks through.</li>
         <li><strong>Look around the plan</strong>: drag the floor to move it, pinch or tap plus and minus to come closer.</li>
         <li><strong>Worth a look</strong> says what is outside the room, on top of something else, or a till or kiosk nobody can stand at. You can save anyway.</li>
         <li><strong>Undo</strong> takes back each step. Nobody else sees anything until you tap <strong>Save changes</strong>.</li>
@@ -75,14 +84,31 @@ export function Section() {
       <P>Tap <strong>3D</strong> at the top. It looks just like the live restaurant, with your staff standing at their places.</P>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
         <li><strong>Move a thing</strong>: tap it, then drag it over the floor. What hangs on a wall slides along the wall, or over to another one. With a mouse you can drag it straight away.</li>
-        <li><strong>Turn it</strong>: pull the round handle in front of it, or tap the turn buttons over it. <strong>Copy it</strong> and <strong>Remove it</strong> are there too.</li>
+        <li><strong>Turn it</strong>: pull the round handle in front of it, or tap <strong>Turn</strong> over it. <strong>Copy</strong> and <strong>Remove</strong> are there too.</li>
         <li><strong>Add a thing</strong>: pick it on the left. It goes to the nearest free spot to where you look.</li>
         <li><strong>Look around</strong>: drag beside the things to turn the room, pinch or roll the wheel to come closer, and tap the feet to walk inside. On a wide screen, tap the small plan in the corner to go to that spot.</li>
         <li><strong>Hide the staff</strong> is the last button at the bottom.</li>
         <li><strong>A red outline</strong> marks something that is in the way of something else.</li>
         <li>With a keyboard, the arrows move what is picked the way they point in the picture. Escape while you drag puts it back.</li>
       </ul>
-      <P>Rooms and walls are changed on the plan: tap <strong>Rooms</strong> and it comes beside the 3D room.</P>
+      <P>The shape of rooms and walls is changed on the plan: tap <strong>Rooms</strong> and it comes beside the 3D room.</P>
+
+      <H3>Choose tiles, panels and paint</H3>
+      <P>
+        In 3D, tap the floor or a wall. On the plan, tap <strong>Rooms</strong>, then a room or one of its sides. A wall changes alone;
+        <strong> The whole room</strong> takes you to its floor and all its walls at once.
+      </P>
+      <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li><strong>Show ideas</strong> has ready ones to tap, such as white metro tiles, slatted oak, old brick, steel sheets or a checkerboard floor. Change anything about them after.</li>
+        <li><strong>Your own</strong>: pick tiles, brick, wood boards, slatted wood, wall sheets or paint, then the pattern, the size, the colours and how shiny it is. Tiles are drawn at their real size.</li>
+        <li><strong>Real materials</strong>: terrazzo, marble, concrete, carpet and more for floors and walls. Boards, slats and herringbone can be real oak or walnut: pick it under <strong>Wood</strong>.</li>
+        <li><strong>Your own picture on a wall</strong>: pick <strong>Picture</strong>, then one from your Media. Say how wide one is: small ones repeat like wallpaper, or tap <strong>As wide as the wall</strong> for one large one.</li>
+        <li><strong>Ceiling</strong>: tap a room&apos;s floor to choose plaster, square panels, wood slats or an open one with ducts. You see it when you walk inside.</li>
+        <li><strong>Your brand&apos;s colours</strong> come first among the colours. Change them in Brand &amp; theme and the restaurant changes too. Any other colour you pick stays as it is.</li>
+        <li><strong>Part of a wall</strong>: tick <strong>Something else in a band</strong> for tiles below and paint above. Say from where up to where, and what runs along its edge. For part of a wall&apos;s length, such as behind the cookers, <strong>Split it in two</strong> first.</li>
+        <li><strong>A floor laid at an angle</strong>: straight, at 45 degrees or at 90.</li>
+      </ul>
+      <P>A plan can have up to 16 different finishes of your own.</P>
 
       <H3>Change the shape of a room</H3>
       <P>Tap <strong>Rooms</strong> on the left, then tap a room on the floor. Its corners, its sides and how long they are show in blue.</P>
@@ -93,7 +119,7 @@ export function Section() {
         <li><strong>Curved walls</strong>: tap a corner and <strong>Round it</strong>, or tap a side and <strong>Curve</strong> it. They are made of short straight walls.</li>
         <li><strong>Another room</strong>: pick a shape on the left (rectangle, L, T, U, wedge, many sides or round), or tap <strong>Draw a room</strong> and tap the floor where each corner goes. Tap the first corner again to finish.</li>
         <li><strong>A wall in a room</strong>: add it on the left, then drag it or either end of it. It is drawn low from above, so you see over it, and whole when you walk inside.</li>
-        <li><strong>What walls and floors are made of</strong>: tap the room for its floor and all its walls, or a side for its own wall. <strong>Split it in two</strong> gives each part a look of its own.</li>
+        <li><strong>What walls and floors are made of</strong>: tap the room for its floor and all its walls, or a side for its own wall. See <strong>Choose tiles, panels and paint</strong>.</li>
         <li><strong>Doors and windows</strong>: under <strong>Things</strong>, <strong>Doors and windows</strong>. Each makes its own hole in the wall. People walk through doors and doorways, not windows.</li>
       </ul>
 
@@ -147,7 +173,23 @@ export function Section() {
         <li><strong>A place with no device yet</strong> says <strong>Not set up</strong>. Tap it, then <strong>Set one up here</strong>: it shows a code, as a new device does. Type the code in the box, give it a name and tap <strong>Link it</strong>. From then on it opens with one tap.</li>
         <li>The two sides of a two sided kiosk are two kiosks: open them one by one.</li>
         <li><strong>Switch it off</strong> is like pulling its plug. It is still in Store tech, where you can remove it.</li>
-        <li>Menu screens can&apos;t be used here yet.</li>
+      </ul>
+      <H3>Set up a menu screen here</H3>
+      <P>
+        You don&apos;t need a TV or a code. It works at a live venue and at a practice copy. You need Manage on Menu screens.
+      </P>
+      <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li>Tap an empty menu screen in the picture, or its place under <strong>Screens</strong> below it.</li>
+        <li>Give it a name and pick what it shows: a <strong>menu</strong>, the <strong>order numbers</strong>, or a board or playlist you have made. A menu has to be published first.</li>
+        <li>For a menu, pick the whole of it or one part, such as Drinks. With three screens in a row, give each its own part.</li>
+        <li>Tap <strong>Set it up</strong>. It shows in the picture at once.</li>
+      </ol>
+      <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li>From a menu it makes a board for you, with the words as large as fit. Prices follow the menu when you publish it. Change how the board looks on Boards, under Menu screens.</li>
+        <li>If the menu is too long for one screen, the page says which parts were left off.</li>
+        <li><strong>Change what it shows</strong> or <strong>Take it away</strong>: tap the screen again.</li>
+        <li><strong>To put it on a real TV</strong>, open Menu screens. The screen is there, marked Not linked. Link a device to it and the TV shows the same. From then on you change it there.</li>
+        <li>No place for one? Add <strong>Menu screens</strong> to your floor plan first.</li>
       </ul>
       <H3>Use a real device at a live venue</H3>
       <P>

@@ -79,6 +79,23 @@ test('a plan with more burners than a hob or a wok cooker has is refused', () =>
   assert.equal(like('wok-1', undefined), null)
 })
 
+test('a pizza oven has 1 to 3 decks, and changes them on the floor', () => {
+  assert.deepEqual(sortsOf('pizzaOven').map(t => t.sort), ['1', '2'])
+  const { plan, id } = put(room(), 'pizza-oven-1', [4000, 3000])
+  const two = sortTo(plan, id, sortsOf('pizzaOven')[1])
+  assert.deepEqual([find(two, id).options.decks, find(two, id).z], [2, [0, 1300]], 'as high as it was made')
+  for (const decks of [0, 4, 1.5, '2']) assert.match(checkPlan({ ...plan, items: [{ ...find(plan, id), options: { decks } }] }), /between 1 and 3 decks/)
+})
+
+test('cooks go to the grills and prep counters, and a griddle stands on a counter fridge', () => {
+  let plan = room()
+  for (const key of ['chargrill', 'pizza-counter']) plan = put(plan, key, [4000, 3000]).plan
+  assert.deepEqual(peopleOn(plan).spots.cooks.flat().sort(), ['chargrill-1', 'pizza-counter-1'])
+  const fridge = put(room(), 'counter-fridge', [4000, 3000])
+  const on = put(fridge.plan, 'griddle', find(fridge.plan, fridge.id).spot)
+  assert.equal(find(on.plan, on.id).z[0], find(fridge.plan, fridge.id).z[1])
+})
+
 test('cooks go to the hobs and woks too', () => {
   let plan = room()
   for (const key of ['hob-6', 'wok-3-2', 'fryer']) plan = put(plan, key, [4000, 3000]).plan

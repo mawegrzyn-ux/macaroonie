@@ -12,7 +12,7 @@ export function Section() {
     <section id="web-ordering" data-doc="">
       <H2>Web Ordering</H2>
       <P>
-        Collection orders from the tenant website (migration 122) with pluggable payment
+        Collection and delivery orders from the tenant website (migrations 122 and 433) with pluggable payment
         gateways. Modules <Mono>web_orders</Mono> (board, actions, sold out, pause) and{' '}
         <Mono>web_ordering_setup</Mono> (settings), group <Mono>web_ordering</Mono>. The{' '}
         <Mono>orders</Mono> table has a <Mono>channel</Mono> column (<Mono>web</Mono> |{' '}
@@ -30,6 +30,30 @@ export function Section() {
           ['order_payments', "One row per payment attempt: gateway (a gateway key, or cash / card_terminal for counter payments), gateway_ref (UNIQUE per gateway), amount, refunded, status, raw jsonb."],
           ['platform fee', "tenants.ordering_fee_percent (0-20, platform admin only: Platform page, PATCH /api/platform/tenants/:id). Each order stores platform_fee_percent and platform_fee_pence = subtotal x percent (tips excluded) when it is created. Shown in the report. The Stripe gateway will pass it as application_fee_amount on online payments; pay-at-counter fees are for invoicing."],
           ['menu additions', "menu_items.is_orderable, min_order_qty (migration 133: NULL or 2-99; loaded as item.min_qty by loadOrderingMenu(); priceBasket() adds a min_qty error per dish when the qty over all its lines is below it; the guest page's openItem() starts at the shortfall and changeQty() removes a line rather than go below); menu_variant_groups.price_mode (base | extra), min_select, max_select. email_log.order_id."],
+        ]}
+      />
+      <H3>Delivery and days with their own times (migration 433)</H3>
+      <P>
+        <Mono>shared/delivery.js</Mono> is the one rule for postcodes and areas: the server, the guest page
+        (served at <Mono>/order-api/delivery.js</Mono>) and Ordering setup all call it. A whole postcode beats its
+        sector, a sector its district. The shape is checked, not whether the postcode exists.
+      </P>
+      <DataTable
+        head={['Part', 'Notes']}
+        rows={[
+          ['ordering_settings.collection_enabled', "Whether guests can order to collect (migration 435, default true). With delivery_enabled it makes Collection only, Delivery only or Both; a CHECK and the PUT refuse neither (is_enabled stops every order). collectsFrom(settings) reads it. The guest page gets ordering.collection, and is_paused true when a delivery is all there is and nobody can pay for one. createOrder() refuses a collection with 422 collection_off. A location opened like another one starts on collection only."],
+          ['ordering_settings', "delivery_enabled, delivery_areas jsonb [{ id, name, postcodes, fee_pence, min_order_pence | null }], delivery_travel_mins, max_deliveries_per_slot, delivery_pay_on_arrival, delivery_instructions, special_days jsonb [{ date, name, windows: [{ open, close }], early }]. PUT /api/orders/settings/:venueId refuses delivery on with no areas, a postcode in two areas and a day twice, and drops days gone by."],
+          ['orders', "fulfilment 'delivery', delivery jsonb { line1, line2, town, postcode, instructions, area_id, area_name, travel_mins } (NULL after anonymise; in the customer export), delivery_fee_pence (also a line of charges and part of charges_pence)."],
+          ['GET /order-api/venues/:id', "ordering.delivery { areas, note, payment_methods } or null (off, no areas, or no way to pay), ordering.special_days [{ date, name, open }], ordering.dates with the early days. A dish whose VAT differs on a delivery carries vat_rate_delivery."],
+          ['GET /order-api/venues/:id/slots?how=delivery', "computeSlots({ fulfilment }): times are when the food arrives. The first is opening + travel, the lead time has the travel on top, and max_deliveries_per_slot counts deliveries alone."],
+          ['POST /quote, POST /orders', "fulfilment and postcode (quote) or delivery { line1, ... } (order). The area, charge and minimum are found from the postcode on the server. 422 codes: delivery_off, delivery_area, delivery_address, min_order, slot_unavailable."],
+          ['priceBasket({ delivery: { fee_pence } })', "Adds the charge { kind: 'delivery' } after promotions, at the highest VAT rate among the order's dishes."],
+          ['orderGateways(settings, ctx, fulfilment)', "A delivery is paid online, or on arrival when delivery_pay_on_arrival is on."],
+          ['dayWindows(), orderingDates()', "A special day's windows replace the week's (none: closed); early days are ordered for past max_days_ahead."],
+          ['KITCHEN_AHEAD_HOURS (kitchenSvc.js)', "An accepted order more than 10 hours ahead is not sent to the kitchen; catchUpOnlineOrders() sends it when it is near (index orders_due_in_kitchen_idx). The kitchen's promised_at is the order's less travel_mins."],
+          ['GET /api/orders', "later [{ date, orders, fresh, newest }]: the open orders for days after today, whatever day is asked for. opsToday's online_orders makes a task a day from it."],
+          ['Emails', "order.delivery in place of order.confirmation, order.sent when a delivery is completed (no order_ready for a delivery)."],
+          ['Reports', "online.orders: Delivery charge, Delivery area, Delivery postcode (personal), Deliveries and Delivery charges."],
         ]}
       />
       <H3>Menu times online (migrations 130, 230)</H3>

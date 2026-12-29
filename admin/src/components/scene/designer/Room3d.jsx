@@ -9,9 +9,9 @@
 // picked. A drag is shown here and told once, at its end, so it is one step for
 // Undo. Where a thing goes is moveTo()'s (shared/scene/edit.js), as on the plan.
 
-import { useEffect, useRef, useState } from 'react'
-import { Copy, Minus, Plus, RotateCcw, RotateCw, Trash2, Users } from 'lucide-react'
-import { Check, IconBtn, Note } from '@/components/kit'
+import { useContext, useEffect, useRef, useState } from 'react'
+import { Minus, Plus, RotateCcw, RotateCw, Users } from 'lucide-react'
+import { Btn, Check, IconBtn, Note } from '@/components/kit'
 import { boxOf, degrees, find, moveTo, turnTo } from '@shared/scene/edit.js'
 import { CUTS } from '@shared/scene/floor.js'
 import { footprintOf, frameOf, heightsOf } from '@shared/scene/frame.js'
@@ -21,6 +21,8 @@ import { placesOf } from '@shared/scene/places.js'
 import { standsOn } from '@shared/scene/things.js'
 import { makeWalk } from '@shared/scene/walk.js'
 import { isWay } from '@shared/scene/ways.js'
+import { inside } from '@shared/scene/shape.js'
+import { Brand } from './finishes'
 import { LevelButtons, Stick, ViewButtons, useView } from '../View'
 import { makeWorld } from '../three/world.js'
 
@@ -38,7 +40,8 @@ const NOBODY = []
 /** Drawn on its own while it is picked: anything but what shapes the rooms round it (house.js). */
 const apart = item => !!item && !isWay(item) && item.kind !== 'void'
 
-export default function Room3d({ plan, level, picked, onPick, onPlan, onLevel, onCopy, onRemove, middle, wrong, locked, large }) {
+export default function Room3d({ plan, level, picked, onPick, onPlan, onLevel, onCopy, onRemove, part = null, onPart, middle, wrong, locked, large }) {
+  const brand = useContext(Brand)
   const [all, setAll] = useState(false)
   const [folk, setFolk] = useState(true)
   const [failed, setFailed] = useState(false)
@@ -53,17 +56,28 @@ export default function Room3d({ plan, level, picked, onPick, onPlan, onLevel, o
   const act = useRef(null)      // the thing in the hand: { id, how: 'move' or 'turn', ... now: { plan, lines } }
   const many = plan.levels.length > 1
   const now = useRef({})
-  now.current = { plan, picked, level, wrong, locked, large, shown: all && many ? 'all' : level }
+  now.current = { plan, picked, part, level, wrong, locked, large, shown: all && many ? 'all' : level }
 
-  const view = useView({ host, world, wake, full: large, onTap: e => onPick(world.current?.pick(...at(e))?.item || null) })
+  const view = useView({ host, world, wake, full: large, onTap: tap })
   const at = e => { const r = host.current.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top] }
+
+  /** What was tapped: a thing, else the wall or the floor that is seen there. */
+  function tap(e) {
+    const w = world.current
+    const hit = w?.pick(...at(e))
+    if (hit?.item || !onPart || locked) return onPick(hit?.item || null)
+    const there = w?.roomAt(...at(e))
+    if (there?.wall) return onPart({ kind: 'wall', wall: there.wall })
+    const room = there && plan.rooms.find(r => r.level === there.level && inside(r.outline, there.floor.map(v => v * 1000)))
+    return room ? onPart({ kind: 'room', room: room.id }) : onPick(null)
+  }
 
   useEffect(() => {
     const canvas = document.createElement('canvas')
     canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none'
     canvas.setAttribute('aria-hidden', 'true')
     let w
-    try { w = makeWorld(canvas, now.current.plan) } catch (e) { console.warn('No 3D here', e); setFailed(true); return undefined }
+    try { w = makeWorld(canvas, now.current.plan, brand) } catch (e) { console.warn('No 3D here', e); setFailed(true); return undefined }
     box.current.appendChild(canvas)
     world.current = w
     drawn.current = null
@@ -112,7 +126,7 @@ export default function Room3d({ plan, level, picked, onPick, onPlan, onLevel, o
   }, [plan, picked]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { world.current?.setLevel(all && many ? 'all' : level); wake.current() }, [level, all, many])
-  useEffect(() => { wake.current() }, [wrong])
+  useEffect(() => { wake.current() }, [wrong, part])
 
   // The staff at their places, standing still: worked out once the hand rests.
   const people = large && folk
@@ -142,6 +156,11 @@ export default function Room3d({ plan, level, picked, onPick, onPlan, onLevel, o
     const line = (pts, colour, wide, fill = 'none') => { const p = pts.map(q => w.project(q)); if (p.every(Boolean)) out.push(`<polygon points="${p.map(q => q.map(v => v.toFixed(1)).join()).join(' ')}" fill="${fill}" fill-opacity=".16" stroke="${colour}" stroke-width="${wide}" stroke-linejoin="round"/>`); return p }
     const foot = i => { const y = w.yOf(i.level) + (standsOn(i) ? heightsOf(i)[0] : 0.02); return footprintOf(i).map(([px, py]) => [px, py, y]) }
     for (const i of current.items) if (bad?.has(i.id) && i.id !== id && seen(i)) line(foot(i), RED, 2)
+    // The wall or the room that is picked.
+    const face = now.current.part?.kind === 'wall' && current.walls.find(x => x.id === now.current.part.wall)
+    if (face && seen(face)) { const y = w.yOf(face.level); const [p, q] = face.line.map(v => v.map(n => n / 1000)); const [lo, hi] = (face.z || [0, 2600]).map(v => v / 1000 + y); line([[...p, lo], [...q, lo], [...q, hi], [...p, hi]], BLUE, 3) }
+    const floor = now.current.part?.kind === 'room' && current.rooms.find(x => x.id === now.current.part.room)
+    if (floor && seen(floor)) line(floor.outline.map(p => [p[0] / 1000, p[1] / 1000, w.yOf(floor.level) + 0.02]), BLUE, 3)
     let [top, handle] = [null, null]
     if (item && seen(item)) {
       const y = w.yOf(item.level)
@@ -269,6 +288,8 @@ export default function Room3d({ plan, level, picked, onPick, onPlan, onLevel, o
       const { mid } = boxOf(item)
       return onPlan(moveTo(plan, item.id, [mid[0] + dx, mid[1] + dy], 0).plan)
     }
+    // The arrows turn the picture: they don't move the wall that is picked as well.
+    if (arrow) e.stopPropagation()
     return view.keys.onKeyDown(e)
   }
 
@@ -286,10 +307,9 @@ export default function Room3d({ plan, level, picked, onPick, onPlan, onLevel, o
       {failed && <Note className="absolute left-3 bottom-3">This browser can&apos;t draw the room in 3D. The plan works without it.</Note>}
       {!failed && large && !locked && item && !isWay(item) && (
         <div ref={bar} style={{ visibility: 'hidden' }} className="absolute left-0 top-0 z-[5] flex gap-1 rounded-xl border bg-background shadow-lg p-1" role="group" aria-label={item.name || 'What is picked'} data-testid="designer-3d-bar">
-          {turns(item) && <IconBtn icon={RotateCcw} label="Turn it left" onClick={() => onPlan(turnTo(plan, item.id, degrees(item) + 45))} />}
-          {turns(item) && <IconBtn icon={RotateCw} label="Turn it right" onClick={() => onPlan(turnTo(plan, item.id, degrees(item) - 45))} />}
-          <IconBtn icon={Copy} label="Copy it" onClick={onCopy} />
-          <IconBtn icon={Trash2} label="Remove it" onClick={onRemove} />
+          {turns(item) && <Btn className="border-0" onClick={() => onPlan(turnTo(plan, item.id, degrees(item) + 45))}>Turn</Btn>}
+          <Btn className="border-0" onClick={onCopy}>Copy</Btn>
+          <Btn className="border-0" onClick={onRemove}>Remove</Btn>
         </div>
       )}
       {!failed && large && many && <LevelButtons levels={plan.levels} value={view.inside ? level : now.current.shown} inside={view.inside} onPick={id => { setAll(id === 'all'); if (id !== 'all') onLevel(id) }} />}

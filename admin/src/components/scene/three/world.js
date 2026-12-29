@@ -10,8 +10,10 @@ import * as THREE from 'three'
 import { makeCamera } from '@shared/scene/camera.js'
 import { screenMatrix } from '@shared/scene/frame.js'
 import { groundOf } from '@shared/scene/levels.js'
+import { inside } from '@shared/scene/shape.js'
 import { BACK, makeMaterials } from './materials.js'
 import { makeHouse } from './house.js'
+import { fetchModels } from './models.js'
 import { folk } from '../people/folk.js'
 import { makePerson } from './person.js'
 import { SOLID, makeLens } from './lens.js'
@@ -28,8 +30,8 @@ const SLOW_MS = 60
 
 const NEAREST = 0.12 // metres from the camera: nothing closer is drawn
 
-/** Throws when this browser can't draw 3D. */
-export function makeWorld(canvas, first) {
+/** Throws when this browser can't draw 3D. `brand`: the group's colours by name, for floors and walls made in them. */
+export function makeWorld(canvas, first, brand = null) {
   let plan = first
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' })
   renderer.toneMapping = THREE.ACESFilmicToneMapping
@@ -37,7 +39,7 @@ export function makeWorld(canvas, first) {
   renderer.shadowMap.enabled = true
   renderer.shadowMap.type = THREE.PCFSoftShadowMap
   renderer.shadowMap.autoUpdate = false // only when something that throws one moved: moved()
-  const mats = makeMaterials(renderer)
+  const mats = makeMaterials(renderer, brand)
   const house = makeHouse(plan, mats)
   const scene = new THREE.Scene()
   scene.background = new THREE.Color(BACK)
@@ -102,6 +104,22 @@ export function makeWorld(canvas, first) {
       world.onCrowd?.()
     }, e => console.warn(e.message))
   }
+  /** Fetches the things from files this plan has and that aren't here: boxes stand in for them until then. */
+  function callThings() {
+    const names = mats.wanted()
+    if (names.length) fetchModels(names).then(came => {
+      if (gone || !came.length) return
+      house.came(came)
+      for (const room of rooms()) room.air.group.visible = LEVELS[level].air
+      light()
+      dark()
+      stale = 2
+      aim()
+      world.show(...screens)
+      world.onCrowd?.()
+    })
+  }
+  let screens = [new Set(), new Set()] // which are live and which on, as last told
   const people = new Map()
   const cam = makeCamera(house.frame, house.door(house.show))
   let here = house.show // the level someone walking inside is on
@@ -170,7 +188,7 @@ export function makeWorld(canvas, first) {
   const onScreen = v => [(v.x + 1) / 2 * W, (1 - v.y) / 2 * H]
   const world = {
     cam, get slots() { return house.slots },
-    /** Told when people can be drawn. */
+    /** Told when there is more to draw: the people, or things from files. */
     onCrowd: null,
     /** Told when someone inside has come to another level. */
     onLevel: null,
@@ -180,6 +198,7 @@ export function makeWorld(canvas, first) {
     setPlan(next, apart = null) {
       plan = next
       house.setPlan(plan, apart)
+      callThings()
       cam.setRoom(house.frame, house.door(house.show === 'all' ? groundOf(plan) : house.show))
       for (const room of rooms()) room.air.group.visible = LEVELS[level].air
       light()
@@ -190,6 +209,7 @@ export function makeWorld(canvas, first) {
     resize(w, h) { [W, H] = [Math.max(1, w), Math.max(1, h)]; apply(); aim() },
     /** Which places show a real page, and which tills and kiosks are on. */
     show(live, on) {
+      screens = [live, on]
       for (const s of slots()) s.face.material = live.has(s.key) ? hole : on.has(s.key) ? lit : off
       for (const room of rooms()) {
         for (const [id, faces] of room.devices) for (const face of faces) face.material = on.has(id) || live.has(id) ? lit : off
@@ -282,16 +302,27 @@ export function makeWorld(canvas, first) {
     // For the store designer, in the plan's metres with z as high as it is in the picture:
     /** The thing at a spot of the picture and where it was touched: { item, at: [x, y, z] } or null. */
     grab(x, y) { const hit = found(x, y); return hit ? { item: hit.object.userData.item, at: [hit.point.x, hit.point.z, hit.point.y] } : null },
-    /** Where the wall seen at a spot of the picture is, and the way it looks: { at, n } or null. */
+    /** Where the wall seen at a spot of the picture is, and the way it looks: { id, inner, at, n, far } or null. */
     wallAt(x, y) {
       aimRay(x, y)
       let best = null
-      for (const w of house.walls) if (w.group.visible) { const hit = ray.intersectObject(w.group, true)[0]; if (hit && (!best || hit.distance < best.far)) best = { far: hit.distance, at: [hit.point.x, hit.point.z, hit.point.y], n: w.n } }
+      for (const w of house.walls) if (w.group.visible) { const hit = ray.intersectObject(w.group, true)[0]; if (hit && (!best || hit.distance < best.far)) best = { id: w.id, inner: w.inner, far: hit.distance, at: [hit.point.x, hit.point.z, hit.point.y], n: w.n } }
       return best
     },
     /** The spot at height z seen at a spot of the picture: [x, y], or null in the sky. */
     planeAt: (x, y, z) => cam.floorAt(...world.spot(x, y), z),
     yOf: id => house.yOf(id),
+    /** What of the rooms is seen there: { wall } or { level, floor: [x, y] }, the nearest; null in the sky. */
+    roomAt(x, y) {
+      const wall = world.wallAt(x, y)
+      let best = wall && { far: wall.far, wall: wall.id }
+      for (const f of house.shown) {
+        const p = world.planeAt(x, y, f.y)
+        const far = p && camera.position.distanceTo(new THREE.Vector3(p[0], f.y, p[1]))
+        if (p && (!best || far < best.far) && f.view.rooms.some(r => inside(r.outline, p.map(v => v * 1000)))) best = { far, level: f.id, floor: p }
+      }
+      return best
+    },
     /** The thing drawn apart as it would be: false when none is, or another. */
     try(item, off) { const did = house.try(item, off); if (did) stale = 2; return did },
     dispose() {
@@ -309,11 +340,12 @@ export function makeWorld(canvas, first) {
       renderer.forceContextLoss()
     },
   }
+  callThings()
   return world
 }
 
 /** What a till or kiosk that is on shows: buttons with no words, as its own screen isn't shown here. */
-function litScreen() {
+export function litScreen() {
   const c = document.createElement('canvas')
   c.width = 128
   c.height = 128
@@ -333,7 +365,7 @@ function litScreen() {
  * What steel, glass and a wiped floor give back: a kitchen's ceiling with its
  * long lamps, warm walls, a window's cool light on one side and a dark floor.
  */
-function reflected(renderer) {
+export function reflected(renderer) {
   const scene = new THREE.Scene()
   const made = []
   const put = (geometry, colours, x = 0, y = 0, z = 0) => {

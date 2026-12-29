@@ -17,7 +17,7 @@ const PACKS = [0x2c3346, 0x7c2f2c, 0x3d4a35, 0x26262b, 0x8a6a3c]
 const SHOES = [0x1c1a1c, 0xe8e6e2, 0x5a3b28, 0x2f4668]
 export const WAITS = ['phone', 'hips', 'look', 'arms']
 // What a cook does at a thing.
-const WORK = { fryer: 'fry', wokCooker: 'toss', gasHob: 'stir', sauceTable: 'chop', drawerBench: 'chop', plainBench: 'chop', sinkTable: 'wash', handBasin: 'wash', dishwasher: 'wash' }
+const WORK = { fryer: 'fry', wokCooker: 'toss', gasHob: 'stir', sauceTable: 'chop', drawerBench: 'chop', plainBench: 'chop', sinkTable: 'wash', handBasin: 'wash', dishwasher: 'wash', hoodWasher: 'wash', rinseSink: 'wash', noodleBoiler: 'fry', chargrill: 'stir', pizzaCounter: 'chop', saladCounter: 'chop', butcherBlock: 'chop', teppanTable: 'stir', griddle: 'stir', kebabGrill: 'chop', inductionHob: 'stir' }
 
 const hash = s => { let h = 2166136261; for (const c of String(s)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0 }
 const one = (list, n) => list[n % list.length]
@@ -39,6 +39,14 @@ export function standAt(item, side = 1, reach = 0.42) {
   const f = frameOf(item)
   const out = f.size[1] / 2 + reach
   return { at: [f.mid[0] + f.n[0] * out * side, f.mid[1] + f.n[1] * out * side, item.level], look: [-f.n[0] * side, -f.n[1] * side] }
+}
+
+/** Where a cook stands at a thing: before it, behind a table guests sit at, or in a room for the cold. */
+export function cookAt(item) {
+  if (item.kind === 'teppanTable') return standAt(item, -1, 0.34)
+  if (item.kind !== 'coldRoom') return standAt(item, 1, 0.34)
+  const f = frameOf(item)
+  return { at: [...f.mid, item.level], look: f.n.map(v => -v) }
 }
 
 const isOnline = o => /^(web|gf)-/.test(o.id)
@@ -77,7 +85,7 @@ export function makeCast(plan, walk, { accent = 0x1f7a4c } = {}) {
     const s = standAt(t, 1, 0.3)
     atTills.set(t.id, add({ id: 'till-' + i, role: 'till', name: 'On ' + (t.name || 'the till'), ...stand(walk.near(s.at)), look: s.look, home: s, ...uniform('till' + i) }))
   })
-  const stations = (spots.cooks || []).map(ids => ids.map(id => items.find(i => i.id === id)).filter(Boolean).map(i => ({ ...standAt(i, 1, 0.34), work: WORK[i.kind] || 'pack' })))
+  const stations = (spots.cooks || []).map(ids => ids.map(id => items.find(i => i.id === id)).filter(Boolean).map(i => ({ ...cookAt(i), work: WORK[i.kind] || 'pack' })))
   stations.filter(s => s.length).forEach((round, i) => {
     add({ id: 'cook-' + i, role: 'cook', name: 'In the kitchen', ...stand(walk.near(round[0].at)), look: round[0].look, home: round[0], round, at: 0, ...uniform('cook' + i * 7) })
   })

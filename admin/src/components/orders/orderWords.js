@@ -19,6 +19,11 @@ export const STATUS = {
   expired:         { label: 'Never paid for',   tone: 'plain' },
 }
 
+/** Whether an order goes to the guest (our own, or GloriaFood's), not collected. */
+export const delivers = o => o.fulfilment === 'delivery' || o.order_type === 'delivery'
+/** An order's status, { label, tone }: a delivery is sent out, not collected. */
+export const statusOf = o => (o.status === 'completed' && delivers(o) ? { ...STATUS.completed, label: 'Sent out' } : STATUS[o.status])
+
 const OPEN = new Set(['placed', 'accepted', 'preparing', 'ready'])
 export const isOpen = o => OPEN.has(o.status)
 /** Still to be made: past its time, it is late. A ready one waits for its guest. */
@@ -42,14 +47,15 @@ export function minutesTo(iso, nowMs) {
 /**
  * How far off an order's time is: { text, late }, or null for one that is
  * finished. "in 12 minutes", "now", "4 minutes late"; a ready order that
- * nobody has fetched is "4 minutes ago", because the kitchen isn't late.
+ * nobody has fetched is "4 minutes ago", because the kitchen isn't late. A
+ * delivery still here past its time is late, ready or not.
  */
 export function dueWords(o, nowMs) {
   if (!isOpen(o) || !o.promised_at) return null
   const m = minutesTo(o.promised_at, nowMs)
   if (m > 0) return { text: 'in ' + spanWords(m), late: false }
   if (!m) return { text: 'now', late: false }
-  return TO_MAKE.has(o.status) ? { text: spanWords(-m) + ' late', late: true } : { text: spanWords(-m) + ' ago', late: false }
+  return TO_MAKE.has(o.status) || delivers(o) ? { text: spanWords(-m) + ' late', late: true } : { text: spanWords(-m) + ' ago', late: false }
 }
 
 /** "Tuesday 22 December" from YYYY-MM-DD. */
@@ -97,9 +103,17 @@ export function waiting(orders, nowMs) {
     fresh: orders.filter(o => o.status === 'placed').length,
     making: making.length,
     late: making.filter(o => dueWords(o, nowMs)?.late).length,
-    ready: orders.filter(o => o.status === 'ready').length,
+    ready: orders.filter(o => o.status === 'ready' && !delivers(o)).length,
+    toSend: orders.filter(o => o.status === 'ready' && delivers(o)).length,
+    // Sent out for the driver to be paid, and not marked paid since.
+    owed: orders.filter(o => o.status === 'completed' && o.fulfilment === 'delivery' && stillDue(o) > 0).length,
   }
 }
+
+/** The orders for days to come: "4 orders for Thursday 31 December, 2 to accept". later: a row of the board's `later`. */
+export const laterWords = d => count(d.orders, 'order') + ' for ' + longDay(d.date) + (d.fresh ? ', ' + d.fresh + ' to accept' : '')
+/** New orders for days to come, still to accept. */
+export const laterFresh = later => (later || []).reduce((n, d) => n + d.fresh, 0)
 
 /**
  * The sentence under the page's name, for the day on the board.
@@ -117,13 +131,17 @@ export function boardSentence(board, today, nowMs, freshToday = 0) {
     return freshToday ? count(freshToday, 'new order') + ' to accept today. ' + head : head
   }
   const w = waiting(orders, nowMs)
+  const ahead = laterFresh(board.later)
   const parts = [
     ordering?.is_enabled && ordering.is_paused && 'Ordering is paused.',
     w.fresh && count(w.fresh, 'new order') + ' to accept.',
     w.making && w.making + ' being made' + (w.late ? ', ' + w.late + ' late' : '') + '.',
     w.ready && w.ready + ' ready to collect.',
+    w.toSend && w.toSend + ' ready to send out.',
+    ahead && count(ahead, 'new order') + ' to accept for a later day.',
+    w.owed && count(w.owed, 'delivery', 'deliveries') + ' sent out and not marked paid.',
   ].filter(Boolean)
-  if (w.fresh || w.making || w.ready) return parts.join(' ')
+  if (w.fresh || w.making || w.ready || w.toSend) return parts.join(' ')
   if (ordering && !ordering.is_enabled && !board.gloriafood?.show_on_board) return 'Online ordering is switched off here.'
   parts.push('No orders waiting.')
   if (ordering?.is_enabled && !ordering.is_paused) parts.push(hoursWords(ordering.hours_today))
@@ -143,8 +161,9 @@ const METHODS = {
   pay_at_venue: 'Pay at the counter', cash: 'Cash at the counter', card_terminal: 'Card at the counter',
   stripe: 'Card, paid online', gift_voucher: 'Gift voucher', demo: 'Test payment',
 }
-/** How an order is paid, from a payment method's key. */
-export const methodWords = key => METHODS[key] || key || ''
+const AT_THE_DOOR = { pay_at_venue: 'Pay the driver', cash: 'Cash to the driver', card_terminal: 'Card to the driver' }
+/** How an order is paid, from a payment method's key. delivery: it is paid at the guest's door, not the counter. */
+export const methodWords = (key, delivery = false) => (delivery && AT_THE_DOOR[key]) || METHODS[key] || key || ''
 
 /**
  * What is still to take at the counter: all of it, or what the card and gift
@@ -166,9 +185,9 @@ export function refundAmount(text, refundablePence, cur = 'GBP') {
 // ── What happened to it ──────────────────────────────────────
 
 /** One line of an order's history. */
-export function eventWords(e, cur) {
+export function eventWords(e, cur, o = {}) {
   const d = e.detail || {}
-  if (e.type === 'status') return (STATUS[e.to_status]?.label ?? e.to_status) + (d.reason ? ' (' + d.reason + ')' : '') + (d.auto ? ' automatically' : '')
+  if (e.type === 'status') return (statusOf({ ...o, status: e.to_status })?.label ?? e.to_status) + (d.reason ? ' (' + d.reason + ')' : '') + (d.auto ? ' automatically' : '')
   if (e.type === 'payment') return d.method ? 'Paid ' + (d.method === 'cash' ? 'cash' : 'by card') + ' ' + formatPence(d.amount_pence, cur) : 'Payment ' + (d.status ?? '')
   if (e.type === 'refund') return 'Refunded ' + formatPence(d.amount_pence || 0, cur) + (d.reason ? ' (' + d.reason + ')' : '') + (d.error ? ', failed: ' + d.error : '')
   if (e.type === 'time') return 'Ready time changed'

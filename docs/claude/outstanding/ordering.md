@@ -6,7 +6,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - Stripe is built (migration 215, see item 36 for its follow-ups). Booking deposits moved onto the group's connected account with migration 220.
 - Cash Recon feed: online sales are only in the Online orders report; nothing is written into the day's takings yet.
 - ~~Order emails use built-in templates (not editable on the Emails page yet).~~ Done 16 Dec 2026 (Emails PR 2): the kinds `order.confirmation`, `order.ready` and `order.cancelled` in `shared/emails/ordering.js`, designed on the Emails page; follow-ups in item 300.
-- Delivery (zones, fees), table QR ordering: not started.
+- ~~Delivery (zones, fees)~~ Done 29 Dec 2026 (migration 433; follow-ups in item 803). Table QR ordering: not started.
 - Promotions next steps (with customer logins / loyalty): per-customer limits, single-use unique codes, first-order-only, fulfilment/channel scope. A meal deal part picks the dearest matching dish greedily in part order, so overlapping parts (the same section in two parts) may not find the best split. The Promo block's canvas preview shows the heading placeholder in the builder's faded style when the heading is blank. `orders.channel` / `fulfilment` already allow them.
 - Printing is browser print (80mm ticket); direct Epson kitchen printing comes with the POS printer layer.
 
@@ -71,3 +71,14 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 
 **421. An order email can still go twice, and a failed one isn't sent again (19 Dec 2026, from 283's online orders step)**
 - `processOrderEmailJob()` skips a type `email_log` already has, but a worker killed between the provider's send and the `email_log` row sends it again when its job runs again (BullMQ runs a stalled job once more). Writing a queued row before the send, and sent after, would close it, with a sweep for queued rows older than a few minutes. A failed email keeps its job, so the catch-up sweep doesn't queue it again and nothing retries it (the queue's attempts are 1).
+
+**803. Delivery: what is not built** *(noted 29 Dec 2026, migration 433)*
+- Whether a postcode exists isn't checked, only its shape and its area; the address isn't checked at all. Looked at on 29 Dec 2026: postcodes.io (free, open data) says whether a postcode is real; an address list for a postcode is Royal Mail's data and costs a few pence each time (Ideal Postcodes: from 4.5p, charged when an address is picked). Asked only after the postcode is in one of the venue's areas, that is about one lookup for each delivery. getAddress.io reportedly stopped its UK service in Feb 2026. Waits for the owner's choice.
+- Collection only, delivery only or both (migration 435) is changed in Online ordering setup, at Manage: nobody can switch delivery off for the evening from the orders board, and Pepper can't say or change which a venue offers.
+- UK postcodes only. A venue abroad can't list areas.
+- No free delivery over an amount, no delivery hours apart from collection's, no last time to order for a day (a special day closes for orders only by its times and the ready time), no venue that delivers without taking collections.
+- Online ordering doesn't read the closed days set for bookings: a venue closed on 1 January needs that day in **Days with times of their own** too.
+- No driver list, no map, no "delivered" step after Sent out. A driver paid at the door is marked paid by hand; the page counts the ones that aren't.
+- Staff can't change an address or move an order between collection and delivery: they cancel and the guest orders again. No delivery from the till or the kiosk.
+- The delivery charge takes the highest VAT rate among the order's dishes: the owner checks it with their accountant.
+- Pepper can't set areas or special days. It says an order is a delivery, and where to.

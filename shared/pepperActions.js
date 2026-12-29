@@ -13,6 +13,7 @@ export const CHANNEL_LABELS = {
   staff_chat: ASSISTANT_NAME,
   staff_mcp: 'Staff AI app',
   guest_chat: 'Website chat',
+  guest_whatsapp: 'WhatsApp',
   guest_mcp: 'Guest AI app',
   // Pictures from the group's image makers (migration 396): their own row in
   // ai_usage, so they never use up the chat allowance.

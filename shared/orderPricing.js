@@ -265,7 +265,11 @@ export function tipFor(subtotalPence, percent) {
 // total = subtotal - discount + charges + tip. Never from the guest's lines:
 // a line's own flow mark is ignored. own_subtotal_pence: the guest's own
 // dishes (what the minimum order counts).
-export function priceBasket(itemsById, lines, { tipPercent = 0, promos = null, promoCtx = {}, combos = null, rewards = null, flows = null } = {}) {
+// delivery: { fee_pence } the area's charge for a delivery order
+// (shared/delivery.js areaFor()): a charge like a flow's, after every
+// discount, with the highest VAT rate of the dishes (delivery takes the VAT
+// of what is delivered). Also returned alone as delivery_fee_pence.
+export function priceBasket(itemsById, lines, { tipPercent = 0, promos = null, promoCtx = {}, combos = null, rewards = null, flows = null, delivery = null } = {}) {
   const out = []
   const outPicks = []   // each priced line's picks ({ groupKey: [optionId] }), for automatic combos
   const errors = []
@@ -402,11 +406,21 @@ export function priceBasket(itemsById, lines, { tipPercent = 0, promos = null, p
       removable: !!w.removable, flow: { id: w.flow_id, key: w.key },
     })
   }
+  const deliveryFee = out.length ? Math.max(0, Math.round(Number(delivery && delivery.fee_pence) || 0)) : 0
+  if (deliveryFee) {
+    const rate = Math.max(0, ...out.map(l => l.vat_rate))
+    const feeVat = vatIncluded(deliveryFee, rate)
+    vat += feeVat
+    charges.push({
+      id: null, name: 'Delivery', label: 'Delivery', kind: 'delivery', value: deliveryFee, basis: 'check', per: 'check', count: 1,
+      amount_pence: deliveryFee, vat_rate: rate, vat_pence: feeVat, tax_rate_id: null, removable: false, flow: { id: null, key: 'delivery' },
+    })
+  }
   const chargesTotal = charges.reduce((s, x) => s + x.amount_pence, 0)
   const tip = tipFor(net, tipPercent)
   return {
     lines: out, errors, subtotal_pence: subtotal, own_subtotal_pence: ownSubtotal, discount_pence: discount, vat_pence: vat, tip_pence: tip,
-    charges, charges_pence: chargesTotal, total_pence: net + chargesTotal + tip,
+    charges, charges_pence: chargesTotal, delivery_fee_pence: deliveryFee, total_pence: net + chargesTotal + tip,
     combos: comboList, combo_discount_pence: comboTotal,
     promotions: promo ? promo.applied : [], promo_offers: promo ? promo.offers : [], promo_notices: promo ? promo.notices : [],
     rewards: rewardList,

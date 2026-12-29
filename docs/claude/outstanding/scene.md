@@ -34,7 +34,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 
 **782. What switching devices on left** *(25 Dec 2026)*
 - What a copy into a practice group leaves out (`practiceCopy.js`): recipes and stock, promotions, loyalty and vouchers, the website and brand, uploaded fonts (a kiosk design with one shows another), receipt and ticket designs, printers, menu screens. A menu removed in the real group stays in the practice one. Pictures are shown from the real group's files.
-- Menu screens can't be switched on: the player (`screen/`) has a store of its own (section 8, d).
+- ~~Menu screens can't be switched on~~: since 29 Dec 2026 one is set up in the picture with no device (809).
 - A kitchen screen that wasn't copied has no stations picked when it is linked: set them in Store tech, Kitchen screens.
 - The link to a device lasts 12 hours. One left on longer goes on working, but shows nothing if its page loads again: switch it off and on.
 - A practice group's emails say they were sent (provider `practice` in the email log). Its report schedules, tasks and platform figures run as any group's (`sim.md` 223).
@@ -51,7 +51,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - Which figure at a kitchen station stands for which job is still nobody in particular.
 
 **791. What real devices opened at a live venue left** *(28 Dec 2026)*
-- Menu screens can't be opened there either (782).
+- ~~Menu screens can't be opened there either~~: set up in the picture since 29 Dec 2026 (809).
 - A device whose place is taken off the floor plan can't be opened from the picture any more. It stays in Store tech until someone takes it off.
 - A kiosk of its own counts as a kiosk at the venue where the office asks whether it has one: the kiosk channel in the forecast and the kiosk column in Menu times.
 - An unsent sale on one closed without the internet waits in that browser. Closing the day says so only if the device had said it was holding one.
@@ -79,8 +79,63 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 
 **794. What building in the 3D room left** *(28 Dec 2026)*
 - Not tried on a real tablet or with a graphics card: how smooth a drag is there is for the owner to look at. Without a graphics card a picture of the Arena takes about 0.4 seconds, of which nothing is building the room.
-- Rooms, walls and floors can't be changed in 3D, only on the plan. Tapping a wall or a floor for its finish is step 2 of `docs/SCENE_ASSETS.md`.
-- The list on the left is still words, not pictures (step 3 there), and a thing can't be dragged from it into the room.
+- The shape of rooms and walls can't be changed in 3D, only on the plan (their finishes can: 798).
+- A thing can't be dragged from the list into the room (tapped, it goes to the nearest free spot).
 - Stairs, lifts and openings show only their outline while dragged.
 - In the small picture (Both) a finger picks and turns the view; it moves things only with a mouse, as the page scrolls under it.
-- The steps after it (tiles, panels, the library) are `docs/SCENE_ASSETS.md` section 9.
+- The steps after it (the library) are `docs/SCENE_ASSETS.md` section 9.
+
+**798. What tiles, panels and paint left** *(28 Dec 2026)*
+- Not tried on a real tablet or with a graphics card, like 794. Slats and small tiles may shimmer there from far away.
+- One band a wall, by height. A splashback behind the cookers needs the wall split first.
+- Tiles start at a corner, never in the middle with equal cuts.
+- A carpet or other zone of floor in a plan keeps its ready made look: the designer can't change zones.
+- Zellige, penny round, patterned cement and chevron aren't there. Terrazzo, wallpaper, ceilings, worktops and seats are step 5 of `docs/SCENE_ASSETS.md`.
+- A practice copy has the default brand colours until its own are set: a group's brand isn't copied with it.
+
+**799. What the list with pictures left** *(28 Dec 2026)*
+- Not timed on a real tablet. The limits in `docs/SCENE_ASSETS.md` 6.2 are still aims.
+- Seats with a table: built since (800).
+- Nobody sits on the chairs (792).
+- There is no **Just used** group, and the list's pictures show a thing as it comes, not in the colours picked.
+- Most appliances can't be coloured yet: a new `parts` line and a `t.look()` in its builder each.
+- At 1015 pixels, with a plan saved before and changes made, Save goes to a second row (**Discard changes** takes its place).
+
+**800. What tables, lamps and the bar left** *(28 Dec 2026)*
+- Not tried on a real tablet. With 21 tables and 84 seats, putting one more down takes about 0.3 seconds of work before the picture is drawn, on a computer without a graphics card.
+- What a table covers is one rectangle, its corners too: a person walks round the corner of a round table with chairs, not between them.
+- Seats are spread evenly: none can be left out on one side, as for a table against a wall (type fewer seats, or use a wall bench and a table alone).
+- Only the three strongest lamps light the room; the others glow.
+- Nobody sits, and nobody works at the bar or the coffee machine.
+- Not built from the plan's lists: an outdoor bistro set and a sofa from files.
+
+**801. What real materials, ceilings and own pictures left** *(29 Dec 2026)*
+- Not tried on a real tablet. All twelve surfaces are 1.4 MB, fetched one by one as a plan uses them.
+- Things from files (padded chair, armchair, high stools) take colours, not materials.
+- A lamp hangs from its level's height. Where the walls are lower than that, as in the sample plan, a ceiling on top of them hides a light that is right under the level's.
+- A picture on a wall starts at the wall's foot and its first corner: it can't be moved along it, and doors and windows cut it.
+- If pictures are ever kept on another host than the page's (`STORAGE_DRIVER=s3`), that host must allow the office to read them (CORS), or they stay blank in 3D.
+- Pictures without words of what they show: the 3D room has none for a screen reader anyway.
+- Fabrics have no sheen, and marble joints aren't drawn on tops.
+
+**808. What the full kitchen left** *(29 Dec 2026)*
+- Not tried on a real tablet.
+- Three cooks at most, at the first 24 things to work at.
+- Extraction hoods don't follow the thing under them.
+
+**810. What styles, doors and signs left** *(29 Dec 2026)*
+- Not tried on a real tablet.
+- Doors are drawn shut and people walk through them; only a cold room's and a toilet cubicle's stand open. Nobody uses the toilets.
+- A wall has one finish for both its sides, so a style on a room also shows on the other side of a wall it shares.
+- An awning hangs on the inside of a wall: the street isn't drawn.
+- A mirror is a pale pane, it reflects nothing. A clock always says ten past ten.
+- A painted menu board has lines where the dishes would be, never the real menu: menu screens do that.
+
+**809. What menu screens set up in the picture left** *(29 Dec 2026)*
+- The picture draws the board as the office does, not the player app itself: nothing is seen of the player's own code screen, its settings or what it does offline.
+- A board made ready from a menu is plain: the group's brand colours, pictures, allergens and dish options aren't on it. It is changed in the board designer.
+- Its blocks point at the parts the menu had then: a part added to the menu later isn't on it until it is made again.
+- A board made ready stays with the group's boards when its screen is taken away, one made at a practice copy too.
+- With no saved floor plan it takes the first free place, not the one tapped.
+- At a live venue it counts as a menu screen that isn't linked on Menu screens and in Store tech until a TV is.
+- Not tried on a real tablet.

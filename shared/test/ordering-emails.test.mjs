@@ -11,7 +11,7 @@ import { designToMjml } from '../emailMjml.js'
 const BRAND = { name: 'Thai Garden', legal_name: 'Thai Garden Ltd', origin: 'https://thaigarden.test', privacy_link: '/privacy', year: 2026, legal: ['Thai Garden Ltd'], colours: {} }
 
 test('ordering: the job types\' kinds, fields on the venue\'s clock, the payment and refund lines per kind, the lines and totals', () => {
-  assert.deepEqual(Object.entries(mod.KIND_OF_JOB), [['order_confirmation', 'order.confirmation'], ['order_ready', 'order.ready'], ['order_cancelled', 'order.cancelled']])
+  assert.deepEqual(Object.entries(mod.KIND_OF_JOB), [['order_confirmation', 'order.confirmation'], ['order_ready', 'order.ready'], ['order_sent', 'order.sent'], ['order_cancelled', 'order.cancelled']])
   for (const id of Object.values(mod.KIND_OF_JOB)) assert.equal(KINDS[id]?.venue, true, id)
   const order = {
     order_number: 7, promised_at: '2026-07-03T17:30:00Z', is_asap: false, guest_name: 'Ann', allergy_note: '', currency: 'GBP',
@@ -42,7 +42,8 @@ test('ordering: the job types\' kinds, fields on the venue\'s clock, the payment
   // Every field a kind fills is one of its own.
   for (const id of Object.values(mod.KIND_OF_JOB)) {
     const keys = new Set(KINDS[id].fields.map(x => x.key))
-    for (const k of ['guest_name', 'order_number', 'collect_day', 'collect_time', 'collect_words', 'order_link']) assert.ok(keys.has(k), id + ' has ' + k)
+    const day = id === 'order.sent' ? ['deliver_day', 'deliver_time', 'delivery_address'] : ['collect_day', 'collect_time', 'collect_words']
+    for (const k of ['guest_name', 'order_number', ...day, 'order_link']) assert.ok(keys.has(k), id + ' has ' + k)
   }
 
   const items = [
@@ -106,4 +107,34 @@ test('ordering: a gift voucher part (O1) in the payment line and the totals', ()
   assert.deepEqual(labels, ['Subtotal', 'Total', 'Paid by gift voucher'])
   assert.equal(block.totals[2].amount, '-\u00a35.00')
   assert.ok(!mod.detailsFor({ order: { ...order, voucher_pence: 0 } })[0].totals.some(t => t.label === 'Paid by gift voucher'))
+})
+
+test('ordering: a delivery has its own confirmation and an on its way email, with the address and who to pay', () => {
+  const order = {
+    order_number: 9, promised_at: '2026-12-31T18:30:00Z', is_asap: false, guest_name: 'Ann', currency: 'GBP', fulfilment: 'delivery',
+    delivery: { line1: '1 High Street', line2: 'Flat 2', town: 'Ware', postcode: 'SG12 9DP', instructions: 'Blue door' },
+    payment_method: 'pay_at_venue', payment_status: 'unpaid', refunded_pence: 0, subtotal_pence: 2000, tip_pence: 0, total_pence: 2300,
+    charges: [{ name: 'Delivery', label: 'Delivery', amount_pence: 300, vat_rate: 20, vat_pence: 50 }],
+  }
+  assert.equal(mod.kindOfJob('order_confirmation', order), 'order.delivery')
+  assert.equal(mod.kindOfJob('order_confirmation', { fulfilment: 'collection' }), 'order.confirmation')
+  assert.equal(mod.kindOfJob('order_sent', order), 'order.sent')
+  assert.equal(mod.kindOfJob('order_cancelled', order), 'order.cancelled')
+  assert.equal(mod.kindOfJob('nonsense', order), null)
+  const venue = { name: 'Ware', timezone: 'Europe/London' }
+  const f = (kindId, over = {}) => mod.fieldsFor({ kindId, order: { ...order, ...over }, venue, ordering: { delivery_instructions: 'We ring the bell.' }, orderLink: 'https://thai.test/o' })
+  const placed = f('order.delivery')
+  assert.equal(placed.delivery_address, '1 High Street, Flat 2, Ware, SG12 9DP')
+  assert.equal(placed.deliver_day, 'Thursday 31 December')
+  assert.equal(placed.deliver_time, '18:30')
+  assert.equal(placed.delivery_note, 'We ring the bell.')
+  assert.equal(placed.payment_line, 'Please pay the driver.')
+  assert.equal(f('order.sent', { paid_pence: 300 }).payment_line, 'Please pay the driver \u00a320.00.')
+  assert.equal(f('order.delivery', { payment_status: 'paid' }).payment_line, 'Paid online.')
+  assert.equal(f('order.sent', { payment_status: 'paid' }).payment_line, '')
+  for (const id of ['order.delivery', 'order.sent']) {
+    const { text } = designToMjml({ kind: KINDS[id], design: KINDS[id].builtIn.design, subject: 'S', brand: BRAND, fields: f(id), details: mod.detailsFor({ order, items: [] }) })
+    assert.match(text, /1 High Street, Flat 2, Ware, SG12 9DP/, id)
+    assert.doesNotMatch(text, /[Cc]ollect/, id + ' never says collect')
+  }
 })

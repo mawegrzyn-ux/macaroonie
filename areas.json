@@ -29,6 +29,7 @@
   "scripts/check-areas.mjs",
   "scripts/check-rules.mjs",
   "docs/claude/estimates.md",
+  "docs/claude/estimates/**",
   "docs/claude/handoff.md",
   "scripts/session-timings.mjs",
   ".claude/skills/**",
@@ -354,6 +355,7 @@
     "api/src/services/vault.js",
     "api/test/core-access-asks.test.mjs",
     "api/test/core-listen-host.test.mjs",
+    "api/test/core-migrate-practice.test.mjs",
     "api/test/core-moves.test.mjs",
     "api/test/core-office-colours.test.mjs",
     "api/test/core-role-description.test.mjs",
@@ -511,7 +513,9 @@
     "api/src/services/legacyImportSvc.js",
     "api/src/services/readingRange.js",
     "api/test/hs-reading-range.test.mjs",
-    "api/src/utils/checklistPeriod.js"
+    "api/src/utils/checklistPeriod.js",
+    "docs/FOOD_SAFETY_MANUALS.md",
+    "docs/manuals-research/**"
    ],
    "public": [
     "admin/src/components/foodSafety/oldRecordsWords.js",
@@ -611,6 +615,7 @@
    "paths": [
     "admin/src/components/platform/PlatformStatusCard.jsx",
     "admin/src/pages/docs/deployment.jsx",
+    "docs/HOT_PATCH.md",
     "api/src/services/platformAlerts.js",
     "api/src/services/platformStatus.js",
     "api/test/ai-chat.test.mjs",
@@ -1031,6 +1036,7 @@
     "api/src/views/site/blocks/online_ordering.eta",
     "api/src/views/site/shared/ordering.eta",
     "api/test/online-sales.test.mjs",
+    "api/test/ordering-delivery.test.mjs",
     "api/test/ordering-emails.test.mjs",
     "api/test/ordering-hours.test.mjs",
     "api/test/ordering-privacy.test.mjs",
@@ -1040,8 +1046,10 @@
     "api/test/support/fake-stripe-connect.mjs",
     "api/test/support/onlineDays.mjs",
     "office-app/index.js",
+    "shared/delivery.js",
     "shared/nav/index.js",
     "shared/promotions.js",
+    "shared/test/delivery.test.mjs",
     "shared/test/ordering-emails.test.mjs"
    ],
    "public": [
@@ -1054,6 +1062,7 @@
     "api/src/services/orderVouchers.js",
     "api/src/services/promoSvc.js",
     "api/src/services/stripeConnect.js",
+    "shared/delivery.js",
     "shared/nav/index.js",
     "shared/nav/ordering.js",
     "shared/promotions.js"
@@ -1061,6 +1070,19 @@
   },
   "pepper": {
    "paths": [
+    "docs/WHATSAPP.md",
+    "admin/src/pages/GuestChats.jsx",
+    "admin/src/pages/docs/guest-chats.jsx",
+    "admin/src/pages/help/guest-chats.jsx",
+    "api/src/routes/guestChats.js",
+    "api/src/services/whatsapp.js",
+    "api/src/services/whatsappApi.js",
+    "api/src/services/whatsappErase.js",
+    "api/test/pepper-whatsapp.test.mjs",
+    "api/test/support/fake-whatsapp.mjs",
+    "shared/whatsapp.js",
+    "shared/test/whatsapp.test.mjs",
+    "docs/whatsapp-research/**",
     "api/test/pepper-new-venue-words.test.mjs",
     "api/test/pepper-pages-words.test.mjs",
     "admin/src/components/ai/**",
@@ -1161,6 +1183,7 @@
     "api/test/pepper-captures.test.mjs",
     "api/test/pepper-chart-to-report.test.mjs",
     "api/test/pepper-chat-names.test.mjs",
+    "api/test/pepper-closed-days.test.mjs",
     "api/test/pepper-decks.test.mjs",
     "api/test/pepper-eval.test.mjs",
     "api/test/pepper-eval-*.test.mjs",
@@ -1627,9 +1650,11 @@
     "shared/orderInfo.js",
     "shared/pos/test/kitchenBench.test.mjs",
     "shared/screenAssist.js",
+    "shared/screenBoards.js",
     "shared/screenLayout.js",
     "shared/test/orderInfo.test.mjs",
     "shared/test/screenAssist.test.mjs",
+    "shared/test/screenBoards.test.mjs",
     "shared/test/screenLayout.test.mjs",
     "api/test/screens-office-pages.test.mjs"
    ],
@@ -1639,6 +1664,7 @@
     "api/src/services/screenSvc.js",
     "shared/nav/screens.js",
     "shared/orderInfo.js",
+    "shared/screenBoards.js",
     "shared/screenLayout.js"
    ]
   },
@@ -1811,6 +1837,10 @@
     "shared/test/scene-edit.test.mjs",
     "shared/test/scene-levels.test.mjs",
     "shared/test/scene-hand.test.mjs",
+    "shared/test/scene-finishes.test.mjs",
+    "shared/test/scene-things.test.mjs",
+    "shared/test/scene-seats.test.mjs",
+    "shared/test/scene-stuffs.test.mjs",
     "admin/src/pages/help/live-restaurant.jsx",
     "admin/src/pages/docs/live-restaurant.jsx",
     "docs/RESTAURANT_SCENE.md",
@@ -1938,6 +1968,7 @@
     "api/test/testing-*.test.mjs",
     "docs/TESTING.md",
     "scripts/testing/**",
+    "shared/test/estimates.test.mjs",
     "shared/test/testingLinks.test.mjs",
     "shared/testing/**"
    ],

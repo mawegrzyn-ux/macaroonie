@@ -5,50 +5,14 @@
 // same stuff in different colours are drawn together.
 
 import * as THREE from 'three'
+import { colourIn, lookIn, repeatOf } from '@shared/scene/finishes.js'
+import { LOGO, STUFFS } from '@shared/scene/stuffs.js'
+import { modelOf } from './models.js'
+import { paintLook } from './looks.js'
+import { blotches, brushed, dice, grey, paint, planks, rgb, specks } from './paint.js'
 
 export const BACK = 0x15131a // behind the room
 const WORN = 6.7 // metres a floor's wear goes before it repeats
-
-// The same marks every time: a floor doesn't change between two visits.
-function dice(seed) {
-  let s = seed
-  const next = () => (s = (s * 16807) % 2147483647) / 2147483647
-  return (a, b) => a + next() * (b - a)
-}
-
-function paint(w, h, draw) {
-  const c = document.createElement('canvas')
-  c.width = w
-  c.height = h
-  draw(c.getContext('2d'), w, h)
-  return c
-}
-function blotches(g, R, w, h, n, strength, rgb = '20,12,6') {
-  for (let i = 0; i < n; i += 1) {
-    const [x, y, r] = [R(0, w), R(0, h), R(w * 0.03, w * 0.22)]
-    const fade = g.createRadialGradient(x, y, 0, x, y, r)
-    fade.addColorStop(0, `rgba(${rgb},${strength})`)
-    fade.addColorStop(1, `rgba(${rgb},0)`)
-    g.fillStyle = fade
-    // What goes over an edge comes back at the other: a repeat shows no seam.
-    for (const dx of [-w, 0, w]) for (const dy of [-h, 0, h]) {
-      if (x + dx + r < 0 || x + dx - r > w || y + dy + r < 0 || y + dy - r > h) continue
-      g.save()
-      g.translate(dx, dy)
-      g.fillRect(x - r, y - r, 2 * r, 2 * r)
-      g.restore()
-    }
-  }
-}
-function specks(g, R, w, h, n, strength) {
-  for (let i = 0; i < n; i += 1) {
-    g.fillStyle = R(0, 1) > 0.5 ? `rgba(255,255,255,${strength})` : `rgba(0,0,0,${strength})`
-    g.fillRect(R(0, w), R(0, h), R(1, 2), R(1, 2))
-  }
-}
-const rgb = (base, by) => `rgb(${base.map(c => Math.max(0, Math.min(255, Math.round(c + by)))).join(',')})`
-
-const grey = (g, v) => { const n = Math.max(0, Math.min(255, Math.round(v))); g.fillStyle = `rgb(${n},${n},${n})` }
 
 /** Rows of tiles or bricks: the colour, the bumps and the shine of one repeat. `rough` is a tile's own, 0 (a mirror) to 1; the grout has none. */
 function tiles({ seed, cols, rows, base, vary, grout, gap, grime, rough, half, pits = 0 }) {
@@ -92,46 +56,6 @@ function tiles({ seed, cols, rows, base, vary, grout, gap, grime, rough, half, p
   return { colour: paint(1024, 1024, draw('colour')), bump: paint(1024, 1024, draw('bump')), rough: paint(512, 512, (g, w, h) => { g.scale(0.5, 0.5); draw('rough')(g, w * 2, h * 2) }) }
 }
 
-/** Boards side by side: the grain runs along x. With `bump`, only how high it stands. */
-function planks(seed, base, n, bump = false) {
-  return paint(1024, 512, (g, w, h) => {
-    const R = dice(seed)
-    const s = h / n
-    for (let i = 0; i < n; i += 1) {
-      const by = R(-15, 15)
-      const warm = R(-4, 4)
-      if (bump) grey(g, 190 + by * 0.6); else g.fillStyle = rgb([base[0] + warm, base[1], base[2] - warm], by)
-      g.fillRect(0, i * s, w, s + 1)
-      g.save()
-      g.beginPath()
-      g.rect(0, i * s, w, s)
-      g.clip()
-      // The grain bends round a knot now and then.
-      const knots = Array.from({ length: R(0, 1) > 0.45 ? 1 : 0 }, () => [R(0.1, 0.9) * w, i * s + R(0.25, 0.75) * s, R(5, 11)])
-      for (let k = 0; k < 46; k += 1) {
-        const y = i * s + (k + R(0, 1)) * s / 46
-        const dark = R(0, 1) > 0.34
-        g.strokeStyle = bump ? `rgba(0,0,0,${R(0.05, 0.3)})` : `rgba(${dark ? '38,20,8' : '255,218,168'},${R(0.03, dark ? 0.2 : 0.12)})`
-        g.lineWidth = R(0.5, 2)
-        g.beginPath()
-        const [slow, high] = [R(1, 2.4), R(1, 4)]
-        for (let x = 0; x <= w; x += 16) {
-          let at = y + Math.sin(x / w * Math.PI * 2 * Math.round(slow) + i * 3 + k * 0.12) * high
-          for (const [kx, ky, kr] of knots) at += Math.sign(at - ky || 1) * kr * Math.exp(-(((x - kx) / (kr * 4)) ** 2) - Math.abs(at - ky) / (kr * 1.6))
-          g.lineTo(x, at)
-        }
-        g.stroke()
-      }
-      for (const [kx, ky, kr] of knots) { g.fillStyle = bump ? 'rgba(0,0,0,.4)' : 'rgba(44,22,10,.55)'; g.beginPath(); g.ellipse(kx, ky, kr * 1.1, kr * 0.5, 0, 0, 7); g.fill() }
-      g.restore()
-      g.fillStyle = bump ? '#000' : 'rgba(14,7,2,.75)'
-      g.fillRect(0, i * s, w, 2)
-      g.fillRect(R(0, w), i * s, 2, s)
-    }
-    if (!bump) blotches(g, R, w, h, 10, 0.1)
-  })
-}
-
 const plaster = (seed, base) => paint(512, 512, (g, w, h) => {
   const R = dice(seed)
   g.fillStyle = rgb(base, 0)
@@ -140,21 +64,6 @@ const plaster = (seed, base) => paint(512, 512, (g, w, h) => {
   // Lighter by its own colour: cream clouds on a dark wall look like stains.
   blotches(g, R, w, h, 34, 0.16, base.map(c => Math.min(255, Math.round(c * 1.16 + 6))).join(','))
   specks(g, R, w, h, 4000, 0.04)
-})
-/** Brushed steel, the brush along x: how light it is, or how dull. Wiped by hand here and there. */
-const brushed = dull => paint(512, 512, (g, w, h) => {
-  const R = dice(11)
-  grey(g, dull ? 92 : 240)
-  g.fillRect(0, 0, w, h)
-  for (let i = 0; i < 5200; i += 1) {
-    const up = R(0, 1) > 0.5
-    g.fillStyle = `rgba(${up ? '255,255,255' : '0,0,0'},${R(0.005, dull ? 0.05 : 0.016)})`
-    const [x, y, long] = [R(-200, w), R(0, h), R(80, 500)]
-    g.fillRect(x, y, long, R(0.4, 1))
-    if (x + long > w) g.fillRect(x - w, y, long, 1)
-  }
-  blotches(g, R, w, h, 12, dull ? 0.14 : 0.035, dull ? '255,255,255' : '40,44,50')
-  if (dull) blotches(g, R, w, h, 8, 0.14, '0,0,0')
 })
 /** Pale stone for counters: fine grains, and soft veins that wander. */
 const veined = () => paint(1024, 1024, (g, w, h) => {
@@ -357,6 +266,17 @@ function worn(material, cloud, wide) {
   return material
 }
 
+/** A picture's light and dark in the colour of each point: `light` is how light it is by itself. */
+function dyed(material, light) {
+  material.onBeforeCompile = s => {
+    s.uniforms.byItself = { value: Math.max(light, 0.004) }
+    s.fragmentShader = s.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float byItself;')
+      .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = vec3(mix(1., clamp(dot(diffuseColor.rgb, vec3(.3, .59, .11)) / byItself, .15, 1.7), .55));')
+  }
+  return material
+}
+
 // The finishes a plan's floors and walls name: how many metres one repeat covers
 // (`tall` times as many up as along, for a picture wider than it is high).
 const FLOORS = {
@@ -376,10 +296,11 @@ const WALLS = {
 }
 // Windows between posts, drawn by room.js; no repeat of their own.
 WALLS.glass = { metres: 1, glass: true, rough: 0.05 }
+const KEPT = 40 // finishes made of numbers held at once: a colour being picked makes a new one each time
 const own = (table, name, other) => (Object.hasOwn(table, name) ? name : other)
 
-/** The materials of one room. finish(), floor() and wall() make each once; dispose() lets them all go. */
-export function makeMaterials(renderer) {
+/** The materials of one room. finish(), floor() and wall() make each once; dispose() lets them all go. `brand`: the group's colours, for what is made in them. */
+export function makeMaterials(renderer, brand = null) {
   const made = new Map()
   const textures = []
   const sharp = Math.min(8, renderer.capabilities.getMaxAnisotropy())
@@ -400,6 +321,8 @@ export function makeMaterials(renderer) {
   const FINISHES = {
     matte: () => laid(1.3, 1, { roughness: 0.85, map: texture(grain(45, 0.92, 3, 12)) }),
     satin: () => laid(0.45, 1, { roughness: 0.75, map: texture(grain(47, 0.95, 3, 7, 128)), roughnessMap: texture(grain(49, 0.42, 6, 30, 128), false) }),
+    // Padded seats: soft creases, a dull shine.
+    leather: () => { const creased = texture(grain(63, 0.5, 9, 26), false); return laid(0.5, 1, { roughness: 0.52, map: texture(grain(65, 0.95, 5, 6)), bumpMap: creased, bumpScale: 0.9 }) },
     gloss: () => std({ roughness: 0.14, metalness: 0.05 }),
     metal: () => laid(0.5, 1, { roughness: 0.72, metalness: 0.8, map: texture(grain(51, 0.88, 4, 10, 128)), roughnessMap: texture(grain(53, 0.34, 5, 24, 128), false) }),
     // Cast iron: pitted, and greasy in places.
@@ -420,8 +343,100 @@ export function makeMaterials(renderer) {
     leaf: () => laid(0.5, 1, { roughness: 0.55, map: texture(veins()), side: THREE.DoubleSide }),
     glow: () => new THREE.MeshBasicMaterial({ vertexColors: true }),
     glass: () => std({ roughness: 0.05, transparent: true, opacity: 0.16, depthWrite: false }),
+    // Jars and wine glasses: small, so they would be lost as clear as a pane.
+    jar: () => std({ color: 0xdfeaf0, roughness: 0.08, transparent: true, opacity: 0.42, depthWrite: false }),
   }
+  // A finish made of numbers (looks.js), the ones used last kept.
+  const looks = new Map()
+  function look(l, on) {
+    const from = l.sort === 'stuff' ? surfaceOf(l.of) : l.sort === 'picture' ? l.image && picture(l.image) : l.of ? want('stuff:' + l.of) : null
+    if ((l.sort === 'stuff' || l.sort === 'picture') && !from) return look({ sort: 'paint', colour: l.colour ?? STUFFS[l.of]?.colour ?? 0xd9d5cc }, on)
+    const now = { ...lookIn(l, brand), ...(l.sort === 'picture' ? { shape: from.shape } : {}) }
+    const key = on + (from ? '+' : '') + JSON.stringify(now)
+    const old = looks.get(key)
+    looks.delete(key)
+    const made = old || (() => {
+      if (l.sort === 'stuff' || l.sort === 'picture') {
+        const r = repeatOf(now)
+        const m = std(l.sort === 'stuff' ? { ...from, color: STUFFS[l.of].dye ? now.colour ?? STUFFS[l.of].colour : 0xffffff } : { map: from.map, roughness: 0.8 })
+        m.userData = { look: true, shared: true, wide: r.wide / 1000, tall: r.tall / 1000, stands: false, turn: on === 'floor' ? (now.turn || 0) * Math.PI / 180 : 0 }
+        return m
+      }
+      const p = paintLook(now, undefined, from?.colour)
+      const put = (canvas, colour) => { const t = texture(canvas, colour); textures.pop(); return t }
+      const m = std({ map: put(p.colour(), true), roughness: p.rough ? 1 : p.dull ?? 0.6, metalness: p.metal || 0, ...(p.rough ? { roughnessMap: put(p.rough(), false) } : {}), ...(p.bump ? { bumpMap: put(p.bump(), false), bumpScale: 1.4 } : {}) })
+      // Lying boards stand up on a wall. A floor's turn is by hand.
+      m.userData = { look: true, wide: p.r.wide / 1000, tall: p.r.tall / 1000, stands: on === 'wall' && !!p.lies, turn: on === 'floor' ? (now.turn || 0) * Math.PI / 180 : 0 }
+      return on === 'floor' ? worn(m, wear(), new THREE.Vector2(p.r.wide / 1000 / WORN, p.r.tall / 1000 / WORN)) : m
+    })()
+    looks.set(key, made)
+    // One let go that is still seen is only sent to the graphics card again.
+    if (looks.size > KEPT) { const [first, m] = looks.entries().next().value; looks.delete(first); letGo(m) }
+    return made
+  }
+  // A thing from a file (models.js): its pictures, and each part in its own colours or dyed.
+  /** The parts of a thing from a file: [{ part, geometry, plain, dyed }] with its `size`; null until it is here, when `missing` names it. */
+  function model(name) {
+    const m = want(name)
+    if (!m) return null
+    return once('model:' + name, () => {
+      const looks = m.looks.map(l => {
+        const put = (image, colour) => { const t = texture(image, colour); t.flipY = false; return t }
+        return { map: put(l.colour, true), ...(l.normal ? { normalMap: put(l.normal, false) } : {}), ...(l.rough ? { roughnessMap: put(l.rough, false), roughness: 1, ...(l.metal ? { metalnessMap: put(l.rough, false), metalness: 1 } : {}) } : { roughness: 0.7 }), ...(l.cut ? { alphaTest: 0.4, side: THREE.DoubleSide } : {}) }
+      })
+      return { size: m.size, sets: m.sets.map(s => ({ ...s, plain: once('model:' + name + s.look, () => std(looks[s.look])), get dyed() { return once('dyed:' + name + s.part + s.look, () => dyed(std(looks[s.look]), s.light)) }, get lit() { return once('lit:' + name, () => std({ ...looks[s.look], emissive: 0xffd9a0, emissiveIntensity: 0.6 })) } })), dispose() {} }
+    })
+  }
+  // A surface from a picture (stuffs.js): its three pictures, shared by all that is made of it.
+  const surfaceOf = name => { const m = want('stuff:' + name); return m && once('surface:' + name, () => ({ map: texture(m.colour), normalMap: texture(m.normal, false), roughnessMap: texture(m.rough, false), roughness: 1 })) }
+  /** A thing's part in it, at its true size; plain until it is here. */
+  function stuffed(name) {
+    const maps = surfaceOf(name)
+    const [wide, tall] = STUFFS[name].across
+    return maps ? once('stuffed:' + name, () => laid(wide / 1000, wide / tall, maps)) : once('satin', FINISHES.satin)
+  }
+  /** A group's own picture ('brand:logo' is its logo): { shape (wide by high), plain, lit }, or null while there is none. */
+  function picture(of) {
+    const url = of === LOGO ? brand?.logo : of
+    const m = url && want('picture:' + url)
+    if (!m) return null
+    return once('picture:' + url, () => {
+      const map = texture(m.canvas)
+      const clear = m.clear ? { transparent: true, alphaTest: 0.02 } : {}
+      return { shape: m.shape, map, plain: std({ map, roughness: 0.62, ...clear }), lit: std({ map, roughness: 0.6, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.75, ...clear }), dispose() { this.plain.dispose(); this.lit.dispose() } }
+    })
+  }
+  /** Words painted, in chalk or in lit tubes: { shape (wide by high), plain }. */
+  function words(text, colour, how = 'plain') {
+    return once(`words:${how}:${colour}:${text}`, () => {
+      const high = 128
+      const c = document.createElement('canvas')
+      const g = c.getContext('2d')
+      const font = `${how === 'neon' ? 'italic 500' : how === 'chalk' ? '600' : '700'} 84px ${how === 'chalk' ? '"Segoe Print", "Bradley Hand", "Comic Sans MS", ' : ''}system-ui, sans-serif`
+      g.font = font
+      Object.assign(c, { width: Math.min(2048, Math.ceil(g.measureText(text).width) + 48), height: high })
+      const hex = '#' + new THREE.Color(colour).getHexString()
+      Object.assign(g, { font, textBaseline: 'middle', textAlign: 'center', fillStyle: hex, lineJoin: 'round', lineCap: 'round' })
+      const at = [text, c.width / 2, high / 2 + 4, c.width - 24]
+      if (how === 'neon') {
+        Object.assign(g, { strokeStyle: hex, shadowColor: hex, shadowBlur: 18, lineWidth: 7 })
+        g.strokeText(...at)
+        Object.assign(g, { strokeStyle: '#ffffff', shadowBlur: 5, lineWidth: 2.6 })
+        g.strokeText(...at)
+      } else g.fillText(...at)
+      const map = texture(c)
+      const m = std({ map, roughness: 0.8, transparent: true, depthWrite: false, ...(how === 'neon' ? { emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 1.1 } : { alphaTest: 0.02 }) })
+      return { shape: c.width / high, plain: m, dispose: () => m.dispose() }
+    })
+  }
+  const missing = new Set()
+  const asked = new Set()
+  /** What a file holds, or null; what isn't here yet is remembered for wanted(). */
+  function want(name) { asked.add(name); const m = modelOf(name); if (m === undefined) missing.add(name); return m || null }
+  const letGo = m => { if (!m.userData.shared) for (const k of ['map', 'bumpMap', 'roughnessMap']) m[k]?.dispose(); m.dispose() }
+  const wear = () => once('wear', () => texture(layers(256, clouds(256, 63, 4), clouds(256, 65, 6)), false))
   function surface(table, prefix, name, other) {
+    if (name && typeof name === 'object') return look(name, prefix.slice(0, -1))
     const key = own(table, name, other)
     return once(prefix + key, () => {
       const f = table[key]
@@ -430,11 +445,11 @@ export function makeMaterials(renderer) {
       const m = std({ map: texture(colour), roughness: rough ? 1 : f.rough, ...(rough ? { roughnessMap: texture(rough, false) } : {}), ...(bump ? { bumpMap: texture(bump, false), bumpScale: 1.2 } : {}) })
       Object.assign(m.userData, { metres: f.metres, tall: f.tall || 1 })
       // Its own picture says how far a repeat goes: the wear's is WORN metres along both ways.
-      return table === FLOORS ? worn(m, once('wear', () => texture(layers(256, clouds(256, 63, 4), clouds(256, 65, 6)), false)), new THREE.Vector2(f.metres / WORN, f.metres / (f.tall || 1) / WORN)) : m
+      return table === FLOORS ? worn(m, wear(), new THREE.Vector2(f.metres / WORN, f.metres / (f.tall || 1) / WORN)) : m
     })
   }
   return {
-    finish: name => once(name, FINISHES[name]),
+    finish: name => (name.startsWith('stuff:') ? stuffed(name.slice(6)) : once(name, FINISHES[name])),
     floor: name => surface(FLOORS, 'floor:', name, 'stone'),
     wall: name => surface(WALLS, 'wall:', name, 'cream'),
     /** What people wear and are made of (person.js). */
@@ -443,6 +458,15 @@ export function makeMaterials(renderer) {
     folkShadow: () => once('folkShadow', () => bald(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }))),
     /** The things they hold. */
     held: () => once('held', () => std({ vertexColors: true, roughness: 0.6 })),
-    dispose() { for (const m of made.values()) m.dispose(); for (const t of textures) t.dispose() },
+    model,
+    picture,
+    words,
+    /** What was asked for since this was last called: a room keeps the names it needs (house.js). */
+    asked() { const names = new Set(asked); asked.clear(); return names },
+    /** Which things from files were asked for and weren't here yet; asking empties it. */
+    wanted() { const names = [...missing]; missing.clear(); return names },
+    /** A colour as a number: the group's own where it names one. */
+    colour: v => colourIn(v, brand),
+    dispose() { for (const m of looks.values()) letGo(m); for (const m of made.values()) m.dispose(); for (const t of textures) t.dispose() },
   }
 }

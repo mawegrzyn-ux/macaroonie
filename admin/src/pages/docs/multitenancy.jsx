@@ -99,7 +99,8 @@ const rows = await sql\`SELECT * FROM venues WHERE id = \${venueId}\``}</Code>
         holds a venue&apos;s rows, in system mode too. The office sends <Mono>X-Practice-Venue</Mono> while it is at it
         (<Mono>lib/api.js</Mono>); <Mono>practiceNow()</Mono> in <Mono>config/venueLimit.js</Mono> puts it on each transaction, and only the
         practice location&apos;s rows and what the whole group shares are seen then. Code outside a request says so with{' '}
-        <Mono>atPractice(where, reason, fn)</Mono>. A new table with a <Mono>venue_id</Mono> calls <Mono>practice_policy()</Mono> beside{' '}
+        <Mono>atPractice(where, reason, fn)</Mono>; the migration runner sets <Mono>app.practice_venue</Mono> to <Mono>both</Mono>, so a
+        migration changes their rows too. A new table with a <Mono>venue_id</Mono> calls <Mono>practice_policy()</Mono> beside{' '}
         <Mono>venue_policy()</Mono>; <Mono>api/test/practice-sweep.test.mjs</Mono> fails without it. The design is{' '}
         <Mono>docs/PRACTICE_LOCATION.md</Mono>.
       </P>

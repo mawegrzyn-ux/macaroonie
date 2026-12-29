@@ -47,9 +47,9 @@ lives in that area's file, which is read only when a task touches the area.
 | `docs/claude/areas/<area>.md` | The area's key files and its mistakes to avoid. **Read the file for every area a task touches before changing code there.** |
 | `docs/claude/history/<area>.md` | What shipped in the area and when (the old Completed items). Reference only. |
 | `docs/claude/outstanding/<area>.md` | What isn't built, known limits and follow-ups, one file per area (`OUTSTANDING.md` is only the index). |
-| `docs/claude/estimates.md` | Each feature step's estimate against what it took (build, merge, model, effort). Add a row for every step you build. |
+| `docs/claude/estimates/` | One small file for each piece of work: its estimate, made before it, against what the build took (`README.md` there). Add one for every piece you build. `docs/claude/estimates.md` is the record before 28 Dec 2026 and takes no more rows. |
 | `areas.json` | Which files belong to which area; checked by `scripts/check-areas.mjs` (see Working in parallel). |
-| `docs/*.md` | Design documents: `POS.md`, `REPORTS.md`, `CHAT_FIRST.md`, `PEPPER_FIRST.md`, `ORDERING_APP.md`, `ANDROID_HUB.md`, `SALES_IMPORT.md`, `CATALOGUE.md`, `PARALLEL_WORK.md`, `INVENTORY.md`, `VOUCHERS.md`, `WEBSITE_BUILDER.md`, `FORECAST.md`, `SIMULATOR.md`, `RESTAURANT_SCENE.md`, `TESTING.md`, `VENUE_ACCESS.md`, `PRACTICE_LOCATION.md`, `OFFICE_UI.md` (how the office looks and reads: read it before drawing any office screen). |
+| `docs/*.md` | Design documents: `POS.md`, `REPORTS.md`, `CHAT_FIRST.md`, `PEPPER_FIRST.md`, `ORDERING_APP.md`, `ANDROID_HUB.md`, `SALES_IMPORT.md`, `CATALOGUE.md`, `PARALLEL_WORK.md`, `INVENTORY.md`, `VOUCHERS.md`, `WEBSITE_BUILDER.md`, `FORECAST.md`, `SIMULATOR.md`, `RESTAURANT_SCENE.md`, `TESTING.md`, `VENUE_ACCESS.md`, `PRACTICE_LOCATION.md`, `HOT_PATCH.md`, `FOOD_SAFETY_MANUALS.md` (a plan, with its research in `docs/manuals-research/`), `WHATSAPP.md` (a plan, with its research in `docs/whatsapp-research/`), `OFFICE_UI.md` (how the office looks and reads: read it before drawing any office screen). |
 | `docs/claude/backup/` | The whole CLAUDE.md as it was on 21 Nov 2026, before it was split. Never loaded; searches skip it (the root `.ignore`). |
 | `.claude/skills/<name>/SKILL.md` | How-tos Claude Code loads when a task matches: `macaroonie-feature-step` (building a step end to end), `macaroonie-test-db`, `macaroonie-browser-check` (with the harness scripts), `macaroonie-ci-lessons` (before every push), `macaroonie-pr-merge`, `frontend-design` (guest-facing designs, and the words on any screen). They point to the notes, never copy them. |
 
@@ -133,7 +133,7 @@ When the user signals end of session ("wrap up", "eos", "that's all", or natural
 - This file — only when a rule that applies everywhere changes, or an area is added.
 - In-app Help — **always** add/update the operator-facing section (`admin/src/pages/help/<id>.jsx`, one file per section; a new section is a new file whose `order` slots it in) for any new or changed feature. This is the most user-visible doc and must never lag behind shipped code.
 - In-app Docs — **always** add/update the technical section (`admin/src/pages/docs/<id>.jsx`) for any new API routes, DB tables, services, or architectural changes.
-- `docs/claude/estimates.md` — a row for each feature step built: the estimate made before it, build and merge times, model and effort, and its detail from `node scripts/session-timings.mjs` (phases, model time, tokens, cost, lines changed).
+- `docs/claude/estimates/YYYY-MM-DD-<area>-<slug>.md` — a file for each piece built: the estimate made before it, when it started and was built, model and effort, and what was slower or quicker than thought. Never the merge time or the size: GitHub has them.
 - The changelog — add a file `changes/YYYY-MM-DD-<area>-<slug>.md` for shipped features (`changes/README.md`; `CHANGE.md` is the history before 22 Nov 2026).
 
 **2. Impact analysis:**
@@ -291,7 +291,7 @@ Both `.env.example` files document every var. The API refuses to start when a re
 
 ## Deployment
 
-**Deployment is automatic on push to `main`** (`.github/workflows/deploy.yml`), migrations included; a failed migration aborts the deploy before the API restarts. **Never suggest running `deploy.sh` manually**: it is a server fallback only. Pull requests are checked by `.github/workflows/ci.yml` and deploy nothing. The server is one Lightsail Ubuntu machine (nginx, PM2 cluster, Postgres, Redis); detail in `docs/claude/areas/infra.md`.
+**Deployment is automatic on push to `main`** (`.github/workflows/deploy.yml`), migrations included; a failed migration aborts the deploy before the API restarts. **Never suggest running `deploy.sh` manually**: it is a server fallback only. When something live is broken now: `docs/HOT_PATCH.md`. Pull requests are checked by `.github/workflows/ci.yml` and deploy nothing. The server is one Lightsail Ubuntu machine (nginx, PM2 cluster, Postgres, Redis); detail in `docs/claude/areas/infra.md`.
 
 ---
 

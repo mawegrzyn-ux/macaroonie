@@ -25,6 +25,8 @@ checks, is built (20 Dec 2026, migration 376): 13 checks of kind `manual` in the
 trials folded in), the Manual checks tab with Record a run, up to 10 private evidence files a run
 checked by their content, corrections and deletes, runs kept 13 months, and each check's changes
 since its last run counted from the server's git history (the notes under C6 say how it differs).
+The Estimates tab (28 Dec 2026, migration 431), beside these: each piece of work's estimate against
+its build, by week and area, read from the code after each deploy (`services/testingEstimates.js`).
 **Not being built**: the temporary copy of live and its rehearsal
 (wave 3, section 2), and the key that can start runs with everything that hangs on it (section 4).
 

@@ -22,14 +22,40 @@ check green on the merged head:
   the owner's aim is "SiMs level quality"), some of them with glasses, a beard, a coat or a backpack (#782). Not seen on a real tablet yet (`docs/claude/outstanding/scene.md` 792).
 - Rooms of any shape and several levels, with stairs, lifts and escalators, in the live restaurant and its store designer
   (#781, migration 430, `docs/RESTAURANT_SCENE.md`).
-- With this file: an approver changes the delivery day and note of an order before ordering it, and **Live practice** on
-  the Venues page opens the live restaurant of a venue's practice copy (no migration).
+- Building in the 3D room in the store designer, with the asset library's plan (#783, no migration, `docs/SCENE_ASSETS.md`;
+  its step 2, tiles, panels and paint, is in too, #790). Step 3 (the picture list, search, part colours and ten free models) is
+  in as #791. It moved on again as #793.
+- An approver changes the delivery day and note of an order before ordering it, and **Live practice** on the Venues page
+  opens the live restaurant of a venue's practice copy (#784, no migration).
+- Estimates: one file for each piece of work (#785), and the Testing page's Estimates tab that shows them against how long
+  the work took (migration 431).
+- The live restaurant opens again at practice copies made before 28 Dec: migration 430 had not seen their floor plans
+  (migration 432; the runner now asks for practice rows, `docs/claude/areas/core.md`).
+- The plan for digital food safety manuals such as SFBB (#789, no migration, `docs/FOOD_SAFETY_MANUALS.md`; outstanding hs 795
+  and 796). Research and plan only: building it has not been asked for (wave A would be first). The owner's answers are in its
+  section 12: the UK first, then France, the Netherlands, Spain and Italy, no US for now; a weekly probe check built in; records
+  kept 7 years by default, with a group's own periods. Waiting on the owner: whether a venue trades in the Netherlands before
+  1 April 2027, whether any group has a central kitchen, sending the FSA letter (`docs/manuals-research/fsa-letter-draft.md`) and
+  an adviser per country.
+- The route for a small fix when something live is broken now (#788, notes only, `docs/HOT_PATCH.md`; outstanding infra 797).
+- Supplier orders show the quantity and its unit bigger, in two columns side by side, with a total at the end (#792, no migration).
+- Tables with their seats, benches, lamps and the bar in the store designer (#793, no migration); outstanding 795 and 796 are
+  on `main` once each again (the scene ones are 798 and 799).
 
-In other sessions on 28 Dec: building in the 3D room in the store designer, with the asset library's plan (#783, on the
-owner's word to merge when green), and a plan for digital food safety manuals such as SFBB (`docs/FOOD_SAFETY_MANUALS.md`
-once it is in; research and plan only, nothing to be built without the owner).
+- Delivery by postcode, and days with their own times such as New Year's Eve, in online ordering (#794, migration 433,
+  `docs/claude/history/ordering.md`, outstanding 803). The owner sets it up for New Year's Eve themselves and places one real
+  order first; the VAT on the delivery charge is for their accountant.
+- Each venue offers collection only, delivery only, or both (migration 435, `docs/claude/history/ordering.md`). Checking
+  addresses waits for the owner's choice (outstanding 803 has what was found).
+- The website chat tells guests the days that are closed or have other hours, and a booking or a loyalty join with no phone
+  keeps the number on file (no migration, `docs/claude/history/pepper.md` and `bookings.md`).
 
-Main's highest migration is 430 (two each of 406, 407, 408, 410 and 414; the runner tracks names).
+WhatsApp for guests, steps 1a and 1b, is on `main` (migration 434, the Guest chats page, `docs/WHATSAPP.md`): the owner
+accepted the plan's eight recommendations on 28 Dec and said yes to the merge on 29 Dec. It answers nobody until a number is
+connected. It waits for the owner's own jobs with Meta (section 12 there) and has met neither the real WhatsApp nor the real
+model; steps 2 to 6 are to be started on their word (`docs/claude/outstanding/pepper.md` 804 to 807, the next free number is 808).
+
+The highest migration on `main` is 435 (two each of 406, 407, 408, 410 and 414; the runner tracks names).
 The next session starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be started
 without them.
 
@@ -46,6 +72,9 @@ what order, what is not to be touched.
 - **A damaging fault goes first** (23 Dec: "fix the damaging faults first"): something live that loses or
   doubles a record is fixed in a small pull request of its own, ahead of the work that found it. The owner is
   told what to avoid until it is live, and when that is over.
+- **Hot patches** (28 Dec, `docs/HOT_PATCH.md`): when a real venue is stopped or records are being harmed, a small fix may go
+  live on the six quick checks and its own test, from a branch `hotfix/<slug>`, with the owner's yes for that patch. The
+  owner gave leave for that branch; it covers nothing else.
 - **Merging for a session that is refused** (23 Dec): a session started by another one is often
   refused the push, the pull request or the merge by its permission check, as the owner's go-ahead
   reached it second hand. The owner cleared the starting session (session_01N2DW333qJQDiQd2vhFU15s)
@@ -104,10 +133,11 @@ what order, what is not to be touched.
   504 to 514. Outstanding numbers given out on 23 Dec: Pepper 620 to 699, kiosk 700 to 739, the
   office look 740 to 769 (used up), food safety 770, infra 771 and 772, stock 773, testing 774, sim 775 (24 Dec). A new session checks main and the open branches
   before taking a number.
-- **Timing rows in parallel sessions**: nearly every pull request adds a row to
-  `docs/claude/estimates.md`, so each merge made the next one clash there and run its checks again.
-  A session that runs beside others puts its row on a small branch of its own, and one handoff pull
-  request takes them all in.
+- **Estimates are one file for each piece of work** since 28 Dec 2026: `docs/claude/estimates/` (its README
+  has the lines and the scale). `docs/claude/estimates.md` is closed, and the session guard refuses an edit
+  to it: every pull request added a row there, so each merge made the next one clash and run its checks
+  again. Never write a merge time or a size: GitHub has them. The Testing page's **Estimates**
+  tab shows them, filled from these files after each deploy (migration 431).
 - **The office's new look is Counter** (the owner's choice, 23 Dec, from the deep dive page "Office UX
   deep dive"): a rail of labelled keys, one venue bar at the top left, 48 px keys and the Figtree
   typeface. The design is `docs/OFFICE_UI.md`, and CLAUDE.md's design rule 12 follows it. All 13 steps are
@@ -326,7 +356,7 @@ Branches, worktrees, pull requests and background runs still open when the sessi
   `ccr-8a02ce1e-6lipav`. Two sessions started for the owner that day: a plan for a large asset library (`docs/SCENE_ASSETS.md`)
   (session_01N2DW2zPBnrUvDpZHHadRS7, `claude/scene-asset-library-plan`), and unusual floor shapes with several levels
   (session_01N2DW33AVtoxobtinRzfWUh, `claude/scene-levels`): done, #781 merged 15:54Z as b3df8318. The first then built designing in
-  3D in the store designer on its branch, on top of #781; its pull request waits for the owner's yes in that session. What is left: scene items 776 to 783 and 791, core 785 and 786.
+  3D in the store designer: done, #783 merged 17:14Z as d1d090a2. What is left: scene items 776 to 783 and 791, core 785 and 786.
 - **Petty cash receipts** (session_01N2DW32qfKdmArsVtX9WrRv): done, #768 merged 17:15Z as 130c7f74.
 - **Table bookings** (session_01N2DW31DF3ULXMWWLv6EoE2): done. All five waves merged on 23 Dec
   (#670, #672 to #675), with their estimate rows complete; its branches and worktrees are removed.

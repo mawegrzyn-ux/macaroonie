@@ -109,7 +109,7 @@ test('the page\'s location: its venue is the one the block uses', async () => {
   assert.match(await at(W2), new RegExp('"view":"order","venueId":"' + W2 + '"'))
   assert.match(await at(W), new RegExp('"view":"order","venueId":"' + W + '"'))
   const pick = await at(null)
-  assert.match(pick, /Choose where you'd like to collect from/)
+  assert.match(pick, /Choose the restaurant to order from/)
   assert.match(pick, /href="\/locations\/zqx-ware\/order"/)
   assert.match(pick, /href="\/locations\/zqx-hertford\/order"/)
   assert.doesNotMatch(pick, /"venueId":/)

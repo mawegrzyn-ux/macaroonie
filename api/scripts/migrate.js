@@ -59,8 +59,9 @@ const BASELINE_UP_TO = baselineUpToIdx !== -1 ? argv[baselineUpToIdx + 1] : null
 const AUTO_BASELINE_UP_TO = process.env.AUTO_BASELINE_UP_TO || null
 
 // System mode (migration 176): tenant tables force RLS, and a migration that
-// changes their rows must see all of them.
-const sql = postgres(DATABASE_URL, { max: 1, idle_timeout: 2, connection: { 'app.bypass_rls': 'on' } })
+// changes their rows must see all of them. A practice location's rows are hidden
+// in system mode too (migration 423), unless they are asked for.
+const sql = postgres(DATABASE_URL, { max: 1, idle_timeout: 2, connection: { 'app.bypass_rls': 'on', 'app.practice_venue': 'both' } })
 
 function log(msg)  { console.log(msg) }
 function ok(msg)   { console.log(`\x1b[32m✓\x1b[0m ${msg}`) }

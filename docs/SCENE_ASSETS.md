@@ -335,6 +335,10 @@ its things come first in the list.
 
 ## 4. Tiles, wall panels and other finishes
 
+The kinds painted from numbers are built (28 Dec 2026; `docs/RESTAURANT_SCENE.md` 14). Different from below: a wall has one
+`band` by height and is split for a part of its length, not up to 6 parts; a plan has at most 16 finishes of its own; tiles start
+at a corner only. Not built: zellige, penny round, patterned cement, chevron, dark block, corner guards (outstanding 798).
+
 ### 4.1 The finishes
 
 | Kind | Choices | Usual sizes (mm) | Made |
@@ -466,6 +470,9 @@ product. What they make is usually heavy and untidy, and needs the same shrinkin
 
 ## 6. How it works
 
+Built as `docs/RESTAURANT_SCENE.md` 15 says (28 Dec 2026). Different from below: the files are a small format of our own, not GLB
+(no decoder to load); each model has a material of its own; the pictures are one sheet; **Just used** isn't built.
+
 ### 6.1 Files
 
 | | |
@@ -512,7 +519,7 @@ device that is slow gets shapes a third the size first, then loses decor marked 
   parts to colour (seat, frame, top). A model from a file changes size within 20% each way; more would look stretched.
 - **Seats come with a table**: a table says how many and of which chair, as one thing on the plan. A restaurant of 80 seats
   stays far under the 400 things a plan may hold.
-- **Styles** (later): one tap dresses the whole room, such as "Diner", "Coffee house", "Fast food" or "Trattoria". A
+- **Styles** (built, `shared/scene/styles.js`): one tap dresses the whole room, such as "Diner", "Coffee house", "Fast food" or "Trattoria". A
   style is only a set of finishes and swaps, and Undo takes it back.
 
 ### 6.4 What a plan stores
@@ -614,12 +621,12 @@ Agent time with checks, by what the last scene steps took (`docs/claude/estimate
 | Step | What ships | Agent time |
 |---|---|---|
 | 1. Design in 3D (built 28 Dec 2026) | Section 2: Plan, 3D or Both; add, drag, turn and copy in the 3D room, with people. After several floors is merged | 60 to 90 min |
-| 2. Tiles, panels and paint | 4.1's kinds that come from numbers, for a room's floor, a wall and part of a wall; brand colours; trims. No files at all | 75 to 120 min |
-| 3. The library itself | The list with pictures and search, looks to choose, the loader, the script, the register and its test, and the first 10 files: chairs, stools, plants, lamps. Timed on a modern tablet | 75 to 120 min |
-| 4. Seating, lighting and coffee | Booths, banquettes, tables with their seats, pendants, the coffee bar | 75 to 120 min |
-| 5. Finishes from pictures | Wood, terrazzo, leather, fabric; worktops and seats; ceilings; a group's own pictures and logo | 60 to 90 min |
-| 6. The full kitchen | The rest of Cooking, Preparing, Cold and Washing, in code | 90 to 120 min |
-| 7. The rest, and styles | Doors and windows, toilets, bar, signs, safety, outdoor; one-tap styles | 90 to 120 min |
+| 2. Tiles, panels and paint (built 28 Dec 2026) | 4.1's kinds that come from numbers, for a room's floor, a wall and part of a wall; brand colours; trims. No files at all | 75 to 120 min |
+| 3. The library itself (built 28 Dec 2026) | The list with pictures and search, looks to choose, the loader, the script, the register and its test, and the first 10 files: chairs, stools, plants, lamps. Timed on a modern tablet | 75 to 120 min |
+| 4. Seating, lighting and coffee (built 28 Dec 2026) | Booths, banquettes, tables with their seats, pendants, the coffee bar | 75 to 120 min |
+| 5. Finishes from pictures (built 29 Dec 2026) | Wood, terrazzo, leather, fabric; worktops and seats; ceilings; a group's own pictures and logo | 60 to 90 min |
+| 6. The full kitchen (built 29 Dec 2026) | The rest of Cooking, Preparing, Cold and Washing, in code | 90 to 120 min |
+| 7. The rest, and styles (built 29 Dec 2026) | Doors and windows, toilets, bar, signs, safety, outdoor; one-tap styles | 90 to 120 min |
 
 Steps 1 and 2 stand alone and need no decision about files. Doors and windows that cut a hole in a wall need the
 designer's second version (outstanding 781).

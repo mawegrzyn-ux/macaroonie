@@ -42,6 +42,9 @@ export const queue = new Queue(name, { connection, prefix })
 //   a save never counts); and once a day, claimed on test_list, runs over 13
 //   months old with their evidence removed (sweepManualRuns(): one read a
 //   tick once the day is claimed).
+// - the Estimates tab (migration 431; services/testingEstimates.js): after a
+//   deploy, each piece of work's estimate and build read again from the code
+//   (scripts/testing/estimates.mjs, a child process), under the list's lease.
 
 export function start(log) {
   const worker = new Worker(name, async () => {
@@ -49,10 +52,12 @@ export function start(log) {
     const { pollRuns } = await import('../services/testingRuns.js')
     const { sendWeeklyReport } = await import('../services/testingWeekly.js')
     const { refreshManualDue, sweepManualRuns } = await import('../services/testingManual.js')
+    const { refreshEstimates } = await import('../services/testingEstimates.js')
     const listed = await refreshTestList({ log })
     // After the list, so a new commit's checks are counted on it.
     const due = await refreshManualDue({ log }).catch(err => ({ error: String(err?.message || err) }))
     const swept = await sweepManualRuns({ log }).catch(err => ({ error: String(err?.message || err) }))
+    const estimates = await refreshEstimates({ log }).catch(err => ({ error: String(err?.message || err) }))
     // The runs are polled whatever the list did, and the other way round.
     const polled = await pollRuns({ log }).catch(err => ({ error: String(err?.message || err) }))
     // After the poll, so a Monday's mail has the night's last runs.
@@ -60,6 +65,7 @@ export function start(log) {
     if (listed.error) throw new Error('Tests list not made: ' + listed.error.slice(0, 300))
     if (polled.error) log.warn({ error: polled.error.slice(0, 300) }, 'Test runs not read from GitHub')
     if (weekly.error) log.warn({ error: weekly.error.slice(0, 300) }, 'Testing weekly mail not sent')
+    if (estimates.error) log.warn({ error: estimates.error.slice(0, 300) }, 'Estimates not read')
     if (due.error) log.warn({ error: due.error.slice(0, 300) }, 'Manual checks: changes not counted')
     if (swept.error) log.warn({ error: swept.error.slice(0, 300) }, 'Manual check runs not swept')
   }, { connection, prefix })

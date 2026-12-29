@@ -53,13 +53,16 @@ export function Section() {
       <DataTable
         head={['Route', 'Access', 'Gives']}
         rows={[
-          ['GET /api/scene/venues/:venueId', 'pos_setup view', 'Tills, kiosks and kitchen screens with whether each is on; menu screens (with Screens view); the kitchen\'s orders now and those finished in the last 3 minutes, as numbers and progress. Never a guest\'s name or a dish. Also plan_version (null: no plan) and the links; menu screens\' links with Screens view.'],
+          ['GET /api/scene/venues/:venueId', 'pos_setup view', 'Tills, kiosks and kitchen screens with whether each is on; menu screens (with Screens view); the kitchen\'s orders now and those finished in the last 3 minutes, as numbers and progress. Never a guest\'s name or a dish. Also plan_version (null: no plan) and the links; menu screens\' links with Screens view, and brand: the venue\'s brand colours and logo.'],
           ['GET /api/scene/venues/:venueId/plan', 'pos_setup view', 'The saved plan, its version, when and by whom. 404 with none.'],
           ['PUT /api/scene/venues/:venueId/plan', 'pos_setup manage', '{ plan, base }. base is the version it was made from (null: none was saved); 409 plan_changed when another is saved now, left out the last save wins. 422 in words when checkPlan() refuses it. Links with no fitting place on the new plan are removed; unlinked says how many.'],
           ['DELETE /api/scene/venues/:venueId/plan', 'pos_setup manage', 'Removes the plan and its links.'],
           ['GET /api/scene/venues/:venueId/plan/versions', 'pos_setup manage', 'The plans kept from before: { versions: [{ id, name, things, saved_at, saved_by }] }. /versions/:versionId gives one with its plan.'],
           ['PUT /api/scene/venues/:venueId/links', 'pos_setup manage', '{ links: [{ place, device_id | screen_id | null }] }. Only the places named change. Each device must be this venue\'s and of the kind the place takes. Menu screens\' places need Screens view.'],
           ['GET /api/scene/venues/:venueId/screens/:id', 'screens view', 'What that menu screen shows (screenConfig(), as the screen itself is told), with the order numbers when a board needs them.'],
+          ['GET /api/scene/venues/:venueId/screen-choices', 'pos_setup view and screens manage', 'What a menu screen set up here can show: { boards, playlists, menus: [{ id, name, parts: [{ id, title }] }] }, the menus live at this venue.'],
+          ['POST /api/scene/venues/:venueId/screens', 'pos_setup view and screens manage', '{ name, show, place? }: a row of screens with no secret, so no TV yet (addScreen()), linked to the place on the saved plan. show is one of { design_id }, { playlist_id }, { menu_id, section_id? } or { orders: true }; the last two make a board (shared/screenBoards.js), or use the same one made before. Answers { id, left_out }: the parts of the menu that did not fit. 409 place_taken.'],
+          ['PUT /api/scene/venues/:venueId/screens/:id', 'pos_setup view and screens manage', '{ show }: what it shows, only while it has no TV (409 has_tv) and is in no wall.'],
           ['POST /api/scene/venues/:venueId/kitchen-link', 'pos_setup view', 'A 12-hour link to the kitchen\'s live view that can never bump, with watch=1.'],
           ['POST /api/scene/venues/:venueId/seat/off', 'pos_setup manage, a practice group', '{ place }: the device there was switched off in the picture, so it counts as off at once and not after 5 minutes. Asking for a seat counts it as on.'],
           ['PUT /api/scene/venues/:venueId/crew', 'pos_setup manage, a practice group', '{ running, pace: quiet, steady or busy }: staff and customers that run by themselves. Answers what the venue read has under crew: { running, pace, tills, kiosks, stations, works, yours, asking, why }.'],
@@ -83,6 +86,30 @@ export function Section() {
         so a drag builds nothing again. <Mono>grab()</Mono>, <Mono>wallAt()</Mono> and <Mono>planeAt()</Mono> say what is under a finger;
         <Mono>shared/scene/hand.js</Mono> has the arithmetic of arrows and the turn handle. The marks over the picture are an SVG drawn with it.
       </P>
+      <P>
+        A finish (a room&apos;s <Mono>floor</Mono>, a wall&apos;s <Mono>finish</Mono>) is a ready made name, or numbers: a sort (tiles, bricks, boards,
+        slats, sheets, paint) with its sizes in millimetres and its colours. A wall may also have a <Mono>band</Mono> of another finish between two heights, and
+        a <Mono>foot</Mono>. <Mono>shared/scene/finishes.js</Mono> has the sorts, the ideas and the checks <Mono>checkPlan()</Mono> makes, 16 different ones a plan at most.
+        A colour is a number or a brand key such as <Mono>brand:primary</Mono>, looked up when it is drawn. <Mono>three/looks.js</Mono> paints one
+        repeat of whole tiles; <Mono>designer/finishes.jsx</Mono> is the picker. No table and no migration: it is in the plan.
+      </P>
+      <P>
+        The list of things is <Mono>designer/things.jsx</Mono>: pictures from one sheet (<Mono>scene/things/pictures.webp</Mono>), found by <Mono>findThings()</Mono> over each
+        thing&apos;s name and <Mono>words</Mono>. A thing&apos;s <Mono>parts</Mono> can each have a colour, kept on the plan as <Mono>options.look</Mono> and checked by <Mono>checkPlan()</Mono>.
+        Ten things come from files (<Mono>scene/things/files</Mono>, about 1 MB in all, free CC0 models from Poly Haven listed in <Mono>register.json</Mono>). <Mono>three/models.js</Mono> fetches only
+        those on the open plan, once a page; a plain box stands in until then. Files and pictures are made by hand with the scripts in <Mono>scene/things/make</Mono>.
+      </P>
+      <P>
+        A table keeps <Mono>options.seats</Mono> and <Mono>options.chair</Mono>; its size on the plan is the table&apos;s alone. <Mono>shared/scene/seats.js</Mono> says how many
+        fit, where each stands and which kinds suit its height, and <Mono>footprintOf()</Mono> covers both, so nothing is put on the chairs and people walk round them.
+        What hangs from a ceiling follows it (<Mono>hangFrom()</Mono>). Tables and seats are drawn by <Mono>three/furniture.js</Mono>, lamps by <Mono>lamps.js</Mono>, the bar by <Mono>bar.js</Mono>, ovens and grills by <Mono>hot.js</Mono>, the rest of the kitchen by <Mono>back.js</Mono>, doors by <Mono>doors.js</Mono>, toilets by <Mono>washroom.js</Mono>, signs, plants, safety and outdoor things by <Mono>decor.js</Mono>. A room&apos;s style is <Mono>dress()</Mono> in <Mono>shared/scene/styles.js</Mono>. What people walk into (a cold room) is walls to them: <Mono>solidsOf()</Mono> in <Mono>frame.js</Mono>. What cooks work at is <Mono>COOKING</Mono> in <Mono>shared/scene/edit.js</Mono>.
+      </P>
+      <P>
+        <Mono>shared/scene/stuffs.js</Mono> lists the 12 surfaces that come from pictures (<Mono>scene/things/surfaces</Mono>, 22 to 236 KB each, free CC0 ones listed in{' '}
+        <Mono>surfaces.json</Mono>): a finish of the sort <Mono>stuff</Mono>, the wood of boards, or what a part is made of. A group&apos;s own pictures are kept as the address of a
+        file in Media, 24 a plan at most, the logo as <Mono>brand:logo</Mono>. <Mono>PUT .../plan</Mono> answers 422 for a picture that isn&apos;t in the tenant&apos;s Media and
+        wasn&apos;t on a plan of that venue before. A room&apos;s <Mono>ceiling</Mono> is drawn only for who is inside.
+      </P>
       <H3>Drawing</H3>
       <P>
         three.js, loaded with this page only. <Mono>shared/scene/frame.js</Mono> has the arithmetic, with no 3D library
@@ -99,7 +126,7 @@ export function Section() {
         sharpness, then the shade in corners, then shadows and steam (<Mono>LEVELS</Mono> in <Mono>world.js</Mono>).
       </P>
       <P>
-        Surfaces are painted into canvases in the browser (<Mono>materials.js</Mono>), so the room has no picture files to load. Steel, wood and
+        Surfaces are painted into canvases in the browser (<Mono>materials.js</Mono>), so only the people and the things from files have pictures to load. Steel, wood and
         stone are laid at their true size on every thing (<Mono>lay()</Mono> in <Mono>room.js</Mono>), whatever its shape.
       </P>
       <P>

@@ -42,6 +42,12 @@
 //   GET    scheduled-tests          each scheduled tool's run of its last night
 //                                   or week, for the Platform page's Services tab
 //
+// The Estimates tab (migration 431):
+//   GET    estimates                every piece of work with its estimate, its
+//                                   build, its pull request and its size
+//                                   (services/testingEstimates.js; the page adds
+//                                   them up with shared/testing/estimates.js)
+//
 // Manual checks (Part 2, step C3; migration 376; services/testingManual.js):
 //   GET    manual                   every manual check of the registry: steps,
 //                                   proof, areas, its last runs and its changes
@@ -73,6 +79,7 @@ import { httpError } from '../middleware/error.js'
 import { checkedOut, KEEP_GONE_DAYS, RETRY_MS } from '../services/testingList.js'
 import { toolsOverview, listRuns, getRun, runLog, watchStatus, scheduledTests, STATUSES } from '../services/testingRuns.js'
 import { testingTrends, WINDOWS, DEFAULT_DAYS } from '../services/testingTrends.js'
+import { estimatesPage } from '../services/testingEstimates.js'
 import { githubKeyInfo, checkGithubKey, saveGithubKey, removeGithubKey } from '../services/testingKey.js'
 import { lastMainRun, lastFileResults, lastTestResults, clockMoments, suiteHasResults } from '../services/testingResults.js'
 import { TOOL_DEFS } from '../testing/tools.js'
@@ -429,6 +436,11 @@ export default async function testingRoutes(app) {
     const { days } = TrendsQuery.parse(req.query)
     return { ...(await testingTrends({ days })), watch: await watchStatus() }
   })
+
+  // ── GET /estimates ────────────────────────────────────────
+  // Every piece, not a page of them: a few hundred short rows, which the tab
+  // filters and adds up itself.
+  app.get('/estimates', async () => ({ ...(await estimatesPage()), watch: await watchStatus() }))
 
   // ── GET /scheduled-tests ──────────────────────────────────
   // The Platform page's Services tab: each tool with a schedule of its own,

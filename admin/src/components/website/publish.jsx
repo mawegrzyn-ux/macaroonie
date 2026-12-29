@@ -46,15 +46,23 @@ export function PreviewButton({ onClick }) {
 /**
  * Publish opens the window; nothing goes live from here. The filled button
  * while something waits to go live, unless the screen has a Save of its own
- * (filled false): then it is the step after it.
+ * (filled false): then it is the step after it. The number on its corner is how
+ * many parts of the site wait (a page saved twice counts once), as the Changes
+ * tab lists them; none, or a site never published, shows no number.
  */
 export function PublishButton({ status, filled, onClick }) {
   const n = waitingCount(status)
   const waits = !status || status.never_published || n > 0
   return (
-    <Btn kind={!waits ? 'plain' : filled ? 'main' : 'next'} onClick={onClick} data-testid="publish-button"
+    <Btn kind={!waits ? 'plain' : filled ? 'main' : 'next'} onClick={onClick} data-testid="publish-button" className="relative"
       aria-label={n ? 'Publish ' + n + (n === 1 ? ' change' : ' changes') : 'Publish'}>
       Publish
+      {n > 0 && (
+        <span data-testid="publish-number"
+          className="absolute -top-2 -right-2 min-w-[24px] h-6 px-1.5 rounded-full bg-amber-400 text-neutral-950 text-[13px] font-bold tabular-nums flex items-center justify-center ring-2 ring-background pointer-events-none">
+          {n > 99 ? '99+' : n}
+        </span>
+      )}
     </Btn>
   )
 }

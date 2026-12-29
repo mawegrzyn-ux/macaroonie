@@ -4,10 +4,14 @@
 // saved plan is drawn in everyone's browser, so whatever could stop the page
 // drawing is refused here. Its levels and what is on each: levels.js, floor.js.
 
+import { MAX_LOOKS, isCeiling, isDressed, isFinish, isPart, looksOn } from './finishes.js'
 import { MAX_LEVELS } from './levels.js'
-import { MAX_ROOMS, MAX_THINGS, MAX_WALLS } from './sizes.js'
+import { CHAIRS } from './seats.js'
+import { MAX_PICTURES, isPicture, picturesOn } from './stuffs.js'
+import { MAX_PARTS, MAX_ROOMS, MAX_THINGS, MAX_WALLS } from './sizes.js'
 
 export const MAX_IN_A_ROW = 20 // menu screens side by side in one row
+const SHADES = ['cone', 'dome', 'bell']
 const MAX_OPENINGS = 40 // each cuts every floor it is on into more pieces
 
 const num = v => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 200000
@@ -60,7 +64,7 @@ export function checkPlan(plan) {
   if (!whole(plan.accent, 0, 0xffffff)) return 'The plan\'s colour isn\'t a colour.'
   if (!Array.isArray(plan.rooms) || !plan.rooms.length || plan.rooms.length > MAX_ROOMS || !plan.rooms.every(r => points(r?.outline))) return 'The plan has no room with an outline.'
   if (!own(plan.rooms) || !plan.rooms.every(r => words(r.name, 60))) return 'Each room needs an id of its own and a level.'
-  if (!plan.rooms.every(r => (r.z == null || num(r.z)) && list(r.zones, 40, z => points(z?.outline)))) return 'A room on the plan has a floor that can\'t be drawn.'
+  if (!plan.rooms.every(r => (r.z == null || num(r.z)) && list(r.zones, 40, z => points(z?.outline) && isFinish(z.floor)) && isFinish(r.floor) && isCeiling(r.ceiling))) return 'A room on the plan has a floor or a ceiling that can\'t be drawn.'
   if (!Array.isArray(plan.items) || plan.items.length > MAX_THINGS) return 'The plan needs a list of at most 400 things.'
   const ids = new Set()
   for (const i of plan.items) {
@@ -81,9 +85,15 @@ export function checkPlan(plan) {
     if (i.kind === 'void' && i.outline) return what + ' must be a rectangle.'
     if (!heights(i.z)) return what + ' has no proper height.'
     if (!plain(i.options) || !list(i.options?.bowls, 20, () => true)) return what + ' has options that can\'t be read.'
+    if (!plain(i.options?.look) || Object.keys(i.options?.look || {}).length > MAX_PARTS || !Object.values(i.options?.look || {}).every(isPart)) return what + ' has a colour that isn\'t one.'
+    if (i.options?.image != null && !isPicture(i.options.image)) return what + ' has a picture that can\'t be shown.'
+    if (!words(i.options?.words, 24)) return what + ' has words of over 24 letters.'
+    if (!whole(i.options?.seats, 0, 24) || !oneOf(i.options?.chair, CHAIRS)) return what + ' has seats that can\'t be drawn.'
+    if (!oneOf(i.options?.shade, SHADES)) return what + ' has a shade that can\'t be drawn.'
     if (i.kind === 'staircase' && !checkStairs(i.options)) return what + ' has flights that can\'t be read.'
     if (i.kind === 'kiosk' && !whole(i.options?.sides, 1, 2)) return what + ' must have one side or two.'
     if (i.kind === 'gasHob' && ![undefined, null, 2, 4, 6].includes(i.options?.burners)) return what + ' must have 2, 4 or 6 burners.'
+    if (i.kind === 'pizzaOven' && !whole(i.options?.decks, 1, 3)) return what + ' must have between 1 and 3 decks.'
     if (i.kind === 'wokCooker' && !(whole(i.options?.front, 1, 3) && whole(i.options?.back, 0, 2))) return what + ' must have between 1 and 3 woks, and 2 small burners behind them at most.'
     if (i.kind === 'menuScreens' && !whole(i.options?.count, 1, MAX_IN_A_ROW)) return what + ' must be between 1 and ' + MAX_IN_A_ROW + ' screens.'
   }
@@ -92,6 +102,9 @@ export function checkPlan(plan) {
   if (!Array.isArray(plan.walls) || !plan.walls.every(w => points(w?.line, 2) && w.line.length === 2)) return 'A wall on the plan has no line.'
   if (!own(plan.walls)) return 'Each wall needs an id of its own and a level.'
   if (!plan.walls.every(w => heights(w.z) && (w.thick == null || num(w.thick)))) return 'A wall on the plan has no proper height.'
+  if (!plan.walls.every(w => isFinish(w.finish) && isDressed(w))) return 'A wall on the plan is made of something that can\'t be drawn.'
+  if (picturesOn(plan).length > MAX_PICTURES) return 'The plan has over ' + MAX_PICTURES + ' different pictures of your own.'
+  if (looksOn(plan) > MAX_LOOKS) return 'The plan has over ' + MAX_LOOKS + ' different finishes of your own on its floors and walls. Use one of them twice.'
   if (!checkSpots(plan.spots, levels)) return 'The places where people stand can\'t be read.'
   if (!list(plan.looks, 12, l => pair(l?.at) && levels.has(l.level) && typeof l.name === 'string' && l.name && words(l.name, 40))
     || new Set((plan.looks || []).map(l => l.name)).size !== (plan.looks || []).length) return 'The places to look at closer each need a name of their own and a point.'

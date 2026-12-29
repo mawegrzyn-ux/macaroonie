@@ -21,7 +21,10 @@ import { Ask, Btn, EmptyPage, ErrorNote, Note, Segmented } from '@/components/ki
 import { usePosVenue } from '@/components/pos/shared'
 import PlanSheet from '@/components/scene/designer/PlanSheet'
 import Room3d from '@/components/scene/designer/Room3d'
-import { AddThings, Floor, Picked, Problems, StartFrom } from '@/components/scene/designer/panels'
+import { Floor, Picked, Problems, StartFrom } from '@/components/scene/designer/panels'
+import { AddThings } from '@/components/scene/designer/things'
+import { Brand } from '@/components/scene/designer/finishes'
+import { Styles } from '@/components/scene/designer/styles'
 import { AddRooms, Levels, PickedPart, ROOM_FULL } from '@/components/scene/designer/rooms'
 import { LevelButtons } from '@/components/scene/View'
 import { addThing, copyOf, find, moveTo, boxOf, peopleOn, problemsOf, without } from '@shared/scene/edit.js'
@@ -107,6 +110,13 @@ function Designer({ venueId, venue, live, saved }) {
     if (!p.id && !p.room && !p.wall) { if (plan.rooms.some(r => r.level === p.level)) { setMode('things'); setGroup(WAYS_GROUP) } else toRooms(); return }
     if (p.room || p.wall) { toRooms(); setPicked(null); setPart(p.room ? { kind: 'room', room: p.room } : { kind: 'wall', wall: p.wall }) } else if (p.id) { setMode('things'); setPicked(p.id) }
   }
+  /** A wall or a floor tapped in the 3D room, to say what it is made of: the plan needn't be there for that. */
+  function paint(p) {
+    const on = p.kind === 'wall' ? wallById(plan, p.wall) : roomOf(plan, p.room)
+    if (on.level !== level) { setAt(on.level); setFit(n => n + 1) }
+    setPicked(null); setSays(null); setPart(p)
+    if (seen === 'both') setMode('rooms')
+  }
   function draw(corners, done) {
     setDropping(false)
     if (!done || crossesItself(corners)) return setDrawing(corners)
@@ -182,9 +192,9 @@ function Designer({ venueId, venue, live, saved }) {
 
   const back = () => navigate('/live-restaurant')
   const full = plan?.items.length >= MAX_THINGS
-  const room = large => <Room3d key={large} large={large} plan={plan} level={level} picked={picked} onPick={pickIn3d} onPlan={put} onLevel={id => (id === level ? null : toLevel(id))} onCopy={copy} onRemove={remove} middle={large ? middle : null} wrong={wrong} locked={locked || !!drawing} />
+  const room = large => <Room3d key={large} large={large} plan={plan} level={level} picked={picked} onPick={pickIn3d} part={mine} onPart={paint} onPlan={put} onLevel={id => (id === level ? null : toLevel(id))} onCopy={copy} onRemove={remove} middle={large ? middle : null} wrong={wrong} locked={locked || !!drawing} />
   return (
-    <div className="h-full flex flex-col overflow-hidden" data-testid="store-designer">
+    <Brand.Provider value={live.brand}><div className="h-full flex flex-col overflow-hidden" data-testid="store-designer">
       <DesignerBar name={plan?.name || 'Floor plan'} back="Live restaurant" onBack={back} dirty={dirty} history={drawing ? { undo: takeBack, redo: () => {}, canUndo: drawing.length > 0, canRedo: false } : history} perm={perm}
         save={clash ? { ...save, isError: false } : save} onSave={() => save.mutate({ sent: plan })} saveTestid="designer-save" saveOff={!plan || !!drawing}
         onDiscard={base.plan ? () => { setPicked(null); setPlan(base.plan) } : null}>
@@ -207,10 +217,10 @@ function Designer({ venueId, venue, live, saved }) {
       {plan && (
         <div className="flex-1 min-h-0 flex flex-col min-[960px]:flex-row gap-4 px-4 pb-4 office:px-6 overflow-y-auto min-[960px]:overflow-hidden">
           {!locked && (
-            <div className={cn('min-[960px]:w-40 shrink-0 flex flex-col gap-3 min-h-0', seen === '3d' ? 'xl:w-48' : 'lg:w-48 xl:w-56')}>
-              <Segmented label="What to change" value={mode} onChange={change} disabled={!!drawing} testid="designer-mode" options={[{ value: 'things', label: 'Things' }, { value: 'rooms', label: 'Rooms' }]} />
+            <div className={cn('min-[960px]:w-40 shrink-0 flex flex-col gap-3 min-h-0', seen === '3d' ? 'xl:w-60' : 'lg:w-48 xl:w-60')}>
+              <Segmented label="What to change" className="shrink-0" value={mode} onChange={change} disabled={!!drawing} testid="designer-mode" options={[{ value: 'things', label: 'Things' }, { value: 'rooms', label: 'Rooms' }]} />
               {mode === 'rooms' ? <AddRooms plan={plan} level={level} busy={!!drawing} onFull={() => setSays(ROOM_FULL)} onAdded={(next, p) => { put(next); setPart(p); setFit(n => n + 1) }} onDraw={() => { setPart(null); setDrawing([]) }} />
-                : full ? <Note>A plan holds {MAX_THINGS} things at most.</Note> : <AddThings key={group} first={group} onAdd={add} onLevels={letGo} alone={plan.levels.length < 2} />}
+                : full ? <Note>A plan holds {MAX_THINGS} things at most.</Note> : <AddThings key={group} plan={plan} first={group} onAdd={add} onLevels={letGo} alone={plan.levels.length < 2} />}
             </div>
           )}
           {seen === '3d' && room(true)}
@@ -237,6 +247,7 @@ function Designer({ venueId, venue, live, saved }) {
             {(!(item || mine) && !drawing) || locked ? <>
               {problems.length > 0 && <Problems problems={problems} onPick={show} />}
               <Levels plan={plan} level={level} onPlan={tryPut} onLevel={toLevel} locked={locked} />
+              {!locked && <Styles plan={plan} level={level} onPlan={put} />}
               {!problems.length && <Problems problems={problems} onPick={show} />}
               <Floor plan={plan} onPlan={put} locked={locked} onAnother={() => setStarting(true)} />
             </> : null}
@@ -244,6 +255,6 @@ function Designer({ venueId, venue, live, saved }) {
         </div>
       )}
       {starting && <StartFrom venueId={venueId} first={!plan} onStart={p => { setPicked(null); setPart(null); setDrawing(null); setAt(null); setFit(n => n + 1); setStarting(false); put(p) }} onClose={() => (plan ? setStarting(false) : back())} />}
-    </div>
+    </div></Brand.Provider>
   )
 }

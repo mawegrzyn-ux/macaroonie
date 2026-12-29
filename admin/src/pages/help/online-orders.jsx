@@ -13,8 +13,8 @@ export function Section() {
     <section id="online-orders" data-help="">
       <H2>Online Orders</H2>
       <P>
-        Guests can order food for collection on your website and pay online or when they
-        collect. Orders arrive on the <strong>Online orders</strong> page (Service in the
+        Guests can order food on your website, for collection or for delivery, now or for a day to
+        come. They pay online, when they collect or at the door. Orders arrive on the <strong>Online orders</strong> page (Service in the
         menu), and on a phone at <strong>/mobile → Online orders</strong>.
       </P>
       <H3>Setting it up</H3>
@@ -22,10 +22,10 @@ export function Section() {
         Open <strong>Online ordering setup</strong> (in the menu, or at the foot of Online orders), at
         the venue in the bar at the top. It says whether guests can order there and lists what still stops them,
         each with a button to where it is put right: no menu online, no hours, no way to pay, or your website
-        switched off. The settings are in four parts, <strong>Taking orders</strong>,{' '}
-        <strong>Menus and times</strong>, <strong>Payment</strong> and <strong>Messages</strong>, with one{' '}
+        switched off. The settings are in five parts, <strong>Taking orders</strong>,{' '}
+        <strong>Menus and times</strong>, <strong>Delivery</strong>, <strong>Payment</strong> and <strong>Messages</strong>, with one{' '}
         <strong>Save changes</strong> for all of them. Nothing changes on your website until you switch on{' '}
-        <strong>Take online orders for collection</strong> and save.
+        <strong>Take online orders</strong> and save.
       </P>
       <P>
         To send guests there, point a button at <strong>Order online</strong>: any link on your website
@@ -83,7 +83,8 @@ export function Section() {
         head={['Setting', 'What it does']}
         rows={[
           ['Menus', "The menus guests can order from at this location, with their times. Which menus are online, and when each is on, are set on Menus > Menu times (the Website column), together with the kiosks and tills: Change on Menu times opens it. Dishes you switch off for ordering, or dishes without a price, are left out."],
-          ['When guests can collect', "For each day. Filled in from your opening hours the first time. Add times gives a day more than one, such as lunch and dinner. A day with none takes no orders. For a night that runs past midnight, end it at 23:59 and start the next day at 00:00."],
+          ['When guests can collect', "For each day. Filled in from your opening hours the first time. Add times gives a day more than one, such as lunch and dinner. A day with none takes no orders. For a night that runs past midnight, end it at 23:59 and start the next day at 00:00. Deliveries are offered in the same hours."],
+          ['Days with times of their own', "A date with other times, or none (closed): see New Year's Eve and other days below."],
           ['An order is ready ... minutes after it comes in', "The earliest a new order can be ready. An order for as soon as possible is promised this many minutes from now."],
           ['Guests choose a time every ... minutes, at most ... orders for each', "Guests pick a collection time from these. A time that is full can't be picked; leave the number empty for no limit."],
           ['Guests can order ... days ahead', "0 is today only."],
@@ -105,6 +106,78 @@ export function Section() {
         pick a location first). Link to it from any button: the link picker lists{' '}
         <strong>Order online</strong>, and the Ways to order block&apos;s &quot;Order with us&quot; card
         points there.
+      </P>
+      <H3>Collection only, delivery only, or both</H3>
+      <P>
+        In <strong>Online ordering setup</strong>, on <strong>Taking orders</strong>, choose{' '}
+        <strong>How guests get their order</strong>, then <strong>Save changes</strong>. It is set for each venue.
+      </P>
+      <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li><strong>Collection only</strong>: delivery isn&apos;t offered. Your areas and charges are kept for when you offer it again.</li>
+        <li><strong>Delivery only</strong>: the ordering page asks for a postcode straight away, and nobody can order to
+          collect. A guest you don&apos;t deliver to can&apos;t order.</li>
+        <li><strong>Both</strong>: guests choose on the ordering page.</li>
+      </ul>
+      <P>
+        Orders already in aren&apos;t changed. A guest who was ordering when you changed it is told at checkout, and
+        keeps their basket. To stop every online order, use <strong>Pause for now</strong> or switch{' '}
+        <strong>Take online orders</strong> off.
+      </P>
+      <H3>Delivery by postcode</H3>
+      <P>
+        Your own driver brings the orders: no courier is booked, and there is no map. In{' '}
+        <strong>Online ordering setup</strong>, open <strong>Delivery</strong>:
+      </P>
+      <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li>Tap <strong>Offer delivery</strong> if it is off.</li>
+        <li><strong>Add an area</strong> for each charge you want. Type its postcodes with commas between them: a
+          whole one (SG12 9DP), or the start of one (SG12 9, or SG12 for the whole district). SG1 never takes in SG12.
+          Type each one: a range such as SG12-SG14 isn&apos;t taken.
+          Where two areas fit, the closer one counts, so one street can cost more than the district round it.</li>
+        <li>Give each area its <strong>Delivery charge</strong> (£0.00 is free) and its <strong>Smallest order</strong>.
+          Leave the smallest order empty to use the one on Payment.</li>
+        <li>Say how many <strong>minutes on the road</strong> to allow, and if you like the most deliveries for each time.</li>
+        <li>Choose how they are paid: online (Payment), or switch on <strong>Guests can pay the driver</strong>. With
+          neither, guests don&apos;t see Delivery and the page says why. If you only deliver, they can&apos;t order at all until you choose one.</li>
+        <li><strong>Save changes</strong>.</li>
+      </ol>
+      <P>
+        On your ordering page guests choose <strong>Collection</strong> or <strong>Delivery</strong> and type their
+        postcode. They read at once whether you deliver there, the charge and the smallest order. The basket shows the
+        charge as its own line, and at checkout they type the address and a note for the driver. The address isn&apos;t
+        checked: only the postcode decides whether you deliver.
+      </P>
+      <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li>The time a guest picks is when the food reaches them. The kitchen sees it that many minutes on the road earlier.</li>
+        <li>On Online orders a delivery says so on its card with its postcode. Open it for the address, the note for the
+          driver and when it should leave. <strong>Print ticket</strong> prints the address too.</li>
+        <li>Tap <strong>Ready</strong>, then <strong>Sent out</strong> when the driver leaves: the guest gets the Order on
+          its way email. When a driver was paid at the door, open the order under Done and mark it paid. Until then the
+          page says how many deliveries were sent out and not marked paid.</li>
+        <li>The delivery charge takes the highest VAT rate of the dishes in the order. Check with your accountant that
+          this is right for you.</li>
+        <li>The <strong>Delivery confirmed</strong> and <strong>Order on its way</strong> emails can be changed on the
+          Emails page, like the others.</li>
+      </ul>
+      <H3>New Year's Eve and other days with their own times</H3>
+      <P>
+        In <strong>Menus and times</strong>, under <strong>Days with times of their own</strong>, tap{' '}
+        <strong>Add a day</strong>, pick the date, name it and change its times (it starts with that weekday&apos;s usual
+        ones). On that date these are used, not the week&apos;s. Take every time off to close the day: do this for
+        1 January if you are shut. Closed days set for bookings
+        don&apos;t close online ordering.
+      </P>
+      <P>
+        Tick <strong>Guests can order for it already</strong> to take orders for it now, however far ahead it is. Your
+        ordering page then offers <strong>Order for this day</strong>. For a menu that is only on that day, give the menu
+        its dates on Menus &gt; Menu times.
+      </P>
+      <H3>Orders for a later day</H3>
+      <P>
+        Orders for days to come are said at the top of today&apos;s board (&quot;4 orders for Thursday 31 December, 2 to
+        accept&quot;), with a button to that day. The sound plays for them too, and Today lists the ones waiting to be
+        accepted. The kitchen screens get an accepted order about 10 hours before it is due, so tomorrow&apos;s orders
+        don&apos;t sit among today&apos;s.
       </P>
       <H3>Card payments with Stripe</H3>
       <P>

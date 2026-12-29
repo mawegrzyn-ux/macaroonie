@@ -18,15 +18,15 @@
 // levelEdit.js. What is asked of a level (what is near, what is free) is asked
 // of onLevel(), never of the whole plan.
 
-import { degreesOf, footprintOf, frameOf } from './frame.js'
-import { CUTS, onLevel } from './floor.js'
+import { degreesOf, footprintOf, frameOf, solidsOf } from './frame.js'
+import { CUTS, PASSES, onLevel } from './floor.js'
 import { GROUND, groundOf, levelOf, nextTo } from './levels.js'
 import { MAX_IN_A_ROW } from './plan.js'
 import { addRoom, outlineOf, roomProblems } from './rooms.js'
 import { inside, linesCross as sidesCross, sidesOf as cornersSides, toLine } from './shape.js'
 import { gatesOf, isWay, settleWays, trouble } from './ways.js'
-import { standAt } from './people.js'
-import { standsOn, thingOf } from './things.js'
+import { cookAt, standAt } from './people.js'
+import { FLEX, hangFrom, standsOn, thingOf } from './things.js'
 import { makeWalk } from './walk.js'
 
 export const GRID = 50
@@ -123,13 +123,16 @@ function onWall(plan, item, mid, reach) {
   return { mid: at.map(round), faces: turnOf(Math.atan2(best.n[0], best.n[1]) * 180 / Math.PI) }
 }
 
+/** A table without its seats. */
+const alone = item => (item.options?.seats ? { ...item, options: { ...item.options, seats: 0 } } : item)
+
 /** The top of what is under a point: a counter or bench up to a person's chest. Null for the floor. */
 function topUnder(plan, id, mid) {
   let best = null
   for (const i of plan.items) {
     if (i.id === id || i.solid === false || standsOn(i)) continue
     const high = i.z?.[1] ?? 900
-    if (high < 500 || high > 1300 || !inside(cornersOf(i), mid)) continue
+    if (high < 500 || high > 1300 || !inside(cornersOf(alone(i)), mid)) continue
     best = Math.max(best ?? 0, high)
   }
   return best
@@ -203,13 +206,28 @@ export function sizeTo(plan, id, { wide, deep, z }) {
     // How large a way is follows from how far it climbs (changeWay()).
     if (isWay(item)) return item
     const box = boxOf(item)
-    const [w, d] = [between(wide ?? box.wide, 20, 20000), between(deep ?? box.deep, 10, 20000)]
-    const high = z ? { z: [between(z[0], 0, 10000), between(Math.max(z[1], z[0] + 5), 5, 12000)] } : {}
+    const least = limitsOf(item)
+    const [w, d] = [between(wide ?? box.wide, ...least.wide), between(deep ?? box.deep, ...least.deep)]
+    const high = z ? { z: [between(z[0], 0, 10000), between(z[0] + between(z[1] - z[0], ...least.high), 5, 12000)] } : {}
     if (w === box.wide && d === box.deep) return { ...item, ...high }
     if (!item.outline) return { ...asSpot(item), size: [w, d], ...high }
     const to = ([x, y]) => [round(box.mid[0] + (x - box.mid[0]) * w / box.wide), round(box.mid[1] + (y - box.mid[1]) * d / box.deep)]
     return { ...item, outline: item.outline.map(to), ...high }
   })
+}
+
+/** How small and how large each of its sizes may be, in millimetres: one drawn from a file only a little off its usual. */
+export function limitsOf(item) {
+  const thing = thingOf(item)
+  const near = v => [Math.ceil(v * (1 - FLEX)), Math.floor(v * (1 + FLEX))]
+  return thing?.file ? { wide: near(thing.size[0]), deep: near(thing.size[1]), high: near(thing.z[1] - thing.z[0]) } : { wide: [20, 20000], deep: [10, 20000], high: [5, 12000] }
+}
+
+/** A part in a colour of its own, or as it comes (null). */
+export function colourPart(plan, id, part, colour) {
+  const { [part]: was, ...rest } = find(plan, id)?.options?.look || {}
+  const look = colour == null ? rest : { ...rest, [part]: colour }
+  return change(plan, id, { options: { look: Object.keys(look).length ? look : null } })
 }
 
 /** A way's own sizes and shape, or the levels it joins: its size on the floor follows (ways.js). */
@@ -234,7 +252,7 @@ export function sortTo(plan, id, thing) {
   const item = find(plan, id)
   if (!item || item.kind !== thing.kind) return plan
   const { deep } = boxOf(item)
-  const next = sizeTo(swap(plan, id, i => ({ ...i, options: { ...thing.options } })), id, { wide: thing.size[0], deep: thing.size[1] })
+  const next = sizeTo(swap(plan, id, i => ({ ...i, options: { ...thing.options, ...(i.options?.look ? { look: i.options.look } : {}) } })), id, { wide: thing.size[0], deep: thing.size[1] })
   const { n } = frameOf(item)
   return swap(next, id, i => shifted(i, ...[0, 1].map(a => round(n[a] * (thing.size[1] - deep) / 2))))
 }
@@ -250,11 +268,11 @@ function newName(plan, name) {
 
 /** Walking on one level (onLevel()) and no other: a place on it needs no level named. */
 const walkOn = level => { const walk = makeWalk({ view: level.view, rooms: level.rooms, walls: level.walls, items: level.items }); return { ...walk, near: p => walk.near(p.slice(0, 2)) } }
-const COUNTERS = ['counter', 'cabinet', 'drawerBench', 'sinkTable']
+const COUNTERS = ['counter', 'barCounter', 'cabinet', 'drawerBench', 'sinkTable', 'counterFridge', 'butcherBlock']
 const nearFirst = mid => (a, b) => Math.hypot(a.mid[0] - mid[0], a.mid[1] - mid[1]) - Math.hypot(b.mid[0] - mid[0], b.mid[1] - mid[1])
 /** The first of these ({ mid, faces }) that `fits`, the nearest first. */
 const firstFit = (places, mid, fits) => places.sort(nearFirst(mid)).find(fits)
-const over = (a, b) => (a.z?.[0] ?? 0) < (b.z?.[1] ?? 900) - 20 && (b.z?.[0] ?? 0) < (a.z?.[1] ?? 900) - 20 && onTop(drawnIn(a, TOUCH), drawnIn(b, TOUCH))
+const over = (a, b) => (a.z?.[0] ?? 0) < (b.z?.[1] ?? 900) - 20 && (b.z?.[0] ?? 0) < (a.z?.[1] ?? 900) - 20 && solidsOf(a).some(p => solidsOf(b).some(q => onTop(drawnIn(p, TOUCH), drawnIn(q, TOUCH))))
 /** Someone can stand on this side of it (1 its front, -1 its back). */
 const roomBy = (walk, item, side, reach) => { const { at } = standAt(item, side, reach); const p = walk.near(at); return Math.hypot(p[0] - at[0], p[1] - at[1]) < 0.45 }
 
@@ -337,7 +355,7 @@ function onBoth(plan, item, mid) {
   const [x1, y1, x2, y2] = plan.view
   const places = []
   for (let y = y1; y <= y2; y += 250) for (let x = x1; x <= x2; x += 250) for (const faces of ['south', 'east', 'north', 'west']) places.push({ mid: [grid(x), grid(y)], faces })
-  const solids = levels.map(l => l.items.filter(i => i.solid !== false).map(i => drawnIn(i, TOUCH)))
+  const solids = levels.map(l => l.items.filter(i => i.solid !== false).flatMap(solidsOf).map(i => drawnIn(i, TOUCH)))
   return firstFit(places, mid, p => {
     const i = { ...item, spot: p.mid, faces: p.faces }
     const [pts, small] = [cornersOf(i), drawnIn(i, TOUCH)]
@@ -365,6 +383,8 @@ export function addThing(whole, thing, at, level = groundOf(whole)) {
   const mid = at.map(round)
   const item = { id, level, kind: thing.kind, name: newName(whole, thing.called || thing.name), spot: mid, size: [...thing.size], z: [...thing.z], faces: 'south', ...(thing.solid === false ? { solid: false } : {}), ...(thing.options ? { options: { ...thing.options } } : {}) }
   const to = (thing.on === 'wall' ? onFreeWall : thing.on === 'top' ? onCounter : thing.solid === false ? () => null : onFloor)(plan, item, mid)
+  // From the ceiling of its own level, however high that is.
+  if (thing.on === 'ceiling') item.z = hangFrom(thing, thing.z, round(plan.high * MM))
   const put = { ...item, ...(to ? { spot: to.mid.map(round) } : {}), ...(to?.faces != null ? { faces: typeof to.faces === 'string' ? to.faces : turnOf(to.faces) } : {}) }
   return { plan: { ...whole, items: [...whole.items, settled(plan, put)] }, id }
 }
@@ -395,7 +415,8 @@ export function emptyRoom({ wide, deep, name = 'My restaurant', shape = 'rect', 
 
 // ── Where people stand ───────────────────────────────────────────
 
-const COOKING = ['wokCooker', 'gasHob', 'fryer', 'fryBin', 'sauceTable', 'drawerBench', 'drawerWarmer']
+const COOKING = ['wokCooker', 'gasHob', 'fryer', 'fryBin', 'sauceTable', 'drawerBench', 'drawerWarmer', 'chargrill', 'noodleBoiler', 'pizzaOven', 'domeOven', 'pizzaCounter', 'saladCounter', 'butcherBlock', 'teppanTable', 'griddle', 'kebabGrill', 'contactGrill', 'salamander', 'inductionHob', 'convectionOven', 'coldRoom']
+const MUST_REACH = new Set(['teppanTable', 'griddle', 'kebabGrill', 'contactGrill', 'salamander', 'inductionHob', 'convectionOven', 'coldRoom'])
 /** With `spots.auto`, the door, the queue, the collection point and the cooks follow what is on the plan. */
 export function peopleOn(plan) {
   if (!plan.spots?.auto) return plan
@@ -406,7 +427,7 @@ export function peopleOn(plan) {
   if (!street.length) return { ...plan, spots: { auto: true } }
   const [x1, y1, x2, y2] = street.reduce((e, r) => r.outline.reduce((a, [x, y]) => [Math.min(a[0], x), Math.min(a[1], y), Math.max(a[2], x), Math.max(a[3], y)], e), [Infinity, Infinity, -Infinity, -Infinity])
   // In from the street: the sliding doors, else a door that is no door between two rooms.
-  const doors = plan.items.filter(i => i.level === ground && ['slidingDoors', 'plainDoor', 'doorway'].includes(i.kind))
+  const doors = plan.items.filter(i => i.level === ground && PASSES.has(i.kind) && i.kind !== 'stripCurtain')
   const outer = i => [1, -1].some(side => { const p = standAt(i, side, 0.6).at.slice(0, 2).map(v => v * MM); return !street.some(r => inside(r.outline, p)) })
   const way = doors.find(i => i.kind === 'slidingDoors') || doors.find(outer)
   const inward = way && [1, -1].find(side => { const p = standAt(way, side, 0.6).at.slice(0, 2).map(v => v * MM); return street.some(r => inside(r.outline, p)) })
@@ -430,8 +451,12 @@ export function peopleOn(plan) {
     }
     if (wait.length) spots.wait = wait
   }
-  const stations = plan.items.filter(i => COOKING.includes(i.kind)).slice(0, 9).map(i => i.id)
-  const cooks = [0, 1, 2].map(k => stations.filter((_, i) => i % 3 === k)).filter(r => r.length)
+  // Where a cook can stand at it: a table against a wall has nobody behind it.
+  const stations = plan.items.filter(i => COOKING.includes(i.kind) && (!MUST_REACH.has(i.kind) || (({ at }) => { const p = walk.near(at); return Math.hypot(p[0] - at[0], p[1] - at[1]) < 0.6 })(cookAt(i)))).slice(0, 24)
+  // Nobody works in a cold room: a cook goes there last, on a round that begins where they wait.
+  const [work, cold] = [false, true].map(c => stations.filter(i => (i.kind === 'coldRoom') === c).map(i => i.id))
+  const cooks = [0, 1, 2].map(k => work.filter((_, i) => i % 3 === k)).filter(r => r.length)
+  if (cooks.length) cold.forEach((id, i) => cooks[i % cooks.length].push(id))
   if (cooks.length) spots.cooks = cooks
   return { ...plan, spots }
 }
@@ -452,7 +477,11 @@ function onTop(a, b) {
 function drawnIn(item, by) {
   const box = boxOf(item)
   if (item.outline) return cornersOf({ ...item, outline: item.outline.map(([x, y]) => [x + Math.sign(box.mid[0] - x) * by, y + Math.sign(box.mid[1] - y) * by]) })
-  return cornersOf({ faces: item.faces, spot: box.mid, size: [Math.max(10, box.wide - 2 * by), Math.max(10, box.deep - 2 * by)] })
+  // From its corners as they are: a table's seats are in them.
+  const pts = cornersOf(item)
+  const mid = [0, 1].map(k => pts.reduce((n, p) => n + p[k], 0) / 4)
+  const [wide, deep] = [Math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]), Math.hypot(pts[2][0] - pts[1][0], pts[2][1] - pts[1][1])]
+  return cornersOf({ faces: item.faces, spot: mid, size: [Math.max(10, wide - 2 * by), Math.max(10, deep - 2 * by)] })
 }
 
 /**
@@ -504,11 +533,11 @@ function problemsOn(plan, walk) {
   const lines = rooms.flatMap(pts => pts.map((p, i) => [p, pts[(i + 1) % pts.length]]))
   const indoors = p => rooms.some(r => inside(r, p)) || lines.some(l => toLine(p, l).far < 250)
   const solids = plan.items.filter(i => i.solid !== false)
-  const small = new Map(solids.map(i => [i.id, drawnIn(i, TOUCH)]))
+  const small = new Map(solids.map(i => [i.id, solidsOf(i).map(p => drawnIn(p, TOUCH))]))
   solids.forEach((a, n) => {
     if (!isWay(a) && !cornersOf(a).every(indoors)) return say(a, called(a) + ' is outside the room.')
     const [lo, hi] = a.z || [0, 900]
-    const other = solids.slice(0, n).find(b => { const [l, h] = b.z || [0, 900]; return lo < h - 20 && l < hi - 20 && onTop(small.get(a.id), small.get(b.id)) })
+    const other = solids.slice(0, n).find(b => { const [l, h] = b.z || [0, 900]; return lo < h - 20 && l < hi - 20 && small.get(a.id).some(p => small.get(b.id).some(q => onTop(p, q))) })
     if (other) say(a, called(a) + ' and ' + called(other) + ' are on top of each other.')
     return undefined
   })

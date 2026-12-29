@@ -95,6 +95,9 @@ Merge only when every check on the **current head** is green, and only when the 
 push that landed in between is not merged unchecked. Use the merge method, not squash or
 rebase: the repo's history keeps the step commits.
 
+The one exception is a hot patch, when something live is broken now: `docs/HOT_PATCH.md`, with the
+owner's yes for that patch.
+
 ## 5. After the merge
 
 1. Move the branch onto the merged `main`: `git fetch origin main`, then
@@ -102,8 +105,8 @@ rebase: the repo's history keeps the step commits.
    only merged work). Then push.
 2. The deploy runs on push to `main` (`.github/workflows/deploy.yml`) and runs the migrations.
    Never suggest `deploy.sh`.
-3. Fill in the step's row in `docs/claude/estimates.md`: the merge time from opening to
-   merging, the CI rounds, and the total. It goes in the next pull request.
+3. Write nothing about the merge in the notes: when the pull request opened and merged, its rounds
+   of checks and its size are on GitHub (`docs/claude/estimates/README.md`).
 4. Unsubscribe from the pull request's activity.
 5. Remove worktrees and branches that are done: `git worktree remove <path>` and
    `git branch -D <name>`. Check each holds nothing unmerged first:
@@ -114,9 +117,8 @@ rebase: the repo's history keeps the step commits.
    - Update `docs/claude/handoff.md` under its four headings: the owner's standing
      instructions, what is held and why, the questions waiting on them, and what is in flight
      (nothing, once the wave is merged).
-   - Commit it on a small branch of its own from the merged `main` (the estimate figures of
-     step 5.3 can go with it), then open, wait on and merge its pull request as above; its
-     title names `docs/claude/handoff.md`, a shared file. A session in a new cloud container
+   - Commit it on a small branch of its own from the merged `main`, then open, wait on and merge its
+     pull request as above; its title names `docs/claude/handoff.md`, a shared file. A session in a new cloud container
      starts from a fresh clone, so it sees the handoff only once it is on `main`. Left
      uncommitted in this checkout, it survives `/clear` here but not a new session.
    - Set the finished tasks to `deleted` with TaskUpdate, so the task list holds only open

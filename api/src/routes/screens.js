@@ -43,7 +43,7 @@ import { permissionAtLeast } from '../config/modules.js'
 import { httpError } from '../middleware/error.js'
 import { broadcast } from '../config/ws.js'
 import { sha256, normaliseScreenCode, forgetScreen } from '../services/screenAuth.js'
-import { designerData, tenantRoom, screenRoom } from '../services/screenSvc.js'
+import { addScreen, checkContent, designerData, tenantRoom, screenRoom } from '../services/screenSvc.js'
 import { screensOrigin } from '../services/platformHost.js'
 import { normalizeBoard, stampTechBlocks, MIN_SIZE, MAX_SIZE, TRANSITION_KEYS, DEFAULT_TRANSITION_MS } from '../../../shared/screenLayout.js'
 import { SCREEN_ONLINE_MS } from '../../../shared/techBoard.js'
@@ -102,18 +102,6 @@ async function ownVenue(tx, tenantId, venueId) {
   return v
 }
 
-async function checkContent(tx, tenantId, { design_id, playlist_id }) {
-  if (design_id && playlist_id) throw httpError(422, 'Pick a board or a playlist, not both')
-  if (design_id) {
-    const [d] = await tx`SELECT id FROM screen_designs WHERE id = ${design_id} AND tenant_id = ${tenantId}`
-    if (!d) throw httpError(422, 'That board doesn\'t exist')
-  }
-  if (playlist_id) {
-    const [p] = await tx`SELECT id FROM screen_playlists WHERE id = ${playlist_id} AND tenant_id = ${tenantId}`
-    if (!p) throw httpError(422, 'That playlist doesn\'t exist')
-  }
-}
-
 function showsOf(row, names) {
   return row.playlist_id ? { kind: 'playlist', name: names.playlists.get(row.playlist_id) || null }
     : row.design_id ? { kind: 'board', name: names.designs.get(row.design_id) || null } : null
@@ -133,13 +121,6 @@ function screenView(s, names) {
     app_version: s.app_version, device_info: s.device_info || {}, status: s.status || {},
     sort_order: s.sort_order,
   }
-}
-
-async function nextShortCode(tx, tenantId) {
-  const rows = await tx`SELECT short_code FROM screens WHERE tenant_id = ${tenantId}`
-  const used = new Set(rows.map(r => r.short_code))
-  for (let i = 1; i < 10_000; i++) if (!used.has('S' + i)) return 'S' + i
-  throw httpError(422, 'Too many screens')
 }
 
 async function loadNames(tx, tenantId) {
@@ -242,21 +223,13 @@ export default async function screensRoutes(app) {
       } else {
         if (!b.name || !b.venue_id) throw httpError(422, 'Give the screen a name and a venue')
         await ownVenue(tx, req.tenantId, b.venue_id)
-        await checkContent(tx, req.tenantId, b)
         // The device's own size, the right way round, unless one was typed.
         const devW = Math.round((info.width || 0) * (info.dpr || 1))
         const devH = Math.round((info.height || 0) * (info.dpr || 1))
         const ok = n => n >= MIN_SIZE && n <= MAX_SIZE
         const width = b.width ?? (ok(devW) ? devW : 1920)
         const height = b.height ?? (ok(devH) ? devH : 1080)
-        const [{ next }] = await tx`SELECT COALESCE(MAX(sort_order) + 1, 0) AS next FROM screens WHERE tenant_id = ${req.tenantId}`
-        ;[row] = await tx`
-          INSERT INTO screens (tenant_id, venue_id, name, short_code, width, height, rotation, design_id, playlist_id,
-                               secret_hash, paired_at, device_info, app_version, sort_order)
-          VALUES (${req.tenantId}, ${b.venue_id}, ${b.name}, ${await nextShortCode(tx, req.tenantId)}, ${width}, ${height},
-                  ${b.rotation ?? 0}, ${b.design_id ?? null}, ${b.playlist_id ?? null},
-                  ${p.secret_hash}, now(), ${tx.json(info)}, ${info.app_version || null}, ${next})
-          RETURNING id`
+        row = await addScreen(tx, req.tenantId, { ...b, width, height, secret_hash: p.secret_hash, device_info: info })
       }
       await tx`UPDATE screen_pairings SET claimed_at = now(), screen_id = ${row.id}, tenant_id = ${req.tenantId} WHERE id = ${p.id}`
       const all = await loadScreens(tx, req.tenantId)
