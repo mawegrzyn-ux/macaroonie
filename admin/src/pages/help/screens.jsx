@@ -39,6 +39,17 @@ export function Section() {
         <li>The screen shows a six-letter code and a QR code (both change every 15 minutes until they&apos;re used).</li>
         <li>Type the code in the Add a menu screen window and press <strong>Next: name it</strong>. Give the screen a name that says where it hangs (e.g. Counter left), and pick what it shows. Or scan the QR code with your phone: it opens the installer app (see Installer app) to do the same there. The screen shows it within a few seconds.</li>
       </ol>
+      <H3>Adding a screen before you have it</H3>
+      <P>
+        In <strong>Add a menu screen</strong>, tap <strong>Link it later</strong>. Give it a name, what it shows and
+        its size, then <strong>Add the screen</strong>. <strong>Add another</strong> does the next one. Each is listed
+        as <strong>Not linked</strong>: you can change its settings and give it a place in a wall while it waits.
+      </P>
+      <P>
+        When the screen is up, open the address on it, tap <strong>Link a device</strong> on its row and type the code
+        it shows. With the installer on your phone, scan the code and choose <strong>One already here</strong>. It
+        keeps its name, what it shows, its size and its place in a wall.
+      </P>
       <P>
         Each screen is a row: a small picture of what it shows now, whether it is working (or when it was
         last seen), and which board or playlist it shows. Drag the rows into the order you like.{' '}
