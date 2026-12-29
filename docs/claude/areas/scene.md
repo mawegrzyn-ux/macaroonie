@@ -129,3 +129,4 @@ Key files and mistakes to avoid for this area: read it before changing code here
 - **What is in people's way is `solidsOf(item)`, not its footprint**: a cold room is walked into. What asks whether two things stand on each other, or whether someone can pass, takes those; what is drawn on the plan or tapped takes `footprintOf()`.
 - **A finish's name must be one of `FINISHES`** (`materials.js`): any other stops the whole room with "make is not a function". Tests don't see it; the pictures' script does.
 - **A cook's round begins where they wait**: never put a place there that nobody would stand at for long.
+- **A menu screen here needs no device** (`ScreenHere.jsx`, `POST /venues/:venueId/screens`): it is a `screens` row with no secret, drawn from `screenConfig()`. Ask `paired`, never `online`, whether there is a TV; what one with a TV shows is never changed from this page.

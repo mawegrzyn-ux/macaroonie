@@ -25,6 +25,18 @@
 //   GET /venues/:venueId/screens/:id   what a menu screen shows, as the
 //                          screen itself is told (screenConfig()), with the
 //                          order numbers when one of its boards shows them
+//   GET  /venues/:venueId/screen-choices   what a menu screen set up here can
+//                          show (Screens manage): the group's boards and
+//                          playlists, and the venue's live menus with their parts
+//   POST /venues/:venueId/screens   { name, show, place? }: a menu screen with no
+//                          TV yet, standing at the place on the saved plan. `show`
+//                          is one of { design_id }, { playlist_id }, { menu_id,
+//                          section_id? } or { orders: true }: for the last two a
+//                          board is made (shared/screenBoards.js). A TV is linked
+//                          to it later on Menu screens. 409 place_taken when
+//                          another screen was put there. Returns { id, left_out }
+//   PUT  /venues/:venueId/screens/:id   { show }: what it shows, while no TV is
+//                          linked to it (409 has_tv after)
 //   POST /venues/:venueId/kitchen-link   a 12-hour link to watch the kitchen
 //                          screens in frames; it can never bump, whoever asks
 //   POST /venues/:venueId/seat   { place, take }: a 12-hour link to switch a
@@ -49,7 +61,8 @@ import { permissionAtLeast } from '../config/modules.js'
 import { requireOwnVenue } from '../middleware/venue.js'
 import { httpError } from '../middleware/error.js'
 import { kitchenLiveToken, readKitchenLiveToken, boardFor } from '../services/kitchenSvc.js'
-import { screenConfig } from '../services/screenSvc.js'
+import { addScreen, checkContent, readyBoard, screenConfig } from '../services/screenSvc.js'
+import { loadMenuVersions } from '../services/menuReleases.js'
 import { deviceAt, lockPlaces, pictureDevices, saveLinks, sceneDevices, standAt, whoPlays } from '../services/sceneSvc.js'
 import { deviceOrigin } from '../services/platformHost.js'
 import { brandColours } from '../services/themeColours.js'
@@ -58,7 +71,8 @@ import { PACES, beat, crewView, seenNow, setCrew } from '../services/practiceCre
 import { atPracticeLocation, isPractice } from '../services/practice.js'
 import { checkPlan } from '../../../shared/scene/plan.js'
 import { LOGO, picturesOn } from '../../../shared/scene/stuffs.js'
-import { lostPlaces, placesOf } from '../../../shared/scene/places.js'
+import { lostPlaces, placesOf, screenAt } from '../../../shared/scene/places.js'
+import { boardSizeFor, menuBoard, ordersBoard } from '../../../shared/screenBoards.js'
 import { deviceOnline, seenState, SCREEN_ONLINE_MS } from '../../../shared/techBoard.js'
 
 const UUID = z.string().uuid()
@@ -74,6 +88,32 @@ const Links = z.object({
     screen_id: UUID.nullable().optional(),
   }).refine(l => !(l.device_id && l.screen_id), 'One device at each place')).min(1).max(500),
 }).refine(b => new Set(b.links.map(l => l.place)).size === b.links.length, 'Name each place once')
+
+const Show = z.union([
+  z.object({ design_id: UUID }).strict(),
+  z.object({ playlist_id: UUID }).strict(),
+  z.object({ menu_id: UUID, section_id: UUID.nullable().optional() }).strict(),
+  z.object({ orders: z.literal(true) }).strict(),
+])
+
+/** What a screen set up here is to show, a board made for it where it needs one: { design_id | playlist_id, left_out }. */
+async function toShow(tx, req, venueId, show, size) {
+  if (show.design_id || show.playlist_id) {
+    await checkContent(tx, req.tenantId, show)
+    return { design_id: null, playlist_id: null, ...show, left_out: [] }
+  }
+  let [made, name] = [ordersBoard(size), 'Order numbers']
+  if (show.menu_id) {
+    const [menu] = await loadMenuVersions(tx, req.tenantId, { menuIds: [show.menu_id], venueId })
+    if (!menu) throw httpError(422, 'That menu isn\'t published for this venue')
+    made = menuBoard(menu, { ...size, sectionId: show.section_id })
+    if (!made) throw httpError(422, 'There are no dishes in it to show')
+    const part = show.section_id && menu.sections.find(s => s.id === show.section_id)?.title
+    name = (part ? menu.name + ': ' + part : menu.name).slice(0, 120)
+  }
+  const id = await readyBoard(tx, req.tenantId, { name, ...size, layout: made.layout, by: by(req) })
+  return { design_id: id, playlist_id: null, left_out: made.left_out }
+}
 
 /**
  * The devices linked to a venue's plan: [{ place, takes, device_id | screen_id }].
@@ -159,7 +199,7 @@ export default async function sceneRoutes(app) {
       const devices = await sceneDevices(tx, req.tenantId, venueId)
       const inPicture = await pictureDevices(tx, req.tenantId, venueId)
       const screens = canScreens ? await tx`
-        SELECT id, name, short_code, last_seen_at FROM screens
+        SELECT id, name, short_code, last_seen_at, secret_hash IS NOT NULL AS paired FROM screens
          WHERE tenant_id = ${req.tenantId} AND venue_id = ${venueId}
          ORDER BY sort_order, created_at` : []
       const orders = await tx`
@@ -183,7 +223,7 @@ export default async function sceneRoutes(app) {
         devices: devices.map(d => ({ id: d.id, kind: d.kind, name: d.name, short_code: d.short_code, online: deviceOnline(d), taken_by: (deviceOnline(d) && d.taken_by) || null, yours: deviceOnline(d) && d.taken_by === whoPlays(req) })),
         // At a live venue: the devices of their own opened here, each at its place.
         picture: inPicture.map(d => ({ id: d.id, kind: d.kind, name: d.name, place: d.scene_place, online: deviceOnline(d) })),
-        screens: screens.map(s => ({ id: s.id, name: s.name, short_code: s.short_code, online: seenState(s.last_seen_at, SCREEN_ONLINE_MS) === 'online' })),
+        screens: screens.map(s => ({ id: s.id, name: s.name, short_code: s.short_code, paired: s.paired, online: seenState(s.last_seen_at, SCREEN_ONLINE_MS) === 'online' })),
         orders: orders.map(r => sceneOrder(r.state, r.device_id)),
         server_time: new Date().toISOString(),
       }
@@ -297,6 +337,56 @@ export default async function sceneRoutes(app) {
     })
     const orders = config.needs_orders ? await boardFor(req.tenantId, venueId, { clearMins: 120 }) : null
     return { config, orders, server_time: new Date().toISOString() }
+  })
+
+  // A menu screen set up from the picture: a real one of the venue's, with no TV until one is linked.
+  const canScreen = [canWatch, requirePermission('screens', 'manage')]
+
+  app.get('/venues/:venueId/screen-choices', { preHandler: canScreen }, async req => {
+    const venueId = UUID.parse(req.params.venueId)
+    return withTenant(req.tenantId, async tx => ({
+      boards: await tx`SELECT id, name FROM screen_designs WHERE tenant_id = ${req.tenantId} ORDER BY name, created_at`,
+      playlists: await tx`SELECT id, name FROM screen_playlists WHERE tenant_id = ${req.tenantId} ORDER BY name, created_at`,
+      menus: (await loadMenuVersions(tx, req.tenantId, { venueId })).map(m => ({
+        id: m.id, name: m.name,
+        parts: (m.sections || []).filter(s => (s.visibility || 'show') !== 'hidden' && s.items?.length).map(s => ({ id: s.id, title: s.title })),
+      })).filter(m => m.parts.length),
+    }))
+  })
+
+  app.post('/venues/:venueId/screens', { preHandler: canScreen }, async req => {
+    const venueId = UUID.parse(req.params.venueId)
+    const b = z.object({ name: z.string().trim().min(1).max(80), show: Show, place: z.string().min(1).max(100).nullable().optional() }).parse(req.body)
+    return withTenant(req.tenantId, async tx => {
+      let size = boardSizeFor(16, 9)
+      if (b.place) {
+        const [row] = await tx`SELECT plan FROM scene_plans WHERE tenant_id = ${req.tenantId} AND venue_id = ${venueId} FOR UPDATE`
+        if (placesOf(row?.plan || {}).find(p => p.place === b.place)?.takes !== 'screen') throw httpError(422, 'The floor plan has changed: open the page again')
+        if ((await linksOf(tx, req.tenantId, venueId)).some(l => l.place === b.place)) throw httpError(409, 'Another screen was just put here', { code: 'place_taken' })
+        const at = screenAt(row.plan, b.place)
+        if (at) size = boardSizeFor(at.wide, at.tall)
+      }
+      const { left_out, ...content } = await toShow(tx, req, venueId, b.show, size)
+      const { id } = await addScreen(tx, req.tenantId, { venue_id: venueId, name: b.name, ...size, ...content })
+      if (b.place) await saveLinks(tx, req.tenantId, venueId, [{ place: b.place, screen_id: id }])
+      return { id, left_out }
+    })
+  })
+
+  app.put('/venues/:venueId/screens/:id', { preHandler: canScreen }, async req => {
+    const [venueId, id] = [UUID.parse(req.params.venueId), UUID.parse(req.params.id)]
+    const { show } = z.object({ show: Show }).parse(req.body)
+    const left_out = await withTenant(req.tenantId, async tx => {
+      const [s] = await tx`
+        SELECT width, height, wall_id, secret_hash IS NOT NULL AS paired FROM screens
+         WHERE id = ${id} AND venue_id = ${venueId} AND tenant_id = ${req.tenantId} FOR UPDATE`
+      if (!s) throw httpError(404, 'Screen not found')
+      if (s.paired || s.wall_id) throw httpError(409, 'This one is a real TV now: change what it shows on Menu screens', { code: 'has_tv' })
+      const { left_out: left, ...content } = await toShow(tx, req, venueId, show, { width: s.width, height: s.height })
+      await tx`UPDATE screens SET design_id = ${content.design_id}, playlist_id = ${content.playlist_id} WHERE id = ${id} AND tenant_id = ${req.tenantId}`
+      return left
+    })
+    return { id, left_out }
   })
 
   app.post('/venues/:venueId/kitchen-link', { preHandler: canWatch }, async req => {

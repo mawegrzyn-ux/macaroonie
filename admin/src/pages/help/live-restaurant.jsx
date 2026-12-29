@@ -173,7 +173,23 @@ export function Section() {
         <li><strong>A place with no device yet</strong> says <strong>Not set up</strong>. Tap it, then <strong>Set one up here</strong>: it shows a code, as a new device does. Type the code in the box, give it a name and tap <strong>Link it</strong>. From then on it opens with one tap.</li>
         <li>The two sides of a two sided kiosk are two kiosks: open them one by one.</li>
         <li><strong>Switch it off</strong> is like pulling its plug. It is still in Store tech, where you can remove it.</li>
-        <li>Menu screens can&apos;t be used here yet.</li>
+      </ul>
+      <H3>Set up a menu screen here</H3>
+      <P>
+        You don&apos;t need a TV or a code. It works at a live venue and at a practice copy. You need Manage on Menu screens.
+      </P>
+      <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li>Tap an empty menu screen in the picture, or its place under <strong>Screens</strong> below it.</li>
+        <li>Give it a name and pick what it shows: a <strong>menu</strong>, the <strong>order numbers</strong>, or a board or playlist you have made. A menu has to be published first.</li>
+        <li>For a menu, pick the whole of it or one part, such as Drinks. With three screens in a row, give each its own part.</li>
+        <li>Tap <strong>Set it up</strong>. It shows in the picture at once.</li>
+      </ol>
+      <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li>From a menu it makes a board for you, with the words as large as fit. Prices follow the menu when you publish it. Change how the board looks on Boards, under Menu screens.</li>
+        <li>If the menu is too long for one screen, the page says which parts were left off.</li>
+        <li><strong>Change what it shows</strong> or <strong>Take it away</strong>: tap the screen again.</li>
+        <li><strong>To put it on a real TV</strong>, open Menu screens. The screen is there, marked Not linked. Link a device to it and the TV shows the same. From then on you change it there.</li>
+        <li>No place for one? Add <strong>Menu screens</strong> to your floor plan first.</li>
       </ul>
       <H3>Use a real device at a live venue</H3>
       <P>

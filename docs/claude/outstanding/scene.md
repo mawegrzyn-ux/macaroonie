@@ -34,7 +34,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 
 **782. What switching devices on left** *(25 Dec 2026)*
 - What a copy into a practice group leaves out (`practiceCopy.js`): recipes and stock, promotions, loyalty and vouchers, the website and brand, uploaded fonts (a kiosk design with one shows another), receipt and ticket designs, printers, menu screens. A menu removed in the real group stays in the practice one. Pictures are shown from the real group's files.
-- Menu screens can't be switched on: the player (`screen/`) has a store of its own (section 8, d).
+- ~~Menu screens can't be switched on~~: since 29 Dec 2026 one is set up in the picture with no device (809).
 - A kitchen screen that wasn't copied has no stations picked when it is linked: set them in Store tech, Kitchen screens.
 - The link to a device lasts 12 hours. One left on longer goes on working, but shows nothing if its page loads again: switch it off and on.
 - A practice group's emails say they were sent (provider `practice` in the email log). Its report schedules, tasks and platform figures run as any group's (`sim.md` 223).
@@ -51,7 +51,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - Which figure at a kitchen station stands for which job is still nobody in particular.
 
 **791. What real devices opened at a live venue left** *(28 Dec 2026)*
-- Menu screens can't be opened there either (782).
+- ~~Menu screens can't be opened there either~~: set up in the picture since 29 Dec 2026 (809).
 - A device whose place is taken off the floor plan can't be opened from the picture any more. It stays in Store tech until someone takes it off.
 - A kiosk of its own counts as a kiosk at the venue where the office asks whether it has one: the kiosk channel in the forecast and the kiosk column in Menu times.
 - An unsent sale on one closed without the internet waits in that browser. Closing the day says so only if the device had said it was holding one.
@@ -107,7 +107,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - Seats are spread evenly: none can be left out on one side, as for a table against a wall (type fewer seats, or use a wall bench and a table alone).
 - Only the three strongest lamps light the room; the others glow.
 - Nobody sits, and nobody works at the bar or the coffee machine.
-- Not built from the plan's lists: a chandelier, a lit line under a shelf, an outdoor bistro set and a sofa from files.
+- Not built from the plan's lists: an outdoor bistro set and a sofa from files.
 
 **801. What real materials, ceilings and own pictures left** *(29 Dec 2026)*
 - Not tried on a real tablet. All twelve surfaces are 1.4 MB, fetched one by one as a plan uses them.
@@ -130,3 +130,12 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - An awning hangs on the inside of a wall: the street isn't drawn.
 - A mirror is a pale pane, it reflects nothing. A clock always says ten past ten.
 - A painted menu board has lines where the dishes would be, never the real menu: menu screens do that.
+
+**809. What menu screens set up in the picture left** *(29 Dec 2026)*
+- The picture draws the board as the office does, not the player app itself: nothing is seen of the player's own code screen, its settings or what it does offline.
+- A board made ready from a menu is plain: the group's brand colours, pictures, allergens and dish options aren't on it. It is changed in the board designer.
+- Its blocks point at the parts the menu had then: a part added to the menu later isn't on it until it is made again.
+- A board made ready stays with the group's boards when its screen is taken away, one made at a practice copy too.
+- With no saved floor plan it takes the first free place, not the one tapped.
+- At a live venue it counts as a menu screen that isn't linked on Menu screens and in Store tech until a TV is.
+- Not tried on a real tablet.

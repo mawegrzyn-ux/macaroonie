@@ -5,7 +5,7 @@
 // of menu screens and ':back' for a two sided kiosk's back, which is a kiosk of
 // its own (slotsOf(), frame.js).
 
-import { backOf } from './frame.js'
+import { backOf, slotsOf } from './frame.js'
 import { MAX_IN_A_ROW } from './plan.js'
 
 // What each kind of thing takes: a kind of device, or 'screen' for a menu
@@ -64,4 +64,10 @@ export function placeDevices(plan, devices, links = {}) {
 export function lostPlaces(plan, links) {
   const has = new Map(placesOf(plan).map(p => [p.place, p.takes]))
   return links.filter(l => has.get(l.place) !== l.takes).map(l => l.place)
+}
+
+/** How wide and tall the screen at a place is, in metres; null when nothing shows there. */
+export function screenAt(plan, place) {
+  const slot = slotsOf(plan).find(s => s.key === place)
+  return slot ? { wide: slot.wide, tall: slot.tall } : null
 }
