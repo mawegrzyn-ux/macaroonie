@@ -107,22 +107,38 @@ export function Section() {
         <strong>Order online</strong>, and the Ways to order block&apos;s &quot;Order with us&quot; card
         points there.
       </P>
+      <H3>Collection only, delivery only, or both</H3>
+      <P>
+        In <strong>Online ordering setup</strong>, on <strong>Taking orders</strong>, choose{' '}
+        <strong>How guests get their order</strong>, then <strong>Save changes</strong>. It is set for each venue.
+      </P>
+      <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li><strong>Collection only</strong>: delivery isn&apos;t offered. Your areas and charges are kept for when you offer it again.</li>
+        <li><strong>Delivery only</strong>: the ordering page asks for a postcode straight away, and nobody can order to
+          collect. A guest you don&apos;t deliver to can&apos;t order.</li>
+        <li><strong>Both</strong>: guests choose on the ordering page.</li>
+      </ul>
+      <P>
+        Orders already in aren&apos;t changed. A guest who was ordering when you changed it is told at checkout, and
+        keeps their basket. To stop every online order, use <strong>Pause for now</strong> or switch{' '}
+        <strong>Take online orders</strong> off.
+      </P>
       <H3>Delivery by postcode</H3>
       <P>
         Your own driver brings the orders: no courier is booked, and there is no map. In{' '}
         <strong>Online ordering setup</strong>, open <strong>Delivery</strong>:
       </P>
       <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li>Switch on <strong>Deliver online orders</strong>.</li>
+        <li>Tap <strong>Offer delivery</strong> if it is off.</li>
         <li><strong>Add an area</strong> for each charge you want. Type its postcodes with commas between them: a
           whole one (SG12 9DP), or the start of one (SG12 9, or SG12 for the whole district). SG1 never takes in SG12.
           Type each one: a range such as SG12-SG14 isn&apos;t taken.
           Where two areas fit, the closer one counts, so one street can cost more than the district round it.</li>
         <li>Give each area its <strong>Delivery charge</strong> (£0.00 is free) and its <strong>Smallest order</strong>.
-          Leave the smallest order empty to use the one for collection.</li>
+          Leave the smallest order empty to use the one on Payment.</li>
         <li>Say how many <strong>minutes on the road</strong> to allow, and if you like the most deliveries for each time.</li>
         <li>Choose how they are paid: online (Payment), or switch on <strong>Guests can pay the driver</strong>. With
-          neither, guests don&apos;t see Delivery and the page says why.</li>
+          neither, guests don&apos;t see Delivery and the page says why. If you only deliver, they can&apos;t order at all until you choose one.</li>
         <li><strong>Save changes</strong>.</li>
       </ol>
       <P>

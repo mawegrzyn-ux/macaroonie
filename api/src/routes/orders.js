@@ -91,6 +91,8 @@ const SettingsBody = z.object({
   payment_methods:         z.array(z.string().max(40)).min(1).max(10),
   collection_instructions: z.string().max(1000).nullable().optional(),
   confirmation_note:       z.string().max(1000).nullable().optional(),
+  // What the venue offers (migration 435): collection, delivery or both.
+  collection_enabled:      z.boolean().default(true),
   // Delivery (migration 433): the areas' rules are shared/delivery.js.
   delivery_enabled:        z.boolean().default(false),
   delivery_areas: z.array(z.object({
@@ -187,7 +189,8 @@ export default async function ordersRoutes(app) {
     }
     const areasWrong = areasProblem(b.delivery_areas)
     if (areasWrong) throw httpError(400, areasWrong.text)
-    if (b.delivery_enabled && !b.delivery_areas.length) throw httpError(400, 'Add the postcodes you deliver to, or switch delivery off')
+    if (b.delivery_enabled && !b.delivery_areas.length) throw httpError(400, 'Add the postcodes you deliver to, or offer collection only')
+    if (!b.collection_enabled && !b.delivery_enabled) throw httpError(400, 'Offer collection, delivery or both. To stop every online order, switch online ordering off')
     if (new Set(b.delivery_areas.map(a => a.id)).size !== b.delivery_areas.length) throw httpError(400, 'Two delivery areas have the same id')
     if (new Set(b.special_days.map(d => d.date)).size !== b.special_days.length) throw httpError(400, 'A special day is there twice: keep one')
     if (b.special_days.some(d => d.windows.some(w => w.close < w.open))) throw httpError(400, 'A special day closes before it opens')
@@ -211,7 +214,7 @@ export default async function ordersRoutes(app) {
                                        min_order_pence, auto_accept, order_type_ids, revenue_stream_id,
                                        tips_enabled, tip_percents,
                                        payment_methods, collection_instructions, confirmation_note,
-                                       delivery_enabled, delivery_areas, delivery_travel_mins, max_deliveries_per_slot,
+                                       collection_enabled, delivery_enabled, delivery_areas, delivery_travel_mins, max_deliveries_per_slot,
                                        delivery_pay_on_arrival, delivery_instructions, special_days)
         VALUES (${req.params.venueId}, ${req.tenantId}, ${b.is_enabled}, ${b.is_paused}, ${b.pause_message ?? null},
                 ${tx.json(b.hours)},
@@ -219,7 +222,7 @@ export default async function ordersRoutes(app) {
                 ${b.min_order_pence}, ${b.auto_accept}, ${tx.json(typeIds)}, ${b.revenue_stream_id ?? null},
                 ${b.tips_enabled}, ${b.tip_percents}::int[],
                 ${methods}::text[], ${b.collection_instructions ?? null}, ${b.confirmation_note ?? null},
-                ${b.delivery_enabled}, ${tx.json(b.delivery_areas)}, ${b.delivery_travel_mins}, ${b.max_deliveries_per_slot},
+                ${b.collection_enabled}, ${b.delivery_enabled}, ${tx.json(b.delivery_areas)}, ${b.delivery_travel_mins}, ${b.max_deliveries_per_slot},
                 ${b.delivery_pay_on_arrival}, ${b.delivery_instructions ?? null}, ${tx.json(days)})
         ON CONFLICT (venue_id) DO UPDATE SET
           is_enabled = EXCLUDED.is_enabled, is_paused = EXCLUDED.is_paused, pause_message = EXCLUDED.pause_message,
@@ -231,7 +234,7 @@ export default async function ordersRoutes(app) {
           revenue_stream_id = EXCLUDED.revenue_stream_id, tips_enabled = EXCLUDED.tips_enabled,
           tip_percents = EXCLUDED.tip_percents, payment_methods = EXCLUDED.payment_methods,
           collection_instructions = EXCLUDED.collection_instructions, confirmation_note = EXCLUDED.confirmation_note,
-          delivery_enabled = EXCLUDED.delivery_enabled, delivery_areas = EXCLUDED.delivery_areas,
+          collection_enabled = EXCLUDED.collection_enabled, delivery_enabled = EXCLUDED.delivery_enabled, delivery_areas = EXCLUDED.delivery_areas,
           delivery_travel_mins = EXCLUDED.delivery_travel_mins, max_deliveries_per_slot = EXCLUDED.max_deliveries_per_slot,
           delivery_pay_on_arrival = EXCLUDED.delivery_pay_on_arrival, delivery_instructions = EXCLUDED.delivery_instructions,
           special_days = EXCLUDED.special_days,

@@ -1,6 +1,6 @@
 // Online ordering delivers (migration 433; shared/delivery.js,
 // services/orderSvc.js, routes/orders.js and orderApi.js): what a save
-// refuses, the areas and days a guest is shown, delivery times (the road on
+// refuses, collection only, delivery only or both (migration 435), the areas and days a guest is shown, delivery times (the road on
 // top of the ready time, a cap of their own), a day with its own times that is
 // ordered for early (New Year's Eve) and one that is closed, the charge and
 // the minimum of the postcode's area worked out by the server, an order kept
@@ -109,6 +109,38 @@ test('the guest page: areas with their charge and minimum, the days, and how to 
   const off = await order(at)
   assert.equal(off.status, 422)
   assert.equal(off.json.code, 'delivery_off')
+})
+
+test('collection only, delivery only, or both', async () => {
+  const neither = await save({ collection_enabled: false, delivery_enabled: false, delivery_areas: AREAS })
+  assert.equal(neither.status, 400, neither.body)
+  assert.match(neither.json.error, /collection, delivery or both/)
+  await assert.rejects(sql`UPDATE ordering_settings SET collection_enabled = false, delivery_enabled = false WHERE venue_id = ${V}`, /offers_something/, 'the database refuses it too')
+
+  const at = async how => (await slots(day(1), how)).slots.find(s => s.available).at
+  const collect = async () => order(await at(), { fulfilment: 'collection', delivery: null })
+  const offered = o => [o.collection, !!o.delivery, o.is_paused]
+
+  // Delivery only: a collection is refused, whatever a page left open still offers.
+  await ok(save({ collection_enabled: false, delivery_enabled: true, delivery_areas: AREAS, delivery_pay_on_arrival: true }))
+  assert.equal((await ok(owner.get(`/api/orders/settings/${V}`))).settings.collection_enabled, false)
+  assert.deepEqual(offered((await page()).ordering), [false, true, false])
+  const no = await collect()
+  assert.deepEqual([no.status, no.json.code], [422, 'collection_off'])
+  assert.equal((await order(await at('delivery'))).status, 201)
+
+  // Nobody can pay for a delivery, and it is all there is: the page says orders are paused.
+  await ok(save({ collection_enabled: false, delivery_enabled: true, delivery_areas: AREAS, delivery_pay_on_arrival: false }))
+  assert.deepEqual(offered((await page()).ordering), [false, false, true])
+
+  // Both, then collection only: the areas stay for next time.
+  await ok(save({ collection_enabled: true, delivery_enabled: true, delivery_areas: AREAS, delivery_pay_on_arrival: true }))
+  assert.deepEqual(offered((await page()).ordering), [true, true, false])
+  assert.equal((await collect()).status, 201)
+  await ok(save({ collection_enabled: true, delivery_enabled: false, delivery_areas: AREAS, delivery_pay_on_arrival: true }))
+  assert.deepEqual(offered((await page()).ordering), [true, false, false])
+  assert.equal((await order(await at('delivery'))).json.code, 'delivery_off')
+  assert.deepEqual((await ok(owner.get(`/api/orders/settings/${V}`))).settings.delivery_areas, AREAS)
 })
 
 test('times: the road on top, a cap for deliveries alone, and days with their own times', async () => {

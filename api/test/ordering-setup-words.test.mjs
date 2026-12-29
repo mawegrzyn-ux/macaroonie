@@ -56,7 +56,7 @@ test('2: delivery areas and special days are checked before they are sent', () =
   const area = (o = {}) => ({ id: 'a', name: 'Ware', postcodes: ['SG12'], fee_pence: 250, min_order_pence: null, ...o })
   const wrong = o => w.setupProblem(settings(o))
   assert.equal(wrong({ delivery_enabled: true, delivery_areas: [area()] }), null)
-  assert.deepEqual(wrong({ delivery_enabled: true, delivery_areas: [] }), { text: 'Add the postcodes you deliver to, or switch delivery off.', part: 'delivery' })
+  assert.deepEqual(wrong({ delivery_enabled: true, delivery_areas: [] }), { text: 'Add the postcodes you deliver to, or choose Collection only on Taking orders.', part: 'delivery' })
   assert.match(wrong({ delivery_areas: [w.withPostcodes(area(), 'SG12, HELLO')] }).text, /^Ware: HELLO isn't a postcode/)
   assert.match(wrong({ delivery_areas: [area(), area({ id: 'b', name: 'Two' })] }).text, /SG12 is in two areas/)
   assert.deepEqual(w.toSave({ delivery_areas: [w.withPostcodes(area(), 'sg12 7, SG13')] }).delivery_areas, [area({ postcodes: ['SG12 7', 'SG13'] })], 'sent without the text of the box')
@@ -79,6 +79,24 @@ test('2: delivery areas and special days are checked before they are sent', () =
   assert.match(unpaid({}), /take card payments \(Payment\), or let them pay the driver/)
   assert.match(unpaid({ payment_methods: ['stripe'] }), /your Stripe account can't take payments/)
   assert.equal(unpaid({ delivery_pay_on_arrival: true }), null)
+})
+
+test('1: collection, delivery or both', () => {
+  const area = { id: 'a', name: 'Ware', postcodes: ['SG12'], fee_pence: 250, min_order_pence: null }
+  const gateways = [{ key: 'stripe', online: true }, { key: 'pay_at_venue', online: false }]
+  for (const { value } of w.WAYS) assert.equal(w.waysOf(w.withWays(settings(), value)), value)
+  assert.equal(w.waysOf(settings()), 'collection')
+  assert.ok(w.WAYS.every(x => { const s = w.withWays(settings(), x.value); return s.collection_enabled || s.delivery_enabled }), 'never neither')
+
+  const only = o => settings({ collection_enabled: false, delivery_enabled: true, delivery_areas: [area], delivery_pay_on_arrival: true, ...o })
+  const stops = (s, o = {}) => w.whatStops(facts(s, { gateways, ...o }))
+  assert.equal(w.setupSentence({ venue: 'Soho', settings: only(), stops: [] }), 'Guests can order from Soho for delivery every day, to 1 area.')
+  assert.deepEqual(stops(only()), [], 'paid to the driver: Stripe says nothing')
+  assert.deepEqual(stops(only({ payment_methods: ['stripe'] }), { stripeReady: false }), [])
+  // What keeps delivery off the page stops every order when delivery is all there is, and only then.
+  assert.deepEqual(stops(only({ delivery_pay_on_arrival: false })).map(s => [s.key, s.part]), [['delivery-pay', 'delivery']])
+  assert.deepEqual(stops(only({ delivery_areas: [] })).map(s => s.key), ['areas'])
+  assert.deepEqual(stops(only({ collection_enabled: true, delivery_pay_on_arrival: false })), [])
 })
 
 test('3: a pause made on the orders board while the page was open is kept', () => {

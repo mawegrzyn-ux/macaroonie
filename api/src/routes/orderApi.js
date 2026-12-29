@@ -32,7 +32,7 @@ import { getGateway, paymentContext, leastCharge } from '../services/paymentGate
 import {
   loadSettings, loadOrderingMenu, loadPrivacy, publicItem, computeSlots, orderingDates, itemOffAt, basketCombos, basketFlows,
   createOrder, startPayment, applyPaymentResult, loadPublicOrderByToken, publicOrder, localParts,
-  deliversTo, orderGateways, specialDay, dayWindows,
+  collectsFrom, deliversTo, orderGateways, specialDay, dayWindows,
 } from '../services/orderSvc.js'
 import { onlineFlows, publicFlows, flowDishIds } from '../services/orderFlowSvc.js'
 import { cleanFlowsOff } from '../../../shared/pos/orderFlows.js'
@@ -235,12 +235,15 @@ export default async function orderApiRoutes(app) {
         address_line1: venue.address_line1, city: venue.city, postcode: venue.postcode, phone: venue.phone,
       },
       ordering: {
-        is_paused: settings.is_paused,
+        // Paused, or a delivery is all there is and it has no way to be paid.
+        is_paused: settings.is_paused || (!collectsFrom(settings) && !byDelivery.length),
         pause_message: settings.is_paused ? (settings.pause_message || null) : null,
         allow_asap: settings.allow_asap,
         min_order_pence: settings.min_order_pence,
         tips_enabled: settings.tips_enabled,
         tip_percents: settings.tips_enabled ? settings.tip_percents : [],
+        // Whether guests can order to collect (migration 435).
+        collection: collectsFrom(settings),
         collection_instructions: settings.collection_instructions,
         dates,
         // Dates with a name of their own (New Year's Eve), and the ones that can be ordered for early.

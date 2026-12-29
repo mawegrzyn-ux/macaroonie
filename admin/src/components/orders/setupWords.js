@@ -21,19 +21,39 @@ export const openDays = settings => DAY_ORDER.filter(d => windowsOf(settings, d)
 /** The dates with times of their own that guests can order for. */
 export const extraDays = settings => (settings.special_days || []).filter(d => d.windows?.length)
 
+// ── Collection, delivery or both ──
+
+/** How guests can get an order. Never neither: Take online orders is the switch for that. */
+export const WAYS = [{ value: 'collection', label: 'Collection only' }, { value: 'delivery', label: 'Delivery only' }, { value: 'both', label: 'Both' }]
+export const waysOf = s => (s.collection_enabled === false ? 'delivery' : s.delivery_enabled ? 'both' : 'collection')
+export const withWays = (s, ways) => ({ ...s, collection_enabled: ways !== 'delivery', delivery_enabled: ways !== 'collection' })
+/** What the choice means for guests, under it. */
+export const WAYS_HINT = {
+  collection: 'Guests come and collect. Delivery isn\'t offered.',
+  delivery: 'Every order goes to an address you deliver to. Guests can\'t order to collect.',
+  both: 'Guests choose collection or delivery on the ordering page.',
+}
+export const HOURS_TITLE = { collection: 'When guests can collect', delivery: 'When you deliver', both: 'When guests can collect, or have it delivered' }
+
 /**
  * What stops a guest from ordering, beside the switch itself and a pause:
  * [{ key, text, part | to, go }], `part` a part of this page, `to` another
  * page. menus: the menus online here; site: the group's website, or null
- * when it isn't known; stripeReady: null when it isn't known.
+ * when it isn't known; stripeReady: null when it isn't known; gateways: the
+ * ways to pay there are, [{ key, online }].
  */
-export function whatStops({ settings, menus, site, stripeReady }) {
+export function whatStops({ settings, menus, site, stripeReady, gateways }) {
   const out = []
   if (site && !site.is_published) out.push({ key: 'site', text: 'Your website is switched off, and guests order on it.', to: '/website', go: 'Open Website' })
   if (!menus.length) out.push({ key: 'menus', text: 'No menu is on the website here, so there is nothing to order.', to: '/menus/times', go: 'Open Menu times' })
-  if (!openDays(settings).length && !extraDays(settings).length) out.push({ key: 'hours', text: 'There are no ordering hours, so there is no time to collect.', part: 'hours', go: 'Set the hours' })
+  if (!openDays(settings).length && !extraDays(settings).length) out.push({ key: 'hours', text: 'There are no ordering hours, so there is no time to order for.', part: 'hours', go: 'Set the hours' })
   const pays = settings.payment_methods || []
-  if (!pays.length) out.push({ key: 'pay', text: 'There is no way to pay.', part: 'payment', go: 'Choose how guests pay' })
+  if (waysOf(settings) === 'delivery') {
+    // Delivery is all there is: what keeps it off the page stops every order.
+    if (!(settings.delivery_areas || []).length) out.push({ key: 'areas', text: 'You only deliver here, and there are no postcodes you deliver to.', part: 'delivery', go: 'Add postcodes' })
+    const unpaid = deliveryUnpaid({ settings, gateways, stripeReady })
+    if (unpaid) out.push({ key: 'delivery-pay', text: unpaid, part: 'delivery', go: 'Open Delivery' })
+  } else if (!pays.length) out.push({ key: 'pay', text: 'There is no way to pay.', part: 'payment', go: 'Choose how guests pay' })
   else if (pays.every(k => k === 'stripe') && stripeReady === false) {
     out.push({ key: 'stripe', text: 'Card is the only way to pay, and your Stripe account can\'t take payments yet.', part: 'payment', go: 'Set up Stripe' })
   }
@@ -46,9 +66,10 @@ export function setupSentence({ venue, settings, stops }) {
   if (stops.length) return 'Online ordering is on at ' + venue + ', but guests can\'t order yet: ' + count(stops.length, 'thing') + ' to put right.'
   if (settings.is_paused) return 'Online ordering is paused at ' + venue + ': guests see the menu and can\'t order.'
   const days = openDays(settings)
+  const when = !days.length ? 'on ' + list(extraDays(settings).map(d => d.name || d.date)) : days.length === 7 ? 'every day' : days.length > 3 ? count(days.length, 'day') + ' a week' : 'on ' + list(days.map(d => DAY_NAMES[d]))
   const areas = settings.delivery_enabled ? (settings.delivery_areas || []).length : 0
-  return 'Guests can order from ' + venue + ', to collect ' + (!days.length ? 'on ' + list(extraDays(settings).map(d => d.name || d.date)) : days.length === 7 ? 'every day' : days.length > 3 ? count(days.length, 'day') + ' a week' : 'on ' + list(days.map(d => DAY_NAMES[d]))) + '.' +
-    (areas ? ' You deliver to ' + count(areas, 'area') + '.' : '')
+  if (waysOf(settings) === 'delivery') return 'Guests can order from ' + venue + ' for delivery ' + when + ', to ' + count(areas, 'area') + '.'
+  return 'Guests can order from ' + venue + ', to collect ' + when + '.' + (areas ? ' You deliver to ' + count(areas, 'area') + '.' : '')
 }
 
 // ── Delivery ──
@@ -112,7 +133,7 @@ export function setupProblem(f) {
   }
   const area = areasProblem(areas)
   if (area) return { text: area.text, part: 'delivery' }
-  if (f.delivery_enabled && !areas.length) return { text: 'Add the postcodes you deliver to, or switch delivery off.', part: 'delivery' }
+  if (f.delivery_enabled && !areas.length) return { text: 'Add the postcodes you deliver to, or choose Collection only on Taking orders.', part: 'delivery' }
   return null
 }
 
