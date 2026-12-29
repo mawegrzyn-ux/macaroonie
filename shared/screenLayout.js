@@ -1542,7 +1542,7 @@ export const SCREEN_LAYOUT_CSS = `
 .sl-menu { color: var(--sl-text); }
 .sl-title { font-family: var(--sl-heading); font-size: var(--t); font-weight: 700; color: var(--ct, var(--sl-accent));
   text-transform: uppercase; letter-spacing: 0.02em; line-height: 1.05; margin-bottom: calc(var(--g) * 0.8); }
-.sl-list { column-gap: 48px; column-fill: auto; }
+.sl-list { column-gap: 48px; column-fill: balance; }
 .sl-item { break-inside: avoid; -webkit-column-break-inside: avoid; padding-bottom: var(--g); }
 .sl-row { display: flex; align-items: baseline; gap: 12px; }
 .sl-name { font-family: var(--sl-heading); font-size: var(--n); font-weight: 600; color: var(--cn, var(--sl-text)); line-height: 1.1; }

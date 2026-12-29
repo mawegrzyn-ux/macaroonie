@@ -205,6 +205,15 @@ test('another venue has a copy of its own: the same PIN, a ready made floor, and
   const mine = new Set(Object.values(one).flat().map(r => r.id))
   const shared = new Set(Object.values(await rowsOf('')).flat().map(r => r.id))
   assert.deepEqual(Object.entries(second).filter(([t, rows]) => t !== 'practice_venues' && rows.some(r => r.id && mine.has(r.id) && !shared.has(r.id))).map(([t]) => t), [])
+  // A menu screen set up in its picture: from the group's live menus, numbered apart, and nowhere else.
+  const pic = '/api/scene/venues/' + two.id
+  const { menus } = await ok(ctx.owner.get(pic + '/screen-choices', undefined, at2))
+  assert.ok(menus.length)
+  const set = await ok(ctx.owner.post(pic + '/screens', { name: 'Zqx wall', show: { menu_id: menus[0].id }, place: 'menu-screens:1' }, at2))
+  const there = await ok(ctx.owner.get(pic, undefined, at2))
+  assert.deepEqual([there.screens.map(x => [x.id, x.short_code, x.paired]), there.links.find(l => l.place === 'menu-screens:1')?.screen_id], [[[set.id, 'S1', false]], set.id])
+  assert.ok((await ok(ctx.owner.get(pic + '/screens/' + set.id, undefined, at2))).config.menus.length)
+  assert.equal((await ok(ctx.owner.get('/api/screens/screens'))).screens.some(x => x.id === set.id), false)
   assert.equal((await ok(ctx.owner.get('/api/practice-location'))).practices.length, 2)
   await ok(ctx.owner.delete('/api/practice-location/' + two.id))
   assert.deepEqual((await ok(ctx.owner.get('/api/practice-location'))).practices.map(p => p.id), [ctx.P])

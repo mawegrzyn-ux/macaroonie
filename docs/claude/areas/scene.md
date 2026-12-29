@@ -125,3 +125,4 @@ Key files and mistakes to avoid for this area: read it before changing code here
 - **Surfaces share their pictures between materials** (`userData.shared`): never dispose a finish's maps without looking at that.
 - **A new thing a cook works at goes in three places**: `COOKING` (`edit.js`, else no cook goes there), `WORK` (`people.js`, what the hands do) and, when things stand on it, `COUNTERS` (`edit.js`).
 - **`t.box()` with the `wood` finish comes out red-brown**: its picture has a colour of its own. Pale wood (bamboo, a butcher's block) is `matte`.
+- **A menu screen here needs no device** (`ScreenHere.jsx`, `POST /venues/:venueId/screens`): it is a `screens` row with no secret, drawn from `screenConfig()`. Ask `paired`, never `online`, whether there is a TV; what one with a TV shows is never changed from this page.

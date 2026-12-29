@@ -1650,9 +1650,11 @@
     "shared/orderInfo.js",
     "shared/pos/test/kitchenBench.test.mjs",
     "shared/screenAssist.js",
+    "shared/screenBoards.js",
     "shared/screenLayout.js",
     "shared/test/orderInfo.test.mjs",
     "shared/test/screenAssist.test.mjs",
+    "shared/test/screenBoards.test.mjs",
     "shared/test/screenLayout.test.mjs",
     "api/test/screens-office-pages.test.mjs"
    ],
@@ -1662,6 +1664,7 @@
     "api/src/services/screenSvc.js",
     "shared/nav/screens.js",
     "shared/orderInfo.js",
+    "shared/screenBoards.js",
     "shared/screenLayout.js"
    ]
   },

@@ -207,6 +207,12 @@ opens is a device of its own, never one of the restaurant's. It takes Manage on 
 nothing opens by itself, it says **Real till** while it is open, it starts with no card machine or receipt
 printer, and it has its own name in the figures (`docs/claude/areas/scene.md`).
 
+**Menu screens since 29 Dec 2026** (the owner: "right now there is no way to do it without actually setting
+up one in a browser using links") are not switched on but set up: the picture already draws a board without
+the player, so what was missing was only a screen with no device. A free place is tapped, what it shows is
+picked, and it is one of the venue's menu screens, waiting for a TV. Nothing it does can sell or bump, so it
+is the same at a live venue and a practice copy (`ScreenHere.jsx`, outstanding 809).
+
 **In steps**, each a pull request: (a) the practice group's mark, what it stops, and copying a group's
 menus and floor plan into it; (b) a seat for each device in the till, kitchen and kiosk apps; (c)
 switching on in the picture, the token, and the place linked by itself; (d) menu screens. Simulated staff

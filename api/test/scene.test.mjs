@@ -311,3 +311,59 @@ test('a save says what it was made from; the plans before are kept, the last ten
   await ok(owner.delete(url))
   assert.equal((await versions())[0].name, 'No 14', 'one that was removed too')
 })
+
+test('a menu screen is set up from the picture with no TV: from a menu, a part of it, a board or the order numbers', async () => {
+  const base = `/api/scene/venues/${V}`
+  const m = await ok(owner.post('/api/menus', { name: 'Zq Lunch', slug: 'zq-lunch' }))
+  const full = await ok(owner.get('/api/menus/' + m.id))
+  const [mains, drinks] = [crypto.randomUUID(), crypto.randomUUID()]
+  await ok(owner.patch('/api/menus/' + m.id, { ...full, is_published: true, sections: [
+    { id: mains, title: 'Mains', items: [{ id: crypto.randomUUID(), name: 'Zq noodles', price_pence: 900 }] },
+    { id: drinks, title: 'Drinks', items: [{ id: crypto.randomUUID(), name: 'Zq cola', price_pence: 200 }] },
+  ] }))
+  assert.equal((await owner.post(base + '/screens', { name: 'Early', show: { menu_id: m.id } })).status, 422, 'not published yet')
+  await ok(owner.post('/api/menus/' + m.id + '/publish', {}))
+  const choices = await ok(owner.get(base + '/screen-choices'))
+  assert.deepEqual(choices.menus.find(x => x.id === m.id)?.parts.map(p => p.title), ['Mains', 'Drinks'])
+  assert.ok(choices.boards.some(b => b.name === 'Zq Board'))
+
+  // No plan yet: it is made all the same, but can't be given a place.
+  assert.equal((await owner.post(base + '/screens', { name: 'Nowhere', show: { menu_id: m.id }, place: 'menu-screens:2' })).status, 422)
+  await ok(owner.put(base + '/plan', { plan: SAMPLE_PLAN }))
+  const made = await ok(owner.post(base + '/screens', { name: 'Middle', show: { menu_id: m.id }, place: 'menu-screens:2' }))
+  assert.deepEqual(made.left_out, [])
+  const now = await ok(owner.get(base))
+  assert.deepEqual((({ paired, online, name }) => ({ paired, online, name }))(now.screens.find(s => s.id === made.id)), { paired: false, online: false, name: 'Middle' })
+  assert.equal(now.links.find(l => l.place === 'menu-screens:2').screen_id, made.id)
+  const seen = async id => (await ok(owner.get(`${base}/screens/${id}`))).config
+  const of = c => Object.values(c.designs)[0]
+  assert.deepEqual(of(await seen(made.id)).layout.blocks.map(b => b.opts.section_id), [mains, drinks])
+  assert.equal((await owner.post(base + '/screens', { name: 'Again', show: { orders: true }, place: 'menu-screens:2' })).json.code, 'place_taken')
+  assert.equal((await owner.post(base + '/screens', { name: 'Till', show: { orders: true }, place: 'till-1' })).status, 422)
+
+  // Changed: the board made before is used again when it is the same.
+  const first = of(await seen(made.id)).id
+  await ok(owner.put(`${base}/screens/${made.id}`, { show: { menu_id: m.id, section_id: drinks } }))
+  assert.equal(of(await seen(made.id)).name, 'Zq Lunch: Drinks')
+  await ok(owner.put(`${base}/screens/${made.id}`, { show: { orders: true } }))
+  assert.equal((await seen(made.id)).needs_orders, true)
+  await ok(owner.put(`${base}/screens/${made.id}`, { show: { menu_id: m.id } }))
+  assert.equal(of(await seen(made.id)).id, first)
+
+  // One with a TV is changed on Menu screens; another venue's or group's isn't found.
+  assert.equal((await owner.put(`${base}/screens/${screen}`, { show: { orders: true } })).json.code, 'has_tv')
+  assert.equal((await owner.put(`/api/scene/venues/${V2}/screens/${made.id}`, { show: { orders: true } })).status, 404)
+  const b = as(B.owner, ids.b)
+  assert.equal((await b.post(base + '/screens', { name: 'X', show: { orders: true } })).status, 404)
+  const theirs = await ok(b.post('/api/screens/designs', { name: 'Theirs' }))
+  assert.equal((await owner.post(base + '/screens', { name: 'X', show: { design_id: theirs.id } })).status, 422)
+  // Store tech alone doesn't make menu screens.
+  assert.equal((await as('a-scene-support', ids.a).post(base + '/screens', { name: 'X', show: { orders: true } })).status, 403)
+
+  // A TV takes it over with its name and boards, and it is that TV's from then on.
+  const p = (await inject('POST', '/screen-api/pairings', { device: { width: 1920, height: 1080 } })).json
+  await ok(owner.post('/api/screens/screens/claim', { code: p.code, screen_id: made.id }))
+  assert.equal((await owner.put(`${base}/screens/${made.id}`, { show: { orders: true } })).json.code, 'has_tv')
+  await ok(owner.delete('/api/screens/screens/' + made.id))
+  assert.equal((await ok(owner.get(base))).links.some(l => l.place === 'menu-screens:2'), false)
+})

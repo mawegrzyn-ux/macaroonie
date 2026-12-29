@@ -13,6 +13,8 @@
 //       downloads a new one when something changed.
 //   designerData(tx, tenantId, { version, venueId })   the same menu data
 //       for the admin board designer: every menu, live or draft.
+//   addScreen(), readyBoard()   a screen made, with the device showing its code or
+//       before it has one, and a board made ready for it (shared/screenBoards.js).
 //   playerVersion()   a hash of the player's files (screen/ and the shared
 //       files it loads); in the config, so screens reload after a deploy.
 
@@ -23,8 +25,9 @@ import { loadMenuVersions } from './menuReleases.js'
 import { loadAllergenNotice } from '../routes/menus.js'
 import { soldOutItemIds } from './soldOut.js'
 import { sha256 } from './screenAuth.js'
+import { httpError } from '../middleware/error.js'
 import { importClosure } from '../utils/importClosure.js'
-import { boardMenuIds, boardFonts, BLOCK_DEFAULTS } from '../../../shared/screenLayout.js'
+import { boardMenuIds, boardFonts, BLOCK_DEFAULTS, normalizeBoard } from '../../../shared/screenLayout.js'
 import { menuTags } from '../../../shared/menuTags.js'
 import { statusOf } from '../../../shared/pos/kitchen.js'
 import { pullTimes } from '../../../shared/pos/pullTimes.js'
@@ -395,6 +398,60 @@ export async function liveBoardConfig(tx, tenantId, venueId, stationId = null) {
   }
   config.version = sha256(JSON.stringify(config)).slice(0, 16)
   return config
+}
+
+// ── Making a screen ─────────────────────────────────────────
+
+/** Refuses a board or playlist that isn't the group's, or both at once. */
+export async function checkContent(tx, tenantId, { design_id, playlist_id }) {
+  if (design_id && playlist_id) throw httpError(422, 'Pick a board or a playlist, not both')
+  if (design_id) {
+    const [d] = await tx`SELECT id FROM screen_designs WHERE id = ${design_id} AND tenant_id = ${tenantId}`
+    if (!d) throw httpError(422, 'That board doesn\'t exist')
+  }
+  if (playlist_id) {
+    const [p] = await tx`SELECT id FROM screen_playlists WHERE id = ${playlist_id} AND tenant_id = ${tenantId}`
+    if (!p) throw httpError(422, 'That playlist doesn\'t exist')
+  }
+}
+
+async function nextShortCode(tx, tenantId) {
+  const rows = await tx`SELECT short_code FROM screens WHERE tenant_id = ${tenantId}`
+  const used = new Set(rows.map(r => r.short_code))
+  for (let i = 1; i < 10_000; i++) if (!used.has('S' + i)) return 'S' + i
+  throw httpError(422, 'Too many screens')
+}
+
+/**
+ * A new screen at a venue of the tenant's (checked before): { id }. With the secret of the
+ * device showing its code (POST /screens/claim), or without one: it has its
+ * boards and waits for a device (Menu screens, Link a device).
+ */
+export async function addScreen(tx, tenantId, { venue_id, name, width = 1920, height = 1080, rotation = 0, design_id = null, playlist_id = null, secret_hash = null, device_info = {} }) {
+  await checkContent(tx, tenantId, { design_id, playlist_id })
+  const [{ next }] = await tx`SELECT COALESCE(MAX(sort_order) + 1, 0) AS next FROM screens WHERE tenant_id = ${tenantId}`
+  const [row] = await tx`
+    INSERT INTO screens (tenant_id, venue_id, name, short_code, width, height, rotation, design_id, playlist_id,
+                         secret_hash, paired_at, device_info, app_version, sort_order)
+    VALUES (${tenantId}, ${venue_id}, ${name}, ${await nextShortCode(tx, tenantId)}, ${width}, ${height},
+            ${rotation}, ${design_id}, ${playlist_id},
+            ${secret_hash}, ${secret_hash ? new Date() : null}, ${tx.json(device_info)}, ${device_info.app_version || null}, ${next})
+    RETURNING id`
+  return row
+}
+
+/** A board made ready (shared/screenBoards.js) put with the group's boards: its id. The same one made before is used again. */
+export async function readyBoard(tx, tenantId, { name, width, height, layout, by = null }) {
+  const { width: _w, height: _h, ...clean } = normalizeBoard(layout, width, height)
+  const [same] = await tx`
+    SELECT id FROM screen_designs
+     WHERE tenant_id = ${tenantId} AND name = ${name} AND width = ${width} AND height = ${height} AND layout = ${tx.json(clean)}::jsonb
+     ORDER BY created_at LIMIT 1`
+  if (same) return same.id
+  const [row] = await tx`
+    INSERT INTO screen_designs (tenant_id, name, width, height, layout, created_by, updated_by)
+    VALUES (${tenantId}, ${name}, ${width}, ${height}, ${tx.json(clean)}, ${by}, ${by}) RETURNING id`
+  return row.id
 }
 
 /** Tell a tenant's screens that boards, playlists or screens changed. */
