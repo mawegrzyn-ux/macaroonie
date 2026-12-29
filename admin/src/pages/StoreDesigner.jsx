@@ -24,6 +24,7 @@ import Room3d from '@/components/scene/designer/Room3d'
 import { Floor, Picked, Problems, StartFrom } from '@/components/scene/designer/panels'
 import { AddThings } from '@/components/scene/designer/things'
 import { Brand } from '@/components/scene/designer/finishes'
+import { Styles } from '@/components/scene/designer/styles'
 import { AddRooms, Levels, PickedPart, ROOM_FULL } from '@/components/scene/designer/rooms'
 import { LevelButtons } from '@/components/scene/View'
 import { addThing, copyOf, find, moveTo, boxOf, peopleOn, problemsOf, without } from '@shared/scene/edit.js'
@@ -246,6 +247,7 @@ function Designer({ venueId, venue, live, saved }) {
             {(!(item || mine) && !drawing) || locked ? <>
               {problems.length > 0 && <Problems problems={problems} onPick={show} />}
               <Levels plan={plan} level={level} onPlan={tryPut} onLevel={toLevel} locked={locked} />
+              {!locked && <Styles plan={plan} level={level} onPlan={put} />}
               {!problems.length && <Problems problems={problems} onPick={show} />}
               <Floor plan={plan} onPlan={put} locked={locked} onAnother={() => setStarting(true)} />
             </> : null}

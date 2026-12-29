@@ -519,7 +519,7 @@ device that is slow gets shapes a third the size first, then loses decor marked 
   parts to colour (seat, frame, top). A model from a file changes size within 20% each way; more would look stretched.
 - **Seats come with a table**: a table says how many and of which chair, as one thing on the plan. A restaurant of 80 seats
   stays far under the 400 things a plan may hold.
-- **Styles** (later): one tap dresses the whole room, such as "Diner", "Coffee house", "Fast food" or "Trattoria". A
+- **Styles** (built, `shared/scene/styles.js`): one tap dresses the whole room, such as "Diner", "Coffee house", "Fast food" or "Trattoria". A
   style is only a set of finishes and swaps, and Undo takes it back.
 
 ### 6.4 What a plan stores
@@ -626,7 +626,7 @@ Agent time with checks, by what the last scene steps took (`docs/claude/estimate
 | 4. Seating, lighting and coffee (built 28 Dec 2026) | Booths, banquettes, tables with their seats, pendants, the coffee bar | 75 to 120 min |
 | 5. Finishes from pictures (built 29 Dec 2026) | Wood, terrazzo, leather, fabric; worktops and seats; ceilings; a group's own pictures and logo | 60 to 90 min |
 | 6. The full kitchen (built 29 Dec 2026) | The rest of Cooking, Preparing, Cold and Washing, in code | 90 to 120 min |
-| 7. The rest, and styles | Doors and windows, toilets, bar, signs, safety, outdoor; one-tap styles | 90 to 120 min |
+| 7. The rest, and styles (built 29 Dec 2026) | Doors and windows, toilets, bar, signs, safety, outdoor; one-tap styles | 90 to 120 min |
 
 Steps 1 and 2 stand alone and need no decision about files. Doors and windows that cut a hole in a wall need the
 designer's second version (outstanding 781).

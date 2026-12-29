@@ -37,6 +37,25 @@ export function footprintOf(item) {
   return [at(l, d), at(r, d), at(r, b), at(l, b)]
 }
 
+/** A cold room's door opening and how thick its walls are, in metres; no door when it is too small to go in. */
+export function coldRoomOf(item) {
+  const [w, d] = frameOf(item).size
+  return { door: Math.min(0.95, w - 0.5), wall: 0.1, open: w >= 1.4 && d >= 1.1 }
+}
+/** What of a thing is in people's way, as things: itself, or the walls of one they walk into. */
+export function solidsOf(item) {
+  if (item.kind !== 'coldRoom' || item.outline || !coldRoomOf(item).open) return [item]
+  const f = frameOf(item)
+  const [w, d] = f.size
+  const { door, wall } = coldRoomOf(item)
+  const side = (w - door) / 2
+  const part = (a, b, wide, deep) => ({ level: item.level, z: item.z, faces: degreesOf(item.faces), spot: [0, 1].map(k => (f.mid[k] + f.right[k] * a + f.n[k] * b) / M), size: [wide / M, deep / M] })
+  return [
+    part(0, -(d - wall) / 2, w, wall), ...[-1, 1].map(s => part(s * (w - wall) / 2, 0, wall, d)),
+    ...[-1, 1].map(s => part(s * (w - side) / 2, (d - wall) / 2, side, wall)),
+  ]
+}
+
 /** The seats that come with a table as corners on the floor, and the table's own: { seats: [corners], table: corners }; null for anything else. */
 export function tableOf(item) {
   if (!(item.options?.seats > 0)) return null

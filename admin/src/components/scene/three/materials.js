@@ -406,6 +406,29 @@ export function makeMaterials(renderer, brand = null) {
       return { shape: m.shape, map, plain: std({ map, roughness: 0.62, ...clear }), lit: std({ map, roughness: 0.6, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.75, ...clear }), dispose() { this.plain.dispose(); this.lit.dispose() } }
     })
   }
+  /** Words painted, in chalk or in lit tubes: { shape (wide by high), plain }. */
+  function words(text, colour, how = 'plain') {
+    return once(`words:${how}:${colour}:${text}`, () => {
+      const high = 128
+      const c = document.createElement('canvas')
+      const g = c.getContext('2d')
+      const font = `${how === 'neon' ? 'italic 500' : how === 'chalk' ? '600' : '700'} 84px ${how === 'chalk' ? '"Segoe Print", "Bradley Hand", "Comic Sans MS", ' : ''}system-ui, sans-serif`
+      g.font = font
+      Object.assign(c, { width: Math.min(2048, Math.ceil(g.measureText(text).width) + 48), height: high })
+      const hex = '#' + new THREE.Color(colour).getHexString()
+      Object.assign(g, { font, textBaseline: 'middle', textAlign: 'center', fillStyle: hex, lineJoin: 'round', lineCap: 'round' })
+      const at = [text, c.width / 2, high / 2 + 4, c.width - 24]
+      if (how === 'neon') {
+        Object.assign(g, { strokeStyle: hex, shadowColor: hex, shadowBlur: 18, lineWidth: 7 })
+        g.strokeText(...at)
+        Object.assign(g, { strokeStyle: '#ffffff', shadowBlur: 5, lineWidth: 2.6 })
+        g.strokeText(...at)
+      } else g.fillText(...at)
+      const map = texture(c)
+      const m = std({ map, roughness: 0.8, transparent: true, depthWrite: false, ...(how === 'neon' ? { emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 1.1 } : { alphaTest: 0.02 }) })
+      return { shape: c.width / high, plain: m, dispose: () => m.dispose() }
+    })
+  }
   const missing = new Set()
   const asked = new Set()
   /** What a file holds, or null; what isn't here yet is remembered for wanted(). */
@@ -437,6 +460,7 @@ export function makeMaterials(renderer, brand = null) {
     held: () => once('held', () => std({ vertexColors: true, roughness: 0.6 })),
     model,
     picture,
+    words,
     /** What was asked for since this was last called: a room keeps the names it needs (house.js). */
     asked() { const names = new Set(asked); asked.clear(); return names },
     /** Which things from files were asked for and weren't here yet; asking empties it. */

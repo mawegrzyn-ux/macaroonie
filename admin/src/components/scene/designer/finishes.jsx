@@ -64,7 +64,7 @@ function useWood(of) {
   return of ? modelOf('stuff:' + of)?.colour || null : null
 }
 /** A finish as it looks, `across` millimetres of it. */
-function Piece({ look, across, className }) {
+export function Piece({ look, across, className }) {
   if (look.sort === 'stuff') return <Surface of={look.of} colour={look.colour} across={across} className={className} />
   if (look.sort === 'picture') return null
   return <Painted look={look} across={across} className={className} />

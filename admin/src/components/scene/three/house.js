@@ -103,6 +103,7 @@ export function makeHouse(first, mats) {
       f.group.visible = seen(f)
       for (const p of f.room.peeks) p.visible = !walking && show !== 'all'
       f.room.ceiling.visible = walking
+      for (const r of f.room.roofs) r.visible = walking
       for (const w of f.room.walls) w.tall(walking)
       // A floor over another would keep the sun off it.
       f.group.traverse(m => { if (m.isMesh) { m.userData.takes ??= m.receiveShadow; m.receiveShadow = m.userData.takes && (f === top || !walking && show !== 'all') } })
