@@ -36,7 +36,7 @@ export const GROUPS = [
     { key: 'kitchen-screen', kind: 'screen', words: 'kds display tv', name: 'Kitchen screen', size: [700, 80], z: [1450, 1850], ...wall },
     { key: 'video-wall', kind: 'videoWall', words: 'tv advert display', name: 'Video wall', size: [1360, 70], z: [900, 2430], ...wall },
   ] },
-  { name: 'Cooking and keeping warm', short: 'Cooking', things: [
+  { name: 'Cooking', things: [
     { key: 'hob-2', kind: 'gasHob', words: 'cooker range stove burner', called: 'Gas hob', sort: '2', name: 'Gas hob, 2 burners', size: [400, 770], z: [0, 900], options: { burners: 2 } },
     { key: 'hob-4', kind: 'gasHob', words: 'cooker range stove burner', called: 'Gas hob', sort: '4', name: 'Gas hob, 4 burners', size: [600, 770], z: [0, 900], options: { burners: 4 } },
     { key: 'hob-6', kind: 'gasHob', words: 'cooker range stove burner', called: 'Gas hob', sort: '6', name: 'Gas hob, 6 burners', size: [900, 770], z: [0, 900], options: { burners: 6 } },
@@ -49,27 +49,71 @@ export const GROUPS = [
     { key: 'fryer', kind: 'fryer', words: 'chips fries oil', name: 'Fryer', size: [1000, 840], z: [0, 900] },
     { key: 'rice-cooker', kind: 'riceCooker', words: 'steamer', name: 'Rice cooker, 20 litres', called: 'Rice cooker', size: [560, 480], z: [900, 1315], ...top },
     { key: 'microwave', kind: 'microwave', words: 'oven', name: 'Microwave', size: [510, 430], z: [900, 1210], ...top },
+    { key: 'convection-oven', kind: 'convectionOven', name: 'Convection oven', words: 'bake counter top fan', size: [800, 700], z: [900, 1480], ...top },
+    { key: 'griddle', kind: 'griddle', name: 'Griddle', words: 'flat top plancha burger grill plate', size: [800, 650], z: [900, 1150], ...top },
+    { key: 'chargrill', kind: 'chargrill', name: 'Chargrill', words: 'bbq barbecue charcoal steak burger', size: [800, 800], z: [0, 900] },
+    { key: 'contact-grill', kind: 'contactGrill', name: 'Contact grill', words: 'panini toastie sandwich press', size: [570, 430], z: [900, 1130], ...top },
+    { key: 'salamander', kind: 'salamander', name: 'Salamander grill', words: 'top heat toaster', size: [600, 450], z: [900, 1350], ...top },
+    { key: 'pizza-oven-1', kind: 'pizzaOven', called: 'Pizza oven', sort: '1', name: 'Pizza oven, 1 deck', words: 'bake stone', size: [1300, 1100], z: [0, 1300], options: { decks: 1 } },
+    { key: 'pizza-oven-2', kind: 'pizzaOven', called: 'Pizza oven', sort: '2', name: 'Pizza oven, 2 decks', words: 'bake stone', size: [1300, 1100], z: [0, 1700], options: { decks: 2 } },
+    { key: 'conveyor-oven', kind: 'conveyorOven', name: 'Conveyor pizza oven', words: 'belt bake tunnel', size: [1900, 1100], z: [0, 1250] },
+    { key: 'dome-oven', kind: 'domeOven', name: 'Wood fired pizza oven', words: 'dome brick stone fire', size: [1700, 1700], z: [0, 2000], parts: { dome: ['Dome'] } },
+    { key: 'kebab-grill', kind: 'kebabGrill', name: 'Kebab grill', words: 'doner shawarma gyros spit', size: [550, 650], z: [900, 1950], ...top },
+    { key: 'rotisserie', kind: 'rotisserie', name: 'Rotisserie', words: 'chicken roast spit', size: [1000, 750], z: [0, 1700] },
+    { key: 'noodle-boiler', kind: 'noodleBoiler', name: 'Noodle boiler', words: 'pasta cooker ramen', size: [700, 750], z: [0, 900] },
+    { key: 'steamer', kind: 'steamerStack', name: 'Bamboo steamers', words: 'dim sum bao dumpling', size: [350, 350], z: [900, 1350], ...top },
+    { key: 'teppan', kind: 'teppanTable', name: 'Teppan table', words: 'teppanyaki hibachi japanese hot plate', size: [2400, 1200], z: [0, 800], options: { seats: 4, chair: 'paddedChair' }, seats: 'front', parts: { top: ['Top', 'wood'], base: ['Base'] } },
+    { key: 'induction-hob', kind: 'inductionHob', name: 'Induction hob', words: 'electric cooker counter top', size: [330, 420], z: [900, 1000], ...top },
+    { key: 'charcoal-oven', kind: 'charcoalOven', name: 'Charcoal oven', words: 'smoker bbq barbecue', size: [900, 750], z: [0, 1700], parts: { front: ['Door'] } },
     { key: 'hood', kind: 'hood', words: 'canopy extractor fan', name: 'Extraction hood', size: [2200, 1200], z: [2000, 2560], solid: false },
+  ] },
+  { name: 'Keeping warm', short: 'Warm', things: [
     { key: 'hot-cupboard', kind: 'hotCupboard', words: 'warmer holding cabinet', name: 'Hot cupboard', size: [500, 500], z: [0, 900] },
     { key: 'fries', kind: 'fryBin', words: 'chips scoop bin', name: 'Fries station', size: [660, 760], z: [0, 880] },
     { key: 'heated-shelf', kind: 'heatedShelf', words: 'pass gantry warmer lamp', name: 'Heated shelf', size: [1500, 400], z: [900, 1500], ...top },
     { key: 'warming-drawers', kind: 'drawerWarmer', words: 'holding cabinet', name: 'Warming drawers', size: [700, 700], z: [0, 1540] },
     { key: 'round-warmer', kind: 'roundWarmer', words: 'soup kettle bain marie', name: 'Round warmer', size: [460, 460], z: [900, 1160], ...top },
+    { key: 'bain-marie', kind: 'bainMarie', name: 'Bain-marie', words: 'hot food pans steam table buffet', size: [1200, 700], z: [0, 900] },
+    { key: 'heat-lamps', kind: 'heatLamps', name: 'Heat lamps', words: 'pass light warm', size: [1200, 260], z: [1600, 3000], on: 'ceiling', solid: false, parts: { shade: ['Shades'] } },
   ] },
   { name: 'Preparing', short: 'Prep', things: [
     { key: 'bench', kind: 'drawerBench', words: 'worktop table prep drawers', name: 'Bench', size: [1500, 760], z: [0, 900] },
     { key: 'sauce-table', kind: 'sauceTable', words: 'prep fridge salad saladette topping', name: 'Sauce table', size: [2000, 800], z: [0, 900] },
     { key: 'double-shelf', kind: 'doubleShelf', words: 'rack pass', name: 'Double shelf', size: [1500, 400], z: [1330, 1700], solid: false },
     { key: 'wall-shelf', kind: 'wallShelf', words: 'rack', name: 'Wall shelf', size: [1200, 300], z: [1450, 1490], ...wall },
-    { key: 'rack', kind: 'rack', words: 'trolley shelving racking storage', name: 'Rack on wheels', size: [1360, 460], z: [0, 1800] },
+    { key: 'salad-counter', kind: 'saladCounter', name: 'Salad counter', words: 'chilled prep fridge saladette', size: [1400, 700], z: [0, 880] },
+    { key: 'pizza-counter', kind: 'pizzaCounter', name: 'Pizza counter with toppings', words: 'chilled prep fridge', size: [2000, 800], z: [0, 1400], parts: { top: ['Top'] } },
+    { key: 'dough-mixer', kind: 'doughMixer', name: 'Dough mixer', words: 'spiral bread pizza bakery', size: [500, 800], z: [0, 1050], parts: { body: ['Colour'] } },
+    { key: 'stand-mixer', kind: 'standMixer', name: 'Stand mixer', words: 'planetary cake cream bakery whisk', size: [550, 600], z: [0, 1200], parts: { body: ['Colour'] } },
+    { key: 'dough-roller', kind: 'doughRoller', name: 'Dough roller', words: 'sheeter pizza bakery', size: [600, 450], z: [900, 1650], ...top },
+    { key: 'slicer', kind: 'slicer', name: 'Meat slicer', words: 'ham cheese deli', size: [550, 500], z: [900, 1350], ...top },
+    { key: 'veg-cutter', kind: 'vegCutter', name: 'Vegetable cutter', words: 'food processor chopper', size: [350, 350], z: [900, 1500], ...top },
+    { key: 'vacuum-packer', kind: 'vacuumPacker', name: 'Vacuum packer', words: 'sous vide seal bag', size: [450, 550], z: [900, 1320], ...top },
+    { key: 'butcher-block', kind: 'butcherBlock', name: 'Butcher\'s block', words: 'chopping wood meat table', size: [600, 600], z: [0, 850] },
+    { key: 'pot-rail', kind: 'potRail', name: 'Pans on a rail', words: 'pots knives hanging utensils', size: [1200, 200], z: [1350, 1900], ...wall },
   ] },
-  { name: 'Fridges and drinks', short: 'Drinks', things: [
+  { name: 'Fridges and stores', short: 'Fridges', things: [
     { key: 'fridge', kind: 'fridge', words: 'freezer refrigerator cold', name: 'Fridge', size: [750, 800], z: [0, 2000] },
+    { key: 'double-fridge', kind: 'fridge', called: 'Fridge', name: 'Double door fridge', words: 'freezer refrigerator cold large', size: [1400, 800], z: [0, 2000] },
     { key: 'bottle-fridge', kind: 'bottleFridge', words: 'drinks cooler display chiller', name: 'Bottle fridge', size: [600, 600], z: [0, 1900] },
+    { key: 'counter-fridge', kind: 'counterFridge', name: 'Fridge under a counter', words: 'bench undercounter freezer cold', size: [1400, 700], z: [0, 880], parts: { top: ['Top'] } },
+    { key: 'chest-freezer', kind: 'chestFreezer', name: 'Chest freezer', words: 'frozen cold', size: [1250, 700], z: [0, 880] },
+    { key: 'ice-cream', kind: 'iceCreamDisplay', name: 'Ice cream counter', words: 'gelato scoop display', size: [1300, 700], z: [0, 1250], parts: { front: ['Front'] } },
+    { key: 'blast-chiller', kind: 'blastChiller', name: 'Blast chiller', words: 'freezer cool fast cold', size: [750, 750], z: [0, 1300] },
+    { key: 'cold-room', kind: 'coldRoom', name: 'Cold room', words: 'walk in fridge freezer', size: [2400, 2400], z: [0, 2200] },
+    { key: 'ice-machine', kind: 'iceMachine', name: 'Ice machine', words: 'cubes maker', size: [500, 600], z: [0, 850] },
+    { key: 'rack', kind: 'rack', words: 'trolley shelving racking storage', name: 'Rack on wheels', size: [1360, 460], z: [0, 1800] },
+    { key: 'wire-shelving', kind: 'wireShelving', name: 'Wire shelves', words: 'racking storage tubs', size: [1200, 500], z: [0, 1800] },
+    { key: 'store-shelves', kind: 'storeShelves', name: 'Dry store shelves', words: 'racking storage boxes tins', size: [1200, 500], z: [0, 1800] },
+    { key: 'ingredient-bins', kind: 'ingredientBins', name: 'Flour and rice bins', words: 'sugar ingredient storage wheels', size: [720, 700], z: [0, 720] },
+    { key: 'bread-crates', kind: 'breadCrates', name: 'Bread crates', words: 'bun delivery trays dolly', size: [700, 600], z: [0, 1180], parts: { all: ['Colour'] } },
+    { key: 'gas-bottle', kind: 'gasBottle', name: 'Gas bottle', words: 'propane butane lpg cylinder', size: [340, 340], z: [0, 580], parts: { all: ['Colour'] } },
+    { key: 'lockers', kind: 'lockers', name: 'Staff lockers', words: 'cupboard changing', size: [900, 450], z: [0, 1800], parts: { front: ['Doors'] } },
+    { key: 'safe', kind: 'safe', name: 'Safe', words: 'cash money', size: [450, 450], z: [0, 600] },
+  ] },
+  { name: 'Drinks, bar and coffee', short: 'Drinks', things: [
     { key: 'drinks-machine', kind: 'drinksMachine', words: 'soda fountain post mix soft drinks', name: 'Drinks machine', size: [500, 550], z: [900, 1620], ...top },
     { key: 'shake-machine', kind: 'shakeMachine', words: 'ice cream soft serve milkshake', name: 'Milkshake machine', size: [420, 500], z: [900, 1660], ...top },
-  ] },
-  { name: 'Bar and coffee', short: 'Bar', things: [
     { key: 'coffee-machine', kind: 'coffeeMachine', name: 'Coffee machine', words: 'espresso barista cafe latte', size: [740, 520], z: [900, 1450], parts: { body: ['Colour'] }, ...top },
     { key: 'coffee-grinder', kind: 'coffeeGrinder', name: 'Coffee grinder', words: 'beans espresso barista', size: [200, 380], z: [900, 1480], ...top },
     { key: 'bean-machine', kind: 'beanMachine', name: 'Bean to cup machine', words: 'coffee self service automatic', size: [320, 480], z: [900, 1600], ...top },
@@ -87,12 +131,20 @@ export const GROUPS = [
     { key: 'wine-bottles', kind: 'wineBottles', name: 'Wine bottles', words: 'red white drinks', size: [300, 90], z: [900, 1230], ...top },
     { key: 'glass-rack', kind: 'glassRack', name: 'Hanging glasses', words: 'wine glass rack bar', size: [1200, 350], z: [2000, 3000], on: 'ceiling', solid: false },
   ] },
-  { name: 'Washing and bins', short: 'Washing', things: [
+  { name: 'Washing and cleaning', short: 'Washing', things: [
     { key: 'sink', kind: 'sinkTable', words: 'wash basin tap', name: 'Sink', size: [1800, 700], z: [0, 900] },
     { key: 'hand-basin', kind: 'handBasin', words: 'wash sink', name: 'Hand basin', size: [400, 400], z: [700, 1000], ...wall },
-    { key: 'dishwasher', kind: 'dishwasher', words: 'glasswasher', name: 'Dishwasher', size: [660, 660], z: [40, 860] },
+    { key: 'dishwasher', kind: 'dishwasher', words: 'washing up', name: 'Dishwasher', size: [660, 660], z: [40, 860] },
+    { key: 'hood-washer', kind: 'hoodWasher', name: 'Dishwasher with tables', words: 'pass through hood washing up', size: [2400, 750], z: [0, 1950] },
+    { key: 'glasswasher', kind: 'glasswasher', name: 'Glasswasher', words: 'bar washing up', size: [460, 520], z: [0, 720] },
+    { key: 'rinse-sink', kind: 'rinseSink', name: 'Sink with a spray', words: 'pre rinse tap hose washing up', size: [1200, 700], z: [0, 1600] },
+    { key: 'mop-sink', kind: 'mopSink', name: 'Mop sink', words: 'cleaner bucket', size: [500, 600], z: [0, 620] },
+    { key: 'mop-bucket', kind: 'mopBucket', name: 'Mop and bucket', words: 'cleaning wringer', size: [400, 600], z: [0, 1200], parts: { all: ['Colour'] } },
+    { key: 'soap-towels', kind: 'soapTowels', name: 'Soap and towels', words: 'hand wash paper dispenser', size: [420, 130], z: [1150, 1500], ...wall },
     { key: 'pedal-bin', kind: 'pedalBin', words: 'rubbish trash waste', name: 'Bin', size: [400, 400], z: [0, 800] },
     { key: 'round-bin', kind: 'roundBin', words: 'rubbish trash waste', name: 'Round bin', size: [420, 420], z: [0, 800] },
+    { key: 'waste-station', kind: 'wasteStation', name: 'Tray and waste station', words: 'bin recycling rubbish guests', size: [1000, 550], z: [0, 1250], parts: { front: ['Front', 'wood'], top: ['Top', 'wood'] } },
+    { key: 'wheeled-bin', kind: 'wheeledBin', name: 'Large wheeled bin', words: 'rubbish wheelie trash waste outdoor', size: [580, 740], z: [0, 1070], parts: { all: ['Colour'] } },
   ] },
   { name: 'Tables', things: [
     { key: 'table', kind: 'roundTable', words: 'round', name: 'Round table', called: 'Table', size: [700, 700], z: [0, 750], options: { seats: 2, chair: 'paddedChair' }, seats: 'round', parts: { top: ['Top', 'wood'], base: ['Base'] } },
@@ -169,7 +221,7 @@ export const GROUPS = [
 /** The sorts of a kind to choose between, such as a hob's 2, 4 and 6 burners. */
 export const sortsOf = kind => GROUPS.flatMap(g => g.things).filter(t => t.kind === kind && t.sort)
 /** Which of them an item on a plan is: the one with its options. */
-export const sortOf = item => sortsOf(item?.kind).find(t => ['burners', 'front', 'back', 'shade'].every(k => (t.options[k] || 0) === (item.options?.[k] || 0)))
+export const sortOf = item => sortsOf(item?.kind).find(t => ['burners', 'front', 'back', 'shade', 'decks'].every(k => (t.options[k] || 0) === (item.options?.[k] || 0)))
 const BY_KIND = new Map(GROUPS.flatMap(g => g.things.map(t => [t.kind, { ...t, group: g.name }])).reverse())
 
 /** The catalogue's thing for an item on a plan (undefined for a kind it doesn't offer). */

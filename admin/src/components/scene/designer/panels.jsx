@@ -32,7 +32,7 @@ const pictureShape = url => new Promise(done => { const i = new Image(); i.onloa
 const cm = ([lo, hi]) => ({ min: Math.max(1, lo / 10), max: Math.min(2000, hi / 10) })
 
 // What the sorts of a thing are counted in.
-const SORTS = { gasHob: 'Burners', wokCooker: 'Woks', shadeLamp: 'Shade' }
+const SORTS = { gasHob: 'Burners', wokCooker: 'Woks', shadeLamp: 'Shade', pizzaOven: 'Decks' }
 
 const SHAPE_NAMES = { straight: 'Straight', landing: 'With a landing', l: 'L turn', u: 'U turn', spiral: 'Spiral' }
 const RUN_NAMES = { up: 'Up', down: 'Down', pair: 'Both' }
