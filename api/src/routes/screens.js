@@ -4,6 +4,8 @@
 // reads need view, changes need manage.
 //
 //   GET    /screens                    { screens (online state, what they show), player_url }
+//   POST   /screens                    { name, venue_id, ... } a screen with no device yet: it
+//                                      waits to be linked (claim with its screen_id)
 //   POST   /screens/claim              { code, name, venue_id, ..., screen_id? } pair the
 //                                      screen showing `code` (a new screen, or a new
 //                                      device for an existing one)
@@ -181,6 +183,14 @@ const WallBody = z.object({
 
 export const LayoutBody = z.record(z.any())
 
+/** What a new screen can be given, with a device or without one yet. */
+const NewScreen = {
+  width: SIZE.optional(), height: SIZE.optional(),
+  rotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).optional(),
+  design_id: UUID.nullable().optional(),
+  playlist_id: UUID.nullable().optional(),
+}
+
 export default async function screensRoutes(app) {
   app.addHook('preHandler', requireAuth)
 
@@ -191,16 +201,23 @@ export default async function screensRoutes(app) {
     player_url: screensOrigin(),
   }))
 
+  // A screen added before there is one to link: it has its name and boards, and no secret.
+  app.post('/screens', { preHandler: PERM.manage }, async req => {
+    const b = z.object({ name: z.string().trim().min(1).max(80), venue_id: UUID, ...NewScreen }).parse(req.body)
+    return withTenant(req.tenantId, async tx => {
+      await ownVenue(tx, req.tenantId, b.venue_id)
+      const { id } = await addScreen(tx, req.tenantId, b)
+      return (await loadScreens(tx, req.tenantId)).find(s => s.id === id)
+    })
+  })
+
   app.post('/screens/claim', { preHandler: PERM.manage, config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async req => {
     const b = z.object({
       code: z.string().min(4).max(20),
       screen_id: UUID.nullable().optional(),       // a new device for this screen
       name: z.string().trim().min(1).max(80).optional(),
       venue_id: UUID.optional(),
-      width: SIZE.optional(), height: SIZE.optional(),
-      rotation: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]).optional(),
-      design_id: UUID.nullable().optional(),
-      playlist_id: UUID.nullable().optional(),
+      ...NewScreen,
     }).parse(req.body)
     const codeHash = sha256(normaliseScreenCode(b.code))
     const screen = await withTenant(req.tenantId, async tx => {

@@ -5,7 +5,7 @@
 // one page; /screens?tab=<key> still opens the right one):
 //   /screens            Menu screens: this venue's screens, what each shows now
 //                       and whether it is working: link one by the code it
-//                       shows, its settings (a board or a playlist, size,
+//                       shows or add it now and link it later, its settings (a board or a playlist, size,
 //                       how it hangs), its name on it, load it again, take it off
 //   /screens/boards     Screen board designer: the boards (each opened in the
 //                       designer, /screens/boards/:id)
@@ -44,7 +44,7 @@ import {
   BoardPreview, useScreenData, ROTATIONS, FITS, PxBox, usePreviewTech, hasTechBlock, useSeenAt, SCREENS_PLACE_KEY, previewTechWords,
 } from '@/components/screens/shared'
 import {
-  boardsSentence, goesFrom, mergeOrder, placeName, playlistSays, playlistsSentence, screenNow, screenShows, screenWall, screensSentence, usedOn, wallSays, wallsSentence,
+  boardsSentence, goesFrom, mergeOrder, placeName, playlistSays, playlistsSentence, screenNow, screenShows, screenWall, screensSentence, sizeForContent, usedOn, wallSays, wallsSentence,
 } from '@/components/screens/screenWords'
 import { BOARD_SIZES, TRANSITIONS, DEFAULT_TRANSITION_MS, itemsOnAt, localParts, wallBoardSize, venuesShowing } from '@shared/screenLayout.js'
 import { PlaylistPreview, WallPreview, useFullDesigns } from '@/components/screens/previews'
@@ -295,14 +295,15 @@ const unlinkedFirst = list => [...list].sort((a, b) => (a.paired ? 1 : 0) - (b.p
 const keeps = s => 'It keeps the name ' + s.name + ', what it shows' + (s.wall ? ', its place in the wall ' + s.wall.name : '') + ' and its size.'
   + (s.paired ? ' The device ' + s.name + ' is on now goes back to showing a code.' : '')
 
-/** Add a menu screen: the code, a name and what it shows, linked. */
+/** Add a menu screen: the code, a name and what it shows, linked. Or no code: it is added now and linked later. */
 function AddScreen({ venueId, venueName, playerUrl, screens, designs, playlists, now, onSettings, onClose }) {
   const api = useApi()
   const qc = useQueryClient()
-  const [step, setStep] = useState('code')
+  const [step, setStep] = useState('code') // code | name | done, or later | added
   const [code, setCode] = useState('')
   const [name, setName] = useState('')
   const [content, setContent] = useState({ design_id: designs[0]?.id || null, playlist_id: null })
+  const [size, setSize] = useState(null) // picked here, else its board's
   const choices = useMemo(() => unlinkedFirst(screens), [screens])
   // A code can go on a screen already here instead (it keeps its boards and
   // wall place); the one screen that isn't linked is the first guess.
@@ -324,7 +325,23 @@ function AddScreen({ venueId, venueName, playerUrl, screens, designs, playlists,
     mutationFn: () => api.post('/screens/screens/claim', reuseId ? { code, screen_id: reuseId } : { code, name: name.trim(), venue_id: venueId, ...content }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['screens'] }); setStep('done') },
   })
+  // With no device yet: nothing says how big it is, so it starts at its board's size.
+  const madeSize = size || sizeForContent(content, designs, playlists)
+  const later = useMutation({
+    mutationFn: () => api.post('/screens/screens', { name: name.trim(), venue_id: venueId, ...content, ...madeSize }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['screens'] }); setStep('added') },
+  })
   const next = () => { if (codeReady(code) && !check.isPending) check.mutate() }
+  if (step === 'added') {
+    const s = later.data
+    return (
+      <Modal title={s.name + ' is added'} onClose={onClose} dirty={false} testid="screen-added"
+        footer={<WindowFoot label="Done" onSave={onClose}><Btn onClick={() => { later.reset(); setName(''); setStep('later') }} data-testid="add-screen-another">Add another</Btn></WindowFoot>}>
+        <p className="flex flex-wrap items-center gap-2 text-sm"><Chip tone="due">Not linked</Chip> {s.shows ? 'It is set to show ' + s.shows.name + '.' : 'Pick what it shows in its settings.'}</p>
+        <p className="text-sm">When the screen is up, tap Link a device beside {s.name} and type the code the screen shows.</p>
+      </Modal>
+    )
+  }
   if (step === 'done') {
     const s = screens.find(x => x.id === link.data?.id && x.last_seen_at) || link.data
     const st = screenNow(s, now)
@@ -332,6 +349,26 @@ function AddScreen({ venueId, venueName, playerUrl, screens, designs, playlists,
       <Modal title={s.name + ' is linked'} onClose={onClose} dirty={false} testid="screen-linked"
         footer={<WindowFoot label="Done" onSave={onClose}><Btn onClick={() => onSettings(s.id)}>Its settings</Btn></WindowFoot>}>
         <p className="flex flex-wrap items-center gap-2 text-sm"><Chip tone={st.tone}>{st.word}</Chip> {s.shows ? 'It shows ' + s.shows.name + ' in a few seconds.' : 'Pick what it shows in its settings.'}</p>
+      </Modal>
+    )
+  }
+  const nameField = autoFocus => (
+    <Field label="Name" hint="Say where it hangs.">
+      <input className={inputCls} value={name} onChange={e => setName(e.target.value)} maxLength={80} placeholder="e.g. Counter left" autoFocus={autoFocus} data-testid="add-screen-name" />
+    </Field>
+  )
+  const contentField = <Field group label="What it shows" hint="You can change it any time."><ContentPicker designs={designs} playlists={playlists} value={content} onChange={setContent} /></Field>
+  if (step === 'later') {
+    return (
+      <Modal title={'Add a menu screen' + (venueName ? ' at ' + venueName : '')} onClose={onClose} testid="screen-later-window"
+        footer={<WindowFoot label="Add the screen" busy={later.isPending} disabled={!name.trim() || !madeSize.width || !madeSize.height} onSave={() => later.mutate()} error={later.error}
+          onCancel={() => { later.reset(); setStep('code') }} cancel="Back" testid="add-screen-later-save" />}>
+        <p className="text-sm">It waits here until you link the real one.</p>
+        <ReadOnlyFieldset disabled={later.isPending} className="space-y-4">
+          {nameField(true)}
+          {contentField}
+          <SizePick key={content.design_id || content.playlist_id || 'none'} value={madeSize} onChange={v => setSize({ ...madeSize, ...v })} hint="The size and shape of the TV or tablet. You can change it later." />
+        </ReadOnlyFieldset>
       </Modal>
     )
   }
@@ -346,7 +383,13 @@ function AddScreen({ venueId, venueName, playerUrl, screens, designs, playlists,
       )}>
       <ReadOnlyFieldset disabled={check.isPending || link.isPending} className="space-y-4">
         {!naming ? (
-          <CodeSteps playerUrl={playerUrl} value={code} onChange={v => { setCode(v); check.reset() }} onEnter={next} />
+          <>
+            <CodeSteps playerUrl={playerUrl} value={code} onChange={v => { setCode(v); check.reset() }} onEnter={next} />
+            <div className="border-t pt-4 flex flex-wrap items-center gap-3">
+              <p className="flex-1 min-w-[14rem] text-sm">No screen to link yet? Add it now with its name and what it shows.</p>
+              <Btn onClick={() => { check.reset(); setStep('later') }} data-testid="add-screen-later">Link it later</Btn>
+            </div>
+          </>
         ) : (
           <>
             {!!choices.length && (
@@ -376,10 +419,8 @@ function AddScreen({ venueId, venueName, playerUrl, screens, designs, playlists,
             )}
             {!reuseId && (
               <>
-                <Field label="Name" hint="Say where it hangs.">
-                  <input className={inputCls} value={name} onChange={e => setName(e.target.value)} maxLength={80} placeholder="e.g. Counter left" autoFocus={!choices.length} />
-                </Field>
-                <Field group label="What it shows" hint="You can change it any time."><ContentPicker designs={designs} playlists={playlists} value={content} onChange={setContent} /></Field>
+                {nameField(!choices.length)}
+                {contentField}
               </>
             )}
           </>
