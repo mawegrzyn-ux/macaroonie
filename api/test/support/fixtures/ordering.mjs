@@ -19,6 +19,11 @@ export async function fill(ctx) {
     lead_time_mins: 15, slot_interval_mins: 15, max_orders_per_slot: 10, max_days_ahead: 2,
     min_order_pence: 0, payment_methods: ['pay_at_venue'],
   }))
+  // Addresses from a list (migration 436): the key is saved unchecked, as no stand-in answers here.
+  await step('address lookup', async () => {
+    await put('/api/orders/address-lookup', { api_key: 'ak_' + mark.toLowerCase() + '0000', daily_limit: 20 })
+    await sql`INSERT INTO address_lookup_days (tenant_id, day, lookups) VALUES (${tenantId}, ${MONDAY}, 3)`
+  })
   // Menu times (migration 230): the menu online (its times: on since 2026,
   // at any time of day), on the kiosks at any time, on the tills by its times.
   if (menu) await step('menu times', () => put(`/api/menu-times/venues/${V}`, {

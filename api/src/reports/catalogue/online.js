@@ -93,7 +93,11 @@ export const order = 30
  * them): settings (how something is set up) and out ({ reason: [tables] }).
  */
 export const decisions = {
-  settings: ['ordering_settings'],
+  // address_lookup_settings (migration 436): the group's Ideal Postcodes key and its daily limit.
+  settings: ['ordering_settings', 'address_lookup_settings'],
+  out: {
+    'Counts shown on their own page': ['address_lookup_days'],
+  },
 }
 
 export const subjects = [

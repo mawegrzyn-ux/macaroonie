@@ -7,6 +7,9 @@
 //   GET    /gateways                         payment gateways the platform knows
 //   GET    /settings/:venueId                ordering settings (+ the menus online, set on Menus > Menu times)
 //   PUT    /settings/:venueId                save ordering settings
+//   GET    /address-lookup                   the group's Ideal Postcodes key (its last four), limit and use
+//   PUT    /address-lookup                   { api_key? , daily_limit? }: the key is checked with the service
+//   DELETE /address-lookup                   guests type their address again
 //   POST   /pause/:venueId                   pause / resume taking orders
 //   POST   /hours/:venueId                   { until: 'HH:MM' | null } take orders later
 //                                            today (or back to the usual hours), migration 223
@@ -49,6 +52,7 @@ import { kitchenOnGloriaFood } from '../services/kitchenSvc.js'
 import { setSoldOut, soldOutItemIds, announceSoldOut } from '../services/soldOut.js'
 import { onlineTransactions, transactionsCsv, MAX_DAYS } from '../services/onlineSalesSvc.js'
 import { isScheduled, scheduleLabel } from '../../../shared/menuSchedule.js'
+import { lookupView, removeKey, saveKey, saveLimit } from '../services/addressLookup.js'
 import { areasProblem, MAX_AREAS, MAX_POSTCODES } from '../../../shared/delivery.js'
 
 const uuid = z.string().uuid()
@@ -245,6 +249,21 @@ export default async function ordersRoutes(app) {
     })
     broadcast(req.params.venueId, { type: 'ordering.settings', data: { is_paused: row.is_paused, is_enabled: row.is_enabled } })
     return row
+  })
+
+  // ── Guests pick their address from a list (migration 436), one key for the group ──
+
+  const lookup = tenantId => withTenant(tenantId, tx => lookupView(tx, tenantId))
+  app.get('/address-lookup', { preHandler: setupView }, async req => lookup(req.tenantId))
+  app.put('/address-lookup', { preHandler: setupManage, config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async req => {
+    const b = z.object({ api_key: z.string().trim().min(1, 'Type the key').max(200).optional(), daily_limit: z.number().int().min(1).max(2000).optional() }).parse(req.body)
+    const key = b.api_key ? await saveKey(req.tenantId, b.api_key, actorOf(req)) : null
+    if (b.daily_limit) await saveLimit(req.tenantId, b.daily_limit, actorOf(req))
+    return { ...(await lookup(req.tenantId)), ...(key || {}) }
+  })
+  app.delete('/address-lookup', { preHandler: setupManage }, async req => {
+    await removeKey(req.tenantId)
+    return lookup(req.tenantId)
   })
 
   // Staff can pause from the orders board without setup rights.
