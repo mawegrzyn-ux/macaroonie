@@ -14,6 +14,7 @@ import { z } from 'zod'
 import { withTenant } from '../config/db.js'
 import { requireAuth, requirePermission } from '../middleware/auth.js'
 import { httpError } from '../middleware/error.js'
+import { ownModels } from '../services/sceneModels.js'
 import { MAX_OWN, OWN_NAME, isOwnPicture, isOwnThing } from '../../../shared/scene/own.js'
 
 const UUID = z.string().uuid()
@@ -41,6 +42,7 @@ export default async function sceneThingsRoutes(app) {
     // Letters Postgres can't keep in jsonb (a null, half of a pair).
     if (/\\u(0000|d[89a-f])/i.test(JSON.stringify([b.name, b.thing]))) throw httpError(422, 'There is a letter in it that can\'t be saved.')
     const row = await withTenant(req.tenantId, async tx => {
+      await ownModels(tx, req.tenantId, [b.thing])
       // One at a time for a group, so the limit holds.
       await tx`SELECT pg_advisory_xact_lock(hashtext(${'scene_things:' + req.tenantId}))`
       const [{ n }] = await tx`SELECT count(*)::int AS n FROM scene_things WHERE tenant_id = ${req.tenantId}`

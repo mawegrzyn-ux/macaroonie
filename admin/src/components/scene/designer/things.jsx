@@ -6,7 +6,7 @@
 
 import { useContext, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Camera } from 'lucide-react'
+import { Box, Camera } from 'lucide-react'
 import { Btn, Field, Pick, Segmented, inputCls } from '@/components/kit'
 import { usePermission } from '@/hooks/usePermission'
 import { useApi } from '@/lib/api'
@@ -20,6 +20,7 @@ import { isWay } from '@shared/scene/ways.js'
 import sheet from '../things/pictures.webp'
 import pictures from '../things/pictures.json'
 import { Brand, Colour, Surfaces } from './finishes'
+import { ThingFromModel } from './ownModel'
 import { ThingFromPhoto, TidyOwn } from './ownThings'
 import { STUFFS, stuffsFor } from '@shared/scene/stuffs.js'
 
@@ -39,7 +40,7 @@ function pictureOf(key) {
 export function AddThings({ plan, onAdd, alone, first = GROUPS[0].name, onLevels }) {
   const [group, setGroup] = useState(first)
   const [typed, setTyped] = useState('')
-  const [making, setMaking] = useState(null) // 'photo' or 'tidy'
+  const [making, setMaking] = useState(null) // 'photo', 'model' or 'tidy'
   const api = useApi()
   const brand = useContext(Brand)
   const pepper = usePermission('ai_assistant').canView
@@ -48,7 +49,7 @@ export function AddThings({ plan, onAdd, alone, first = GROUPS[0].name, onLevels
   const limited = !!me?.venues_limited
   const { data, error } = useQuery({ queryKey: ['scene-things'], queryFn: () => api.get('/scene/things') })
   const yours = useMemo(() => (data?.things || []).map(ownThing), [data])
-  const used = useMemo(() => [...new Set(plan.items.map(i => sortOf(i) || (i.kind === 'made' ? null : thingOf(i))).filter(Boolean).map(t => t.key))].map(k => GROUPS.flatMap(g => g.things).find(t => t.key === k)), [plan.items])
+  const used = useMemo(() => [...new Set(plan.items.map(i => sortOf(i) || (['made', 'model'].includes(i.kind) ? null : thingOf(i))).filter(Boolean).map(t => t.key))].map(k => GROUPS.flatMap(g => g.things).find(t => t.key === k)), [plan.items])
   const looking = typed.trim() !== ''
   const at = group === HERE && !used.length ? GROUPS[0].name : group
   const list = looking ? [...yours.filter(t => saysAll(typed, t.name)), ...findThings(typed)] : at === HERE ? used : at === YOURS ? yours : GROUPS.find(g => g.name === at).things
@@ -65,9 +66,14 @@ export function AddThings({ plan, onAdd, alone, first = GROUPS[0].name, onLevels
         {looking && !list.length && <p className="text-sm" data-testid="things-none">Nothing is called that. Try another word, such as chair or oven.</p>}
         {((!looking && at === YOURS) || (looking && !list.length)) && (
           <div className="space-y-2" data-testid="things-yours">
-            {!looking && (error ? <p className="text-sm">Your own things didn&apos;t load. Reload the page to try again.</p> : <p className="text-sm">{yours.length ? 'Built from your photos, for every venue.' : `Missing something you have? Take a photo of it, type its size, and ${ASSISTANT_NAME} builds it.`}</p>)}
-            {!pepper ? <p className="text-sm">Your role can&apos;t use {ASSISTANT_NAME}. Ask the person who sets up roles.</p> : !limited && yours.length >= MAX_OWN ? <p className="text-sm">Your list is full: {MAX_OWN} things. Take some off it to add another.</p>
-              : <Btn onClick={() => setMaking('photo')} data-testid="things-photo"><Camera className="h-4 w-4" />From a photo</Btn>}
+            {!looking && (error ? <p className="text-sm">Your own things didn&apos;t load. Reload the page to try again.</p> : <p className="text-sm">{yours.length ? 'Yours, for every venue.' : `Missing something you have? ${ASSISTANT_NAME} builds it from a photo, or add its 3D model.`}</p>)}
+            {!limited && yours.length >= MAX_OWN ? <p className="text-sm">Your list is full: {MAX_OWN} things. Take some off it to add another.</p> : <>
+              <div className="flex flex-wrap gap-2">
+                {pepper && <Btn onClick={() => setMaking('photo')} data-testid="things-photo"><Camera className="h-4 w-4" />From a photo</Btn>}
+                <Btn onClick={() => setMaking('model')} data-testid="things-model"><Box className="h-4 w-4" />A 3D model</Btn>
+              </div>
+              {!pepper && <p className="text-sm">Your role can&apos;t use {ASSISTANT_NAME}, who builds things from photos. Ask the person who sets up roles.</p>}
+            </>}
             {!looking && !limited && yours.length > 0 && <Btn onClick={() => setMaking('tidy')} data-testid="things-tidy">Rename or remove</Btn>}
           </div>
         )}
@@ -83,6 +89,7 @@ export function AddThings({ plan, onAdd, alone, first = GROUPS[0].name, onLevels
         </div>
       </div>
       {making === 'photo' && <ThingFromPhoto brand={brand} limited={limited} onAdd={t => { setGroup(YOURS); onAdd(t) }} onClose={() => setMaking(null)} />}
+      {making === 'model' && <ThingFromModel brand={brand} limited={limited} onAdd={t => { setGroup(YOURS); onAdd(t) }} onClose={() => setMaking(null)} />}
       {making === 'tidy' && <TidyOwn rows={data?.things || []} onDone={() => setMaking(null)} />}
     </div>
   )

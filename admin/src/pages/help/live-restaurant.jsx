@@ -149,6 +149,23 @@ export function Section() {
         A table built this way has no seats: for guests to sit down, use one from the list.
       </P>
 
+      <H3>Your own 3D models</H3>
+      <P>
+        Many makers of furniture and kitchen equipment have a 3D model of what they sell on their website. If you have one as a GLB file, it stands in your restaurant exactly as they drew it.
+      </P>
+      <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li>Under Things tap <strong>Your own</strong>, then <strong>A 3D model</strong>, and choose the file. It can be up to 100 MB; a large one takes a while to read.</li>
+        <li>Look at it from every side by dragging it. If its front isn&apos;t towards you, tap <strong>Turn it</strong>. If it lies on its back or its side, tap <strong>Stand it up</strong>.</li>
+        <li>Check its size. Most files say how large the thing is; if this one doesn&apos;t, type its width, depth or height. While <strong>Keep its shape</strong> is ticked the other two follow.</li>
+        <li>Say where it goes: on the floor, on a counter, on a wall or from the ceiling.</li>
+        <li>Tick that you have the right to use the model, then tap <strong>Add it to the plan</strong>. Free models often come with a condition, such as naming who made them.</li>
+      </ol>
+      <P>
+        It stays under <strong>Your own</strong> for the plans of all your venues, and only your group sees it. If you look after some venues only, it goes on your plan and not on the shared list.
+        A model with more detail than a room full of things can show is made simpler. Other kinds of file (OBJ, FBX, SketchUp, STEP) need saving as GLB first, in the program they
+        were made with or in Blender, which is free. A model can&apos;t be given other colours, and guests don&apos;t sit on it.
+      </P>
+
       <H3>Start from a drawing of the place</H3>
       <P>
         An architect&apos;s or a kitchen supplier&apos;s plan, a printout you photographed or your own sketch can lie under your floor plan at its real size.

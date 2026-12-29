@@ -63,6 +63,7 @@ import { httpError } from '../middleware/error.js'
 import { kitchenLiveToken, readKitchenLiveToken, boardFor } from '../services/kitchenSvc.js'
 import { addScreen, checkContent, readyBoard, screenConfig } from '../services/screenSvc.js'
 import { loadMenuVersions } from '../services/menuReleases.js'
+import { ownModels } from '../services/sceneModels.js'
 import { deviceAt, lockPlaces, pictureDevices, saveLinks, sceneDevices, standAt, whoPlays } from '../services/sceneSvc.js'
 import { deviceOrigin } from '../services/platformHost.js'
 import { brandColours } from '../services/themeColours.js'
@@ -254,6 +255,7 @@ export default async function sceneRoutes(app) {
       const [now] = await tx`SELECT version, plan = ${tx.json(plan)}::jsonb AS same FROM scene_plans WHERE tenant_id = ${req.tenantId} AND venue_id = ${venueId}`
       if (base !== undefined && (now?.version ?? null) !== base && !now?.same) throw httpError(409, 'Someone else saved this floor plan while you were changing it.', { code: 'plan_changed' })
       await ownPictures(tx, req.tenantId, venueId, plan)
+      await ownModels(tx, req.tenantId, plan.items)
       if (now && !now.same) await keepPlan(tx, req.tenantId, venueId)
       // Written first: the row's lock holds off a save of links to the plan it replaces.
       const [row] = await tx`

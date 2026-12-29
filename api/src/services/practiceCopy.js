@@ -32,6 +32,7 @@ import { hashPin, weakPin } from '../../../shared/pos/pin.js'
 import { copiedId, withIds } from '../utils/copiedIds.js'
 import { broadcast } from '../config/ws.js'
 import { roomForCopies, tenantRoom } from './screenSvc.js'
+import { copyModels, modelFiles } from './sceneModels.js'
 import { saveLinks } from './sceneSvc.js'
 
 export { copiedId, withIds }
@@ -198,7 +199,11 @@ export async function copyToPractice({ to, venueId, by = null, log = null }) {
     SELECT v.tenant_id, t.is_practice FROM venues v JOIN tenants t ON t.id = v.tenant_id WHERE v.id = ${venueId}`
   if (!source) throw httpError(404, 'Venue not found')
   if (source.is_practice || source.tenant_id === to) throw httpError(422, 'Pick a venue of a real restaurant group')
-  const rows = await withTenant(source.tenant_id, tx => readAll(tx, source.tenant_id, venueId))
+  const rows = await withTenant(source.tenant_id, async tx => {
+    const all = await readAll(tx, source.tenant_id, venueId)
+    // Its files, which its plan names: they aren't written as rows of text like the rest.
+    return { ...all, scene_models: await modelFiles(tx, source.tenant_id, all.scene_plans.map(r => r.plan)) }
+  })
 
   const out = await withTenant(to, async tx => {
     // One copy into a group at a time, and only while it is still for practice.
@@ -246,6 +251,7 @@ export async function copyToPractice({ to, venueId, by = null, log = null }) {
       await tx`UPDATE menus SET print_design_id = ${idOf(m.print_design_id)} WHERE id = ${idOf(m.id)} AND tenant_id = ${to}`
     }
     await copyLinks(tx, to, venue, rows, idOf)
+    await copyModels(tx, to, rows.scene_models, idOf)
 
     const live = []
     for (const r of rows.releases) {

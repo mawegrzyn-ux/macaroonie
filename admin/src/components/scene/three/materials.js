@@ -382,7 +382,14 @@ export function makeMaterials(renderer, brand = null) {
     return once('model:' + name, () => {
       const looks = m.looks.map(l => {
         const put = (image, colour) => { const t = texture(image, colour); t.flipY = false; return t }
-        return { map: put(l.colour, true), ...(l.normal ? { normalMap: put(l.normal, false) } : {}), ...(l.rough ? { roughnessMap: put(l.rough, false), roughness: 1, ...(l.metal ? { metalnessMap: put(l.rough, false), metalness: 1 } : {}) } : { roughness: 0.7 }), ...(l.cut ? { alphaTest: 0.4, side: THREE.DoubleSide } : {}) }
+        const rough = l.rough && put(l.rough, false)
+        return {
+          ...(l.colour ? { map: put(l.colour, true) } : {}), ...(l.normal ? { normalMap: put(l.normal, false) } : {}),
+          ...(rough ? { roughnessMap: rough, roughness: l.roughness ?? 1, ...(l.metal ? { metalnessMap: rough, metalness: l.metalness ?? 1 } : {}) } : { roughness: l.roughness ?? 0.7, metalness: l.metalness ?? 0 }),
+          ...(l.cut ? { alphaTest: 0.4, side: THREE.DoubleSide } : l.both ? { side: THREE.DoubleSide } : {}),
+          ...(l.lit ? { emissive: l.lit, ...(l.glow ? { emissiveMap: put(l.glow, true) } : {}) } : {}),
+          ...(l.clear < 1 ? { transparent: true, opacity: l.clear, depthWrite: false } : {}),
+        }
       })
       return { size: m.size, sets: m.sets.map(s => ({ ...s, plain: once('model:' + name + s.look, () => std(looks[s.look])), get dyed() { return once('dyed:' + name + s.part + s.look, () => dyed(std(looks[s.look]), s.light)) }, get lit() { return once('lit:' + name, () => std({ ...looks[s.look], emissive: 0xffd9a0, emissiveIntensity: 0.6 })) } })), dispose() {} }
     })

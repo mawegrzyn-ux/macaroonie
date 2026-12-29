@@ -1,7 +1,8 @@
 // What comes from files, each fetched once a page, only when a plan has it, and asked
 // for by a name: a thing (../things/files, made by ../things/make/make.mjs) by its kind,
 // a surface (../things/surfaces, by make/surfaces.mjs) as 'stuff:oak', a picture of
-// the group's own as 'picture:<address>'. For a thing: A file is a head in JSON, then
+// the group's own as 'picture:<address>', a 3D model of its own as 'own:<id>'
+// (shared/scene/model.js), which only the page, signed in, can fetch. For a thing: A file is a head in JSON, then
 // its shapes and its pictures. Until one is here its thing is a plain box
 // (kinds.js), and one that can't be fetched stays that.
 
@@ -22,10 +23,12 @@ async function read(buffer) {
   const long = new DataView(buffer).getUint32(0, true)
   const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 4, long)))
   const from = 4 + long
-  const image = at => at && createImageBitmap(new Blob([new Uint8Array(buffer, from + at[0], at[1])], { type: 'image/webp' }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
-  const looks = await Promise.all(head.looks.map(async l => { const [colour, normal, rough] = await Promise.all([image(l.colour), image(l.normal), image(l.rough)]); return { ...l, colour, normal, rough } }))
+  // Those made ready in the browser aren't webp yet.
+  const sort = first => (first === 0xff ? 'image/jpeg' : first === 0x89 ? 'image/png' : 'image/webp')
+  const image = at => { const bytes = at && new Uint8Array(buffer, from + at[0], at[1]); return bytes && createImageBitmap(new Blob([bytes], { type: sort(bytes[0]) }), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }) }
+  const looks = await Promise.all(head.looks.map(async l => { const [colour, normal, rough, glow] = await Promise.all([image(l.colour), image(l.normal), image(l.rough), image(l.glow)]); return { ...l, colour, normal, rough, glow } }))
   const sets = head.sets.map(s => {
-    const [at, folded, where] = [new Uint16Array(buffer, from + s.at, s.points * 3), new Int8Array(buffer, from + s.normal, s.points * 2), new Uint16Array(buffer, from + s.where, s.points * 2)]
+    const [at, folded, where] = [new Uint16Array(buffer, from + s.at, s.points * 3), new Int8Array(buffer, from + s.normal, s.points * 2), s.where === undefined ? null : new Uint16Array(buffer, from + s.where, s.points * 2)]
     const [place, normal, uv] = [new Float32Array(s.points * 3), new Float32Array(s.points * 3), new Float32Array(s.points * 2)]
     for (let i = 0; i < s.points; i += 1) {
       for (let k = 0; k < 3; k += 1) place[i * 3 + k] = (at[i * 3 + k] / 65535 - (k === 1 ? 0 : 0.5)) * head.size[k]
@@ -34,14 +37,20 @@ async function read(buffer) {
       if (z < 0) [x, y] = [(1 - Math.abs(y)) * (x < 0 ? -1 : 1), (1 - Math.abs(x)) * (y < 0 ? -1 : 1)]
       const l = Math.hypot(x, y, z) || 1
       normal.set([x / l, y / l, z / l], i * 3)
-      for (let k = 0; k < 2; k += 1) uv[i * 2 + k] = s.uv[k] + where[i * 2 + k] / 65535 * s.uv[2 + k]
+      if (where) for (let k = 0; k < 2; k += 1) uv[i * 2 + k] = s.uv[k] + where[i * 2 + k] / 65535 * s.uv[2 + k]
     }
     const geometry = new THREE.BufferGeometry()
     geometry.setAttribute('position', new THREE.BufferAttribute(place, 3))
     geometry.setAttribute('normal', new THREE.BufferAttribute(normal, 3))
     geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2))
     geometry.setIndex(new THREE.BufferAttribute(new Uint16Array(buffer, from + s.index, s.faces * 3), 1))
-    return { part: s.part, look: s.look, light: s.light, geometry }
+    if (s.dye !== undefined) {
+      const dye = new Uint8Array(buffer, from + s.dye, s.points * 3)
+      const colour = new THREE.Color()
+      geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(s.points * 3), 3))
+      for (let i = 0; i < s.points; i += 1) colour.setRGB(dye[i * 3] / 255, dye[i * 3 + 1] / 255, dye[i * 3 + 2] / 255, THREE.SRGBColorSpace).toArray(geometry.attributes.color.array, i * 3)
+    }
+    return { part: s.part, look: s.look, light: s.light, paint: s.paint, dyes: s.dye !== undefined, geometry }
   })
   return { size: head.size, looks, sets }
 }
@@ -66,7 +75,14 @@ async function picture(url) {
   for (let p = 3; p < data.length && !clear; p += 4 * 7) clear = data[p] < 250
   return { canvas: c, shape: w / h, clear }
 }
+let fetchOwn = null
+/** How a group's own model is had: (id) => its bytes. The page says it, as it is the one signed in. */
+export const ownModels = how => { fetchOwn = how }
+/** One made on this page, by an id of its own until it is kept. */
+export async function putModel(id, bytes) { here.set('own:' + id, await read(bytes.buffer)) }
+export const dropModel = id => here.delete('own:' + id)
 const load = name => {
+  if (name.startsWith('own:')) return fetchOwn ? fetchOwn(name.slice(4)).then(read) : Promise.reject(new Error('nobody to ask'))
   if (name.startsWith('stuff:')) return surface(name.slice(6))
   if (name.startsWith('picture:')) return picture(name.slice(8))
   return fetch(FILES[name]).then(a => { if (!a.ok) throw new Error(a.status); return a.arrayBuffer() }).then(read)

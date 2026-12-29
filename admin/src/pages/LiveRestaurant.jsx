@@ -28,6 +28,7 @@ import { Crew } from '@/components/scene/Crew'
 import { ScreenHere } from '@/components/scene/ScreenHere'
 import { AtMyTill, Wish } from '@/components/scene/Guest'
 import { DraftPlan, FloorPlan, PlaceLinks } from '@/components/scene/Setup'
+import { useOwnModels } from '@/components/scene/ownModels'
 import { Board, KITCHEN_SIZE, KitchenScreen, partOf, useBoardNow } from '@/components/scene/live'
 import { groundOf } from '@shared/scene/levels.js'
 import { SAMPLE_PLAN } from '@shared/scene/plans/sample.js'
@@ -185,6 +186,7 @@ function useFull() {
 
 function Restaurant({ venueId, venue }) {
   const api = useApi()
+  useOwnModels()
   const perm = usePermission('pos_setup')
   const screensPerm = usePermission('screens')
   const { here, pin: anyPin } = usePracticePlace()

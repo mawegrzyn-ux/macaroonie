@@ -2,6 +2,7 @@
 // list of them, and the window that makes one from a photo. Pepper builds it from
 // simple shapes (POST /api/ai/scene/thing) and says which of the designer's own things is
 // closest; either is turned round and looked at here before it goes on the plan.
+// One from a 3D file is ownModel.jsx.
 
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -18,7 +19,7 @@ import { GROUPS } from '@shared/scene/things.js'
 import { makePortrait } from '../three/portrait.js'
 import { base64Of, jpegOf, readPhoto } from './photoFile'
 
-const PLACES = [{ value: 'floor', label: 'On the floor' }, { value: 'top', label: 'On a counter' }, { value: 'wall', label: 'On a wall' }, { value: 'ceiling', label: 'From the ceiling' }]
+export const PLACES = [{ value: 'floor', label: 'On the floor' }, { value: 'top', label: 'On a counter' }, { value: 'wall', label: 'On a wall' }, { value: 'ceiling', label: 'From the ceiling' }]
 const [SMALL_W, SMALL_H] = [264, 208] // as the pictures of the list are
 
 /** A thing of the list as it stands on a plan, for its picture. */
@@ -33,7 +34,7 @@ function closestThing(c) {
 }
 
 /** One thing in 3D, to drag round. `hold`: gets its picture() for whoever keeps it. */
-function Turning({ thing, brand, hold }) {
+export function Turning({ thing, brand, hold }) {
   const at = useRef(null)
   const portrait = useRef(null)
   const from = useRef(null)
@@ -64,7 +65,16 @@ function Turning({ thing, brand, hold }) {
   )
 }
 
-const Cm = ({ label, value, onChange, testid }) => <div data-testid={testid}><Field label={label}><NumberBox value={value == null ? null : Math.round(value) / 10} decimals={1} min={2} max={1200} className="w-full" onChange={v => onChange(v == null ? null : v * 10)} /></Field></div>
+export const Cm = ({ label, value, onChange, testid }) => <div data-testid={testid}><Field label={label}><NumberBox value={value == null ? null : Math.round(value) / 10} decimals={1} min={2} max={1200} className="w-full" onChange={v => onChange(v == null ? null : v * 10)} /></Field></div>
+
+/** Puts one on the group's list with its picture: its row. */
+export async function keepOnList({ api, qc, name, thing, portrait }) {
+  const { key, name: _, ...rest } = thing
+  const row = await api.post('/scene/things', { name, thing: rest, picture: portrait?.picture(SMALL_W, SMALL_H) ?? null })
+  qc.setQueryData(['scene-things'], old => (old ? { things: [row, ...old.things] } : old))
+  qc.invalidateQueries({ queryKey: ['scene-things'] })
+  return row
+}
 
 /** From a photo: onAdd(thing) puts it on the plan. `brand`: the group's colours. `limited`: this
  *  person has certain venues only, so it goes on the plan and not on the group's list. */
@@ -95,12 +105,8 @@ export function ThingFromPhoto({ brand, limited, onAdd, onClose }) {
     mutationFn: async () => {
       if (which === 'closest') return thing
       const called = (name || now.name).trim().slice(0, OWN_NAME)
-      const { key, name: _, ...rest } = thing
       if (limited) return { ...thing, name: called }
-      const row = await api.post('/scene/things', { name: called, thing: rest, picture: portrait.current?.picture(SMALL_W, SMALL_H) ?? null })
-      qc.setQueryData(['scene-things'], old => (old ? { things: [row, ...old.things] } : old))
-      qc.invalidateQueries({ queryKey: ['scene-things'] })
-      return ownThing(row)
+      return ownThing(await keepOnList({ api, qc, name: called, thing, portrait: portrait.current }))
     },
     onSuccess: t => { onAdd(t); onClose() },
   })

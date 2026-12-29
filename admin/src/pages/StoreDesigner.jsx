@@ -29,6 +29,7 @@ import { Styles } from '@/components/scene/designer/styles'
 import { DrawingCard, FromDrawing } from '@/components/scene/designer/drawing'
 import { AddRooms, Levels, PickedPart, ROOM_FULL } from '@/components/scene/designer/rooms'
 import { LevelButtons } from '@/components/scene/View'
+import { useOwnModels } from '@/components/scene/ownModels'
 import { addThing, barePlan, copyOf, find, moveTo, boxOf, peopleOn, problemsOf, without } from '@shared/scene/edit.js'
 import { groundOf } from '@shared/scene/levels.js'
 import { lostPlaces } from '@shared/scene/places.js'
@@ -52,6 +53,7 @@ export default function StoreDesigner() {
 /** The plan saved now, once: what is on the page after that is the person's. */
 function Loading({ venueId, venue }) {
   const api = useApi()
+  useOwnModels()
   const { canManage } = usePermission('pos_setup')
   const live = useQuery({ queryKey: ['scene-designer', venueId], queryFn: () => api.get('/scene/venues/' + venueId), staleTime: Infinity, gcTime: 0, refetchOnWindowFocus: false })
   const version = live.data?.plan_version

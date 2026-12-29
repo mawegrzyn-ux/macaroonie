@@ -1839,6 +1839,10 @@
     "api/src/routes/scene.js",
     "api/src/routes/sceneReadAi.js",
     "api/src/routes/sceneThings.js",
+    "api/src/routes/sceneModels.js",
+    "api/src/services/sceneModels.js",
+    "api/test/scene-models.test.mjs",
+    "shared/test/scene-model.test.mjs",
     "api/test/scene-things.test.mjs",
     "api/src/routes/sceneDrawings.js",
     "api/test/scene-drawings.test.mjs",
@@ -1870,6 +1874,7 @@
     "docs/SCENE_ASSETS.md"
    ],
    "public": [
+    "api/src/services/sceneModels.js",
     "api/src/services/sceneSvc.js",
     "shared/scene/asking.js",
     "shared/nav/scene.js"
