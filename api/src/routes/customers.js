@@ -50,8 +50,8 @@ function httpError(code, msg) {
 // no email makes no customer).
 // Public (areas.json): bookings, online orders, loyalty and gift vouchers
 // (a website buyer, docs/VOUCHERS.md D26) make their guests customers here.
-//   phone      a value or null sets it; left out (undefined) keeps the one on
-//              file (gift vouchers ask no phone: a buyer keeps theirs)
+//   phone      a number sets it; none (undefined, null or empty) keeps the one
+//              on file: a guest who gave no number this time hasn't taken it back
 //   marketing  true: the guest's own newsletter tick, recorded with `source`
 //              (where they gave it) unless they had opted in already. Not
 //              ticking is never an unsubscribe (ordering.md).
@@ -70,7 +70,7 @@ export async function upsertCustomer(tx, tenantId, { name, email, phone, marketi
     await tx`
       UPDATE customers
          SET name       = ${name},
-             phone      = ${phone === undefined ? tx`phone` : (phone ?? null)},
+             phone      = COALESCE(${phone || null}, phone),
              updated_at = now()
        WHERE id = ${existing.id}
     `
@@ -78,7 +78,7 @@ export async function upsertCustomer(tx, tenantId, { name, email, phone, marketi
   } else {
     const [created] = await tx`
       INSERT INTO customers (tenant_id, name, email, phone)
-      VALUES (${tenantId}, ${name}, ${email}, ${phone ?? null})
+      VALUES (${tenantId}, ${name}, ${email}, ${phone || null})
       RETURNING id
     `
     id = created.id
