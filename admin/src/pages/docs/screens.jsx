@@ -210,7 +210,8 @@ export function Section() {
         screens and walls showing it (<Mono>venuesShowing()</Mono> in <Mono>shared/screenLayout.js</Mono>, an As at select when
         several, defaulting to <Mono>useSeenAt()</Mono>&apos;s, else the first by name; the
         company&apos;s only venue when on none); the designer its As at pick (the only venue, or the one venue
-        showing the board, until someone picks); Screen board designer&apos;s cards the venue the office works at
+        showing the board, until someone picks); the Menu screens page the venue&apos;s own, each screen&apos;s board from{' '}
+        <Mono>boardToDraw()</Mono> cut to its part of a wall (<Mono>BoardPreview</Mono>&apos;s <Mono>wall</Mono>, by <Mono>wallRegion()</Mono>); Screen board designer&apos;s cards the venue the office works at
         (<Mono>useSeenAt()</Mono>: the bar&apos;s, else the only one). Only boards with a Store status block read it (<Mono>hasTechBlock()</Mono>).
       </P>
       <H3>Player (screen/, routes/screenSite.js)</H3>

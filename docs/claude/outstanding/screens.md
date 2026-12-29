@@ -42,6 +42,3 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - Menu screens, tills, kitchen screens and kiosks can be added now and linked later. A venue hub can't: its installer makes it on the PC.
 - The installer app only adds one with its code: adding one to wait is done in the office.
 - With several waiting, a code typed in an Add window (or scanned with the installer) starts on "A new one"; only when exactly one waits is it picked already. Link a device on the right row avoids the choice.
-
-**814. A wall's screens have no picture on the Menu screens page** *(noted 29 Dec 2026)*
-- The small picture beside a screen draws the screen's own board or what its TV says it shows (`boardOf()` in `Screens.jsx`), so one in a wall is blank until its TV is on. The wall's board, cut to the screen's part (`wallRegion()`), would be right.

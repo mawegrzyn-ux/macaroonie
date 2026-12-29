@@ -44,9 +44,9 @@ import {
   BoardPreview, useScreenData, ROTATIONS, FITS, PxBox, usePreviewTech, hasTechBlock, useSeenAt, SCREENS_PLACE_KEY, previewTechWords,
 } from '@/components/screens/shared'
 import {
-  boardsSentence, goesFrom, mergeOrder, placeName, playlistSays, playlistsSentence, screenNow, screenShows, screenWall, screensSentence, sizeForContent, usedOn, wallSays, wallsSentence,
+  boardToDraw, boardsSentence, goesFrom, mergeOrder, placeName, playlistSays, playlistsSentence, screenNow, screenShows, screenWall, screensSentence, sizeForContent, usedOn, wallSays, wallsSentence,
 } from '@/components/screens/screenWords'
-import { BOARD_SIZES, TRANSITIONS, DEFAULT_TRANSITION_MS, itemsOnAt, localParts, wallBoardSize, venuesShowing } from '@shared/screenLayout.js'
+import { BOARD_SIZES, TRANSITIONS, DEFAULT_TRANSITION_MS, itemsOnAt, localParts, wallBoardSize, wallRegion, venuesShowing } from '@shared/screenLayout.js'
 import { PlaylistPreview, WallPreview, useFullDesigns } from '@/components/screens/previews'
 import { isScheduled } from '@shared/menuSchedule.js'
 
@@ -139,11 +139,12 @@ function useForm(row, formOf, bodyOf) {
 
 // ── Menu screens ────────────────────────────────────────────────────
 
-/** What a screen shows now, drawn small; a dark box when nothing is known. */
-function ScreenPicture({ design, data, tech }) {
+/** What a screen shows, drawn small, its part of the board when it is in a wall; a dark box when nothing is picked. */
+function ScreenPicture({ design, wall, data, tech }) {
+  const { w, h } = wallRegion(design?.width || 1920, design?.height || 1080, wall)
   return (
     <span className="own-look w-32 h-[72px] shrink-0 rounded-md bg-black overflow-hidden flex items-center justify-center" aria-hidden="true">
-      {design ? <BoardPreview design={design} data={data} tech={tech} width={design.width >= design.height ? Math.min(128, Math.round(72 * design.width / design.height)) : Math.round(72 * design.width / design.height)} className="border-0 rounded-none" />
+      {design ? <BoardPreview design={design} wall={wall} data={data} tech={tech} width={Math.min(128, Math.round(72 * w / h))} className="border-0 rounded-none" />
         : <Monitor className="w-5 h-5 text-white/50" />}
     </span>
   )
@@ -173,8 +174,7 @@ function ScreensPage({ perm, canManage }) {
     const t = setTimeout(identify.reset, 20_000)
     return () => clearTimeout(t)
   }, [identify.isSuccess, identify.submittedAt]) // eslint-disable-line react-hooks/exhaustive-deps
-  // The board on each screen now: what it says it shows, else the one picked for it.
-  const boardOf = s => s.status?.showing?.design_id || s.design_id
+  const boardOf = s => boardToDraw(s, playlists, now)
   const full = useFullDesigns(screens.map(boardOf))
   const drawn = Object.fromEntries((full.data || []).filter(Boolean).map(d => [d.id, d]))
   const { data: menuData } = useScreenData({ venueId })
@@ -195,7 +195,7 @@ function ScreensPage({ perm, canManage }) {
             const asked = identify.variables === s.id
             return (
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2 py-2" data-testid="screen-row">
-                <ScreenPicture design={drawn[boardOf(s)]} data={menuData} tech={tech} />
+                <ScreenPicture design={drawn[boardOf(s)]} wall={s.wall} data={menuData} tech={tech} />
                 <div className="flex-1 min-w-[14rem]">
                   <p className="flex flex-wrap items-center gap-x-2 gap-y-1"><span className="text-base font-semibold break-words min-w-0">{s.name}</span> <Chip tone={st.tone}>{st.word}</Chip>{s.wall && <Chip tone="info" className="block truncate max-w-full" testid="screen-wall">{screenWall(s)}</Chip>}</p>
                   <Quiet>{screenShows(s, now)}</Quiet>

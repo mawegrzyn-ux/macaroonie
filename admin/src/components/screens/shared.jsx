@@ -13,7 +13,7 @@ import { cn } from '@/lib/utils'
 import { ColourPicker } from '@/components/ColourPicker'
 import { useOfficeVenue } from '@/components/layout/venue'
 import { errorText, inputCls } from '@/components/kit'
-import { SCREEN_LAYOUT_CSS, boardContext, renderBoardHtml, screenFontsUrl, boardFonts, blockTech } from '@shared/screenLayout.js'
+import { SCREEN_LAYOUT_CSS, boardContext, renderBoardHtml, screenFontsUrl, boardFonts, blockTech, wallRegion } from '@shared/screenLayout.js'
 import { nextTileChange } from '@shared/techBoard.js'
 
 export { errorText }
@@ -145,12 +145,14 @@ export function previewTechWords(tech) {
  * tech: its Store status blocks' kit (usePreviewTech()); without it they
  * draw example kit, marked as an example on the block.
  */
-export function BoardPreview({ design, data, tech = null, width = 240, className }) {
+export function BoardPreview({ design, data, tech = null, width = 240, wall = null, className }) {
   useScreenCss()
   useBoardFonts(useMemo(() => [design?.layout || {}], [design]))
   const W = design?.width || 1920
   const H = design?.height || 1080
-  const s = width / W
+  // One screen of a wall shows its part of the board (wallRegion()).
+  const { x, y, w, h } = wallRegion(W, H, wall)
+  const s = width / w
   const html = useMemo(() => {
     if (!design) return ''
     try {
@@ -160,8 +162,8 @@ export function BoardPreview({ design, data, tech = null, width = 240, className
     } catch { return '' }
   }, [design, data, tech, W, H])
   return (
-    <div className={cn('own-look relative overflow-hidden rounded-md border bg-black shrink-0', className)} style={{ width, height: Math.round(H * s) }} aria-hidden>
-      <div style={{ transform: `scale(${s})`, transformOrigin: '0 0', width: W, height: H, pointerEvents: 'none' }}
+    <div className={cn('own-look relative overflow-hidden rounded-md border bg-black shrink-0', className)} style={{ width, height: Math.round(h * s) }} aria-hidden>
+      <div style={{ transform: `scale(${s}) translate(${-x}px, ${-y}px)`, transformOrigin: '0 0', width: W, height: H, pointerEvents: 'none' }}
         dangerouslySetInnerHTML={{ __html: html }} />
     </div>
   )

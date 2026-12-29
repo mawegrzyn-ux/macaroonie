@@ -2,7 +2,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  boardsSentence, goesFrom, mergeOrder, placeName, playlistSays, playlistsSentence, screenNow, screenShows, screenWall, screensSentence, usedOn, wallSays, wallsSentence,
+  boardToDraw, boardsSentence, goesFrom, mergeOrder, placeName, playlistSays, playlistsSentence, screenNow, screenShows, screenWall, screensSentence, usedOn, wallSays, wallsSentence,
 } from '../../admin/src/components/screens/screenWords.js'
 
 const NOW = Date.UTC(2026, 11, 23, 12, 0, 0)
@@ -27,6 +27,21 @@ test('what a screen shows now', () => {
   assert.equal(screenShows(inWall, NOW), 'Shows its part of Lunch board.')
   assert.equal(screenWall(inWall), 'Wall: Counter wall, right')
   assert.equal(placeName({ cols: 4, rows: 2, col: 2, row: 1 }), 'bottom screen 3')
+})
+
+test('the board drawn for a screen is the one it shows, or will show', () => {
+  const lists = [{ id: 'p', items: [{ design_id: 'first' }, { design_id: 'second' }] }, { id: 'empty', items: [] }]
+  const draw = more => boardToDraw(screen('A', more), lists, NOW)
+  const showing = { status: { showing: { design_id: 'now' } } }
+  assert.equal(draw({ design_id: 'own', ...showing }), 'now')
+  assert.equal(draw({ design_id: 'own', ...showing, last_seen_at: ago(60) }), 'own', 'what it showed before it went off isn\'t what it is set to show')
+  assert.equal(draw({ playlist_id: 'p' }), 'first')
+  assert.deepEqual([draw({ playlist_id: 'empty' }), draw({})], [null, null])
+  // In a wall its own board waits.
+  const wall = { name: 'Counter wall', cols: 2, rows: 1, col: 1, row: 0 }
+  assert.equal(draw({ paired: false, design_id: 'own', wall: { ...wall, design_id: 'wide' } }), 'wide')
+  assert.equal(draw({ paired: false, design_id: 'own', wall: { ...wall, playlist_id: 'p' } }), 'first')
+  assert.equal(draw({ paired: false, design_id: 'own', wall }), null)
 })
 
 test('the page says who needs a look', () => {
