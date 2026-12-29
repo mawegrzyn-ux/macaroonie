@@ -752,3 +752,8 @@ test('store status: a down hexagon glows only on a playing board', () => {
   const glow = SCREEN_LAYOUT_CSS.indexOf('.hx-anim .hx-tile[data-tone="bad"] .hx-shape { animation: hx-glow')
   assert.ok(glow > 0 && stop > glow)
 })
+
+test('a menu block\'s columns share its dishes', () => {
+  // The list has no height of its own, so with `auto` a browser puts every dish in the first column.
+  assert.match(SCREEN_LAYOUT_CSS, /\.sl-list \{[^}]*column-fill: balance/)
+})
