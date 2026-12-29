@@ -50,4 +50,5 @@ CI (`.github/workflows/ci.yml`) builds an empty database from every migration, s
 
 **797. The hot patch route is written down and not tried** (28 Dec 2026, `docs/HOT_PATCH.md`)
 - Before the first real customer: the server's daily snapshots switched on (the owner, in Lightsail), and one harmless change taken through the route from start to end, with the times written in the document.
+- It was begun once, on 29 Dec, for a page of the store designer that stopped, and not used: the fix went live with the ordinary pull request that was already being checked (#812), so the route's times are still not known.
 - There is no button that puts the last release back. Undoing one is a pull request like any other, and only works when the code before it can read what the release's migrations left.

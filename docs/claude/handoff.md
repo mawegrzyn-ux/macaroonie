@@ -8,7 +8,7 @@ Each section is replaced, not added to; git keeps the earlier ones. Check a clai
 code before acting on it, as with a compacted summary. Names and where things live only, never a
 credential or secret value.
 
-Last written: 29 Dec 2026 at about 16:45Z. Merged since the file before this one, on the owner's word and with every
+Last written: 29 Dec 2026 at about 22:05Z. Merged since the file before this one, on the owner's word and with every
 check green on the merged head:
 - The hub's printer test on an address of its own, and the file before this one (#774).
 - The live restaurant's view moves freely: walk and fly inside, full screen (#775, no migration).
@@ -54,6 +54,15 @@ check green on the merged head:
 - Each venue offers collection only, delivery only, or both (#802, migration 435, `docs/claude/history/ordering.md`). A free
   check that a delivery postcode exists, and Find my address (#806, migration 436, outstanding ordering 812): the list stays off
   until a group saves its own Ideal Postcodes key on Online ordering setup, Delivery. Neither has met the real service yet.
+- A venue's own menu screens and walls hang in the live restaurant, and a practice copy has them too (#808, outstanding scene
+  813; a copy made before it needs **Bring it up to date** on Venues). Menu screens shows which screens are part of a wall
+  (#809). No migration in either.
+- The live restaurant's camera goes straight up and down, and things in the store designer turn every way (#810, no
+  migration, outstanding scene 814).
+- The store designer makes things from the owner's own photos, drawings and files (29 Dec, "yes to both, merge when green";
+  `docs/RESTAURANT_SCENE.md` 20 to 23): walls and floors from a photo (#812, scene 815), a thing from a photo (#813, migration
+  437, scene 816), a floor plan from a drawing (#814, migration 438, scene 818) and a group's own 3D models (#815, migration
+  439, scene 819). Pepper's reading of photos and drawings has only met a stand-in model: the owner's first real ones are the test.
 - The website chat tells guests the days that are closed or have other hours, and a booking or a loyalty join with no phone
   keeps the number on file (no migration, `docs/claude/history/pepper.md` and `bookings.md`).
 
@@ -62,7 +71,7 @@ accepted the plan's eight recommendations on 28 Dec and said yes to the merge on
 connected. It waits for the owner's own jobs with Meta (section 12 there) and has met neither the real WhatsApp nor the real
 model; steps 2 to 6 are to be started on their word (`docs/claude/outstanding/pepper.md` 804 to 807).
 
-The highest migration on `main` is 436 (two each of 406, 407, 408, 410 and 414; the runner tracks names).
+The highest migration on `main` is 439 (two each of 406, 407, 408, 410 and 414; the runner tracks names).
 The next session starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be started
 without them.
 
@@ -159,8 +168,7 @@ what order, what is not to be touched.
   waves and status live in its database). Its stories have ids such as `inventory.<slug>` and
   `bookings.<slug>`; a pull request that builds one names the id in its body, so the roadmap can
   be brought up to date from the merged pull requests. Update it only when the owner asks. It was last
-  brought up to date before #684, so what merged from #684 on is not on it yet. Those pull requests' bodies name
-  the ids they build.
+  brought up to date on 29 Dec, up to and with #815.
 
 ## Held and why
 
