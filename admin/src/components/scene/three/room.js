@@ -8,7 +8,9 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { footprintOf, frameOf, heightsOf, leanOf, slotsOf, solidsOf } from '@shared/scene/frame.js'
 import { TRIMS, layersOf } from '@shared/scene/finishes.js'
 import { holesOf, wallPieces } from '@shared/scene/floor.js'
+import { onLegs } from '@shared/scene/made.js'
 import { along, cutOut, inside, rightWay, sidesOf, toLine } from '@shared/scene/shape.js'
+import { standsOn } from '@shared/scene/things.js'
 import { SOLID } from './lens.js'
 import { makeAir } from './air.js'
 import { builderOf, toolsFor } from './kinds.js'
@@ -401,7 +403,7 @@ export function buildRoom(plan, mats, skip = null) {
     const laid = lies && standing(item).multiply(standing({ ...item, lean: 0, tip: 0 }).invert())
     const base = lies ? new THREE.Group() : fixed
     if (lies) { base.applyMatrix4(laid); fixed.add(base) }
-    const wall = ON_WALLS.has(item.kind) && item.solid === false ? walls.find(w => w.hangs(f)) : null
+    const wall = (ON_WALLS.has(item.kind) || (item.kind === 'made' && standsOn(item) === 'wall')) && item.solid === false ? walls.find(w => w.hangs(f)) : null
     ;(wall ? wall.things : fixed).add(own)
     const t = toolsFor(own, mats, item, f, [z1, Math.min(z2, item.kind === 'staircase' ? plan.high || 3 : z2)], accent)
     t.level = plan.level
@@ -454,7 +456,7 @@ export function buildRoom(plan, mats, skip = null) {
     const m = pick(f.outline || seated ? block(pts, z1, z2) : new THREE.BoxGeometry(Math.max(f.size[0], 0.05), Math.max(z2 - z1, 0.05), Math.max(f.size[1], 0.05)), { item: item.id, wall })
     if (!f.outline && !seated) { m.position.set(0, (z1 + z2) / 2, 0); m.applyMatrix4(standing(item)) }
     else if (lies) m.applyMatrix4(laid)
-    if (item.solid !== false && !f.outline && !ON_LEGS.has(item.kind) && z1 < 0.3 && z2 > 0.1) {
+    if (item.solid !== false && !f.outline && !(ON_LEGS.has(item.kind) || (item.kind === 'made' && onLegs(item.options.made))) && z1 < 0.3 && z2 > 0.1) {
       const [l, r, b, d] = lies?.spread || [-f.size[0] / 2, f.size[0] / 2, -f.size[1] / 2, f.size[1] / 2]
       const g = new THREE.PlaneGeometry(r - l + 0.34, d - b + 0.34)
       g.rotateX(-Math.PI / 2)

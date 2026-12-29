@@ -19,6 +19,7 @@ import { DOORS } from './doors.js'
 import { FURNITURE } from './furniture.js'
 import { HOT } from './hot.js'
 import { LAMPS } from './lamps.js'
+import { made } from './made.js'
 import { SIGNS } from './signs.js'
 import { isModel } from './models.js'
 import { WASHROOM } from './washroom.js'
@@ -542,7 +543,7 @@ KINDS.counter = (t, { flat, panels }) => {
   panels(front)
   flat(...t.look('top', ['marble', undefined], 'satin'), t.z2, t.z2 - 0.05, 0.03)
 }
-Object.assign(KINDS, FURNITURE, LAMPS, BAR, SIGNS, HOT, BACK, DOORS, WASHROOM, DECOR)
+Object.assign(KINDS, FURNITURE, LAMPS, BAR, SIGNS, HOT, BACK, DOORS, WASHROOM, DECOR, { made })
 const box = t => t.box(t.W, t.H, t.D, STEEL, 0, (t.z1 + t.z2) / 2, 0)
 
 export const builderOf = kind => (Object.hasOwn(KINDS, kind) ? KINDS[kind] : isModel(kind) ? t => t.model(kind) : box)

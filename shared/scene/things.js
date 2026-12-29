@@ -13,10 +13,14 @@
 //   words       what else people call it, for the search (findThings())
 //   parts       what can have a colour of its own: { key: [what it is called, 'wood' when woods suit it] },
 //               kept in options.look as { key: colour }, a colour as a finish has one (finishes.js)
+//   made        a group's own, of simple shapes: not in this list but in the group's (made.js)
 //   file: true  drawn from a file (the office's scene/things): FLEX is how far its size may go
 //
 // A kind is never taken away or given another shape: plans have it. One that is
 // no longer offered goes from here and is still drawn.
+
+import { madeOf } from './made.js'
+
 const wall = { on: 'wall', solid: false }
 const top = { on: 'top', solid: false }
 const seat = { parts: { seat: ['Seat'], frame: ['Frame'] } }
@@ -280,8 +284,8 @@ export const sortsOf = kind => GROUPS.flatMap(g => g.things).filter(t => t.kind 
 export const sortOf = item => sortsOf(item?.kind).find(t => ['burners', 'front', 'back', 'shade', 'decks'].every(k => (t.options[k] || 0) === (item.options?.[k] || 0)))
 const BY_KIND = new Map(GROUPS.flatMap(g => g.things.map(t => [t.kind, { ...t, group: g.name }])).reverse())
 
-/** The catalogue's thing for an item on a plan (undefined for a kind it doesn't offer). */
-export const thingOf = item => BY_KIND.get(item?.kind)
+/** The catalogue's thing for an item on a plan, or what one of the group's own is (undefined for a kind it doesn't offer). */
+export const thingOf = item => (item?.kind === 'made' ? madeOf(item) : BY_KIND.get(item?.kind))
 /** From how high to how high one hangs from a ceiling at `top`: right under it as tall as it was, or down to where it hung. */
 export const hangFrom = (thing, z, top) => (thing.flush ? [Math.max(0, top - (z[1] - z[0])), top] : [Math.max(0, Math.min(z[0], top - 600)), top])
 /** 'wall', 'top', 'ceiling' or null: a kitchen screen on an arm or a stand is as its plan says. */
@@ -289,12 +293,14 @@ export const standsOn = item => thingOf(item)?.on || null
 
 const plain = v => v.toLowerCase().replace(/[^a-z0-9 ]/g, ' ')
 const ALL = GROUPS.flatMap(g => g.things.map(t => ({ t, name: plain(t.name), text: plain([t.name, t.words, g.name].join(' ')) })))
+// One or two letters only begin a word: 'in' isn't every sink and cabinet.
+const answers = (text, w) => (w.length > 2 ? text : ' ' + text).includes(w.length > 2 ? w : ' ' + w)
+/** Whether a name says every word typed. */
+export const saysAll = (typed, name) => plain(typed).split(' ').filter(Boolean).every(w => answers(plain(name), w))
 /** The things that answer to every word typed, wherever it is in theirs, those whose own name does first. */
 export function findThings(typed) {
   const want = plain(typed).split(' ').filter(Boolean)
   if (!want.length) return []
-  // One or two letters only begin a word: 'in' isn't every sink and cabinet.
-  const answers = (text, w) => (w.length > 2 ? text : ' ' + text).includes(w.length > 2 ? w : ' ' + w)
   const fits = ALL.filter(a => want.every(w => answers(a.text, w)))
   return [...fits.filter(a => want.every(w => answers(a.name, w))), ...fits.filter(a => !want.every(w => answers(a.name, w)))].map(a => a.t)
 }

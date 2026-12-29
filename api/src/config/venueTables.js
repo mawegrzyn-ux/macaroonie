@@ -83,7 +83,7 @@ export const VENUE_TABLES = Object.fromEntries([
     menu_variant_groups menu_variant_options nav_items order_list_items order_lists order_types pos_card_accounts
     pos_charges pos_connections pos_courses pos_discounts pos_order_flows pos_roles pos_till_layouts print_designs
     purchasing_settings recipe_lines recipe_option_rules recipe_versions recipes report_layouts rota_settings
-    rota_shifts screen_designs screen_playlist_items screen_playlists staff_roles staging_access stock_settings
+    rota_shifts scene_things screen_designs screen_playlist_items screen_playlists staff_roles staging_access stock_settings
     supplier_closures suppliers tax_rates tenant_business_details tenant_modules tenant_roles tenant_site
     tip_pot_lines tip_pots user_venues voucher_batches voucher_designs voucher_settings waste_reasons
     website_preview_links website_publishes`),

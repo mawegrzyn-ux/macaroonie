@@ -1,21 +1,30 @@
 // The store designer's list of things to add: each by its picture, by group or
 // found by a word, and the colours of a thing's own parts. The things, their
 // words and their parts are shared/scene/things.js; the pictures are made by
-// things/make/pictures.mjs.
+// things/make/pictures.mjs. The group's own things (ownThings.jsx) are a group of
+// the list, each with the picture it was kept with.
 
-import { useMemo, useState } from 'react'
+import { useContext, useMemo, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { Camera } from 'lucide-react'
 import { Btn, Field, Pick, Segmented, inputCls } from '@/components/kit'
+import { usePermission } from '@/hooks/usePermission'
+import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
+import { ASSISTANT_NAME } from '@shared/assistant.js'
 import { colourPart } from '@shared/scene/edit.js'
-import { GROUPS, findThings, sortOf, thingOf } from '@shared/scene/things.js'
+import { MAX_OWN, ownThing } from '@shared/scene/own.js'
+import { GROUPS, findThings, saysAll, sortOf, thingOf } from '@shared/scene/things.js'
 import { partsOf } from '@shared/scene/seats.js'
 import { isWay } from '@shared/scene/ways.js'
 import sheet from '../things/pictures.webp'
 import pictures from '../things/pictures.json'
-import { Colour, Surfaces } from './finishes'
+import { Brand, Colour, Surfaces } from './finishes'
+import { ThingFromPhoto, TidyOwn } from './ownThings'
 import { STUFFS, stuffsFor } from '@shared/scene/stuffs.js'
 
 const HERE = 'here'
+const YOURS = 'yours'
 const AT = new Map(pictures.keys.map((k, i) => [k, i]))
 const ROWS = Math.ceil(pictures.keys.length / pictures.columns)
 /** Where a thing's picture is on the sheet, as a background that fills its box. */
@@ -30,11 +39,20 @@ function pictureOf(key) {
 export function AddThings({ plan, onAdd, alone, first = GROUPS[0].name, onLevels }) {
   const [group, setGroup] = useState(first)
   const [typed, setTyped] = useState('')
-  const used = useMemo(() => [...new Set(plan.items.map(i => sortOf(i) || thingOf(i)).filter(Boolean).map(t => t.key))].map(k => GROUPS.flatMap(g => g.things).find(t => t.key === k)), [plan.items])
+  const [making, setMaking] = useState(null) // 'photo' or 'tidy'
+  const api = useApi()
+  const brand = useContext(Brand)
+  const pepper = usePermission('ai_assistant').canView
+  // The list is every venue's: someone limited to certain venues builds for the plan they are drawing.
+  const { data: me } = useQuery({ queryKey: ['me'], queryFn: () => api.get('/me'), staleTime: 60_000 })
+  const limited = !!me?.venues_limited
+  const { data, error } = useQuery({ queryKey: ['scene-things'], queryFn: () => api.get('/scene/things') })
+  const yours = useMemo(() => (data?.things || []).map(ownThing), [data])
+  const used = useMemo(() => [...new Set(plan.items.map(i => sortOf(i) || (i.kind === 'made' ? null : thingOf(i))).filter(Boolean).map(t => t.key))].map(k => GROUPS.flatMap(g => g.things).find(t => t.key === k)), [plan.items])
   const looking = typed.trim() !== ''
   const at = group === HERE && !used.length ? GROUPS[0].name : group
-  const list = looking ? findThings(typed) : at === HERE ? used : GROUPS.find(g => g.name === at).things
-  const groups = [...(used.length ? [{ value: HERE, label: 'Used here' }] : []), ...GROUPS.map(g => ({ value: g.name, label: g.name, short: g.short }))]
+  const list = looking ? [...yours.filter(t => saysAll(typed, t.name)), ...findThings(typed)] : at === HERE ? used : at === YOURS ? yours : GROUPS.find(g => g.name === at).things
+  const groups = [...(used.length ? [{ value: HERE, label: 'Used here' }] : []), { value: YOURS, label: 'Your own' }, ...GROUPS.map(g => ({ value: g.name, label: g.name, short: g.short }))]
   return (
     <div className="flex flex-col min-h-0 gap-3" data-testid="designer-things">
       <input type="search" value={typed} onChange={e => setTyped(e.target.value)} placeholder="Find a thing" aria-label="Find a thing" className={cn(inputCls, 'shrink-0')} data-testid="things-find" />
@@ -45,17 +63,27 @@ export function AddThings({ plan, onAdd, alone, first = GROUPS[0].name, onLevels
         </>}
         {alone && list.some(isWay) && <div className="space-y-2"><p className="text-sm">Stairs and lifts need a second level.</p><Btn onClick={onLevels}>Show the levels</Btn></div>}
         {looking && !list.length && <p className="text-sm" data-testid="things-none">Nothing is called that. Try another word, such as chair or oven.</p>}
+        {((!looking && at === YOURS) || (looking && !list.length)) && (
+          <div className="space-y-2" data-testid="things-yours">
+            {!looking && (error ? <p className="text-sm">Your own things didn&apos;t load. Reload the page to try again.</p> : <p className="text-sm">{yours.length ? 'Built from your photos, for every venue.' : `Missing something you have? Take a photo of it, type its size, and ${ASSISTANT_NAME} builds it.`}</p>)}
+            {!pepper ? <p className="text-sm">Your role can&apos;t use {ASSISTANT_NAME}. Ask the person who sets up roles.</p> : !limited && yours.length >= MAX_OWN ? <p className="text-sm">Your list is full: {MAX_OWN} things. Take some off it to add another.</p>
+              : <Btn onClick={() => setMaking('photo')} data-testid="things-photo"><Camera className="h-4 w-4" />From a photo</Btn>}
+            {!looking && !limited && yours.length > 0 && <Btn onClick={() => setMaking('tidy')} data-testid="things-tidy">Rename or remove</Btn>}
+          </div>
+        )}
         <div className="grid gap-2 grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))]" role="group" aria-label={looking ? 'What was found' : 'Things to add'}>
           {list.map(t => (
             // kit-ok: the picture of the thing is the button
             <button key={t.key} type="button" disabled={alone && isWay(t)} onClick={() => onAdd(t)} data-thing={t.key}
               className="flex flex-col rounded-lg border bg-background p-1 text-center touch-manipulation hover:border-foreground disabled:opacity-50">
-              <span className="block w-full rounded-md bg-no-repeat" style={{ aspectRatio: `${pictures.wide} / ${pictures.high}`, ...pictureOf(t.key) }} aria-hidden />
+              <span className="block w-full rounded-md bg-no-repeat" style={{ aspectRatio: `${pictures.wide} / ${pictures.high}`, ...(t.picture ? { backgroundImage: `url(${t.picture})`, backgroundSize: 'cover' } : pictureOf(t.key)) }} aria-hidden />
               <span className="px-0.5 py-1 text-[13px] leading-tight font-medium [overflow-wrap:anywhere]">{t.name}</span>
             </button>
           ))}
         </div>
       </div>
+      {making === 'photo' && <ThingFromPhoto brand={brand} limited={limited} onAdd={t => { setGroup(YOURS); onAdd(t) }} onClose={() => setMaking(null)} />}
+      {making === 'tidy' && <TidyOwn rows={data?.things || []} onDone={() => setMaking(null)} />}
     </div>
   )
 }
