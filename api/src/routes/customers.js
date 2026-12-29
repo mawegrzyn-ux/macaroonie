@@ -24,7 +24,7 @@ import { z } from 'zod'
 import { withTenant, sql } from '../config/db.js'
 import { atPracticeLocation } from '../services/practice.js'
 import { requireAuth, requirePermission, requireRole } from '../middleware/auth.js'
-import { eraseFromAi, phoneKeysOf } from '../ai/erase.js'
+import { eraseFromAi, phoneKeysOf, emailsOf } from '../ai/erase.js'
 import { customerWhatsApp } from '../services/whatsappErase.js'
 import { forgetPersonalFiles, removeStored } from '../reports/fileErasure.js'
 import { CustomInput, customValues, writeCustom, loadDefinitions } from '../services/customFields.js'
@@ -636,10 +636,11 @@ export default async function customersRoutes(app) {
     // Their WhatsApp chats (migration 433), found as an erasure finds them.
     const whatsapp = await withTenant(req.tenantId, async tx => {
       const phones = await tx`
-        SELECT guest_phone AS phone FROM bookings WHERE customer_id = ${req.params.id} AND tenant_id = ${req.tenantId}
-        UNION SELECT guest_phone FROM orders WHERE customer_id = ${req.params.id} AND tenant_id = ${req.tenantId}`
+        SELECT guest_phone AS phone, guest_email AS email FROM bookings WHERE customer_id = ${req.params.id} AND tenant_id = ${req.tenantId}
+        UNION SELECT guest_phone, guest_email FROM orders WHERE customer_id = ${req.params.id} AND tenant_id = ${req.tenantId}`
       const made = await tx`SELECT id FROM bookings WHERE customer_id = ${req.params.id} AND tenant_id = ${req.tenantId}`
-      return customerWhatsApp(tx, req.tenantId, { phoneKeys: phoneKeysOf([customer.phone, ...phones.map(p => p.phone)]), bookingIds: made.map(b => b.id) })
+      return customerWhatsApp(tx, req.tenantId, { phoneKeys: phoneKeysOf([customer.phone, ...phones.map(p => p.phone)]),
+        emails: emailsOf([customer.email, ...phones.map(p => p.email)]), bookingIds: made.map(b => b.id) })
     })
 
     const payload = {

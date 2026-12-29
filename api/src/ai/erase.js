@@ -83,10 +83,12 @@ const likesOf = identifiers =>
 /** The phone numbers among the identifiers, by what makes two the same (shared/phone.js). */
 export const phoneKeysOf = values => [...new Set(values.filter(v => /^[\d\s()+.-]+$/.test(String(v ?? ''))).map(phoneKey).filter(Boolean))]
 
+export const emailsOf = values => [...new Set(values.map(v => String(v ?? '').trim()).filter(v => /^\S+@\S+\.\S+$/.test(v)))]
+
 export async function eraseFromAi(tx, tenantId, values, { bookingIds = [] } = {}) {
   // Their WhatsApp chats go whole (migration 433): WhatsApp writes a number
   // its own way, so the words below would miss it.
-  await eraseWhatsAppChats(tx, tenantId, { phoneKeys: phoneKeysOf(values), bookingIds })
+  await eraseWhatsAppChats(tx, tenantId, { phoneKeys: phoneKeysOf(values), emails: emailsOf(values), bookingIds })
   const identifiers = cleanIdentifiers(values)
   if (!identifiers.length) return { chats: 0, actions: 0 }
   const re = matcher(identifiers)
@@ -148,6 +150,14 @@ export async function eraseFromAi(tx, tenantId, values, { bookingIds = [] } = {}
        WHERE id = ${id} AND tenant_id = ${tenantId}
     `
   }
+
+  // What is left on WhatsApp is other people's: only this guest's words come out.
+  const written = await tx`
+    SELECT m.id, m.body FROM whatsapp_messages m WHERE m.tenant_id = ${tenantId} AND m.body ILIKE ANY(${likes}::text[])`
+  for (const m of written.filter(m => hit(m.body))) await tx`UPDATE whatsapp_messages SET body = ${scrub(m.body, re)} WHERE id = ${m.id} AND tenant_id = ${tenantId}`
+  const named = await tx`
+    SELECT id, profile_name FROM whatsapp_chats WHERE tenant_id = ${tenantId} AND profile_name ILIKE ANY(${likes}::text[])`
+  for (const c of named.filter(c => hit(c.profile_name))) await tx`UPDATE whatsapp_chats SET profile_name = NULL WHERE id = ${c.id} AND tenant_id = ${tenantId}`
 
   const candidates = await tx`
     SELECT id, input, result FROM ai_actions

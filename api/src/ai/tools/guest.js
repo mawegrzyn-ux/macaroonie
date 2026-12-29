@@ -651,6 +651,7 @@ export const guestTools = [
         party_size:  input.party_size,
         guest_name:  input.guest_name,
         guest_email: input.guest_email,
+        ...(ctx.guestPhone ?? input.guest_phone ? { guest_phone: ctx.guestPhone ?? input.guest_phone } : {}),
         expires_in_minutes: minutes,
         next_step: 'Read these details back to the guest and ask them to confirm. When they say yes, call confirm_booking with this hold_id within ' + minutes + ' minutes.',
       }

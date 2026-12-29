@@ -755,6 +755,8 @@ export default async function aiRoutes(app) {
              COALESCE((SELECT sum(u.units) FROM ai_usage u
                         WHERE u.tenant_id = t.id AND u.month = ${usageMonth()}
                           AND u.channel IN ('staff_chat', 'guest_chat')), 0) AS chat_units,
+             COALESCE((SELECT sum(u.units) FROM ai_usage u
+                        WHERE u.tenant_id = t.id AND u.month = ${usageMonth()} AND u.channel = 'guest_whatsapp'), 0) AS whatsapp_units,
              COALESCE((SELECT sum(u.requests) FROM ai_usage u
                         WHERE u.tenant_id = t.id AND u.month = ${usageMonth()}
                           AND u.channel IN ('staff_mcp', 'guest_mcp')), 0) AS mcp_calls,
@@ -772,7 +774,7 @@ export default async function aiRoutes(app) {
       month: usageMonth(),
       chat_configured: await chatConfigured(),
       tenants: rows.map(r => ({
-        ...r, monthly_token_limit: Number(r.monthly_token_limit), chat_units: Number(r.chat_units),
+        ...r, monthly_token_limit: Number(r.monthly_token_limit), chat_units: Number(r.chat_units), whatsapp_units: Number(r.whatsapp_units),
         mcp_calls: Number(r.mcp_calls), web_searches: Number(r.web_searches),
       })),
     }

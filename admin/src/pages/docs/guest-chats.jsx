@@ -33,15 +33,21 @@ export function Section() {
       <H3>A message&apos;s way</H3>
       <P>
         The webhook finds the number by the token in its address (system mode), checks <Mono>X-Hub-Signature-256</Mono> over the
-        raw body with the number&apos;s sealed app secret, drops anything for another <Mono>phone_number_id</Mono>, stores each message
+        raw body with the number&apos;s sealed app secret, drops anything for a <Mono>phone_number_id</Mono> that isn&apos;t the group&apos;s, stores each message
         once (<Mono>wa_message_id</Mono> is unique) and answers 200. The work starts after that and needs no Redis: what waits is a row
         with no <Mono>handled_at</Mono>. Messages are gathered until the guest has been quiet for 3 seconds (10 at most).
       </P>
       <P>
-        In order: older than 24 hours (kept for staff, never answered), pressed buttons, one guest&apos;s limits, someone ill now, the number
+        In order: older than 24 hours (kept for staff, never answered), someone ill now, pressed buttons, one guest&apos;s limits, the number
         switched off or its month used up, the greeting, voice notes and files, too long, a person asked for, a typed yes (the open card
         again), and only then the model through <Mono>runTurn()</Mono>. A conversation is carried on for 12 quiet hours. An error from the model is tried 3 times
-        20 seconds apart.
+        20 seconds apart, and so is any other fault: after that the message is left for staff, so it never holds up the next.
+      </P>
+      <P>
+        What is said is written with status sending in the transaction that marks the guest&apos;s words handled, then sent. A new
+        booking card closes the ones before it and lets their tables go; a late Confirm holds the table again only for the chat&apos;s newest
+        booking card. An app at Meta has one address for all its numbers, so a call may be for another number of the same group with
+        the same app secret.
       </P>
 
       <H3>Tables</H3>

@@ -145,6 +145,8 @@ export default async function guestChatRoutes(app) {
         await checkVenue(tx, req.tenantId, set.venue_id)
         const r = await tx`UPDATE whatsapp_numbers SET ${tx(set)}, updated_at = now() WHERE id = ${id} AND tenant_id = ${req.tenantId}`
         if (!r.count) throw httpError(404, 'Number not found')
+        // Its chats go with it, to whoever works at the venue it is for now.
+        if ('venue_id' in set) await tx`UPDATE whatsapp_chats SET venue_id = ${set.venue_id} WHERE number_id = ${id} AND tenant_id = ${req.tenantId}`
       })
     } catch (err) { throw taken(err) }
     return answerNumbers(req)
@@ -237,7 +239,7 @@ export async function whatsappWebhookRoutes(app) {
     if (!signatureOk(req.body, req.headers['x-hub-signature-256'], number.app_secret)) return reply.code(401).send({ error: 'Not signed by the connected app' })
     let payload
     try { payload = JSON.parse(req.body.toString('utf8')) } catch { return reply.code(400).send({ error: 'Not JSON' }) }
-    const waiting = await receive(number, payload)
+    const waiting = await receive(number, payload, req.log)
     // Answered first; what waits is in Postgres, so nothing is lost if this process stops here.
     reply.send({ ok: true })
     for (const id of waiting) wake(req.server, number.tenant_id, id)

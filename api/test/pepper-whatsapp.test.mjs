@@ -17,7 +17,7 @@ const { cleanUpAi } = await import('../src/ai/erase.js')
 const { ALLERGY_LINE, MONTHLY_UNITS } = await import('../../shared/whatsapp.js')
 const { usageMonth } = await import('../src/ai/context.js')
 
-Object.assign(wa.timing, { quiet: 60, quietMax: 400, retry: 0, step: 20 })
+Object.assign(wa.timing, { quiet: 60, quietMax: 400, retry: 0, step: 20, report: 20 })
 apiTiming.retryMs = [5, 5]
 
 const RULES = {
@@ -322,8 +322,8 @@ test('a number that changed hands starts empty; a guest with no phone number sho
   claude.script.push(say('One.'), say('Two.'), say('Three.'))
   await hear(numA, text(NUM, g, 'hi', { userId: 'GB.first' }))
   await hear(numA, text(NUM, g, 'hi', { userId: 'GB.second' }))
-  const chats = await sql`SELECT wa_user_id FROM whatsapp_chats WHERE phone = ${g} ORDER BY created_at`
-  assert.deepEqual(chats.map(c => c.wa_user_id), ['GB.first', 'GB.second'])
+  const chats = await sql`SELECT wa_user_id, phone FROM whatsapp_chats WHERE wa_user_id IN ('GB.first', 'GB.second') ORDER BY created_at`
+  assert.deepEqual(chats.map(c => c.phone), [null, g], 'the number is its new owner\'s only')
   assert.equal(claude.requests[1].body.messages.length, 1, 'nothing of the first person\'s chat')
   const out = await hear(numA, text(NUM, null, 'hi', { userId: 'GB.nophone' }))
   assert.equal(out.at(-1).raw.recipient, 'GB.nophone')
@@ -360,7 +360,165 @@ test('the office: no keys in any answer, another group sees nothing, and the key
   assert.equal((await ok(owner.get('/api/guest-chats/' + chats[0].id))).chat.needs_person_at, null)
 })
 
+/** A day of its own, with every table free. */
+let ahead = 11
+const freshDay = () => { day = new Date(Date.now() + ahead++ * 86400_000).toISOString().slice(0, 10) }
+const actionOf = card => card.buttons[0].id.slice(4)
+const busyModel = n => claude.script.push(...Array(n).fill(() => ({ status: 529, type: 'overloaded_error' })))
+
+test('review: a guest who hides their number is answered by id, never at the number\'s new owner', async () => {
+  const g = newGuest()
+  claude.script.push(say('One.'), say('Two.'), say('Three.'))
+  await hear(numA, text(NUM, g, 'hi', { userId: 'GB.a' }))
+  await hear(numA, text(NUM, g, 'hi', { userId: 'GB.b' }))
+  const out = await hear(numA, text(NUM, null, 'still me', { userId: 'GB.a' }))
+  assert.equal(out.at(-1).raw.recipient, 'GB.a')
+  assert.equal(out.at(-1).raw.to, undefined)
+})
+
+test('review: a process stopped while booking: what it did is told, or that nobody knows, and the chat goes on', async () => {
+  freshDay()
+  const g = newGuest()
+  bookScript('12:30', { email: 'crash@guest.example' })
+  const card = (await hear(numA, text(NUM, g, 'table'))).at(-1)
+  await sql`UPDATE ai_pending_actions SET decided_at = now() WHERE id = ${actionOf(card)}`
+  assert.match((await hear(numA, press(NUM, g, card.buttons[0].id, 'x')))[0].body, /not sure that went through.*01234 567 890/)
+  assert.match((await hear(numA, press(NUM, g, card.buttons[1].id, 'x')))[0].body, /not sure/)
+  assert.ok((await chatOf(g)).needs_person_at)
+  await sql`INSERT INTO ai_actions (tenant_id, channel, tool, ok, result, action_id) VALUES (${ids.a}, 'guest_whatsapp', 'confirm_booking', true,
+    ${sql.json({ reference: 'ABCD1234', when: 'Friday at 12:30', party_size: 2, restaurant: 'soho' })}, ${actionOf(card)})`
+  assert.match((await hear(numA, press(NUM, g, card.buttons[0].id, 'x')))[0].body, /^Booked\. .*ABCD1234/)
+  assert.match((await hear(numA, text(NUM, g, 'my throat is closing')))[0].body, /call 999/)
+})
+
+test('review: someone ill is answered past every limit, in a caption, and with the switch off', async () => {
+  const g = newGuest()
+  claude.script.push(say('Hello.'))
+  await hear(numA, text(NUM, g, 'hi'))
+  const chat = await chatOf(g)
+  await sql`INSERT INTO whatsapp_messages (tenant_id, chat_id, direction, author, kind, body, sent_at, handled_at)
+    SELECT ${ids.a}, ${chat.id}, 'in', 'guest', 'text', 'x', now(), now() FROM generate_series(1, 30)`
+  await hear(numA, text(NUM, g, 'more'))
+  assert.match((await hear(numA, text(NUM, g, 'I can\'t breathe')))[0].body, /call 999/)
+  assert.ok((await chatOf(g)).needs_person_at)
+  await ok(owner.patch('/api/guest-chats/numbers/' + numA.id, { is_on: false }))
+  assert.match((await hear(numA, message(NUM, newGuest(), { type: 'image', image: { id: '1', caption: 'ate your satay, my lips are swelling' } })))[0].body, /call 999/)
+  await ok(owner.patch('/api/guest-chats/numbers/' + numA.id, { is_on: true }))
+  claude.script.push(say('These have none listed.'))
+  const both = await hear(numA, text(NUM, newGuest(), 'my son had a reaction to nuts, what can he eat'))
+  assert.match(both[0].body, /call 999/)
+  assert.match(both.at(-1).body, /^These have none listed\./)
+})
+
+test('review: a newer card closes the one before; an old one never books a second table', async () => {
+  freshDay()
+  const g = newGuest()
+  bookScript('18:00', { email: 'two@guest.example' })
+  const one = (await hear(numA, text(NUM, g, 'table at 6'))).at(-1)
+  bookScript('21:30', { email: 'two@guest.example' })
+  const two = (await hear(numA, text(NUM, g, 'make it 9:30'))).at(-1)
+  assert.match((await hear(numA, press(NUM, g, two.buttons[0].id, 'x')))[0].body, /^Booked/)
+  assert.match((await hear(numA, press(NUM, g, one.buttons[0].id, 'x')))[0].body, /out of date/)
+  assert.equal((await sql`SELECT 1 FROM bookings WHERE guest_email = 'two@guest.example'`).length, 1)
+  const h = newGuest()
+  bookScript('18:30', { email: 'letgo@guest.example' })
+  const card = (await hear(numA, text(NUM, h, 'table at 6:30'))).at(-1)
+  const [a] = await sql`SELECT input FROM ai_pending_actions WHERE id = ${actionOf(card)}`
+  claude.script.push(use('release_hold', { venue_id: soho, hold_id: a.input.hold_id }), say('Let go.'))
+  await hear(numA, text(NUM, h, 'leave it'))
+  await sql`UPDATE ai_pending_actions SET expires_at = now() - interval '1 minute' WHERE id = ${actionOf(card)}`
+  assert.match((await hear(numA, press(NUM, h, card.buttons[0].id, 'x')))[0].body, /^Nothing has been booked/)
+  assert.equal((await sql`SELECT 1 FROM bookings WHERE guest_email = 'letgo@guest.example'`).length, 0)
+})
+
+test('review: a card made before the AI went busy still reaches the guest', async () => {
+  freshDay()
+  const g = newGuest()
+  claude.script.push(
+    use('hold_table', { venue_id: soho, date: day, time: '14:00', party_size: 2, guest_name: 'Sam', guest_email: 'retry@guest.example' }),
+    req => use('confirm_booking', { venue_id: soho, hold_id: lastResult(req).hold_id })())
+  busyModel(3)
+  claude.script.push(say('Please check it and tap Confirm booking.'))
+  const from = meta.sent.length
+  await post(numA, text(NUM, g, 'table at 2'))
+  for (let i = 0; i < 400 && !meta.sent.slice(from).some(m => m.buttons); i++) await new Promise(r => setTimeout(r, 50))
+  assert.equal(meta.sent.slice(from).filter(m => m.buttons).length, 1)
+  await settled()
+})
+
+test('review: no phone shown: the assistant asks for one, and a late Confirm keeps it', async () => {
+  freshDay()
+  bookScript('16:00', { email: 'nophone@guest.example' })
+  claude.script[0] = use('hold_table', { venue_id: soho, date: day, time: '16:00', party_size: 2, guest_name: 'Sam', guest_email: 'nophone@guest.example', guest_phone: '07700 900555' })
+  const card = (await hear(numA, text(NUM, null, 'table at 4', { userId: 'GB.nophone2' }))).at(-1)
+  assert.match(claude.requests[0].body.system, /doesn't show this guest's phone number, so ask/)
+  await sql`DELETE FROM booking_holds WHERE id = (SELECT (input->>'hold_id')::uuid FROM ai_pending_actions WHERE id = ${actionOf(card)})`
+  await sql`UPDATE ai_pending_actions SET expires_at = now() - interval '1 minute' WHERE id = ${actionOf(card)}`
+  await hear(numA, press(NUM, null, card.buttons[0].id, 'x', { userId: 'GB.nophone2' }))
+  const [b] = await sql`SELECT guest_phone FROM bookings WHERE guest_email = 'nophone@guest.example'`
+  assert.equal(b.guest_phone, '07700 900555')
+})
+
+test('review: the group\'s second number under the same app; a report that comes first; words written before an outage', async () => {
+  const r = await ok(owner.post('/api/guest-chats/numbers', { phone_number_id: '100200301', display_phone: '+44 1234 567891', contact_phone: '01234 567 890', access_token: 'good-access-key', app_secret: 'app-secret-' + NUM }))
+  const second = r.numbers.find(n => n.phone_number_id === '100200301')
+  await ok(owner.patch('/api/guest-chats/numbers/' + second.id, { is_on: true }))
+  claude.script.push(say('Hello.'))
+  const out = await hear(numA, text('100200301', newGuest(), 'hi'))
+  assert.equal(out.at(-1).number, '100200301')
+  await ok(owner.patch('/api/guest-chats/numbers/' + second.id, { app_secret: 'a-different-secret' }))
+  assert.deepEqual(await hear(numA, text('100200301', newGuest(), 'hi')), [])
+
+  const [m] = await sql`UPDATE whatsapp_messages SET wa_message_id = NULL, status = 'sending' WHERE wa_message_id = ${out.at(-1).id} RETURNING id, chat_id`
+  wa.timing.report = 300
+  const posted = post(numA, report('100200301', 'x', 'failed'))
+  void posted
+  const early = post(second, { ...report('100200301', out.at(-1).id, 'failed') }, { secret: 'a-different-secret' })
+  await new Promise(x => setTimeout(x, 100))
+  await sql`UPDATE whatsapp_messages SET wa_message_id = ${out.at(-1).id}, status = 'sent' WHERE id = ${m.id}`
+  await early; await posted
+  wa.timing.report = 20
+  assert.equal((await sql`SELECT status FROM whatsapp_messages WHERE id = ${m.id}`)[0].status, 'failed')
+
+  claude.script.push(say('That was last night, sorry.'))
+  await hear(numA, text(NUM, newGuest(), 'table tonight?', { at: Date.now() - 10 * 3600_000 }))
+  assert.match(claude.requests.at(-1).body.messages.at(-1).content.at(-1).text, /^\[Written .* not now: .*\]\ntable tonight\?$/s)
+})
+
+test('review: a refused change says the booking stands', async () => {
+  const { LINES } = await import('../../shared/whatsapp.js')
+  assert.match(LINES.notNow({ tool: 'cancel_booking', why: 'Too late.' }), /^Your booking hasn't been changed\. Too late\.$/)
+})
+
+test('review: a number moved to another venue takes its chats; a good send clears the last error; Pepper off stops it', async () => {
+  await sql`UPDATE whatsapp_numbers SET last_error = 'x', last_error_at = now() WHERE id = ${numA.id}`
+  const g = newGuest()
+  claude.script.push(say('Hello.'))
+  await hear(numA, text(NUM, g, 'hi'))
+  assert.equal((await sql`SELECT last_error FROM whatsapp_numbers WHERE id = ${numA.id}`)[0].last_error, null)
+  await ok(owner.patch('/api/guest-chats/numbers/' + numA.id, { venue_id: null }))
+  assert.equal((await chatOf(g)).venue_id, null)
+  await ok(owner.patch('/api/guest-chats/numbers/' + numA.id, { venue_id: soho }))
+  assert.equal((await chatOf(g)).venue_id, soho)
+  await sql`INSERT INTO tenant_modules (tenant_id, module_key, is_enabled) VALUES (${ids.a}, 'guest_chats', false) ON CONFLICT (tenant_id, module_key) DO UPDATE SET is_enabled = false`
+  assert.match((await hear(numA, text(NUM, newGuest(), 'hi')))[0].body, /can't answer just now/)
+  await sql`UPDATE tenant_modules SET is_enabled = true WHERE tenant_id = ${ids.a} AND module_key = 'guest_chats'`
+})
+
+test('review: an erasure finds what a guest wrote from another number, and takes a name out of others\' chats', async () => {
+  const g = newGuest(), other = newGuest()
+  claude.script.push(say('Hello Jane Doeson.'), say('Noted.'))
+  await hear(numA, text(NUM, g, 'I am Jane Doeson, Jane@x.example, coeliac', { name: 'Jane Doeson' }))
+  await hear(numA, text(NUM, other, 'I am meeting Jane Doeson'))
+  const c = await ok(owner.post('/api/customers', { name: 'Jane Doeson', email: 'jane@x.example', phone: '07999 111222' }))
+  await ok(owner.post(`/api/customers/${c.id}/anonymise`, {}))
+  assert.equal(await chatOf(g), undefined)
+  assert.ok(await chatOf(other))
+  assert.equal((await sql`SELECT 1 FROM whatsapp_messages WHERE body ILIKE '%Jane Doeson%'`).length, 0)
+})
+
 test('erasing a customer takes their chat whole, however their number was written; so does time', async () => {
+  freshDay()
   const g = newGuest()
   bookScript('21:00', { email: 'erase@guest.example' })
   const card = (await hear(numA, text(NUM, g, 'table at 9, my name is Sam'))).at(-1)

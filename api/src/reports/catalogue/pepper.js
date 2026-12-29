@@ -107,7 +107,7 @@ export const subjects = [
     measures: {
       total_requests: sum('requests', { label: 'Requests', where: NOT_PICTURES, about: 'Calls to the model and from AI apps; pictures are counted on their own.' }),
       total_pictures: sum('pictures', { label: 'Pictures' }),
-      total_units: sum('units', { label: 'Units', where: NOT_PICTURES, about: 'What the monthly allowance counts: tokens weighted by the model and their kind, and 2,500 for each web search. Pictures are left out (Picture units).' }),
+      total_units: sum('units', { label: 'Units', where: NOT_PICTURES, about: 'What the monthly allowance counts: tokens weighted by the model and their kind, and 2,500 for each web search. WhatsApp guests are in it too, though they have an allowance of their own. Pictures are left out (Picture units).' }),
       picture_units: sum('units', { label: 'Picture units', where: "{t}.channel = 'pictures'", about: 'What the pictures cost at the makers\' list prices, in units. Outside the allowance: the group\'s own account with each maker pays.' }),
       total_input: sum('input_tokens', { label: 'Tokens in' }),
       total_output: sum('output_tokens', { label: 'Tokens out' }),

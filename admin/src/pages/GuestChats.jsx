@@ -23,7 +23,8 @@ const REFRESH = 10_000
 const when = iso => { const d = parseISO(iso); return format(d, isToday(d) ? 'HH:mm' : 'EEE d MMM, HH:mm') }
 const nameOf = c => c.profile_name || c.phone || 'A guest'
 const KIND_WORDS = { voice: 'Voice note', file: 'Picture or file', other: 'Something the chat can\'t show', reaction: 'Reacted', system: 'WhatsApp notice' }
-const wordsOf = m => m.body || KIND_WORDS[m.kind] || ''
+// WhatsApp's *bold* marks are left out.
+const wordsOf = m => String(m.body || '').replace(/(^|[\s(])\*([^*\n]+)\*(?=$|[\s.,:;!?)])/g, '$1$2') || KIND_WORDS[m.kind] || ''
 const STATUS = { sending: 'Sending', sent: 'Sent', delivered: 'Delivered', read: 'Read' }
 
 function useNumbers() {
@@ -37,19 +38,26 @@ function useNumberChange(fn) {
 }
 
 function GuestChats() {
+  const api = useApi()
   const { canUse, canManage } = usePermission('guest_chats')
+  // Someone limited to certain venues: a number is the whole group's, so stopping it isn't theirs.
+  const { data: me } = useQuery({ queryKey: ['me'], queryFn: () => api.get('/me'), staleTime: 60_000 })
+  const limited = !!me?.venues_limited
   const [tab, setTab] = useState('chats')
   const { data, isLoading, error } = useNumbers()
   const numbers = data?.numbers ?? []
   const on = numbers.filter(n => n.is_on)
   const says = !data ? null
     : !numbers.length ? 'No WhatsApp number is connected yet.'
-    : on.length ? 'The assistant is answering on ' + on.map(n => n.display_phone).join(' and ') + '.'
-    : 'The assistant is stopped. Guests who write are given your phone number.'
+    : !on.length ? 'The assistant is stopped. Guests who write are given your phone number.' + (canManage ? '' : ' An owner or admin can switch it on again.')
+    : !data.assistant_ready ? 'The assistant can\'t answer yet. Guests who write are given your phone number.'
+    : data.assistant_used_pct >= 100 ? 'The assistant\'s allowance for this month is used up. Guests are given your phone number until the 1st.'
+    : on.every(n => n.sent_this_month >= n.monthly_messages) ? 'This month\'s messages are used up. Guests are given your phone number until the 1st.'
+    : 'The assistant is answering on ' + on.filter(n => n.sent_this_month < n.monthly_messages).map(n => n.display_phone).join(' and ') + '.'
   return (
     <div className="h-full flex flex-col overflow-hidden">
       <PageHeader icon={MessagesSquare} title="Guest chats" says={says}>
-        {canUse && on.map(n => <StopNumber key={n.id} number={n} many={on.length > 1} />)}
+        {canUse && !limited && on.map(n => <StopNumber key={n.id} number={n} many={on.length > 1} />)}
       </PageHeader>
       <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10">
         <div className="max-w-6xl space-y-4">
@@ -64,7 +72,7 @@ function GuestChats() {
           {data && numbers.length > 0 && !data.assistant_ready && <Note>The assistant isn&apos;t set up on this server yet: ask Macaroonie support.</Note>}
           {isLoading ? <Loader2 className="w-5 h-5 animate-spin text-muted-foreground my-8" aria-label="Loading" />
             : tab === 'numbers' && canManage ? <Numbers data={data} />
-            : <Chats canUse={canUse} canManage={canManage} connected={numbers.length > 0} onSetUp={() => setTab('numbers')} />}
+            : <Chats canUse={canUse} canManage={canManage} limited={limited} everyVenue={numbers.some(n => !n.venue_id)} connected={numbers.length > 0} onSetUp={() => setTab('numbers')} />}
         </div>
       </div>
     </div>
@@ -73,20 +81,24 @@ function GuestChats() {
 
 function StopNumber({ number, many }) {
   const api = useApi()
+  const [asking, setAsking] = useState(false)
   const stop = useNumberChange(() => api.post(`/guest-chats/numbers/${number.id}/stop`, {}))
   return (
-    <span className="inline-flex flex-col items-end gap-1">
-      <Btn kind="danger" busy={stop.isPending} onClick={() => stop.mutate()} data-testid="gc-stop">
+    asking ? (
+      <Ask className="max-w-md" title={'Stop the assistant on ' + number.display_phone + '?'} yes="Yes, stop it" busy={stop.isPending} error={stop.error}
+        text="Guests who write are given your phone number until someone with Manage switches it on again under Numbers."
+        onYes={() => stop.mutate()} onNo={() => setAsking(false)} testid="gc-stop-ask" />
+    ) : (
+      <Btn onClick={() => setAsking(true)} data-testid="gc-stop">
         <OctagonX className="w-4 h-4" /> Stop the assistant{many ? ' on ' + number.display_phone : ''}
       </Btn>
-      <ErrorNote error={stop.error} />
-    </span>
+    )
   )
 }
 
 // ── The chats ────────────────────────────────────────────────
 
-function Chats({ canUse, canManage, connected, onSetUp }) {
+function Chats({ canUse, canManage, limited, everyVenue, connected, onSetUp }) {
   const api = useApi()
   const [open, setOpen] = useState(null)
   const { data, isLoading, error } = useQuery({ queryKey: ['guest-chats', 'list'], queryFn: () => api.get('/guest-chats'), refetchInterval: REFRESH })
@@ -95,8 +107,9 @@ function Chats({ canUse, canManage, connected, onSetUp }) {
   if (error) return <ErrorNote error={error} />
   if (!chats.length) {
     return (
-      <EmptyPage icon={MessagesSquare} testid="gc-empty" title={connected ? 'Nobody has written yet' : 'Guests can\'t write to you on WhatsApp yet'}
-        text={connected ? 'What guests write to your WhatsApp number shows here, with the assistant\'s answers.'
+      <EmptyPage icon={MessagesSquare} testid="gc-empty" title={connected ? (limited && everyVenue ? 'No chats to show you' : 'Nobody has written yet') : 'Guests can\'t write to you on WhatsApp yet'}
+        text={connected && limited && everyVenue ? 'Chats on a number for every venue are shown only to people who have every venue.'
+          : connected ? 'What guests write to your WhatsApp number shows here, with the assistant\'s answers.'
           : 'Connect a WhatsApp number and the assistant answers questions about the menu and opening times, and takes bookings.'}>
         {!connected && canManage && <Btn kind="main" onClick={onSetUp}>Connect a number</Btn>}
       </EmptyPage>
@@ -137,7 +150,7 @@ function ChatList({ title, chats, open, onOpen }) {
               {(c.needs_person_at || c.bookings > 0 || c.venue_name) && (
                 <span className="flex flex-wrap items-center gap-1.5 pt-0.5">
                   {c.needs_person_at && <Chip tone="due">Needs a person</Chip>}
-                  {c.bookings > 0 && <Chip tone="done">Booked</Chip>}
+                  {c.bookings > 0 && <Chip tone="info">Booking</Chip>}
                   {c.venue_name && <span className="text-xs text-muted-foreground">{c.venue_name}</span>}
                 </span>
               )}
@@ -173,10 +186,10 @@ function OneChat({ id, canUse, onBack }) {
       </div>
       <div className="px-4 pb-4 space-y-3">
         <ErrorNote error={dealt.error} />
-        {chat.needs_person_at && <Note>This guest needs a person. You can&apos;t answer from here yet: {chat.phone ? 'call them.' : 'they were given your phone number.'}</Note>}
+        {chat.needs_person_at && <Note>This guest needs a person. You can&apos;t answer from here yet{chat.phone ? ': call them.' : bookings.length ? '. WhatsApp gave no phone number for them: their booking may have one.' : ', and WhatsApp gave no phone number for them.'}</Note>}
         {bookings.map(b => (
           <p key={b.id} className="rounded-lg bg-background border px-3 py-2 text-sm">
-            Booked here: <strong>{b.reference}</strong>, {b.guest_name}, {b.covers} {b.covers === 1 ? 'guest' : 'guests'},{' '}
+            Booking in this chat: <strong>{b.reference}</strong>, {b.guest_name}, {b.covers} {b.covers === 1 ? 'guest' : 'guests'},{' '}
             {new Intl.DateTimeFormat('en-GB', { timeZone: b.timezone, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(b.starts_at))} at {b.venue_name}
             {b.status === 'cancelled' ? ' (cancelled)' : ''}
           </p>
@@ -243,6 +256,7 @@ function NumberCard({ number: n, usedPct }) {
   return (
     <Section title={n.display_phone} hint={n.venue_name ? 'For ' + n.venue_name : 'For every venue'} testid="gc-number"
       actions={<Btn onClick={() => setEditing(true)} data-testid="gc-edit">Change</Btn>}>
+      {!n.privacy_url && <Note testid="gc-no-privacy" className="mb-3">Guests aren&apos;t told how you use their messages. Add your privacy page (Change) before real guests write.</Note>}
       <div className="rounded-lg bg-background divide-y">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
           <div className="flex-1 min-w-[15rem]">

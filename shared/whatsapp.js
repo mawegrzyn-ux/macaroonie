@@ -49,7 +49,8 @@ export const LINES = {
   released: () => 'No problem, nothing has been changed.',
   answered: () => 'That one has already been answered.',
   outOfDate: () => "That's out of date now, so nothing has been changed. Tell me what you'd like and I'll check again.",
-  notNow: ({ why }) => `Nothing has been booked. ${why}`,
+  notNow: ({ why, tool }) => (tool === 'confirm_booking' ? 'Nothing has been booked. ' : 'Your booking hasn\'t been changed. ') + why,
+  unsure: ({ phone }) => `I'm not sure that went through. Please ${call(phone)} to check.`,
 }
 
 const plain = s => String(s ?? '').normalize('NFKC').replace(/[\u2018\u2019]/g, "'").toLowerCase()
@@ -60,18 +61,41 @@ export const saysYes = text => /^\s*(yes|yes please|yeah|yep|y|ok|okay|sure|conf
 /** Somebody asking for a person rather than the assistant. */
 export function wantsPerson(text) {
   const t = plain(text)
-  return /\b(speak|talk|chat|pass me|put me through|get me|connect me|transfer me)\b.{0,30}\b(human|person|someone|somebody|staff|manager|team|agent|owner)\b/.test(t) ||
+  const who = '(human|person|someone|somebody|staff|manager|team|agent|owner)\\b'
+  return new RegExp('\\b(speak|talk|chat|pass me|put me through|connect me|transfer me)\\b( to| with| through to| over to)?( a| an| the| your| my| some| real| actual| any| member of){0,3} ' + who).test(t) ||
+    new RegExp('\\bget me( a| an| the| your| real| actual){0,3} ' + who).test(t) ||
+    /\b(someone|somebody|a person|the manager|staff)\b.{0,12}\b(call|ring|phone|contact) me\b/.test(t) ||
     /^\s*(a |an )?(real )?(human|person|agent|manager|operator)( please)?\s*[.!]*\s*$/.test(t) ||
     /\b(real|actual) (person|human)\b/.test(t)
 }
 
-// Someone ill now, not someone with an allergy: a sign of a reaction, or the word itself with "having".
-const SIGNS = /\b(can'?t|cannot|struggling to|hard to|trouble) (breathe|breathing|swallow)\b|\b(throat|tongue|lips?|face)\b.{0,25}\b(closing|swelling|swollen|swelled|tight(ening)?)\b|\b(swelling|swollen)\b.{0,20}\b(throat|tongue|lips?|face)\b|\banaphyla|\bepi-?pen\b.{0,20}\b(used|now|need)|\b(used|need|needs)\b.{0,20}\bepi-?pen\b/
-const REACTION = /\b(having|had|getting|in the middle of)\b.{0,15}\b(allergic )?reaction\b/
-export const reactionNow = text => { const t = plain(text); return SIGNS.test(t) || REACTION.test(t) }
+// Someone ill now, not someone with an allergy: a sign of a reaction, or a
+// reaction in the present. One told in the past with its time is a question
+// about the menu; "had" with no time could be either.
+const SIGNS = new RegExp([
+  "\\b(can'?t|cannot|can not|not|struggling to|hard to|trouble|difficulty|problems?) (breath|breathe|breathing|swallow|swallowing)\\b",
+  '\\b(throat|tongue|lips?|face|mouth)\\b.{0,25}\\b(closing|swelling|swollen|swelled|tight(ening)?|itchy|tingling)\\b',
+  '\\b(swelling|swollen)\\b.{0,20}\\b(throat|tongue|lips?|face|mouth)\\b',
+  '\\banaphyla(xis|ctic shock)\\b', '\\bhives\\b', '\\bcollapsed\\b',
+  '\\bepi-?pen\\b.{0,20}\\b(used|now|need)', '\\b(used|need|needs)\\b.{0,20}\\bepi-?pen\\b',
+].join('|'))
+const REACTION = /\b(allergic|bad|severe) reaction\b|\bhaving a reaction\b/
+const PAST = /\b(last (year|month|week|time|summer|winter)|ago|once|before|years?|previously|in the past|used to|when i was|as a (child|kid))\b/
+const HAD = /\bhad\b.{0,25}\breaction\b/
+/** 'now': only the 999 line. 'maybe': the 999 line, and the question is still answered. null: neither. */
+export function reactionNow(text) {
+  const t = plain(text)
+  const past = PAST.test(t) && !/\b(now|help|just|minutes?)\b/.test(t)
+  if (SIGNS.test(t)) return past ? 'maybe' : 'now'
+  if (past) return null
+  if (HAD.test(t)) return 'maybe'
+  return REACTION.test(t) ? 'now' : null
+}
 
 const WORDS = [...new Set(STANDARD_ALLERGENS.flatMap(a => [a.key, a.label.toLowerCase()])
-  .flatMap(w => [w, w.replace(/s$/, '')]))].concat(['dairy', 'wheat', 'shellfish', 'soy', 'egg', 'lactose', 'coeliac', 'celiac'])
+  .flatMap(w => [w, w.replace(/s$/, '')]))].concat(['dairy', 'wheat', 'shellfish', 'soy', 'egg', 'lactose', 'coeliac', 'celiac',
+  'cashew', 'almond', 'walnut', 'pistachio', 'hazelnut', 'pecan', 'macadamia', 'groundnut', 'prawn', 'shrimp', 'crab', 'lobster',
+  'mussel', 'oyster', 'squid', 'clam', 'cream', 'butter', 'cheese', 'tofu', 'tahini', 'sulfite'])
 const ALLERGY = new RegExp('allerg|intoleran|\\b(' + WORDS.join('|') + ')s?\\b|(gluten|nut|dairy)[ -]free', 'i')
 /** Whether a question or an answer touches allergens: then the code adds ALLERGY_LINE. */
 export const aboutAllergens = (...texts) => texts.some(t => ALLERGY.test(plain(t)))
@@ -125,11 +149,12 @@ export function pressed(id) {
 
 /**
  * What the assistant's turn becomes: [{ body, buttons? }]. `said` is what it
- * wrote, `card` the card it made (one at most), `asked` the guest's words.
+ * wrote, `card` the card it made, `asked` the guest's words, `avoided` whether
+ * it searched the menu for dishes without an allergen.
  */
-export function answerMessages({ said, card = null, asked = '' }) {
+export function answerMessages({ said, card = null, asked = '', avoided = false }) {
   let text = plainText(said)
-  if (text && aboutAllergens(text, asked) && !text.includes(ALLERGY_LINE)) text += '\n\n' + ALLERGY_LINE
+  if (text && (avoided || aboutAllergens(text, asked)) && !text.includes(ALLERGY_LINE)) text += '\n\n' + ALLERGY_LINE
   if (!card) return pieces(text).map(body => ({ body }))
   const m = cardMessage(card, text)
   return [...(m.text ? pieces(m.text).map(body => ({ body })) : []), { body: m.body, buttons: m.buttons }]

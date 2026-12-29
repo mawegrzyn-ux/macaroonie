@@ -31,12 +31,13 @@ export function Section() {
       />
       <P>
         If a guest writes that someone is having an allergic reaction, they are told to call 999 at once
-        and given your number, and the chat goes to the top of your list.
+        and given your number, and the chat goes to the top of your list. It can&apos;t catch every way of saying it, so the number for a person must be one
+        that is answered.
       </P>
       <P>
         Voice notes, pictures and files can&apos;t be read: the guest is asked to type instead. The first
-        message to every guest says it is an AI assistant, how to reach a person, and where your privacy
-        page is.
+        message to every guest says it is an AI assistant, how to reach a person and, once you have set it, where your
+        privacy page is.
       </P>
 
       <H3>Reading the chats</H3>
@@ -48,7 +49,7 @@ export function Section() {
 
       <H3>Stopping the assistant</H3>
       <P>
-        <strong>Stop the assistant</strong> is at the top of the page and works at once. Guests who write
+        <strong>Stop the assistant</strong> is at the top of the page: say yes, and it works at once. Guests who write
         are then given your phone number, once a day. Someone who can change numbers switches it on again
         under <strong>Numbers</strong>.
       </P>
@@ -92,7 +93,8 @@ export function Section() {
       <H3>Who can see it</H3>
       <P>
         Under <strong>Roles and access</strong>, Guest chats at View reads the chats, Use can also stop the assistant and mark a
-        chat as dealt with, and Manage connects and changes numbers.
+        chat as dealt with, and Manage connects and changes numbers. Someone limited to certain venues reads the chats of numbers
+        that belong to those venues, and can&apos;t stop a number.
       </P>
     </section>
   )

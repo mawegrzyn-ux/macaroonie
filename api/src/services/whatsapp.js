@@ -20,9 +20,10 @@
 import { systemSql, withTenant } from '../config/db.js'
 import { ToolError } from '../ai/context.js'
 import {
-  createConversation, runTurn, confirmAction, cancelAction, displayItems, chatContext,
+  createConversation, runTurn, confirmAction, cancelAction, closeAction, displayItems, chatContext,
 } from '../ai/chat.js'
 import { audienceTools, parseInput } from '../ai/tools/index.js'
+import { whenText } from '../ai/tools/util.js'
 import { guestInstructions } from '../ai/prompts.js'
 import { loadBusinessNames } from './businessNamesSvc.js'
 import { guestManageOrigin } from '../jobs/emailWorker.js'
@@ -35,13 +36,14 @@ import {
 } from '../../../shared/whatsapp.js'
 
 /** Waits, in ms. Tests shorten them. */
-export const timing = { quiet: 3_000, quietMax: 10_000, retry: 20_000, step: 500 }
+export const timing = { quiet: 3_000, quietMax: 10_000, retry: 20_000, step: 500, report: 1_000 }
 const LOCK_SECONDS = 90
 const BEAT_MS = 30_000
 const MAX_TRIES = 3
 const AT_ONCE = 4
 export const SWEEP_MS = 15_000
 const SWEEP_AFTER = '30 seconds'
+const LATE_MINUTES = 30
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 
 // ── What Meta sent ───────────────────────────────────────────
@@ -69,9 +71,14 @@ async function chatFor(tx, number, m) {
   if (!chat && m.phone) {
     ;[chat] = await tx`SELECT * FROM whatsapp_chats WHERE number_id = ${number.id} AND phone = ${m.phone} AND wa_user_id IS NULL`
   }
+  // The phone is whoever wrote from it last: kept on another person's chat, an
+  // answer to them would go to its new owner. Not shown any more: forgotten.
+  if (m.userId && m.phone) {
+    await tx`UPDATE whatsapp_chats SET phone = NULL WHERE number_id = ${number.id} AND phone = ${m.phone} AND wa_user_id <> ${m.userId}`
+  }
   if (chat) {
     await tx`
-      UPDATE whatsapp_chats SET wa_user_id = COALESCE(${m.userId}, wa_user_id), phone = COALESCE(${m.phone}, phone),
+      UPDATE whatsapp_chats SET wa_user_id = COALESCE(${m.userId}, wa_user_id), phone = ${m.phone},
              profile_name = COALESCE(${m.name}, profile_name) WHERE id = ${chat.id}`
     return chat.id
   }
@@ -83,12 +90,26 @@ async function chatFor(tx, number, m) {
 
 const NEVER_ANSWERED = new Set(['reaction', 'system'])
 
+/**
+ * The number a part of a call is for: the address's own, or another of the
+ * same group's under the same Meta app (an app has one address for all its
+ * numbers). The call was signed with the address's secret, so the other must
+ * have the same one. Any other group's number finds nothing.
+ */
+async function numberIn(hooked, phoneNumberId) {
+  if (phoneNumberId === hooked.phone_number_id) return hooked
+  const [n] = await withTenant(hooked.tenant_id, tx => tx`
+    SELECT * FROM whatsapp_numbers WHERE phone_number_id = ${phoneNumberId} AND tenant_id = ${hooked.tenant_id}`)
+  const other = n ? withKeys(n) : null
+  return other && other.app_secret === hooked.app_secret ? other : null
+}
+
 /** Stores a webhook's messages and delivery reports for this number. Returns the chat ids to answer. */
-export async function receive(number, payload) {
+export async function receive(hooked, payload, log = null) {
   const waiting = new Set()
   for (const part of readWebhook(payload)) {
-    // The address and the number inside must be the same account's.
-    if (part.phoneNumberId !== number.phone_number_id) continue
+    const number = await numberIn(hooked, part.phoneNumberId)
+    if (!number) { log?.warn({ number: hooked.id, phoneNumberId: part.phoneNumberId }, 'WhatsApp message for a number that isn\'t connected here'); continue }
     for (const m of part.messages) {
       const chatId = await withTenant(number.tenant_id, async tx => {
         const id = await chatFor(tx, number, m)
@@ -107,19 +128,27 @@ export async function receive(number, payload) {
       })
       if (chatId) waiting.add(chatId)
     }
-    for (const s of part.statuses) {
-      await withTenant(number.tenant_id, async tx => {
-        const [row] = await tx`
-          UPDATE whatsapp_messages SET status = ${s.status}, error = COALESCE(${s.error}, error)
-           WHERE wa_message_id = ${s.id} AND tenant_id = ${number.tenant_id} AND direction = 'out'
-             AND array_position(ARRAY['unsure','sending','sent','delivered','read','failed'], status)
-               < array_position(ARRAY['unsure','sending','sent','delivered','read','failed'], ${s.status}::text)
-          RETURNING chat_id`
-        if (row && s.status === 'failed') await tx`UPDATE whatsapp_chats SET needs_person_at = COALESCE(needs_person_at, now()) WHERE id = ${row.chat_id}`
-      })
+    for (const r of part.statuses) {
+      // Meta's report can be here before the answer to our send is written down: looked for once more.
+      if (!(await report(number, r))) { await sleep(timing.report); await report(number, r) }
     }
   }
   return [...waiting]
+}
+
+/** A delivery report on one of our messages. False when no message has that id. */
+async function report(number, r) {
+  return withTenant(number.tenant_id, async tx => {
+    const [m] = await tx`SELECT id, chat_id FROM whatsapp_messages WHERE wa_message_id = ${r.id} AND tenant_id = ${number.tenant_id} AND direction = 'out'`
+    if (!m) return false
+    const [moved] = await tx`
+      UPDATE whatsapp_messages SET status = ${r.status}, error = COALESCE(${r.error}, error)
+       WHERE id = ${m.id} AND array_position(ARRAY['unsure','sending','sent','delivered','read','failed'], status)
+             < array_position(ARRAY['unsure','sending','sent','delivered','read','failed'], ${r.status}::text)
+      RETURNING id`
+    if (moved && r.status === 'failed') await tx`UPDATE whatsapp_chats SET needs_person_at = COALESCE(needs_person_at, now()) WHERE id = ${m.chat_id}`
+    return true
+  })
 }
 
 // ── Answering in the background ──────────────────────────────
@@ -204,7 +233,12 @@ export async function answerChat(app, tenantId, chatId) {
       for (;;) {
         const rows = await gather(tenantId, chatId)
         if (!rows.length) break
-        await answer(app, tenantId, chatId, rows)
+        try {
+          await answer(app, tenantId, chatId, rows)
+        } catch (err) {
+          app.log.error({ err, chatId }, 'WhatsApp message not answered')
+          await putOff(tenantId, chatId, rows)
+        }
       }
     } finally {
       await release()
@@ -212,6 +246,21 @@ export async function answerChat(app, tenantId, chatId) {
     // A message stored between the last look and letting go found the chat held.
     if (!(await waitingRows(tenantId, chatId)).length) return true
   }
+}
+
+/**
+ * A fault while answering: tried again later, and after MAX_TRIES left for
+ * staff, so one message that can't be answered never holds up the next.
+ */
+async function putOff(tenantId, chatId, rows) {
+  const gone = rows.filter(r => r.tries + 1 >= MAX_TRIES).map(r => r.id)
+  await withTenant(tenantId, async tx => {
+    await tx`
+      UPDATE whatsapp_messages SET tries = tries + 1, next_try_at = now() + ${timing.retry + ' milliseconds'}::interval,
+             handled_at = CASE WHEN id = ANY(${gone}::uuid[]) THEN now() END
+       WHERE id = ANY(${rows.map(r => r.id)}::uuid[]) AND tenant_id = ${tenantId} AND handled_at IS NULL`
+    if (gone.length) await tx`UPDATE whatsapp_chats SET needs_person_at = COALESCE(needs_person_at, now()) WHERE id = ${chatId} AND tenant_id = ${tenantId}`
+  })
 }
 
 // ── One answer ───────────────────────────────────────────────
@@ -222,56 +271,81 @@ async function load(tenantId, chatId) {
     if (!chat) return null
     const [n] = await tx`SELECT * FROM whatsapp_numbers WHERE id = ${chat.number_id} AND tenant_id = ${tenantId}`
     const [site] = await tx`SELECT subdomain_slug, custom_domain, custom_domain_verified, is_published FROM tenant_site WHERE tenant_id = ${tenantId}`
-    const [venue] = n.venue_id ? await tx`SELECT name FROM venues WHERE id = ${n.venue_id} AND tenant_id = ${tenantId}` : [null]
+    const [venue] = n.venue_id ? await tx`SELECT name, timezone FROM venues WHERE id = ${n.venue_id} AND tenant_id = ${tenantId}`
+      : await tx`SELECT NULL AS name, timezone FROM venues WHERE tenant_id = ${tenantId} AND is_active = true ORDER BY name, id LIMIT 1`
     const names = await loadBusinessNames(tx, tenantId)
+    const [module] = await tx`SELECT is_enabled FROM tenant_modules WHERE tenant_id = ${tenantId} AND module_key = 'guest_chats'`
+    const number = withKeys(n)
     return {
-      chat, number: withKeys(n),
-      restaurant: names?.brand.name || venue?.name || null, venue: venue?.name || null,
+      // The group switched the area off (Roles and access): the assistant is off too.
+      chat, number: { ...number, is_on: number.is_on && module?.is_enabled !== false },
+      restaurant: names?.brand.name || venue?.name || null, venue: venue?.name || null, timezone: venue?.timezone || 'Europe/London',
       phone: n.contact_phone, privacy: n.privacy_url,
       site: site?.is_published ? guestManageOrigin(site) : null,
     }
   })
 }
 
-const handled = (tenantId, rows) => rows.length && withTenant(tenantId, tx => tx`
-  UPDATE whatsapp_messages SET handled_at = now() WHERE id = ANY(${rows.map(r => r.id)}::uuid[]) AND tenant_id = ${tenantId}`)
+const handled = (tenantId, rows, tx = null) => rows.length && (tx ? markHandled(tx, tenantId, rows) : withTenant(tenantId, t => markHandled(t, tenantId, rows)))
+const markHandled = (tx, tenantId, rows) => tx`
+  UPDATE whatsapp_messages SET handled_at = now() WHERE id = ANY(${rows.map(r => r.id)}::uuid[]) AND tenant_id = ${tenantId}`
 const flag = c => withTenant(c.chat.tenant_id, tx => tx`
   UPDATE whatsapp_chats SET needs_person_at = COALESCE(needs_person_at, now()) WHERE id = ${c.chat.id} AND tenant_id = ${c.chat.tenant_id}`)
 
-/** Stores a message and sends it. Never throws: one that didn't go is marked, and the chat shown to staff. */
-async function say(c, author, kind, { body, buttons = null }, { button = null } = {}) {
-  const { chat, number } = c, tenantId = chat.tenant_id
-  const [row] = await withTenant(tenantId, async tx => {
-    const made = await tx`
-      INSERT INTO whatsapp_messages (tenant_id, chat_id, direction, author, kind, body, button, status, sent_at)
-      VALUES (${tenantId}, ${chat.id}, 'out', ${author}, ${kind}, ${body}, ${button}, 'sending', now()) RETURNING id`
+/**
+ * Answers `rows` with these messages ([{ author, kind, body, buttons?, button? }]).
+ * What is said is written down in the same transaction that marks the guest's
+ * words handled, then sent: a process that stops in between leaves messages
+ * marked Sending, which the sweep shows to staff. Never sent twice by itself.
+ */
+async function reply(c, rows, messages) {
+  const { chat } = c, tenantId = chat.tenant_id
+  const put = await withTenant(tenantId, async tx => {
+    const out = []
+    for (const m of messages) {
+      const [row] = await tx`
+        INSERT INTO whatsapp_messages (tenant_id, chat_id, direction, author, kind, body, button, status, sent_at, created_at)
+        VALUES (${tenantId}, ${chat.id}, 'out', ${m.author}, ${m.kind}, ${m.body}, ${m.button ?? null}, 'sending', clock_timestamp(), clock_timestamp()) RETURNING id`
+      out.push({ ...m, id: row.id })
+    }
     await tx`UPDATE whatsapp_chats SET last_message_at = now() WHERE id = ${chat.id}`
-    return made
+    await handled(tenantId, rows, tx)
+    return out
   })
+  for (const m of put) await deliver(c, m)
+}
+
+/** Sends one written message. A failure is marked on it, and the chat shown to staff. */
+async function deliver(c, m) {
+  const { chat, number } = c, tenantId = chat.tenant_id
   const done = (status, { id = null, error = null } = {}) => withTenant(tenantId, tx => tx`
-    UPDATE whatsapp_messages SET status = CASE WHEN status = 'sending' THEN ${status} ELSE status END, wa_message_id = ${id}, error = ${error} WHERE id = ${row.id}`)
+    UPDATE whatsapp_messages SET status = CASE WHEN status = 'sending' THEN ${status} ELSE status END, wa_message_id = ${id}, error = ${error} WHERE id = ${m.id}`)
   // A practice group's guests are made up: nothing leaves Macaroonie.
-  if (await isPractice(tenantId)) { await done('failed', { error: 'Practice: nothing is sent.' }); return false }
+  if (await isPractice(tenantId)) return done('failed', { error: 'Practice: nothing is sent.' })
   try {
-    const { id } = await sendWhatsApp(number, { phone: chat.phone, userId: chat.wa_user_id }, { body, buttons })
+    const { id } = await sendWhatsApp(number, { phone: chat.phone, userId: chat.wa_user_id }, m)
     await done('sent', { id })
-    return true
+    if (number.last_error) {
+      number.last_error = null
+      await withTenant(tenantId, tx => tx`UPDATE whatsapp_numbers SET last_error = NULL, last_error_at = NULL WHERE id = ${number.id}`)
+    }
   } catch (err) {
     if (!(err instanceof WhatsAppError)) throw err
     await done(err.sent === null ? 'unsure' : 'failed', { error: err.message })
     await flag(c)
+    number.last_error = err.message
     await withTenant(tenantId, tx => tx`UPDATE whatsapp_numbers SET last_error = ${err.message}, last_error_at = now() WHERE id = ${number.id}`)
-    return false
   }
 }
 
-const line = (c, kind, extra = {}) => say(c, 'fixed', kind, { body: LINES[kind]({ ...c, ...extra }) })
+const fixed = (c, kind, extra = {}) => ({ author: 'fixed', kind, body: LINES[kind]({ ...c, ...extra }) })
+const line = (c, rows, kind) => reply(c, rows, [fixed(c, kind)])
 
 /** A line said at most once in a day: what is answered while the assistant can't. */
-async function lineOnceADay(c, kind) {
+async function lineOnceADay(c, rows, kind) {
   const [said] = await withTenant(c.chat.tenant_id, tx => tx`
     SELECT 1 FROM whatsapp_messages WHERE chat_id = ${c.chat.id} AND direction = 'out' AND kind = ${kind} AND created_at > now() - interval '24 hours' LIMIT 1`)
-  if (!said) await line(c, kind)
+  return reply(c, rows, said ? [] : [fixed(c, kind)])
 }
 
 const counts = c => withTenant(c.chat.tenant_id, async tx => {
@@ -294,43 +368,58 @@ async function answer(app, tenantId, chatId, all) {
   const rows = all.filter(r => !old.includes(r))
   if (!rows.length) return
 
-  // Pressed buttons first, whatever the limits: a guest who confirms gets an answer.
-  const presses = rows.filter(r => r.kind === 'button')
-  for (const r of presses) await press(app, c, r)
-  const rest = rows.filter(r => r.kind !== 'button')
+  // Someone ill now comes before every other rule: the limits, the switch, a picture's caption too.
+  let rest = rows.filter(r => r.kind !== 'button')
+  const illness = reactionNow(rest.map(r => r.body).join('\n'))
+  if (illness) {
+    await flag(c)
+    // It may be: the question is answered as well. Said once, not at every try of that answer.
+    const [said] = illness === 'now' ? [] : await withTenant(tenantId, tx => tx`
+      SELECT 1 FROM whatsapp_messages WHERE chat_id = ${chatId} AND kind = 'emergency' AND created_at > now() - interval '10 minutes' LIMIT 1`)
+    if (!said) await line(c, illness === 'now' ? rest : [], 'emergency')
+    if (illness === 'now') rest = []
+  }
+
+  // Then pressed buttons, whatever the limits: a guest who confirms gets an answer.
+  for (const r of rows.filter(r => r.kind === 'button')) {
+    try {
+      await press(app, c, r)
+    } catch (err) {
+      app.log.error({ err, chat: chatId }, 'WhatsApp button not answered')
+      if (r.tries + 1 < MAX_TRIES) await putOff(tenantId, chatId, [r])
+      else { await line(c, [r], 'unsure'); await flag(c) }
+    }
+  }
   if (!rest.length) return
 
   const n = await counts(c)
-  if (n.burst > BURST_MAX || n.day > DAY_MAX) { await handled(tenantId, rest); return lineOnceADay(c, 'limit') }
-  const words = rest.filter(r => r.kind === 'text').map(r => r.body.trim()).filter(Boolean).join('\n')
-  // Someone ill now comes before every other rule.
-  if (reactionNow(words)) { await handled(tenantId, rest); await line(c, 'emergency'); return flag(c) }
-  if (!c.number.is_on || n.month >= c.number.monthly_messages) {
-    await handled(tenantId, rest)
-    await lineOnceADay(c, 'down')
-    return flag(c)
-  }
+  if (n.burst > BURST_MAX || n.day > DAY_MAX) return lineOnceADay(c, rest, 'limit')
+  if (!c.number.is_on || n.month >= c.number.monthly_messages) { await lineOnceADay(c, rest, 'down'); return flag(c) }
 
   if (!c.chat.greeted_at) {
     await withTenant(tenantId, tx => tx`UPDATE whatsapp_chats SET greeted_at = now() WHERE id = ${chatId}`)
     c.chat.greeted_at = new Date()
-    await line(c, 'greeting')
+    await reply(c, [], [fixed(c, 'greeting')])
   }
-  if (!words) {
-    await handled(tenantId, rest)
-    const kind = rest[rest.length - 1].kind
-    return line(c, kind === 'voice' || kind === 'file' ? kind : 'other')
-  }
-  if (words.length > MESSAGE_MAX) { await handled(tenantId, rest); return line(c, 'long') }
-  if (wantsPerson(words)) { await handled(tenantId, rest); await line(c, 'person'); return flag(c) }
-
+  const texts = rest.filter(r => r.kind === 'text' && r.body.trim())
+  const words = texts.map(r => r.body.trim()).join('\n')
   const last = rest[rest.length - 1]
+  if (!words) return line(c, rest, last.kind === 'voice' || last.kind === 'file' ? last.kind : 'other')
+  if (words.length > MESSAGE_MAX) return line(c, rest, 'long')
+  if (wantsPerson(words)) { await line(c, rest, 'person'); return flag(c) }
+
   if (last.wa_message_id && !(await isPractice(tenantId))) showTyping(c.number, last.wa_message_id)
   if (saysYes(words)) {
     const open = await openCard(c)
-    if (open) { await handled(tenantId, rest); const m = cardMessage(open); return say(c, 'assistant', 'card', m) }
+    if (open) return reply(c, rest, [cardRow(open)])
   }
-  await turn(app, c, rest, words)
+  await turn(app, c, rest, sentBefore(c, texts[0]) + words)
+}
+
+/** Words written a while ago (we were down): "tonight" was that night, not this one. */
+function sentBefore(c, row) {
+  if (Date.now() - row.sent_at.getTime() < LATE_MINUTES * 60_000) return ''
+  return `[Written ${whenText(row.sent_at, c.timezone)}, not now: "today", "tonight" and "tomorrow" in it are from then. Say so if that time has passed.]\n`
 }
 
 // ── The assistant ────────────────────────────────────────────
@@ -342,9 +431,11 @@ const currentConversation = async (c) => (await withTenant(c.chat.tenant_id, tx 
 
 const newConversation = c => createConversation({
   tenantId: c.chat.tenant_id, channel: 'guest_whatsapp', venueId: c.number.venue_id, whatsappChatId: c.chat.id,
-  systemPrompt: guestInstructions({ restaurant: c.restaurant, chat: true, whatsapp: true, venue: c.venue }),
+  systemPrompt: guestInstructions({ restaurant: c.restaurant, chat: true, whatsapp: true, venue: c.venue, phoneKnown: !!c.chat.phone }),
 })
 const contextOf = (app, c, conv) => chatContext(app, conv, { log: app.log, guestPhone: plusPhone(c.chat.phone) })
+
+const cardRow = (card, before = '') => ({ author: 'assistant', kind: 'card', button: card.id, ...cardMessage(card, before) })
 
 /** The last card still waiting for its button, as displayItems() shows it. */
 async function openCard(c) {
@@ -353,14 +444,43 @@ async function openCard(c) {
   return (await displayItems(conv)).filter(i => i.type === 'action' && i.status === 'pending').pop() ?? null
 }
 
+/** Whether the assistant looked for dishes without an allergen since `from`. */
+const searchedAvoiding = async (conv, from) => (await withTenant(conv.tenant_id, tx => tx`
+  SELECT content FROM ai_messages WHERE conversation_id = ${conv.id} AND tenant_id = ${conv.tenant_id} AND role = 'assistant' AND created_at >= ${from}`))
+  .some(r => (Array.isArray(r.content) ? r.content : []).some(b => b?.type === 'tool_use' && b.name === 'find_dishes' && b.input?.avoid?.length))
+
+/** The chat's cards still open and never sent (an earlier try of this answer made them), oldest first, and the booking cards it did send. */
+async function openCards(c, conv) {
+  const items = (await displayItems(conv)).filter(i => i.type === 'action' && i.status === 'pending')
+  const sent = new Set((await withTenant(conv.tenant_id, tx => tx`
+    SELECT button FROM whatsapp_messages WHERE chat_id = ${c.chat.id} AND direction = 'out' AND kind = 'card' AND button IS NOT NULL`)).map(r => r.button))
+  return { unsent: items.filter(i => !sent.has(i.id)), sent: items.filter(i => sent.has(i.id)) }
+}
+
+/** Closes booking cards a newer one replaces, and lets their tables go: an old button must not book a second table. */
+async function closeBookings(ctx, conv, cards) {
+  for (const { id } of cards.filter(i => i.tool === 'confirm_booking')) {
+    const [a] = await withTenant(conv.tenant_id, tx => tx`SELECT * FROM ai_pending_actions WHERE id = ${id} AND tenant_id = ${conv.tenant_id} AND status = 'pending' AND decided_at IS NULL`)
+    if (!a) continue
+    await closeAction(conv, a, 'a newer booking card took its place.')
+    const release = audienceTools('guest').find(t => t.name === 'release_hold')
+    await release.run(ctx, { venue_id: a.input.venue_id, hold_id: a.input.hold_id }).catch(() => {})
+  }
+}
+
 async function turn(app, c, rows, words) {
   const tenantId = c.chat.tenant_id
+  const started = new Date(Date.now() - 1000)
   let conv = await currentConversation(c) ?? await newConversation(c)
   let before = (await displayItems(conv)).length
-  const later = ms => withTenant(tenantId, tx => tx`
-    UPDATE whatsapp_messages SET tries = tries + 1, next_try_at = now() + ${ms + ' milliseconds'}::interval
-     WHERE id = ANY(${rows.map(r => r.id)}::uuid[]) AND tenant_id = ${tenantId}`)
-  const giveUp = async () => { await handled(tenantId, rows); await line(c, 'down'); await flag(c) }
+  const already = (await openCards(c, conv)).unsent.map(i => i.id)   // an earlier try's
+  // Nothing more will come of these words: a card already made still goes out.
+  const giveUp = async () => {
+    const { unsent } = await openCards(c, conv)
+    if (unsent.length) return reply(c, rows, unsent.map(i => cardRow(i)))
+    await line(c, rows, 'down')
+    return flag(c)
+  }
   try {
     try {
       await runTurn(contextOf(app, c, conv), conv, words)
@@ -373,60 +493,90 @@ async function turn(app, c, rows, words) {
     }
   } catch (err) {
     // The month's allowance is used up: said once a day, not to every message.
-    if (err instanceof ToolError && err.status === 429) { await handled(tenantId, rows); await lineOnceADay(c, 'down'); return flag(c) }
+    if (err instanceof ToolError && err.status === 429) { await lineOnceADay(c, rows, 'down'); return flag(c) }
     if (err?.withdrawn) return giveUp()
     app.log.warn({ err: err?.message, chat: c.chat.id }, 'WhatsApp turn failed')
     if (Math.max(...rows.map(r => r.tries)) + 1 >= MAX_TRIES) return giveUp()
-    return later(timing.retry)
+    return putOff(tenantId, c.chat.id, rows)
   }
-  const items = (await displayItems(conv)).slice(before)
-  const said = items.filter(i => i.type === 'assistant').map(i => i.text).join('\n\n')
-  const card = items.filter(i => i.type === 'action' && i.status === 'pending').pop() ?? null
-  const messages = answerMessages({ said, card, asked: words })
+  const said = (await displayItems(conv)).slice(before).filter(i => i.type === 'assistant').map(i => i.text).join('\n\n')
+  let { unsent, sent } = await openCards(c, conv)
+  // A new booking card replaces the ones sent before, and one an earlier try made.
+  if (unsent.some(i => i.tool === 'confirm_booking' && !already.includes(i.id))) {
+    const old = [...sent, ...unsent.filter(i => already.includes(i.id))]
+    await closeBookings(contextOf(app, c, conv), conv, old)
+    unsent = unsent.filter(i => !old.some(o => o.id === i.id && o.tool === 'confirm_booking'))
+  }
+  const [first = null, ...more] = unsent
+  const messages = answerMessages({ said, card: first, asked: words, avoided: await searchedAvoiding(conv, started) })
+    .map(m => ({ author: 'assistant', kind: m.buttons ? 'card' : 'text', button: m.buttons ? first.id : null, ...m }))
   if (!messages.length) return giveUp()
-  // Handled before it is sent: a process that stops now leaves it unanswered on the staff's list, never answered twice.
-  await handled(tenantId, rows)
-  for (const m of messages) await say(c, 'assistant', m.buttons ? 'card' : 'text', m)
+  await reply(c, rows, [...messages, ...more.map(i => cardRow(i))])
 }
 
 // ── A pressed button ─────────────────────────────────────────
 
+const ANSWERS = ['done', 'released', 'notNow', 'unsure', 'outOfDate']
+
 async function press(app, c, row) {
   const tenantId = c.chat.tenant_id
-  const finish = async (kind, body, button = null) => { await handled(tenantId, [row]); await say(c, 'fixed', kind, { body }, { button }) }
+  const finish = (kind, extra = {}, button = null) => reply(c, [row], [{ ...fixed(c, kind, extra), button }])
   const p = pressed(row.button)
   // The card must be one of this chat's own: an id from anywhere else finds nothing.
   const [a] = p ? await withTenant(tenantId, tx => tx`
     SELECT p.*, v.id AS conv_id FROM ai_pending_actions p JOIN ai_conversations v ON v.id = p.conversation_id
      WHERE p.id = ${p.id} AND p.tenant_id = ${tenantId} AND v.whatsapp_chat_id = ${c.chat.id}`) : []
-  if (!a) return finish('outOfDate', LINES.outOfDate())
+  if (!a) return finish('outOfDate')
   const [conv] = await withTenant(tenantId, tx => tx`SELECT * FROM ai_conversations WHERE id = ${a.conv_id} AND tenant_id = ${tenantId}`)
   const ctx = contextOf(app, c, conv)
   const [told] = await withTenant(tenantId, tx => tx`
-    SELECT 1 FROM whatsapp_messages WHERE chat_id = ${c.chat.id} AND direction = 'out' AND button = ${a.id} LIMIT 1`)
+    SELECT 1 FROM whatsapp_messages WHERE chat_id = ${c.chat.id} AND direction = 'out' AND author = 'fixed' AND button = ${a.id} AND kind = ANY(${ANSWERS}) LIMIT 1`)
+
   const outcome = async () => {
     const [r] = await withTenant(tenantId, tx => tx`SELECT status, result FROM ai_pending_actions WHERE id = ${a.id}`)
-    if (r.status !== 'done') return finish('notNow', LINES.notNow({ why: r.result?.error || 'Please ask me again.' }), a.id)
+    if (r.status !== 'done') return finish('notNow', { tool: a.tool, why: r.result?.error || 'Please ask me again.' }, a.id)
     await withTenant(tenantId, tx => tx`
       UPDATE whatsapp_chats SET booking_ids = ARRAY(SELECT DISTINCT unnest(booking_ids || ARRAY(
                SELECT booking_id FROM ai_actions WHERE tenant_id = ${tenantId} AND action_id = ${a.id} AND booking_id IS NOT NULL)))
        WHERE id = ${c.chat.id}`)
-    return finish('done', doneLine(a.tool, r.result || {}), a.id)
+    return reply(c, [row], [{ author: 'fixed', kind: 'done', body: doneLine(a.tool, r.result || {}), button: a.id }])
   }
-  if (a.status === 'done' || a.status === 'failed') return told ? finish('answered', LINES.answered()) : outcome()
-  if (a.status !== 'pending') return finish('answered', LINES.answered())
+  const refuse = async why => {
+    await closeAction(conv, a, why)
+    return finish('notNow', { tool: a.tool, why }, a.id)
+  }
+
+  if (a.status === 'done' || a.status === 'failed') return told ? finish('answered') : outcome()
+  if (a.status !== 'pending') return finish(told ? 'answered' : 'outOfDate')
+  if (a.decided_at) {
+    // A process stopped while it ran: what it did is in the audit, or nobody knows.
+    const [did] = await withTenant(tenantId, tx => tx`SELECT result FROM ai_actions WHERE tenant_id = ${tenantId} AND action_id = ${a.id} AND ok = true LIMIT 1`)
+    if (did) {
+      await withTenant(tenantId, tx => tx`UPDATE ai_pending_actions SET status = 'done', result = ${tx.json(did.result)} WHERE id = ${a.id} AND status = 'pending'`)
+      return outcome()
+    }
+    await flag(c)
+    return finish('unsure', {}, a.id)
+  }
   if (!p.yes) {
     await cancelAction(ctx, conv, a.id)
-    return finish('released', LINES.released(), a.id)
+    return finish('released', {}, a.id)
+  }
+  if (new Date(a.expires_at).getTime() <= Date.now()) {
+    if (a.tool !== 'confirm_booking') { await closeAction(conv, a, 'it had expired.'); return finish('outOfDate', {}, a.id) }
+    try {
+      await holdAgain(ctx, conv, a)
+    } catch (err) {
+      if (!(err instanceof ToolError) || err.status >= 500) throw err
+      return refuse(err.message)
+    }
   }
   try {
-    if (a.tool === 'confirm_booking') await holdAgain(ctx, conv, a)
     await confirmAction(ctx, conv, a.id)
   } catch (err) {
-    if (!(err instanceof ToolError)) throw err
-    // The card is closed with its note, so the assistant knows nothing was booked.
-    await confirmAction(ctx, conv, a.id).catch(() => {})
-    return finish('notNow', err.status === 410 && a.tool !== 'confirm_booking' ? LINES.outOfDate() : LINES.notNow({ why: err.message }), a.id)
+    // It ran out in this very moment: closed by confirmAction(), nothing booked. Anything else is tried again.
+    if (!(err instanceof ToolError) || err.status !== 410) throw err
+    return finish('outOfDate', {}, a.id)
   }
   return outcome()
 }
@@ -434,17 +584,23 @@ async function press(app, c, row) {
 /**
  * People answer WhatsApp later than a page: a Confirm pressed after its table
  * hold ran out holds the same table time again, with the details of the first
- * hold, and only then books. Not free any more, or a day later: a ToolError
- * with the nearest times, and nothing is booked.
+ * hold, and only then books. Not free any more, a day later, or not the
+ * chat's newest booking card: a ToolError, and nothing is booked.
  */
 async function holdAgain(ctx, conv, a) {
-  if (new Date(a.expires_at).getTime() > Date.now() + 5_000) return
   const late = () => new ToolError('That took a while, so the table isn\'t held any more. Tell me the day and time and I\'ll check again.', 410)
   if (new Date(a.created_at).getTime() < Date.now() - LATE_CONFIRM_HOURS * 3600_000) throw late()
-  const rows = await withTenant(conv.tenant_id, tx => tx`
-    SELECT content FROM ai_messages WHERE conversation_id = ${conv.id} AND tenant_id = ${conv.tenant_id} AND role = 'user' ORDER BY seq DESC`)
+  const [newer] = await withTenant(conv.tenant_id, tx => tx`
+    SELECT 1 FROM ai_pending_actions p JOIN ai_conversations v ON v.id = p.conversation_id
+     WHERE v.whatsapp_chat_id = ${conv.whatsapp_chat_id} AND p.tenant_id = ${conv.tenant_id} AND p.tool = 'confirm_booking' AND p.created_at > ${a.created_at} AND p.id <> ${a.id} LIMIT 1`)
+  if (newer) throw late()
+  const blocks = (await withTenant(conv.tenant_id, tx => tx`
+    SELECT content FROM ai_messages WHERE conversation_id = ${conv.id} AND tenant_id = ${conv.tenant_id} ORDER BY seq DESC`))
+    .flatMap(r => (Array.isArray(r.content) ? r.content : []))
+  // Let go since, on the guest's word.
+  if (blocks.some(b => b?.type === 'tool_use' && b.name === 'release_hold' && b.input?.hold_id === a.input.hold_id)) throw late()
   let held = null
-  for (const b of rows.flatMap(r => (Array.isArray(r.content) ? r.content : []))) {
+  for (const b of blocks) {
     if (b?.type !== 'tool_result' || b.is_error) continue
     try { const r = JSON.parse(b.content?.[0]?.text ?? 'null'); if (r?.hold_id === a.input.hold_id) { held = r; break } } catch { /* not a hold */ }
   }
@@ -452,6 +608,7 @@ async function holdAgain(ctx, conv, a) {
   const tool = audienceTools('guest').find(t => t.name === 'hold_table')
   const again = await tool.run(ctx, parseInput(tool, {
     venue_id: held.venue_id, date: held.date, time: held.time, party_size: held.party_size, guest_name: held.guest_name, guest_email: held.guest_email,
+    ...(held.guest_phone ? { guest_phone: held.guest_phone } : {}),
   }))
   await withTenant(conv.tenant_id, tx => tx`
     UPDATE ai_pending_actions SET input = ${tx.json({ ...a.input, hold_id: again.hold_id })}, expires_at = now() + make_interval(mins => ${again.expires_in_minutes})

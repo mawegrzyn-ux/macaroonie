@@ -421,4 +421,7 @@ Built: cooking checks, a checklist, the cash-up, the wages, sold out and the rot
 - **A text goes to the model again after a failed try**, so the conversation holds it twice; the guest gets one answer.
 - **The month's limits** go by UTC months, count staff-visible sends whether or not Meta charged them (its free 1,000 included), and the assistant's allowance (`MONTHLY_UNITS`) is a constant: no setting per group.
 - **The fixed lines are English**; the assistant answers in the guest's language, so the allergy line may be in another language than the answer. `reactionNow()`, `wantsPerson()` and `saysYes()` read English only; in another language those messages go to the assistant.
+- **A reaction told in words the list doesn't have** goes to the assistant like any question (`reactionNow()`); its instructions say nothing of an emergency. The list was widened once by a review: widen it again from the trial's chats.
+- **Two booking cards of one answer** both go out, but a late Confirm works only for the newest: the other says it is out of date.
+- **A second fault in the first seconds of a reply** (a process stopped between two messages of one answer) leaves the rest marked Sending, then shown to staff: never sent by itself.
 - **Report subject**: the chats aren't reported, only counted (`pepper.chats`, `pepper.usage`, a booking's source WhatsApp).

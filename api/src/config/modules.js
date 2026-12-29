@@ -557,8 +557,8 @@ export const MODULE_GROUPS = [
   {
     key:    'pepper',
     label:  'Pepper',
-    description: 'The assistant that answers and does things for your team.',
-    moduleKeys: ['ai_assistant'],
+    description: 'The assistant that answers and does things for your team, and the one that answers guests on WhatsApp.',
+    moduleKeys: ['ai_assistant', 'guest_chats'],
   },
   {
     key:    'support',

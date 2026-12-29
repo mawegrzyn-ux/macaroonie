@@ -1148,6 +1148,11 @@ export async function confirmAction(ctx, conv, actionId, { via = 'tap', word = n
   }
 }
 
+/** Closes a card nobody can confirm any more, with a note the model reads: `why` (WhatsApp: a table no longer free, a newer card). */
+export async function closeAction(conv, action, why) {
+  return withHold(conv, BUSY_CARD, () => settle(conv, action, 'cancelled', { error: why }, `["${action.card.title}" can no longer be confirmed and nothing was changed: ${why}]`))
+}
+
 export async function cancelAction(ctx, conv, actionId) {
   return withHold(conv, BUSY_CARD, () => cancelCard(ctx, conv, actionId))
 }
