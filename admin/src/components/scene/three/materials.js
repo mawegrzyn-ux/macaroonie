@@ -467,6 +467,6 @@ export function makeMaterials(renderer, brand = null) {
     wanted() { const names = [...missing]; missing.clear(); return names },
     /** A colour as a number: the group's own where it names one. */
     colour: v => colourIn(v, brand),
-    dispose() { for (const m of looks.values()) letGo(m); for (const m of made.values()) m.dispose(); for (const t of textures) t.dispose() },
+    dispose() { for (const m of looks.values()) letGo(m); for (const m of made.values()) m.dispose?.(); for (const t of textures) t.dispose() },
   }
 }
