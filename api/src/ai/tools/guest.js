@@ -13,7 +13,7 @@
 
 import { z } from 'zod'
 import { sql, systemSql, withTenant } from '../../config/db.js'
-import { ToolError, callApi, audit } from '../context.js'
+import { ToolError, callApi, audit, guestGroup } from '../context.js'
 import { requestCode, verifyCode, bookingIdForKey, GENERIC_CODE_REPLY, ACCESS_KEY_MINUTES } from '../codes.js'
 import {
   loadBookingById, canModify, canCancel, cancelBlockReason, rescheduleBooking, cancelBooking,
@@ -92,7 +92,7 @@ function guestNames(v) {
 }
 
 /** A venue a guest tool may use: active, and either this site's own
- *  (website chat) or on a tenant with AI booking switched on (MCP). */
+ *  (website chat, WhatsApp) or on a tenant with AI booking switched on (MCP). */
 async function guestVenue(ctx, venueId) {
   // System mode: a guest's venue can be any tenant's (MCP), checked below.
   const [v] = await systemSql`
@@ -107,7 +107,8 @@ async function guestVenue(ctx, venueId) {
      WHERE v.id = ${venueId} AND v.is_active = true
      LIMIT 1
   `
-  const allowed = v && (ctx.channel === 'guest_chat' ? v.tenant_id === ctx.tenantId : v.guest_mcp_enabled)
+  const group = guestGroup(ctx)
+  const allowed = v && (group ? v.tenant_id === group : v.guest_mcp_enabled)
   if (!allowed) throw new ToolError('Restaurant not found. Use find_restaurants to get a venue_id.', 404)
   ctx.touchedTenantId = v.tenant_id
   return v
@@ -172,7 +173,7 @@ async function guestBookingView(booking) {
 }
 
 async function bookingForKey(ctx, accessKey) {
-  const id = await bookingIdForKey(accessKey, { tenantId: ctx.channel === 'guest_chat' ? ctx.tenantId : null })
+  const id = await bookingIdForKey(accessKey, { tenantId: guestGroup(ctx) })
   const booking = await loadBookingById(id)
   if (!booking) throw new ToolError('Booking not found.', 404)
   ctx.touchedTenantId = booking.t_tenant_id
@@ -322,6 +323,7 @@ export const guestTools = [
       }
       const words = q.toLowerCase(), compact = words.replace(/\s+/g, '')
       const like = '%' + words + '%'
+      const group = guestGroup(ctx)
       const found = await systemSql`
         SELECT v.id, v.name, v.slug, v.timezone, v.tenant_id, ${NAME_COLUMNS}, ${SITE_VENUES},
                wc.address_line1, wc.city, wc.postcode, wc.phone,
@@ -333,8 +335,8 @@ export const guestTools = [
           LEFT JOIN ai_settings s     ON s.tenant_id  = v.tenant_id
          WHERE v.is_active = true
            AND EXISTS (SELECT 1 FROM booking_rules br WHERE br.venue_id = v.id)
-           AND ${ctx.channel === 'guest_chat'
-                 ? sql`v.tenant_id = ${ctx.tenantId}`
+           AND ${group
+                 ? sql`v.tenant_id = ${group}`
                  : sql`COALESCE(s.guest_mcp_enabled, true)`}
            AND (${q === ''} OR lower(v.name) LIKE ${like}
                 OR lower(COALESCE(ts.brand_name, '')) LIKE ${like}
@@ -380,15 +382,18 @@ export const guestTools = [
       const rules = await venueRules(venue)
       const today = localParts(new Date(), venue.timezone)
       const ahead = Array.from({ length: OTHER_DAYS_AHEAD + 1 }, (_, i) => addDays(today.date, i))
-      const { cfg, hours, special } = await withTenant(venue.tenant_id, async tx => {
+      const { cfg, hours, special, ordering } = await withTenant(venue.tenant_id, async tx => {
         const [cfg] = await tx`
           SELECT id, address_line1, address_line2, city, postcode, phone, email, opening_hours_source
             FROM website_config WHERE venue_id = ${venue.id} AND tenant_id = ${venue.tenant_id}
         `
         const hours = await loadOpeningHours(tx, venue.id, cfg)
         const special = await specialDayHours(tx, venue.tenant_id, venue.id, ahead)
-        return { cfg, hours, special }
+        const [ordering] = await tx`
+          SELECT 1 FROM ordering_settings WHERE venue_id = ${venue.id} AND tenant_id = ${venue.tenant_id} AND is_enabled = true`
+        return { cfg, hours, special, ordering }
       })
+      const site = siteUrl(venue)
       const byDay = DAYS.map((name, i) => ({
         day: name, hours: hoursText((hours || []).filter(h => Number(h.day_of_week) === i && !h.is_closed && h.opens_at)),
       }))
@@ -399,11 +404,12 @@ export const guestTools = [
         address:       [cfg?.address_line1, cfg?.address_line2, cfg?.city, cfg?.postcode].filter(Boolean).join(', ') || null,
         phone:         cfg?.phone || null,
         email:         cfg?.email || null,
-        website:       siteUrl(venue),
+        website:       site,
+        ...(site && ordering ? { order_food_online: site.replace(/\/$/, '') + '/order' } : {}),
         timezone:      venue.timezone,
         today:         today.date + ' (' + today.weekday + ')',
         time_now:      today.time,
-        opening_hours: byDay,
+        opening_hours: hours?.length ? byDay : 'not known: the guest should ask the restaurant',
         other_days:    otherDays(special),
         other_days_checked_to: ahead[ahead.length - 1],
         party_size:    { min: rules.min_covers, max: rules.max_covers },
@@ -627,7 +633,7 @@ export const guestTools = [
           covers:      input.party_size,
           guest_name:  input.guest_name,
           guest_email: input.guest_email,
-          guest_phone: input.guest_phone ?? null,
+          guest_phone: ctx.guestPhone ?? input.guest_phone ?? null,
         },
       })
       const minutes = Math.max(1, Math.round((new Date(hold.expires_at).getTime() - Date.now()) / 60_000))
@@ -641,6 +647,7 @@ export const guestTools = [
         party_size:  input.party_size,
         guest_name:  input.guest_name,
         guest_email: input.guest_email,
+        ...(ctx.guestPhone ?? input.guest_phone ? { guest_phone: ctx.guestPhone ?? input.guest_phone } : {}),
         expires_in_minutes: minutes,
         next_step: 'Read these details back to the guest and ask them to confirm. When they say yes, call confirm_booking with this hold_id within ' + minutes + ' minutes.',
       }
@@ -738,7 +745,7 @@ export const guestTools = [
     async run(ctx, { reference: ref, email }) {
       const booking = await requestCode({
         reference: ref, email,
-        tenantId: ctx.channel === 'guest_chat' ? ctx.tenantId : null,
+        tenantId: guestGroup(ctx),
         guestMcp: ctx.channel === 'guest_mcp',
         log: ctx.log,
       })
@@ -766,7 +773,7 @@ export const guestTools = [
     async run(ctx, { reference: ref, email, code }) {
       const { accessKey, bookingId, tenantId } = await verifyCode({
         reference: ref, email, code,
-        tenantId: ctx.channel === 'guest_chat' ? ctx.tenantId : null,
+        tenantId: guestGroup(ctx),
         guestMcp: ctx.channel === 'guest_mcp',
       })
       ctx.touchedTenantId = tenantId

@@ -39,6 +39,10 @@ export const answers = {
     'GET /api/custom-fields',
     'DELETE /api/form-drafts',
     'GET /api/form-drafts',
+    'GET /api/guest-chats',
+    'GET /api/guest-chats/:chatId',
+    'POST /api/guest-chats/:chatId/dealt',
+    'GET /api/guest-chats/numbers',
     'PUT /api/form-drafts',
     'GET /api/forms/:key',
     'DELETE /mcp/staff/:tenantSlug',
@@ -53,6 +57,11 @@ export const answers = {
     'POST /api/custom-fields',
     'DELETE /api/custom-fields/:id',
     'PATCH /api/custom-fields/:id',
+    'POST /api/guest-chats/numbers',
+    'DELETE /api/guest-chats/numbers/:numberId',
+    'PATCH /api/guest-chats/numbers/:numberId',
+    'POST /api/guest-chats/numbers/:numberId/check',
+    'POST /api/guest-chats/numbers/:numberId/stop',
   ),
   // Not ready for a limited person: refused.
   ...later(

@@ -112,6 +112,11 @@ const schema = z.object({
   AI_MODEL_FAST:         z.string().default('claude-haiku-5-5'),
   AI_EFFORT:             z.enum(['low', 'medium', 'high', 'xhigh', 'max']).default('medium'),
 
+  // WhatsApp (migration 434): Meta's Graph API, with its version. Changed when
+  // Meta retires the version, or to test against a stand-in; keys are per
+  // number, saved sealed on the Guest chats page.
+  WHATSAPP_API_URL:      z.string().url().default('https://graph.facebook.com/v24.0'),
+
   // Loyverse POS API (migration 154). Only changed for testing against a
   // stand-in server; tokens are per tenant, saved in Cash Recon settings.
   LOYVERSE_API_URL:      z.string().url().default('https://api.loyverse.com/v1.0'),
