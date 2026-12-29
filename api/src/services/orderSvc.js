@@ -106,7 +106,7 @@ const SETTINGS_DEFAULTS = {
   order_type_ids: {}, revenue_stream_id: null,
   tips_enabled: false, tip_percents: [10, 12, 15], payment_methods: ['pay_at_venue'],
   collection_instructions: null, confirmation_note: null,
-  delivery_enabled: false, delivery_areas: [], delivery_travel_mins: 20, max_deliveries_per_slot: null,
+  collection_enabled: true, delivery_enabled: false, delivery_areas: [], delivery_travel_mins: 20, max_deliveries_per_slot: null,
   delivery_pay_on_arrival: false, delivery_instructions: null, special_days: [],
 }
 
@@ -118,6 +118,9 @@ function normaliseSettings(row, venueId) {
   s.special_days = Array.isArray(s.special_days) ? s.special_days : []
   return s
 }
+
+/** Whether guests can order to collect (migration 435): a venue may only deliver. */
+export const collectsFrom = settings => settings.collection_enabled !== false
 
 /** Whether guests can pick Delivery: switched on, with somewhere to deliver to (migration 433). */
 export const deliversTo = settings => (settings.delivery_enabled ? settings.delivery_areas.filter(a => a.postcodes?.length) : [])
@@ -870,6 +873,8 @@ export async function createOrder({ venue, body, gatewayCtx = {}, ip = null }) {
         postcode: where.postcode, instructions: body.delivery.instructions?.trim() || null,
         area_id: area.id, area_name: areaName(area), travel_mins: travelMins(settings, fulfilment),
       }
+    } else if (!collectsFrom(settings)) {
+      throw CreateError(422, 'We only deliver online orders right now: please choose delivery', { code: 'collection_off' })
     }
 
     // No payment method is needed when gift vouchers pay for everything (checked once the order is priced).

@@ -45,6 +45,8 @@ check green on the merged head:
 - Delivery by postcode, and days with their own times such as New Year's Eve, in online ordering (#794, migration 433,
   `docs/claude/history/ordering.md`, outstanding 803). The owner sets it up for New Year's Eve themselves and places one real
   order first; the VAT on the delivery charge is for their accountant.
+- Each venue offers collection only, delivery only, or both (migration 435, `docs/claude/history/ordering.md`). Checking
+  addresses waits for the owner's choice (outstanding 803 has what was found).
 - The website chat tells guests the days that are closed or have other hours, and a booking or a loyalty join with no phone
   keeps the number on file (no migration, `docs/claude/history/pepper.md` and `bookings.md`).
 
@@ -53,7 +55,7 @@ accepted the plan's eight recommendations on 28 Dec and said yes to the merge on
 connected. It waits for the owner's own jobs with Meta (section 12 there) and has met neither the real WhatsApp nor the real
 model; steps 2 to 6 are to be started on their word (`docs/claude/outstanding/pepper.md` 804 to 807, the next free number is 808).
 
-The highest migration on `main` is 434 (two each of 406, 407, 408, 410 and 414; the runner tracks names).
+The highest migration on `main` is 435 (two each of 406, 407, 408, 410 and 414; the runner tracks names).
 The next session starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be started
 without them.
 

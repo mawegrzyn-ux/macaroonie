@@ -462,6 +462,8 @@ async function startOrdering() {
   // delivers to with their charges and minimums, or null. The guest's choice
   // and postcode are kept on this device, never the address.
   let DEL = ord.delivery || null
+  // Whether the venue takes orders to collect (migration 435): it may only deliver.
+  let COLLECT = ord.collection !== false
   const HKEY = 'maca_how_' + venue.id
   const SPECIAL = Object.fromEntries((ord.special_days || []).map(d => [d.date, d]))
 
@@ -519,7 +521,7 @@ async function startOrdering() {
       if (typeof saved.postcode === 'string') state.postcode = saved.postcode.slice(0, 12)
       if (saved.how === 'delivery') setHow('delivery')
     } catch {}
-    // Nothing to pay a collection with: delivery is the way to order.
+    // No collections here, or nothing to pay one with: delivery is the way to order.
     if (!collects()) setHow('delivery')
   }
   const PROMO_KEY = 'maca_promos_' + venue.id
@@ -543,8 +545,8 @@ async function startOrdering() {
     if (!FLOWS) return null
     return delivering() ? { ...FLOWS, order_type_id: FLOWS.delivery_order_type_id } : FLOWS
   }
-  // Whether a collection can be ordered: with no way to pay for one, delivery is all there is.
-  function collects() { return !DEL || ord.payment_methods.length > 0 }
+  // Whether a collection can be ordered: where the venue only delivers, or there is no way to pay for one, delivery is all there is.
+  function collects() { return COLLECT && (!DEL || ord.payment_methods.length > 0) }
   function setHow(how) {
     const next = DEL && how === 'delivery' ? 'delivery' : 'collection'
     // The words to agree to are another sentence for a delivery: read and ticked again.
@@ -2060,8 +2062,12 @@ async function startOrdering() {
       state.busy = false
       state.error = e.message
       if (e.data && e.data.code === 'slot_unavailable') { state.when = null; loadSlots() }
-      // Delivery was switched off while the page was open: collection is left.
-      if (e.data && e.data.code === 'delivery_off') { DEL = null; setHow('collection'); loadSlots() }
+      // Delivery was switched off while the page was open: collection is left. Or the other way round.
+      if (e.data && e.data.code === 'delivery_off') { DEL = null; COLLECT = true; setHow('collection'); loadSlots() }
+      if (e.data && e.data.code === 'collection_off') {
+        COLLECT = false
+        if (DEL) { setHow('delivery'); loadSlots() } else state.error = 'We only deliver online orders right now. Load this page again to order for delivery.'
+      }
       if (e.data && e.data.code === 'promo_invalid') await refreshPromos(state.unlocked.map(p => p.code))
       if (e.data && (e.data.code === 'reward_invalid' || e.data.code === 'loyalty_signed_out')) { loy.picks = []; await loadLoyalty() }
       // Gift vouchers: one that can't be used now comes off (its words shown),
@@ -2185,10 +2191,10 @@ async function startOrdering() {
       if (!CFG.hideTitle) h += '<h1>' + esc(OPT.title ? fill(OPT.title) : venue.name) + '</h1>'
       if (!OPT.hideSubtitle) {
         h += '<p class="mo-muted">' + (OPT.subtitle ? esc(fill(OPT.subtitle)).split('\n').join('<br>')
-          : (!DEL ? 'Order for collection' : collects() ? 'Order for collection or delivery' : 'Order for delivery') + (venue.address_line1 ? ' · ' + esc(venue.address_line1) : '')) + '</p>'
+          : (collects() ? (DEL ? 'Order for collection or delivery' : 'Order for collection') : 'Order for delivery') + (venue.address_line1 ? ' · ' + esc(venue.address_line1) : '')) + '</p>'
       }
       h += howHtml(true)
-      const note = delivering() ? DEL.note : ord.collection_instructions
+      const note = delivering() ? DEL.note : COLLECT ? ord.collection_instructions : null
       if (note) h += '<p class="mo-muted">' + esc(note) + '</p>'
       if (!ord.is_paused) h += specialDaysHtml()
       const q = quote()
