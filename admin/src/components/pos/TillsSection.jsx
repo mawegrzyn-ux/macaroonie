@@ -11,7 +11,8 @@
 //
 // Shared with Kitchen screens, Kiosks, Venue hub and Printers: ShownCodeField,
 // LinkDeviceModal, LinkDeviceButton, ReusePick, RemovedDevices, TakeOff,
-// InstallerLine, linkShownCode(), status().
+// InstallerLine, linkShownCode(), status(). And for one added before there is
+// a device to link: LinkLater, WaitingAdded, addWaiting().
 
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -29,7 +30,7 @@ import { Fold } from './shared'
 import { TechPage } from './TechPage'
 import { CardMachinePick, useCardReaders } from './CardMachinesSection'
 import { AskFirst, Facts, Step, Steps, WindowFoot, useAtVenue, useLiveSetup, useSetupChanged } from './deviceParts'
-import { DEVICE_WORDS, agoWords, cap, codeProblem, deviceNow, devicesSentence, tillLines } from './deviceWords'
+import { DEVICE_WORDS, agoWords, cap, codeProblem, deviceNow, devicesSentence, laterWords, tillLines } from './deviceWords'
 import { RECEIPT_MODE_KEYS, ORDER_PROMPT_KEYS, streamReceiptMode, streamOrderPrompt } from '@shared/pos/tillSettings.js'
 
 const MODES = [
@@ -83,6 +84,38 @@ export function CodeStep({ kind, value, onChange, autoFocus = false, onEnter }) 
 /** Links the device showing a code: a new one ({ name, settings }) or a new device for one already here ({ device_id }). */
 export function linkShownCode(api, venueId, kind, code, rest) {
   return api.post(`/pos/venues/${venueId}/link`, { code, kind, ...rest })
+}
+
+/** Adds one that waits to be linked: { name, settings } and no code. */
+export function addWaiting(api, venueId, kind, body) {
+  return api.post(`/pos/venues/${venueId}/devices`, { kind, ...body })
+}
+
+/** Under the code in an Add window: the way on for someone with no device to link yet. */
+export function LinkLater({ kind, onClick }) {
+  return (
+    <div className="border-t pt-4 flex flex-wrap items-center gap-3">
+      <p className="flex-1 min-w-[14rem] text-sm">{laterWords(kind).ask}</p>
+      <Btn onClick={onClick} data-testid="link-later">Link it later</Btn>
+    </div>
+  )
+}
+
+/** After one is added to be linked later: what to do when its device is there. */
+export function WaitingAdded({ device, children, onAnother, onSettings, onClose }) {
+  return (
+    <Modal title={device.name + ' is added'} onClose={onClose} dirty={false} testid="device-added"
+      footer={(
+        <WindowFoot label="Done" onSave={onClose}>
+          <Btn onClick={onAnother} data-testid="add-another">Add another</Btn>
+          {onSettings && <Btn onClick={() => onSettings(device.id)}>Its settings</Btn>}
+        </WindowFoot>
+      )}>
+      <p className="flex flex-wrap items-center gap-2 text-sm"><Chip tone={deviceNow(device).tone}>{deviceNow(device).word}</Chip> It waits here until you link it.</p>
+      {children}
+      <p className="text-sm">{laterWords(device.kind).then(device.name)}</p>
+    </Modal>
+  )
 }
 
 // The kind's devices a code can go on instead of making a new one: not linked
@@ -495,13 +528,13 @@ function TillSettings({ venueId, setup, device, now, onReplace, onClose }) {
   )
 }
 
-// ── Add a till: the code, a name, linked ───────────────
+// ── Add a till: the code, a name, linked; or a name now and the code later ───────────────
 
 function AddTill({ venueId, setup, now, onSettings, onClose }) {
   const atVenue = useAtVenue(venueId)
   const api = useApi()
   const changed = useSetupChanged(venueId)
-  const [step, setStep] = useState('code')
+  const [step, setStep] = useState('code') // code | name | done, or later | added
   const [code, setCode] = useState('')
   const [reuseId, setReuseId] = useState(() => defaultReuse(setup, 'terminal'))
   const [form, setForm] = useState(() => formOf(null))
@@ -517,8 +550,15 @@ function AddTill({ venueId, setup, now, onSettings, onClose }) {
     mutationFn: () => linkShownCode(api, venueId, 'terminal', code, reuseId ? { device_id: reuseId } : bodyOf(form, null)),
     onSuccess: () => { changed(); setStep('done') },
   })
+  const later = useMutation({
+    mutationFn: () => addWaiting(api, venueId, 'terminal', bodyOf(form, null)),
+    onSuccess: () => { changed(); setStep('added') },
+  })
   const next = () => { if (codeReady(code) && !check.isPending) check.mutate() }
 
+  if (step === 'added') {
+    return <WaitingAdded device={later.data.device} onSettings={onSettings} onClose={onClose} onAnother={() => { later.reset(); setForm(f => ({ ...f, name: '' })); setStep('later') }} />
+  }
   if (step === 'done') {
     const made = link.data?.device
     const device = setup.devices.find(d => d.id === made?.id) || made
@@ -528,6 +568,25 @@ function AddTill({ venueId, setup, now, onSettings, onClose }) {
         footer={<WindowFoot label="Done" onSave={onClose}><Btn onClick={() => onSettings(device.id)}>Its settings</Btn></WindowFoot>}>
         <p className="flex flex-wrap items-center gap-2 text-sm"><Chip tone={st.tone}>{st.word}</Chip> {st.tone === 'done' ? 'It is ready to use.' : 'The till opens on the device in a few seconds.'}</p>
         <p className="text-sm text-muted-foreground">Staff sign in with their PIN. You set those on <Link to="/pos/staff" className="font-medium text-primary underline">Till staff and PINs</Link>.</p>
+      </Modal>
+    )
+  }
+  const fields = (
+    <>
+      <NameField form={form} set={set} />
+      <ModeField form={form} set={set} />
+      <Fold id="till-add-more" title="Other settings" says="They can wait: change them any time in the till's settings.">
+        <TillFields venueId={venueId} setup={setup} device={null} form={form} set={set} />
+      </Fold>
+    </>
+  )
+  if (step === 'later') {
+    return (
+      <Modal title={'Add a till' + atVenue} onClose={onClose} testid="device-later-window"
+        footer={<WindowFoot testid="device-later-save" label="Add the till" busy={later.isPending} disabled={!form.name.trim()} onSave={() => later.mutate()} error={later.error}
+          onCancel={() => { later.reset(); setStep('code') }} cancel="Back" />}>
+        <p className="text-sm">{laterWords('terminal').waits}</p>
+        <ReadOnlyFieldset disabled={later.isPending} className="space-y-4">{fields}</ReadOnlyFieldset>
       </Modal>
     )
   }
@@ -542,19 +601,14 @@ function AddTill({ venueId, setup, now, onSettings, onClose }) {
       )}>
       <ReadOnlyFieldset disabled={check.isPending || link.isPending} className="space-y-4">
         {!naming ? (
-          <ShownCodeField setup={setup} kind="terminal" value={code} onChange={v => { setCode(v); check.reset() }} onEnter={next} autoFocus />
+          <>
+            <ShownCodeField setup={setup} kind="terminal" value={code} onChange={v => { setCode(v); check.reset() }} onEnter={next} autoFocus />
+            <LinkLater kind="terminal" onClick={() => { check.reset(); setStep('later') }} />
+          </>
         ) : (
           <>
             <ReusePick setup={setup} kind="terminal" value={reuseId} onChange={setReuseId} />
-            {!reuseId && (
-              <>
-                <NameField form={form} set={set} />
-                <ModeField form={form} set={set} />
-                <Fold id="till-add-more" title="Other settings" says="They can wait: change them any time in the till's settings.">
-                  <TillFields venueId={venueId} setup={setup} device={null} form={form} set={set} />
-                </Fold>
-              </>
-            )}
+            {!reuseId && fields}
           </>
         )}
       </ReadOnlyFieldset>

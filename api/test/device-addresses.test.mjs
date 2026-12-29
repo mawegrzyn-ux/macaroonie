@@ -11,7 +11,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { as, getApp, ok, closeApp } from './support/app.mjs'
+import { as, getApp, ok, sql, closeApp } from './support/app.mjs'
 import { resetAndSeed, A } from './support/seed.mjs'
 import { fillTenant } from './support/fixtures.mjs'
 import { showCode, linkDevice } from './support/devices.mjs'
@@ -69,8 +69,14 @@ test('a code shown on an address only becomes that kind; Store tech no longer ma
   const again = await owner.post(`/api/pos/venues/${V}/link`, { code: shown.code, name: 'Grill screen 2' })
   assert.equal(again.status, 422, 'a code works once')
 
-  // The old way (Store tech making a code to type on the device) is gone.
-  assert.equal((await owner.post(`/api/pos/venues/${V}/devices`, { name: 'Old way', kind: 'terminal', settings: {} })).status, 404)
+  // The old way (Store tech making a code to type on the device) is gone: one added
+  // there without a device waits, and has no code, key or anything to sign in with.
+  const waits = await ok(owner.post(`/api/pos/venues/${V}/devices`, { name: 'Waits', kind: 'terminal', settings: {} }))
+  assert.deepEqual(Object.keys(waits), ['device'])
+  assert.deepEqual(Object.keys(waits.device).filter(k => /code|secret|key/.test(k)), ['short_code'], 'nothing to type on a device')
+  const [kept] = await sql`SELECT secret_hash, pairing_code_hash, pairing_expires_at, paired_at FROM pos_devices WHERE id = ${waits.device.id}`
+  assert.deepEqual({ ...kept }, { secret_hash: null, pairing_code_hash: null, pairing_expires_at: null, paired_at: null })
+  await ok(owner.delete(`/api/pos/devices/${waits.device.id}`))
   assert.equal((await owner.post(`/api/pos/devices/${linked.json.device.id}/pairing-code`, {})).status, 404)
   // A hand-over code that isn't right is refused the same way on every address.
   const bad = await pair('ZZZZ-ZZZZ', 'kds')

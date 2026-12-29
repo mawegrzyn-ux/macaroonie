@@ -271,7 +271,7 @@ export function Section() {
         A till is a linked device, not an Auth0 user: the device shows a code of its own
         (<Mono>POST /pos-api/pairings</Mono>, see Installer app &amp; link codes), someone signed in links it
         with <Mono>POST /api/pos/venues/:id/link</Mono> (Store tech or the installer, the only way a device
-        is added), the device keeps the secret it was given with its code, and every call sends <Mono>Authorization: Device &lt;id&gt;.&lt;secret&gt;</Mono> (device rows
+        goes on one; <Mono>POST /api/pos/venues/:id/devices</Mono> adds one that waits for its device), the device keeps the secret it was given with its code, and every call sends <Mono>Authorization: Device &lt;id&gt;.&lt;secret&gt;</Mono> (device rows
         cached 30 s; revoking or switching the module off stops it). People sign in on the till with a PIN:
         <Mono> hashPin()</Mono> (<Mono>shared/pos/pin.js</Mono>, PBKDF2-SHA256, 60000 rounds, the venue's
         salt, so the PIN alone finds the person) is checked on the till, offline. Events carry the person's

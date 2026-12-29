@@ -338,7 +338,9 @@ Changes from sections 2-3, while there is no hub:
 - **Linking is by the code the device shows**, not an Auth0 login: the device asks for a code
   (`POST /pos-api/pairings`, it keeps the secret) and shows it with a QR code; someone signed in
   types it in Store tech (Add a till / screen / kiosk) or links it in the installer app
-  (`POST /api/pos/venues/:id/link`, 19 Oct 2026: the only way). The code's address decides the kind (till, kitchen
+  (`POST /api/pos/venues/:id/link`, 19 Oct 2026: the only way a device goes on one). One can be
+  added before there is a device (Link it later, `POST /api/pos/venues/:id/devices`, 29 Dec 2026): it waits
+  with its name and settings until a code is typed for it. The code's address decides the kind (till, kitchen
   screen, kiosk); the app opens the matching screens, and the kind in every config reply wins over
   the one saved on the device (`relabel()` in `pos/src/lib/store.js`).
 - **App updates**: the service worker keeps the app on the device, so after a deploy a device

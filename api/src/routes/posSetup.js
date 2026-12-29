@@ -357,6 +357,8 @@ const NUMBERED_KINDS = ['terminal', 'kiosk']
 
 // What a device showing a link code can become, in the words the refusals use.
 const LINK_KINDS = ['terminal', 'kds', 'kiosk', 'hub']
+// The kinds that can be added before there is a device to link. A hub is made by its installer on the PC.
+const WAITING_KINDS = ['terminal', 'kds', 'kiosk']
 const LINK_KIND_NAME = { terminal: 'a till', kds: 'a kitchen screen', kiosk: 'a self-order kiosk', hub: 'a venue hub' }
 
 const KioskDesignBody = z.object({
@@ -1287,7 +1289,46 @@ export default async function posSetupRoutes(app) {
     return s
   }
 
-  // The one way a till, kitchen screen or kiosk is set up: the device shows a
+  /**
+   * A new till, kitchen screen, kiosk or hub at a venue, with the next short code and, for a till or
+   * kiosk, order numbers of its own. key: the device that showed a code ({ secret, info }), or none
+   * while it waits to be linked. place: its place in the live restaurant's picture.
+   */
+  async function addDevice(tx, req, { venueId, kind, name, settings: wanted, place = null, key = null }) {
+    const settings = wanted || DeviceSettings.parse(undefined)
+    await checkDeviceSettings(tx, req.tenantId, venueId, settings)
+    if (NUMBERED_KINDS.includes(kind) && !settings.order_numbers) settings.order_numbers = await orderRangeFor(tx, req.tenantId, venueId, null, null)
+    // Nobody stands at a card machine or a printer for one in the picture: none until they are picked in Store tech.
+    if (place) Object.assign(settings, { card_reader: 'none', receipt_printer_id: null })
+    const short = await nextShortCode(tx, req.tenantId, venueId, kind)
+    const [d] = await tx`
+      INSERT INTO pos_devices (tenant_id, venue_id, kind, name, short_code, settings, created_by,
+                               secret_hash, paired_at, app_version, user_agent, scene_place)
+      VALUES (${req.tenantId}, ${venueId}, ${kind}, ${name}, ${short}, ${tx.json(settings)}, ${by(req)},
+              ${key?.secret ?? null}, ${key ? tx`now()` : null}, ${key?.info.app_version || null}, ${key?.info.ua || null}, ${place})
+      RETURNING *`
+    return d
+  }
+
+  // A till, kitchen screen or kiosk added before there is one to link: it
+  // waits with its name and settings, and has no code of its own. The code a
+  // real one shows links it later (.../link with its device_id).
+  app.post('/venues/:venueId/devices', { preHandler: canSetup }, async (req, reply) => {
+    const venueId = UUID.parse(req.params.venueId)
+    const body = z.object({
+      kind:     z.enum(WAITING_KINDS),
+      name:     z.string().trim().min(1).max(60),
+      settings: DeviceSettings.optional(),
+    }).parse(req.body)
+    const device = await withTenant(req.tenantId, async tx => {
+      await ownVenue(tx, req.tenantId, venueId)
+      return deviceView(await addDevice(tx, req, { venueId, ...body }))
+    })
+    configChanged(venueId)
+    return reply.code(201).send({ device })
+  })
+
+  // The one way a device goes on a till, kitchen screen or kiosk: it shows a
   // code of its own (POST /pos-api/pairings, migration 184) and someone signed
   // in types it here, from Store tech or the installer app. A new device at
   // this venue, or a new device for one already here (the old device stops
@@ -1345,19 +1386,7 @@ export default async function posSetupRoutes(app) {
         id = d.id
       } else {
         if (!body.name) throw httpError(422, 'Give the device a name')
-        const settings = body.settings || DeviceSettings.parse(undefined)
-        await checkDeviceSettings(tx, req.tenantId, venueId, settings)
-        if (NUMBERED_KINDS.includes(kind) && !settings.order_numbers) settings.order_numbers = await orderRangeFor(tx, req.tenantId, venueId, null, null)
-        // Nobody stands at a card machine or a printer for one in the picture: none until they are picked in Store tech.
-        if (inPicture) Object.assign(settings, { card_reader: 'none', receipt_printer_id: null })
-        const short = await nextShortCode(tx, req.tenantId, venueId, kind)
-        const [d] = await tx`
-          INSERT INTO pos_devices (tenant_id, venue_id, kind, name, short_code, settings, created_by,
-                                   secret_hash, paired_at, app_version, user_agent, scene_place)
-          VALUES (${req.tenantId}, ${venueId}, ${kind}, ${body.name}, ${short}, ${tx.json(settings)}, ${by(req)},
-                  ${p.secret_hash}, now(), ${info.app_version || null}, ${info.ua || null}, ${inPicture})
-          RETURNING id`
-        id = d.id
+        id = (await addDevice(tx, req, { venueId, kind, name: body.name, settings: body.settings, place: inPicture, key: { secret: p.secret_hash, info } })).id
       }
       await tx`UPDATE pos_pairings SET claimed_at = now(), device_id = ${id}, tenant_id = ${req.tenantId} WHERE id = ${p.id}`
       if (p.seat_place && !inPicture) await standAt(tx, { tenantId: req.tenantId, venueId, place: p.seat_place, deviceId: id, kind, by: whoPlays(req) })
