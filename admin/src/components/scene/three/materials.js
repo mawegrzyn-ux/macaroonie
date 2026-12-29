@@ -342,6 +342,8 @@ export function makeMaterials(renderer, brand = null) {
     leaf: () => laid(0.5, 1, { roughness: 0.55, map: texture(veins()), side: THREE.DoubleSide }),
     glow: () => new THREE.MeshBasicMaterial({ vertexColors: true }),
     glass: () => std({ roughness: 0.05, transparent: true, opacity: 0.16, depthWrite: false }),
+    // Jars and wine glasses: small, so they would be lost as clear as a pane.
+    jar: () => std({ color: 0xdfeaf0, roughness: 0.08, transparent: true, opacity: 0.42, depthWrite: false }),
   }
   // A finish made of numbers (looks.js), the ones used last kept.
   const looks = new Map()

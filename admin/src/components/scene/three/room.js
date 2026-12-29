@@ -14,9 +14,9 @@ import { makeAir } from './air.js'
 import { builderOf, toolsFor } from './kinds.js'
 
 const WHITE = new THREE.Color(1, 1, 1)
-const ON_LEGS = new Set(['roundTable', 'slatStool', 'rack', 'drinksTower', 'paddedChair', 'woodenChair', 'plasticChair', 'armchair', 'highStool', 'roundStool'])
+const ON_LEGS = new Set(['roundTable', 'slatStool', 'rack', 'drinksTower', 'paddedChair', 'woodenChair', 'plasticChair', 'armchair', 'highStool', 'roundStool', 'metalChair', 'mouldedChair', 'childChair', 'diningTable', 'highTable', 'windowBar', 'lowTable', 'picnicTable', 'patioHeater'])
 // Flat things that hang on a wall, and go when it goes.
-const ON_WALLS = new Set(['accentPanel', 'wallSign', 'videoWall', 'insectKiller', 'plainDoor', 'electricCupboard', 'doorway', 'window', 'hatch'])
+const ON_WALLS = new Set(['accentPanel', 'wallSign', 'wallLamp', 'wineRack', 'videoWall', 'insectKiller', 'plainDoor', 'electricCupboard', 'doorway', 'window', 'hatch'])
 const CUT = 1.1 // a wall between two rooms is cut to this height, or it would hide the room behind it
 const POSTS = 2.1 // metres between a window's posts
 const FOOT = 0.55 // metres of floor in a wall's shade
@@ -390,8 +390,9 @@ export function buildRoom(plan, mats, skip = null) {
     lamps.push(...t.lamps.map(there))
     airs.push(...t.airs.map(e => ({ ...there(e), ...(e.over ? { across: turned(e.over[0], 0), along: turned(0, e.over[1]) } : {}) })))
 
-    const m = pick(f.outline ? block(pts, z1, z2) : new THREE.BoxGeometry(Math.max(f.size[0], 0.05), Math.max(z2 - z1, 0.05), Math.max(f.size[1], 0.05)), { item: item.id, wall })
-    if (!f.outline) { m.position.set(f.mid[0], (z1 + z2) / 2, f.mid[1]); m.rotation.y = own.rotation.y }
+    const seated = item.options?.seats > 0 // a table is tapped at its chairs too
+    const m = pick(f.outline || seated ? block(pts, z1, z2) : new THREE.BoxGeometry(Math.max(f.size[0], 0.05), Math.max(z2 - z1, 0.05), Math.max(f.size[1], 0.05)), { item: item.id, wall })
+    if (!f.outline && !seated) { m.position.set(f.mid[0], (z1 + z2) / 2, f.mid[1]); m.rotation.y = own.rotation.y }
     if (item.solid !== false && !f.outline && !ON_LEGS.has(item.kind) && z1 < 0.3 && z2 > 0.1) {
       const g = new THREE.PlaneGeometry(f.size[0] + 0.34, f.size[1] + 0.34)
       g.rotateX(-Math.PI / 2)

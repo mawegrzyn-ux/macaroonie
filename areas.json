@@ -1818,6 +1818,7 @@
     "shared/test/scene-hand.test.mjs",
     "shared/test/scene-finishes.test.mjs",
     "shared/test/scene-things.test.mjs",
+    "shared/test/scene-seats.test.mjs",
     "admin/src/pages/help/live-restaurant.jsx",
     "admin/src/pages/docs/live-restaurant.jsx",
     "docs/RESTAURANT_SCENE.md",

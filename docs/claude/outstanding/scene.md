@@ -79,13 +79,13 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 
 **794. What building in the 3D room left** *(28 Dec 2026)*
 - Not tried on a real tablet or with a graphics card: how smooth a drag is there is for the owner to look at. Without a graphics card a picture of the Arena takes about 0.4 seconds, of which nothing is building the room.
-- The shape of rooms and walls can't be changed in 3D, only on the plan (their finishes can: 795).
+- The shape of rooms and walls can't be changed in 3D, only on the plan (their finishes can: 798).
 - A thing can't be dragged from the list into the room (tapped, it goes to the nearest free spot).
 - Stairs, lifts and openings show only their outline while dragged.
 - In the small picture (Both) a finger picks and turns the view; it moves things only with a mouse, as the page scrolls under it.
 - The steps after it (the library) are `docs/SCENE_ASSETS.md` section 9.
 
-**795. What tiles, panels and paint left** *(28 Dec 2026)*
+**798. What tiles, panels and paint left** *(28 Dec 2026)*
 - Not tried on a real tablet or with a graphics card, like 794. Slats and small tiles may shimmer there from far away.
 - One band a wall, by height. A splashback behind the cookers needs the wall split first.
 - Tiles start at a corner, never in the middle with equal cuts.
@@ -93,11 +93,18 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - Zellige, penny round, patterned cement and chevron aren't there. Terrazzo, wallpaper, ceilings, worktops and seats are step 5 of `docs/SCENE_ASSETS.md`.
 - A practice copy has the default brand colours until its own are set: a group's brand isn't copied with it.
 
-**796. What the list with pictures left** *(28 Dec 2026)*
+**799. What the list with pictures left** *(28 Dec 2026)*
 - Not timed on a real tablet. The limits in `docs/SCENE_ASSETS.md` 6.2 are still aims.
-- Seats don't come with a table: each chair is put down by itself. Tables of other shapes and sizes, more lamps and the rest of the coffee bar are step 4 of `docs/SCENE_ASSETS.md`.
+- Seats with a table: built since (800).
 - Nobody sits on the chairs (792).
 - There is no **Just used** group, and the list's pictures show a thing as it comes, not in the colours picked.
-- A lamp stays where it hangs when its level's ceiling is made higher or lower.
 - Most appliances can't be coloured yet: a new `parts` line and a `t.look()` in its builder each.
 - At 1015 pixels, with a plan saved before and changes made, Save goes to a second row (**Discard changes** takes its place).
+
+**800. What tables, lamps and the bar left** *(28 Dec 2026)*
+- Not tried on a real tablet. With 21 tables and 84 seats, putting one more down takes about 0.3 seconds of work before the picture is drawn, on a computer without a graphics card.
+- What a table covers is one rectangle, its corners too: a person walks round the corner of a round table with chairs, not between them.
+- Seats are spread evenly: none can be left out on one side, as for a table against a wall (type fewer seats, or use a wall bench and a table alone).
+- Only the three strongest lamps light the room; the others glow.
+- Nobody sits, and nobody works at the bar or the coffee machine.
+- Not built from the plan's lists: a chandelier, a lit line under a shelf, an outdoor bistro set and a sofa from files.

@@ -39,13 +39,13 @@ window.shoot = async columns => {
   for (const [i, thing] of things.entries()) {
     const { plan: next, id } = addThing(isWay(thing) || thing.kind === 'void' ? above : plan, thing, [12000, 12000])
     // Standing by itself, facing the camera, whatever wall it went to; a lamp as if the room were low.
-    const item = { ...find(next, id), ...(isWay(thing) ? {} : { faces: 'south' }), ...(thing.on === 'ceiling' ? { z: [1900, 2600] } : {}) }
+    const item = { ...find(next, id), ...(isWay(thing) ? {} : { faces: 'south' }), ...(thing.on === 'ceiling' && !thing.flush ? { z: [1900, 2600] } : {}) }
     const level = onLevel({ ...next, items: [item] }, item.level)
     const room = buildRoom({ ...level, rooms: [], walls: [] }, mats)
     for (const s of room.slots) s.face.material = lit
     for (const f of [...room.devices.values()].flat()) f.material = lit
     const scene = new THREE.Scene()
-    scene.background = new THREE.Color(thing.kind === 'globeLamp' ? 0x9c9184 : 0xe9e2d6)
+    scene.background = new THREE.Color(thing.on === 'ceiling' || /[lL]amp|festoon/.test(thing.kind) ? 0x9c9184 : 0xe9e2d6)
     scene.environment = around
     scene.environmentIntensity = 0.62
     scene.add(new THREE.HemisphereLight(0xdfe6f5, 0x9a8672, 0.9), room.group)

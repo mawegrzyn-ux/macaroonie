@@ -16,6 +16,7 @@ import { CUTS, onLevel } from '@shared/scene/floor.js'
 import { frameOf } from '@shared/scene/frame.js'
 import { groundOf } from '@shared/scene/levels.js'
 import { makeGround } from '@shared/scene/ground.js'
+import { chairOf } from '@shared/scene/seats.js'
 import { gatesOf, isWay, riseOf } from '@shared/scene/ways.js'
 import { cabin } from './climbing.js'
 import { toolsFor } from './kinds.js'
@@ -173,9 +174,10 @@ export function makeHouse(first, mats) {
     /** Things from files that are here now: the levels that have one are built again, the rest is left. */
     came(names) {
       const has = new Set(names)
-      for (const f of floors.values()) f.short = f.view.items.some(i => has.has(i.kind))
+      const needs = i => has.has(i.kind) || (i.options?.seats > 0 && has.has(chairOf(i)))
+      for (const f of floors.values()) f.short = f.view.items.some(needs)
       const held = loose?.id
-      if (loose && has.has(loose.item.kind)) drop()
+      if (loose && needs(loose.item)) drop()
       build(held)
     },
     /** The thing drawn apart: { id, item, room }, or null. */

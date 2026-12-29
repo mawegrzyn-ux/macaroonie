@@ -8,9 +8,12 @@
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
 import { kioskOf, SCREEN_THICK, screenFront, tillOf } from '@shared/scene/frame.js'
+import { chairLook, chairOf, seatsOf, thingFor } from '@shared/scene/seats.js'
+import { BAR } from './bar.js'
 import { CLIMBING } from './climbing.js'
 import { COOKING } from './cooking.js'
 import { FURNITURE } from './furniture.js'
+import { LAMPS } from './lamps.js'
 import { isModel } from './models.js'
 import { BLACK, BOTTLES, C, DARK, FOOD, GREY, METAL, PLATINUM, STEEL, WHITE, glow, luck } from './palette.js'
 
@@ -129,6 +132,20 @@ export function toolsFor(group, mats, item, f, [z1, z2], accent) {
       one.scale.set(t.W / m.size[0], high / m.size[1], t.D / m.size[2])
       group.add(one)
     }
+  }
+  /** Another thing as part of this one, turned and put where it goes: [w, d] and [bottom, top] in metres. */
+  t.put = (kind, size, z, { x = 0, back = 0, turn = 0, look } = {}) => {
+    const own = new THREE.Group()
+    own.position.set(x, 0, back)
+    own.rotation.y = turn
+    group.add(own)
+    builderOf(kind)(toolsFor(own, mats, { kind, options: { look } }, { size }, z, accent), {})
+  }
+  /** The seats that come with a table (seats.js). */
+  t.seats = () => {
+    const kind = t.o.seats ? chairOf(item) : null
+    const chair = kind && thingFor(kind)
+    for (const s of seatsOf(item, f.size)) t.put(kind, chair.size.map(v => v / 1000), chair.z.map(v => z1 + v / 1000), { x: s.x, back: s.z, turn: s.turn, look: chairLook(item) })
   }
   t.light = (x, y, z, colour, power, reach) => { t.lights.push({ x, y, z, colour, power, reach }) }
   /** Something in the air above a spot (air.js): `high` how far it goes, `size` one bit's, from a round (`wide`), a `ring` or an oblong (`over`). */
@@ -400,6 +417,7 @@ const KINDS = {
     t.can(t.W / 2, t.W / 2 - 0.01, 0.04, t.look('top', ['wood'], 'painted'), 0, t.z2 - 0.02, 0, 40)
     t.can(0.032, 0.032, 0.08, glow(0xffb766), 0, t.z2 + 0.04, 0, 12)
     t.glow(0, t.z2 + 0.06, 0, 0.62, 0xffa552, 0.42, 1)
+    t.seats()
   },
   slatStool(t) {
     t.can(t.W / 2, t.W / 2 - 0.02, 0.06, t.look('seat', ['wood'], 'painted'), 0, t.z2 - 0.03, 0, 24)
@@ -508,7 +526,7 @@ KINDS.counter = (t, { flat, panels }) => {
   panels(front)
   flat(...t.look('top', ['marble', undefined], 'satin'), t.z2, t.z2 - 0.05, 0.03)
 }
-Object.assign(KINDS, FURNITURE)
+Object.assign(KINDS, FURNITURE, LAMPS, BAR)
 const box = t => t.box(t.W, t.H, t.D, STEEL, 0, (t.z1 + t.z2) / 2, 0)
 
 export const builderOf = kind => (Object.hasOwn(KINDS, kind) ? KINDS[kind] : isModel(kind) ? t => t.model(kind) : box)

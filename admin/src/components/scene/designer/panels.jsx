@@ -11,7 +11,9 @@ import { useApi } from '@/lib/api'
 import { Btn, Check, ErrorNote, Field, IconBtn, Modal, NumberBox, Pick, Section, Segmented, Tabs, inputCls } from '@/components/kit'
 import { boxOf, change, changeWay, degrees, emptyRoom, limitsOf, moveTo, sizeTo, sortTo, turnTo } from '@shared/scene/edit.js'
 import { ROOM_SHAPES } from '@shared/scene/rooms.js'
+import { frameOf } from '@shared/scene/frame.js'
 import { levelOf } from '@shared/scene/levels.js'
+import { chairOf, chairsFor, mostSeats, takesSeats } from '@shared/scene/seats.js'
 import { cabinOf, escalatorOf, isWay, riseOf, shapeOf, stairsOf } from '@shared/scene/ways.js'
 import { sortOf, sortsOf, standsOn, thingOf } from '@shared/scene/things.js'
 import { READY_PLANS } from '@shared/scene/plans/index.js'
@@ -25,7 +27,7 @@ const Cm = ({ label, value, min = 1, max = 2000, onChange }) => <Field label={la
 const cm = ([lo, hi]) => ({ min: Math.max(1, lo / 10), max: Math.min(2000, hi / 10) })
 
 // What the sorts of a thing are counted in.
-const SORTS = { gasHob: 'Burners', wokCooker: 'Woks' }
+const SORTS = { gasHob: 'Burners', wokCooker: 'Woks', shadeLamp: 'Shade' }
 
 const SHAPE_NAMES = { straight: 'Straight', landing: 'With a landing', l: 'L turn', u: 'U turn', spiral: 'Spiral' }
 const RUN_NAMES = { up: 'Up', down: 'Down', pair: 'Both' }
@@ -101,6 +103,15 @@ export function Picked({ plan, item, onPlan, onCopy, onRemove, onDone }) {
       {item.kind === 'kiosk' && <Field label="Screens" group hint={item.options?.sides === 2 ? 'Two kiosks back to back: each side has a device of its own.' : null}>
         <Segmented label="Screens" value={item.options?.sides === 2 ? '2' : '1'} onChange={v => opt({ sides: v === '2' ? 2 : null })} options={[{ value: '1', label: 'One side' }, { value: '2', label: 'Two sides' }]} /></Field>}
       {item.kind === 'menuScreens' && <Field label="Screens in the row"><NumberBox value={item.options?.count || 3} min={1} max={MAX_IN_A_ROW} onChange={v => v && opt({ count: v })} /></Field>}
+      {takesSeats(item) && (() => {
+        const most = mostSeats(item, frameOf(item).size)
+        return (
+          <>
+            <Field label="Seats" hint={most + ' at most'}><NumberBox value={Math.min(item.options?.seats || 0, most)} min={0} max={most} className="w-24" onChange={v => v != null && opt({ seats: Math.min(v, most) || null })} /></Field>
+            {item.options?.seats > 0 && <Field label="Kind of seat"><Pick className="w-full" value={chairOf(item)} onChange={v => opt({ chair: v })} options={chairsFor(item)} /></Field>}
+          </>
+        )
+      })()}
       {sorts.length > 0 && <Field label={SORTS[item.kind]} group hint={item.kind === 'wokCooker' ? '2+1 is two woks with one small burner behind them.' : null}>
         <Segmented label={SORTS[item.kind]} value={sortOf(item)?.sort} onChange={v => onPlan(sortTo(plan, id, sorts.find(s => s.sort === v)))} options={sorts.map(s => ({ value: s.sort, label: s.sort }))} /></Field>}
       <PartColours plan={plan} item={item} onPlan={onPlan} />
