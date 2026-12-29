@@ -8,7 +8,9 @@
 import { useSyncExternalStore } from 'react'
 import { Check, ChevronRight, Loader2, Search, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { fmtNum } from '@shared/procurement.js'
 import { Btn, ErrorNote, IconBtn, Modal, inputCls, pickedCls } from '@/components/kit'
+import { packSplit } from './deliveryWords'
 
 export const Spinner = () => <Loader2 className="w-5 h-5 animate-spin text-muted-foreground my-6" aria-label="Loading" />
 
@@ -35,6 +37,93 @@ export function RowBtn({ icon: Icon, title, hint, on, danger = false, end, class
 
 /** Rows that belong together. */
 export const Rows = ({ className, ...rest }) => <div {...rest} className={cn('rounded-xl border bg-background divide-y overflow-hidden', className)} />
+
+/**
+ * A quantity and its unit, side by side, wherever an order, a delivery or a return is read: people check
+ * goods by how many of what pack. The figure is the biggest thing on the line.
+ */
+export function QtyCell({ qty, className, children, testid }) {
+  return (
+    <span className={cn('block text-right tabular-nums', className)}>
+      <strong className="block text-2xl font-extrabold leading-7" data-testid={testid}>{fmtNum(qty)}</strong>
+      {children}
+    </span>
+  )
+}
+
+export function UnitCell({ label, className }) {
+  const [name, size] = packSplit(label)
+  return (
+    <span className={cn('block min-w-0', className)} data-testid="line-unit">
+      <span className="block text-base font-semibold leading-7">{name}</span>
+      {size && <span className="block text-sm leading-tight">{size}</span>}
+    </span>
+  )
+}
+
+// The same columns on every line of a list, so they line up: item, quantity, unit, then the money at the
+// end. The unit takes what is left over, which keeps the quantity beside the item however wide the page is.
+// Where a line has less than 40rem (a phone, a narrow window) the item has a line of its own, with the rest
+// under it: the line's own width decides, not the screen's.
+const LINE_COLS = {
+  plain: 'grid-cols-[2.75rem_minmax(0,1fr)_auto] [@container_(min-width:40rem)]:grid-cols-[minmax(0,22rem)_3.5rem_minmax(6.5rem,1fr)]',
+  money: 'grid-cols-[2.75rem_minmax(0,1fr)_auto] [@container_(min-width:40rem)]:grid-cols-[minmax(0,22rem)_3.5rem_minmax(6.5rem,1fr)_4.5rem_5.5rem]',
+  edit: 'grid-cols-[9.75rem_minmax(0,1fr)_auto] [@container_(min-width:40rem)]:grid-cols-[minmax(0,22rem)_9.75rem_minmax(6.5rem,1fr)]',
+  editMoney: 'grid-cols-[9.75rem_minmax(0,1fr)_auto] [@container_(min-width:40rem)]:grid-cols-[minmax(0,22rem)_9.75rem_minmax(6.5rem,1fr)_4.5rem_5.5rem]',
+}
+const lineBox = 'block flex-1 min-w-0 [container-type:inline-size]'
+const lineCols = (prices, editing) => cn('grid items-start gap-x-3 gap-y-1.5', LINE_COLS[editing ? (prices ? 'editMoney' : 'edit') : prices ? 'money' : 'plain'])
+
+/** The columns' names, over the lines, where they stand side by side. */
+export function LineHead({ prices = false, editing = false }) {
+  return (
+    <div className="[container-type:inline-size]" data-testid="line-head">
+      <div className="hidden [@container_(min-width:42rem)]:flex border-b px-4 py-2 text-[13px] text-muted-foreground">
+        <span className={lineBox}>
+          <span className={lineCols(prices, editing)}>
+            <span>Item</span>
+            <span className={editing ? 'text-center' : 'text-right'}>Qty</span>
+            <span>Unit</span>
+            {prices && <><span className="text-right">Each</span><span className="text-right">Total</span></>}
+          </span>
+        </span>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * One line's columns: `item` (its name and what is said about it), how many of what pack, what one costs and
+ * what it comes to. `stepper` takes the figure's place while quantities are changed; `under` goes below the
+ * figure; `total` can be words (No price yet).
+ */
+export function LineCells({ item, qty, label, prices = false, each = null, total = null, stepper = null, under, qtyTestid, qtyClass }) {
+  return (
+    <span className={lineBox}>
+      <span className={lineCols(prices, !!stepper)}>
+        <span className="block col-span-3 [@container_(min-width:40rem)]:col-span-1 min-w-0 pt-[3px]">{item}</span>
+        {stepper || <QtyCell qty={qty} testid={qtyTestid} className={qtyClass}>{under}</QtyCell>}
+        <UnitCell label={label} />
+        {prices && <span className="hidden [@container_(min-width:40rem)]:block text-right text-sm leading-7 tabular-nums text-muted-foreground" data-testid="line-each">{each}</span>}
+        {prices && (
+          <span className="text-right text-base font-semibold leading-7 tabular-nums" data-testid="line-total">
+            {total}
+            {each && !stepper && Number(qty) !== 1 && <span className="[@container_(min-width:40rem)]:hidden block text-[13px] font-normal leading-tight text-muted-foreground">{each} each</span>}
+          </span>
+        )}
+      </span>
+    </span>
+  )
+}
+
+/** A line of its own. */
+export function LineRow({ className, item, qty, label, prices, each, total, stepper, under, qtyTestid, ...rest }) {
+  return (
+    <div {...rest} className={cn('flex px-4 py-3', className)}>
+      <LineCells {...{ item, qty, label, prices, each, total, stepper, under, qtyTestid }} />
+    </div>
+  )
+}
 
 /** One of a few answers with long words: side by side where there is room, under each other on a phone. */
 export function Choices({ value, onChange, options, label }) {
