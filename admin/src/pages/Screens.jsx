@@ -197,8 +197,8 @@ function ScreensPage({ perm, canManage }) {
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2 py-2" data-testid="screen-row">
                 <ScreenPicture design={drawn[boardOf(s)]} data={menuData} tech={tech} />
                 <div className="flex-1 min-w-[14rem]">
-                  <p className="flex flex-wrap items-center gap-x-2 gap-y-1"><span className="text-base font-semibold break-words min-w-0">{s.name}</span> <Chip tone={st.tone}>{st.word}</Chip></p>
-                  <Quiet>{screenShows(s, now)} {screenWall(s)}</Quiet>
+                  <p className="flex flex-wrap items-center gap-x-2 gap-y-1"><span className="text-base font-semibold break-words min-w-0">{s.name}</span> <Chip tone={st.tone}>{st.word}</Chip>{s.wall && <Chip tone="info" className="block truncate max-w-full" testid="screen-wall">{screenWall(s)}</Chip>}</p>
+                  <Quiet>{screenShows(s, now)}</Quiet>
                   {st.todo && <p className="text-sm mt-1">{st.todo}</p>}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">

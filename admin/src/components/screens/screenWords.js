@@ -50,8 +50,8 @@ export function placeName({ cols, rows, col, row }) {
   return [r, c].filter(Boolean).join(' ') || 'the whole wall'
 }
 
-/** The rest of a screen's row: its wall. */
-export const screenWall = s => (s.wall ? 'In the wall ' + s.wall.name + ', ' + placeName(s.wall) + '.' : '')
+/** The flag on a screen that is part of a wall: the wall, and its place there. */
+export const screenWall = s => (s.wall ? 'Wall: ' + s.wall.name + ', ' + placeName(s.wall) : '')
 
 /** The page's sentence: "3 menu screens, 2 working. Window was last seen 3 hours ago." */
 export function screensSentence(screens, now = Date.now()) {

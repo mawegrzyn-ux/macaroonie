@@ -104,7 +104,7 @@ function Another({ venueId, plan, place, at, screen, own, canSet, onDone, childr
         <Pick className="w-full" value={picked} onChange={pick} data-testid="scene-screen-which" options={[
           { value: '', label: 'Pick one' },
           ...walls.map(w => ({ value: 'wall:' + w.id, label: `Wall: ${w.name} (${w.screens.length === 1 ? '1 screen' : w.screens.length + ' screens'})` })),
-          ...own.screens.filter(s => s.id !== screen?.id).map(s => ({ value: s.id, label: `${s.name} (${s.short_code})${s.paired ? '' : ', no TV yet'}` })),
+          ...own.screens.filter(s => s.id !== screen?.id).map(s => ({ value: s.id, label: `${s.name} (${s.short_code})${s.wall ? ', wall ' + s.wall.name : ''}${s.paired ? '' : ', no TV yet'}` })),
         ]} />
       </Field>
       {one && <p className="text-sm">{showsNow(one)}{was && was !== place.place && ` It hangs at ${names.get(was)} now${screen ? ': the two change places' : ''}.`}</p>}

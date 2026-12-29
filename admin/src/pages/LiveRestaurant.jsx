@@ -83,8 +83,13 @@ function Doing({ seat, device, works }) {
   return <State online={device.online} />
 }
 const State = ({ online }) => <Chip tone={online ? 'done' : 'plain'}>{online ? 'On' : 'Off'}</Chip>
-/** A menu screen set up here has no TV until one is linked: neither on nor off. */
-const ScreenState = ({ on }) => (on.takes === 'screen' && !on.paired ? <Chip tone="plain">No TV yet</Chip> : <State online={on.online} />)
+/** A menu screen says which wall it is part of. One set up here has no TV until one is linked: neither on nor off. */
+const ScreenState = ({ on }) => (
+  <>
+    {on.wall && <Chip tone="info" className="block truncate max-w-[9rem]" testid="scene-wall">Wall: {on.wall}</Chip>}
+    {on.takes === 'screen' && !on.paired ? <Chip tone="plain">No TV yet</Chip> : <State online={on.online} />}
+  </>
+)
 
 function Opened({ works, venueId, picked, at, linked, shown, plan, live, kitchenLink, canSwitch, canScreen, canHang, seats, onTall, onClose }) {
   const key = picked.screen || picked.item

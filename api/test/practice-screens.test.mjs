@@ -57,6 +57,7 @@ test('the copy has the venue\'s menu screens, its wall and where they hang, none
   assert.deepEqual(placed(now), { 'menu-screens:1': 'Window' })
   // A wall's screens come side by side, where the picture hangs them by itself.
   assert.deepEqual(now.screens.map(s => s.name), ['Left', 'Right', 'Window', 'Door'])
+  assert.deepEqual(now.screens.map(s => s.wall), ['Counter', 'Counter', null, null])
 })
 
 test('a board with a menu only the real venue has shows the copy\'s own', async () => {

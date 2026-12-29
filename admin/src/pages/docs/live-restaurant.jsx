@@ -55,7 +55,7 @@ export function Section() {
       <DataTable
         head={['Route', 'Access', 'Gives']}
         rows={[
-          ['GET /api/scene/venues/:venueId', 'pos_setup view', 'Tills, kiosks and kitchen screens with whether each is on; menu screens (with Screens view); the kitchen\'s orders now and those finished in the last 3 minutes, as numbers and progress. Never a guest\'s name or a dish. Also plan_version (null: no plan) and the links; menu screens\' links with Screens view, and brand: the venue\'s brand colours and logo.'],
+          ['GET /api/scene/venues/:venueId', 'pos_setup view', 'Tills, kiosks and kitchen screens with whether each is on; menu screens (with Screens view), each with wall: the name of the wall it is part of, or null; the kitchen\'s orders now and those finished in the last 3 minutes, as numbers and progress. Never a guest\'s name or a dish. Also plan_version (null: no plan) and the links; menu screens\' links with Screens view, and brand: the venue\'s brand colours and logo.'],
           ['GET /api/scene/venues/:venueId/plan', 'pos_setup view', 'The saved plan, its version, when and by whom. 404 with none.'],
           ['PUT /api/scene/venues/:venueId/plan', 'pos_setup manage', '{ plan, base }. base is the version it was made from (null: none was saved); 409 plan_changed when another is saved now, left out the last save wins. 422 in words when checkPlan() refuses it. Links with no fitting place on the new plan are removed; unlinked says how many.'],
           ['DELETE /api/scene/venues/:venueId/plan', 'pos_setup manage', 'Removes the plan and its links.'],

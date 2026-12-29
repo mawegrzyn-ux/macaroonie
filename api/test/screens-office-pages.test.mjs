@@ -25,7 +25,7 @@ test('what a screen shows now', () => {
   assert.equal(screenShows(screen('A', { shows: null }), NOW), 'Nothing is picked for it to show yet.')
   const inWall = screen('A', { wall: { name: 'Counter wall', cols: 2, rows: 1, col: 1, row: 0 } })
   assert.equal(screenShows(inWall, NOW), 'Shows its part of Lunch board.')
-  assert.equal(screenWall(inWall), 'In the wall Counter wall, right.')
+  assert.equal(screenWall(inWall), 'Wall: Counter wall, right')
   assert.equal(placeName({ cols: 4, rows: 2, col: 2, row: 1 }), 'bottom screen 3')
 })
 

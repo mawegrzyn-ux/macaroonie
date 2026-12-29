@@ -185,7 +185,7 @@ export function Section() {
         <li>Tap <strong>Hang it here</strong>. If it hung somewhere else, the two change places. The others stay where they are.</li>
       </ol>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li><strong>A wall</strong> hangs in one go: pick it by its name at the top of the list. Its screens go side by side and each shows its own part. The row in the picture needs as many screens as the wall is wide. A wall with more than one row is hung screen by screen.</li>
+        <li><strong>A wall</strong> hangs in one go: pick it by its name at the top of the list. Its screens go side by side and each shows its own part. The row in the picture needs as many screens as the wall is wide. A wall with more than one row is hung screen by screen. A blue label with the wall&apos;s name marks each screen that is part of one.</li>
         <li><strong>Made one here to try it out?</strong> When you hang a real one in its place, tick <strong>Delete it too</strong> and the one you don&apos;t need goes.</li>
         <li>This only says where they hang in the picture. What your TVs show doesn&apos;t change.</li>
         <li><strong>At a practice copy</strong>, your real screens, boards, playlists and walls come with it. Is the copy older than your screens? On the Venues page tap <strong>Practice</strong>, then <strong>Bring it up to date</strong>.</li>

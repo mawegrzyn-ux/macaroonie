@@ -199,7 +199,8 @@ export default async function sceneRoutes(app) {
       const devices = await sceneDevices(tx, req.tenantId, venueId)
       const inPicture = await pictureDevices(tx, req.tenantId, venueId)
       const screens = canScreens ? await tx`
-        SELECT id, name, short_code, last_seen_at, secret_hash IS NOT NULL AS paired FROM screens
+        SELECT id, name, short_code, last_seen_at, secret_hash IS NOT NULL AS paired,
+               (SELECT w.name FROM screen_walls w WHERE w.id = screens.wall_id AND w.tenant_id = screens.tenant_id) AS wall FROM screens
          WHERE tenant_id = ${req.tenantId} AND venue_id = ${venueId}
          ORDER BY min(sort_order) OVER (PARTITION BY COALESCE(wall_id, id)), wall_id, wall_row, wall_col, created_at` : []
       const orders = await tx`
@@ -223,7 +224,7 @@ export default async function sceneRoutes(app) {
         devices: devices.map(d => ({ id: d.id, kind: d.kind, name: d.name, short_code: d.short_code, online: deviceOnline(d), taken_by: (deviceOnline(d) && d.taken_by) || null, yours: deviceOnline(d) && d.taken_by === whoPlays(req) })),
         // At a live venue: the devices of their own opened here, each at its place.
         picture: inPicture.map(d => ({ id: d.id, kind: d.kind, name: d.name, place: d.scene_place, online: deviceOnline(d) })),
-        screens: screens.map(s => ({ id: s.id, name: s.name, short_code: s.short_code, paired: s.paired, online: seenState(s.last_seen_at, SCREEN_ONLINE_MS) === 'online' })),
+        screens: screens.map(s => ({ id: s.id, name: s.name, short_code: s.short_code, paired: s.paired, wall: s.wall, online: seenState(s.last_seen_at, SCREEN_ONLINE_MS) === 'online' })),
         orders: orders.map(r => sceneOrder(r.state, r.device_id)),
         server_time: new Date().toISOString(),
       }
