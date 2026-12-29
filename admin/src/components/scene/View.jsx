@@ -8,11 +8,12 @@
 //   the right button, or Shift      slide
 //   the wheel                       closer, once the picture has been clicked
 //   twice quickly                   go to that spot
-//   keys, while the picture has them: WASD, arrows, Q and E, + and -, Home
+//   the Up and Down buttons, Q and E   straight up and down, for as long as they are held
+//   keys, while the picture has them: WASD, arrows, + and -, Home
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ChevronsDown, ChevronsUp, Footprints, Home, Maximize, Minimize, Minus, Plus, RotateCcw, RotateCw } from 'lucide-react'
-import { IconBtn, Segmented } from '@/components/kit'
+import { ArrowDown, ArrowUp, ChevronsDown, ChevronsUp, Footprints, Home, Maximize, Minimize, Minus, Plus, RotateCcw, RotateCw } from 'lucide-react'
+import { Btn, IconBtn, Segmented } from '@/components/kit'
 
 const DRAG = 8 // a finger that moved less than this tapped
 const TWICE_MS = 320
@@ -20,6 +21,7 @@ const PER_PIXEL = 0.007 // radians
 const EIGHTH = Math.PI / 4
 const TENTH = Math.PI / 10
 const ZOOM = 1.35
+const HOLD_MS = 250 // a button held longer keeps going
 const GOES = { w: ['on', 1], s: ['on', -1], a: ['side', -1], d: ['side', 1], arrowup: ['on', 1], arrowdown: ['on', -1], arrowleft: ['side', -1], arrowright: ['side', 1], e: ['up', 1], q: ['up', -1] }
 
 /** `world` and `wake`: refs to the picture and to draw it again. onTap(e): a tap that moved nothing. */
@@ -115,9 +117,9 @@ export function useView({ host, world, wake, full, onFull, onTap }) {
       else { held.current.add(k); going(e) }
       return
     }
-    // From above the arrows turn and tilt, the letters slide.
+    // From above the arrows turn and tilt, the letters slide, but for Q and E: straight up and down.
     if (k.startsWith('arrow')) cam(x => x.turnBy(way === 'side' ? by * -0.12 : 0, way === 'on' ? by * 0.08 : 0))
-    else if (way === 'up') cam(x => x.turnBy(by * 0.12))
+    else if (way === 'up') { held.current.add(k); going(e) }
     else cam(x => x.slide([0, 0], way === 'side' ? [-by * 0.12, 0] : [0, -by * 0.12]))
   }
   const keyUp = e => { if (held.current.delete(e.key.toLowerCase())) going(e) }
@@ -134,16 +136,36 @@ export function useView({ host, world, wake, full, onFull, onTap }) {
   }
 }
 
+/** Straight up (`by` 1) or down (-1): a bit at a tap, and on for as long as it is held. */
+function Lift({ cam, by }) {
+  const timer = useRef(null)
+  const held = useRef(false)
+  const stop = () => { clearTimeout(timer.current); if (held.current) cam(c => c.go({ up: 0 })) }
+  useEffect(() => stop, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const Icon = by > 0 ? ArrowUp : ArrowDown
+  const label = by > 0 ? 'Up' : 'Down'
+  return (
+    <Btn kind="quiet" className="select-none" aria-label={'Camera ' + label.toLowerCase()} title={'Camera straight ' + label.toLowerCase() + ': hold to keep going'}
+      onPointerDown={e => { if (e.button) return; clearTimeout(timer.current); held.current = false; timer.current = setTimeout(() => { held.current = true; cam(c => c.go({ up: by, fast: false })) }, HOLD_MS) }}
+      onPointerUp={stop} onPointerLeave={stop} onPointerCancel={() => { stop(); held.current = false }} onContextMenu={e => e.preventDefault()}
+      onClick={() => { if (held.current) held.current = false; else cam(c => c.lift(by)) }}>
+      <Icon className="w-5 h-5" /> {label}
+    </Btn>
+  )
+}
+
 /** The buttons on the picture. onFull: full screen on and off; children: the page's own, after them. */
 export function ViewButtons({ view: { inside, walk, reset, cam }, full, onFull, children }) {
   return (
-    <div className="absolute left-3 bottom-3 z-[5] flex flex-wrap gap-1 max-w-[calc(100%-1.5rem)] rounded-xl border bg-background shadow-lg p-1" role="group" aria-label="Move the view" data-testid="scene-view">
+    <div className="absolute left-3 bottom-3 z-[5] flex flex-wrap gap-1 rounded-xl border bg-background shadow-lg p-1" style={{ maxWidth: inside ? 'calc(100% - 10.5rem)' : 'calc(100% - 1.5rem)' }} role="group" aria-label="Move the view" data-testid="scene-view">
       <IconBtn icon={RotateCw} label="Turn left" onClick={() => cam(c => c.turnBy(c.inside ? -EIGHTH / 2 : -EIGHTH))} />
       <IconBtn icon={RotateCcw} label="Turn right" onClick={() => cam(c => c.turnBy(c.inside ? EIGHTH / 2 : EIGHTH))} />
       <IconBtn icon={Plus} label={inside ? 'Forward' : 'Closer'} onClick={() => cam(c => c.closer(ZOOM))} />
       <IconBtn icon={Minus} label={inside ? 'Back' : 'Further away'} onClick={() => cam(c => c.closer(1 / ZOOM))} />
-      <IconBtn icon={ChevronsUp} label={inside ? 'Higher' : 'Look more from above'} onClick={() => cam(c => (c.inside ? c.stand([c.want.eye[0], c.want.eye[1], c.want.eye[2] + 0.5]) : c.turnBy(0, TENTH)))} />
-      <IconBtn icon={ChevronsDown} label={inside ? 'Lower' : 'Look more from the side'} onClick={() => cam(c => (c.inside ? c.stand([c.want.eye[0], c.want.eye[1], c.want.eye[2] - 0.5]) : c.turnBy(0, -TENTH)))} />
+      <IconBtn icon={ChevronsUp} label={inside ? 'Look up' : 'Look more from above'} onClick={() => cam(c => c.turnBy(0, TENTH))} />
+      <IconBtn icon={ChevronsDown} label={inside ? 'Look down' : 'Look more from the side'} onClick={() => cam(c => c.turnBy(0, -TENTH))} />
+      <Lift cam={cam} by={1} />
+      <Lift cam={cam} by={-1} />
       <IconBtn icon={Footprints} label={inside ? 'See it from above' : 'Walk inside'} aria-pressed={inside} onClick={() => walk(!inside)} data-testid="scene-walk" />
       <IconBtn icon={Home} label="Put the view back" onClick={reset} data-testid="scene-reset" />
       {onFull && <IconBtn icon={full ? Minimize : Maximize} label={full ? 'Leave full screen' : 'Full screen'} onClick={onFull} data-testid="scene-full" />}

@@ -34,7 +34,8 @@ export function Section() {
         <li><strong>Turn and tilt</strong>: drag the picture, or use the round arrows and the double arrows. You can look from straight above down to almost level.</li>
         <li><strong>Closer</strong>: click the picture, then roll the mouse wheel over what you want to see. On a tablet, pinch. Tap a spot twice to go straight to it.</li>
         <li><strong>Slide along</strong>: hold the right mouse button and drag, or drag with two fingers.</li>
-        <li><strong>Walk inside</strong>: tap the footprints. You come in through the door and look round by dragging. Walk with the stick, or with W, A, S and D; hold Shift to go faster. Q and E take you down and up, so you can fly over the counter. Tap the footprints again to see it from above. Walk onto stairs or an escalator and you go up or down with them, or tap a level&apos;s button to go straight there.</li>
+        <li><strong>Up and down</strong>: tap <strong>Up</strong> or <strong>Down</strong> and the camera goes straight up or down, still looking the same way. Hold the button and it keeps going. On a keyboard, hold E or Q.</li>
+        <li><strong>Walk inside</strong>: tap the footprints. You come in through the door and look round by dragging. Walk with the stick, or with W, A, S and D; hold Shift to go faster. Down and Up, or Q and E, take you lower and higher, so you can fly over the counter. The double arrows then look up and down. Tap the footprints again to see it from above. Walk onto stairs or an escalator and you go up or down with them, or tap a level&apos;s button to go straight there.</li>
         <li><strong>Full screen</strong>: the last button. On a tablet one finger then tilts the picture too; on the page it scrolls.</li>
         <li><strong>Put the view back</strong>: the house.</li>
       </ul>
@@ -84,7 +85,9 @@ export function Section() {
       <P>Tap <strong>3D</strong> at the top. It looks just like the live restaurant, with your staff standing at their places.</P>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
         <li><strong>Move a thing</strong>: tap it, then drag it over the floor. What hangs on a wall slides along the wall, or over to another one. With a mouse you can drag it straight away.</li>
-        <li><strong>Turn it</strong>: pull the round handle in front of it, or tap <strong>Turn</strong> over it. <strong>Copy</strong> and <strong>Remove</strong> are there too.</li>
+        <li><strong>Turn it</strong>: pull the round blue handle in front of it, or tap <strong>Turn</strong> over it. <strong>Copy</strong> and <strong>Remove</strong> are there too.</li>
+        <li><strong>Lean it</strong>: pull the green handle over it, forward or back. A menu screen that leans a little is easier to read from the queue; its back stays against the wall.</li>
+        <li><strong>Tip it on its side</strong>: pull the orange handle beside it. With both you can lay a thing any way round, and it rests on the floor, or on the counter it stands on. <strong>Stand up</strong> puts it upright again. You can type the angles too, in the panel for the thing you picked. Doors, stairs, escalators, lifts and openings always stand straight.</li>
         <li><strong>Add a thing</strong>: pick it on the left. It goes to the nearest free spot to where you look.</li>
         <li><strong>Look around</strong>: drag beside the things to turn the room, pinch or roll the wheel to come closer, and tap the feet to walk inside. On a wide screen, tap the small plan in the corner to go to that spot.</li>
         <li><strong>Hide the staff</strong> is the last button at the bottom.</li>

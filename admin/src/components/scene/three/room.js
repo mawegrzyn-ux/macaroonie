@@ -5,7 +5,7 @@
 
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { footprintOf, frameOf, heightsOf, slotsOf, solidsOf } from '@shared/scene/frame.js'
+import { footprintOf, frameOf, heightsOf, leanOf, slotsOf, solidsOf } from '@shared/scene/frame.js'
 import { TRIMS, layersOf } from '@shared/scene/finishes.js'
 import { holesOf, wallPieces } from '@shared/scene/floor.js'
 import { along, cutOut, inside, rightWay, sidesOf, toLine } from '@shared/scene/shape.js'
@@ -355,6 +355,16 @@ function wallShadow() {
   return new THREE.CanvasTexture(c)
 }
 
+/** From a thing's own frame (its front along +z, its heights as in its plan) to the room, as it stands, leans or lies. */
+export function standing(item) {
+  const f = frameOf(item)
+  const lies = leanOf(item)
+  const m = new THREE.Matrix4().makeTranslation(f.mid[0], 0, f.mid[1]).multiply(new THREE.Matrix4().makeRotationY(Math.atan2(f.n[0], f.n[1])))
+  if (!lies) return m
+  return m.multiply(new THREE.Matrix4().makeTranslation(0, lies.about + lies.rise, 0)).multiply(new THREE.Matrix4().makeRotationX(lies.lean))
+    .multiply(new THREE.Matrix4().makeRotationZ(-lies.tip)).multiply(new THREE.Matrix4().makeTranslation(0, -lies.about, 0))
+}
+
 /**
  * Builds the room: { group, ceiling (hidden until someone is inside), walls, slots, devices, lights, air, picks, moves, peeks, corners, dispose() }.
  * `slots` are the real screens' faces by place, `devices` the tills' (each its list of faces) by item id;
@@ -384,16 +394,20 @@ export function buildRoom(plan, mats, skip = null) {
   for (const item of things.items || []) {
     const f = frameOf(item)
     const [z1, z2] = heightsOf(item)
+    const lies = leanOf(item)
     const own = new THREE.Group()
-    own.position.set(f.mid[0], 0, f.mid[1])
-    own.rotation.y = Math.atan2(f.n[0], f.n[1])
+    own.applyMatrix4(standing(item))
+    // What is drawn by its outline is drawn upright, and laid as the rest of it.
+    const laid = lies && standing(item).multiply(standing({ ...item, lean: 0, tip: 0 }).invert())
+    const base = lies ? new THREE.Group() : fixed
+    if (lies) { base.applyMatrix4(laid); fixed.add(base) }
     const wall = ON_WALLS.has(item.kind) && item.solid === false ? walls.find(w => w.hangs(f)) : null
     ;(wall ? wall.things : fixed).add(own)
     const t = toolsFor(own, mats, item, f, [z1, Math.min(z2, item.kind === 'staircase' ? plan.high || 3 : z2)], accent)
     t.level = plan.level
-    const pts = footprintOf(item)
+    const pts = footprintOf(lies ? { ...item, lean: 0, tip: 0 } : item)
     builderOf(item.kind)(t, {
-      flat: (finish, tint, top, bottom = 0, grow = 0) => { mesh(fixed, block(pts, bottom, top, grow), mats.finish(finish), tint).userData.way = wayOf(pts) },
+      flat: (finish, tint, top, bottom = 0, grow = 0) => { mesh(base, block(pts, bottom, top, grow), mats.finish(finish), tint).userData.way = wayOf(pts) },
       // Boards along every side of an outline, on both faces of the line: only the outer ones show.
       panels: ([finish, tint]) => pts.forEach((a, i) => {
         const b = pts[(i + 1) % pts.length]
@@ -402,7 +416,7 @@ export function buildRoom(plan, mats, skip = null) {
         const side = new THREE.Group()
         side.position.set((a[0] + b[0]) / 2, 0, (a[1] + b[1]) / 2)
         side.rotation.y = -Math.atan2(b[1] - a[1], b[0] - a[0])
-        fixed.add(side)
+        base.add(side)
         const put = (w, h, d, x, y, look, colour) => mesh(side, new THREE.BoxGeometry(w, h, d), mats.finish(look), colour).position.set(x, y, 0)
         const n = Math.max(1, Math.round(long / 0.5))
         for (let k = 0; k < n; k += 1) put(long / n - 0.1, (z2 - z1) * 0.62, 0.045, -long / 2 + (k + 0.5) * long / n, z1 + (z2 - z1) * 0.5, finish, tint)
@@ -413,7 +427,7 @@ export function buildRoom(plan, mats, skip = null) {
     for (const { holder, own: made, name } of t.parts) {
       const place = new THREE.Group()
       place.position.copy(own.position)
-      place.rotation.copy(own.rotation)
+      place.quaternion.copy(own.quaternion)
       place.add(holder)
       holder.traverse(m => { if (m.isInstancedMesh) m.layers.enable(SOLID) })
       if (made) holder.add(bake(made))
@@ -427,7 +441,7 @@ export function buildRoom(plan, mats, skip = null) {
       devices.set(item.id, t.faces)
     }
     own.updateMatrixWorld(true)
-    const there = l => ({ ...l, at: own.localToWorld(new THREE.Vector3(l.x, l.y, l.z)) })
+    const there = l => { const at = own.localToWorld(new THREE.Vector3(l.x, l.y, l.z)); if (l.floor) at.y = 0; return { ...l, at } }
     const turned = (x, z) => new THREE.Vector3(x, 0, z).applyQuaternion(own.quaternion)
     lights.push(...t.lights.map(there))
     lamps.push(...t.lamps.map(there))
@@ -438,13 +452,16 @@ export function buildRoom(plan, mats, skip = null) {
     const parts = solidsOf(item)
     if (parts.length > 1) { for (const p of parts) pick(block(footprintOf(p), z1, Math.min(z2, z1 + CUT)), { item: item.id, wall }); continue }
     const m = pick(f.outline || seated ? block(pts, z1, z2) : new THREE.BoxGeometry(Math.max(f.size[0], 0.05), Math.max(z2 - z1, 0.05), Math.max(f.size[1], 0.05)), { item: item.id, wall })
-    if (!f.outline && !seated) { m.position.set(f.mid[0], (z1 + z2) / 2, f.mid[1]); m.rotation.y = own.rotation.y }
+    if (!f.outline && !seated) { m.position.set(0, (z1 + z2) / 2, 0); m.applyMatrix4(standing(item)) }
+    else if (lies) m.applyMatrix4(laid)
     if (item.solid !== false && !f.outline && !ON_LEGS.has(item.kind) && z1 < 0.3 && z2 > 0.1) {
-      const g = new THREE.PlaneGeometry(f.size[0] + 0.34, f.size[1] + 0.34)
+      const [l, r, b, d] = lies?.spread || [-f.size[0] / 2, f.size[0] / 2, -f.size[1] / 2, f.size[1] / 2]
+      const g = new THREE.PlaneGeometry(r - l + 0.34, d - b + 0.34)
       g.rotateX(-Math.PI / 2)
+      g.translate((l + r) / 2, 0, (b + d) / 2)
       const s = mesh(dark, g, shade, 0x000000)
       s.position.set(f.mid[0], FLAT_UP + 0.006, f.mid[1])
-      s.rotation.y = own.rotation.y
+      s.rotation.y = Math.atan2(f.n[0], f.n[1])
     }
   }
   const ceiling = ceilings(plan, mats)

@@ -7,7 +7,7 @@
 //   addThing(plan, thing, at, level)   { plan, id }
 //   moveTo(plan, id, mid, reach)       its middle there, sticking to what is near;
 //                                      { plan, lines } (lines: where it stuck)
-//   turnTo(plan, id, degrees), sizeTo(plan, id, { wide, deep, z }), change(plan, id, patch)
+//   turnTo(plan, id, degrees), leanTo(plan, id, { lean, tip }), sizeTo(plan, id, { wide, deep, z }), change(plan, id, patch)
 //   copyOf(plan, id), without(plan, id)
 //   problemsOf(plan)                   [{ id, text }]: worth a look, never a refusal
 //                                      (checkPlan() refuses)
@@ -18,7 +18,7 @@
 // levelEdit.js. What is asked of a level (what is near, what is free) is asked
 // of onLevel(), never of the whole plan.
 
-import { degreesOf, footprintOf, frameOf, solidsOf } from './frame.js'
+import { degreesOf, footprintOf, frameOf, leanOf, reachesOf, solidsOf } from './frame.js'
 import { CUTS, PASSES, onLevel } from './floor.js'
 import { GROUND, groundOf, levelOf, nextTo } from './levels.js'
 import { MAX_IN_A_ROW } from './plan.js'
@@ -101,6 +101,8 @@ function sidesOf(plan) {
 /** On the nearest wall to `mid`, its back to it: { mid, faces } or null with none near. */
 function onWall(plan, item, mid, reach) {
   const { wide, deep } = boxOf(item)
+  // As it lies: how far it goes to its sides and back from its middle.
+  const [left, right, back] = leanOf(item)?.spread.map(v => v * MM) || [-wide / 2, wide / 2, -deep / 2]
   let best = null
   for (const s of sidesOf(plan)) {
     const { far, near } = toLine(mid, s.line)
@@ -115,10 +117,10 @@ function onWall(plan, item, mid, reach) {
   const long = Math.hypot(bx - ax, by - ay)
   const along = [(bx - ax) / long, (by - ay) / long]
   // Along the wall in steps of the grid, and never past its end.
-  const half = Math.min(wide, long) / 2
+  const half = Math.min(right - left, long) / 2
   const t = Math.max(half, Math.min(long - half, grid((best.near[0] - ax) * along[0] + (best.near[1] - ay) * along[1])))
   // What makes a hole in the wall is in the line of it, not on its face.
-  const out = CUTS.has(item.kind) ? (item.kind === 'plainDoor' || item.kind === 'slidingDoors' ? deep / 2 : 0) + best.back : deep / 2 + best.back
+  const out = CUTS.has(item.kind) ? (item.kind === 'plainDoor' || item.kind === 'slidingDoors' ? deep / 2 : 0) + best.back : best.back - back
   const at = [ax + along[0] * t + best.n[0] * out, ay + along[1] * t + best.n[1] * out]
   return { mid: at.map(round), faces: turnOf(Math.atan2(best.n[0], best.n[1]) * 180 / Math.PI) }
 }
@@ -126,12 +128,15 @@ function onWall(plan, item, mid, reach) {
 /** A table without its seats. */
 const alone = item => (item.options?.seats ? { ...item, options: { ...item.options, seats: 0 } } : item)
 
+/** Upright, or lying flat on a side of it. */
+const isLevel = item => [item.lean, item.tip].every(v => !((v || 0) % 90))
+
 /** The top of what is under a point: a counter or bench up to a person's chest. Null for the floor. */
 function topUnder(plan, id, mid) {
   let best = null
   for (const i of plan.items) {
-    if (i.id === id || i.solid === false || standsOn(i)) continue
-    const high = i.z?.[1] ?? 900
+    if (i.id === id || i.solid === false || standsOn(i) || !isLevel(i)) continue
+    const high = reachesOf(i)[1]
     if (high < 500 || high > 1300 || !inside(cornersOf(alone(i)), mid)) continue
     best = Math.max(best ?? 0, high)
   }
@@ -197,6 +202,23 @@ export function turnTo(plan, id, to) {
     const { mid } = boxOf(item)
     const about = ([x, y]) => { const [dx, dy] = [x - mid[0], y - mid[1]]; return [round(mid[0] + dx * Math.cos(by) + dy * Math.sin(by)), round(mid[1] - dx * Math.sin(by) + dy * Math.cos(by))] }
     return { ...item, outline: item.outline.map(about), faces: turnOf(to) }
+  })
+}
+
+/** What can lean and lie: not what shapes a wall or a floor. */
+export const leans = item => !CUTS.has(item.kind) && !isWay(item) && item.kind !== 'void' && item.kind !== 'staircase'
+const angle = v => { const d = ((round(v * 10) + 1800) % 3600 + 3600) % 3600 - 1800; return d === -1800 ? 180 : d / 10 || 0 }
+/** Leans it to its front (below 0 to its back) and tips it to its right, in degrees (leanOf(), frame.js); 0 and 0 is upright. On a wall its back stays against it. */
+export function leanTo(plan, id, { lean, tip }) {
+  return swap(plan, id, item => {
+    if (!leans(item)) return item
+    const { lean: a, tip: b, ...rest } = item
+    const [l, t] = [angle(lean ?? a ?? 0), angle(tip ?? b ?? 0)]
+    const next = { ...rest, ...(l ? { lean: l } : {}), ...(t ? { tip: t } : {}) }
+    if (standsOn(item) !== 'wall') return next
+    const back = i => leanOf(i)?.spread[2] ?? -frameOf(i).size[1] / 2
+    const by = (back(item) - back(next)) * MM
+    return shifted(next, ...frameOf(item).n.map(v => v * by))
   })
 }
 
@@ -272,7 +294,9 @@ const COUNTERS = ['counter', 'barCounter', 'cabinet', 'drawerBench', 'sinkTable'
 const nearFirst = mid => (a, b) => Math.hypot(a.mid[0] - mid[0], a.mid[1] - mid[1]) - Math.hypot(b.mid[0] - mid[0], b.mid[1] - mid[1])
 /** The first of these ({ mid, faces }) that `fits`, the nearest first. */
 const firstFit = (places, mid, fits) => places.sort(nearFirst(mid)).find(fits)
-const over = (a, b) => (a.z?.[0] ?? 0) < (b.z?.[1] ?? 900) - 20 && (b.z?.[0] ?? 0) < (a.z?.[1] ?? 900) - 20 && solidsOf(a).some(p => solidsOf(b).some(q => onTop(drawnIn(p, TOUCH), drawnIn(q, TOUCH))))
+const over = (a, b) => beside(reachesOf(a), reachesOf(b)) && solidsOf(a).some(p => solidsOf(b).some(q => onTop(drawnIn(p, TOUCH), drawnIn(q, TOUCH))))
+/** As high as one another somewhere: neither is over the other. */
+const beside = ([lo, hi], [l, h]) => lo < h - 20 && l < hi - 20
 /** Someone can stand on this side of it (1 its front, -1 its back). */
 const roomBy = (walk, item, side, reach) => { const { at } = standAt(item, side, reach); const p = walk.near(at); return Math.hypot(p[0] - at[0], p[1] - at[1]) < 0.45 }
 
@@ -475,6 +499,7 @@ function onTop(a, b) {
 }
 /** The corners drawn in by `by` on every side, for a thing turned any way. */
 function drawnIn(item, by) {
+  if (leanOf(item)) return drawnIn(solidsOf(item)[0], by)
   const box = boxOf(item)
   if (item.outline) return cornersOf({ ...item, outline: item.outline.map(([x, y]) => [x + Math.sign(box.mid[0] - x) * by, y + Math.sign(box.mid[1] - y) * by]) })
   // From its corners as they are: a table's seats are in them.
@@ -534,10 +559,10 @@ function problemsOn(plan, walk) {
   const indoors = p => rooms.some(r => inside(r, p)) || lines.some(l => toLine(p, l).far < 250)
   const solids = plan.items.filter(i => i.solid !== false)
   const small = new Map(solids.map(i => [i.id, solidsOf(i).map(p => drawnIn(p, TOUCH))]))
+  const high = new Map(solids.map(i => [i.id, reachesOf(i)]))
   solids.forEach((a, n) => {
     if (!isWay(a) && !cornersOf(a).every(indoors)) return say(a, called(a) + ' is outside the room.')
-    const [lo, hi] = a.z || [0, 900]
-    const other = solids.slice(0, n).find(b => { const [l, h] = b.z || [0, 900]; return lo < h - 20 && l < hi - 20 && small.get(a.id).some(p => small.get(b.id).some(q => onTop(p, q))) })
+    const other = solids.slice(0, n).find(b => beside(high.get(a.id), high.get(b.id)) && small.get(a.id).some(p => small.get(b.id).some(q => onTop(p, q))))
     if (other) say(a, called(a) + ' and ' + called(other) + ' are on top of each other.')
     return undefined
   })

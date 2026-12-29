@@ -77,7 +77,7 @@ export function saveState({ dirty, isPending, isSuccess, failed, changedSince })
  * read as 125 and "12,50" as 1250 (shared/amounts.js).
  */
 export function numberTyped(typed, { decimals = 0, min = 0, max = 1e9 } = {}) {
-  const text = amountKeys(typed, { minus: false })
+  const text = amountKeys(typed, { minus: min < 0 })
   if (text === '') return { text, value: null }
   if (!isAmount(text)) return { text, value: undefined }
   const n = readAmount(text)

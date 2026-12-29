@@ -19,7 +19,7 @@ import { makeGround } from '@shared/scene/ground.js'
 import { gatesOf, isWay, riseOf } from '@shared/scene/ways.js'
 import { cabin } from './climbing.js'
 import { toolsFor } from './kinds.js'
-import { bake, buildRoom } from './room.js'
+import { bake, buildRoom, standing } from './room.js'
 
 const APART = 0.66 // how far apart lifted levels are, for each metre across the floor
 const [EASE, NEARLY] = [6, 0.002]
@@ -68,7 +68,7 @@ export function makeHouse(first, mats) {
     lay()
     cars()
   }
-  /** What a thing drawn apart is built from: where it stands and which way it looks are only laid. */
+  /** What a thing drawn apart is built from: where it stands, which way it looks and how it leans are only laid. */
   const keyOf = item => {
     const f = frameOf(item)
     const cm = v => Math.round(v * 1000)
@@ -77,10 +77,9 @@ export function makeHouse(first, mats) {
   /** Puts it where its thing is now. */
   function lay() {
     if (!loose) return
-    const [a, b] = [loose.was, loose.item].map(i => ({ f: frameOf(i), z: (i.z?.[0] ?? 0) / 1000 }))
-    const by = Math.atan2(b.f.n[0], b.f.n[1]) - Math.atan2(a.f.n[0], a.f.n[1])
-    const m = new THREE.Matrix4().makeTranslation(b.f.mid[0], (floors.get(loose.item.level)?.y ?? 0) + b.z - a.z, b.f.mid[1])
-      .multiply(new THREE.Matrix4().makeRotationY(by)).multiply(new THREE.Matrix4().makeTranslation(-a.f.mid[0], 0, -a.f.mid[1]))
+    const low = i => (i.z?.[0] ?? 0) / 1000
+    const up = by => new THREE.Matrix4().makeTranslation(0, by, 0)
+    const m = up(floors.get(loose.item.level)?.y ?? 0).multiply(standing(loose.item)).multiply(up(low(loose.item) - low(loose.was))).multiply(standing(loose.was).invert())
     for (const g of [loose.room.group, loose.room.found]) { g.matrixAutoUpdate = false; g.matrix.copy(m); g.updateMatrixWorld(true) }
     loose.room.group.visible = seen({ id: loose.item.level })
   }

@@ -1847,6 +1847,7 @@
     "shared/test/scene-edit.test.mjs",
     "shared/test/scene-levels.test.mjs",
     "shared/test/scene-hand.test.mjs",
+    "shared/test/scene-lean.test.mjs",
     "shared/test/scene-finishes.test.mjs",
     "shared/test/scene-things.test.mjs",
     "shared/test/scene-seats.test.mjs",

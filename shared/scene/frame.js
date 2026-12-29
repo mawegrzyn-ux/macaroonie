@@ -5,6 +5,8 @@
 
 import { MAX_IN_A_ROW } from './plan.js'
 import { chairOf, reachWith, seatsOf, thingFor } from './seats.js'
+import { hull } from './shape.js'
+import { standsOn } from './things.js'
 
 const M = 0.001
 const WAYS = { south: 0, east: 90, north: 180, west: -90 }
@@ -27,9 +29,49 @@ export function frameOf(item) {
   return { mid: [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2], size: [hi[0] - lo[0], hi[1] - lo[1]], n, right, outline: pts }
 }
 
+/**
+ * How a thing that isn't upright lies: `lean` brings its top to its front (below 0 to its back), `tip` to its right as
+ * someone in front of it sees it, both in degrees; tipped first, then leant, then turned (`faces`). Null for an upright one.
+ * Its middle stays where it is over the floor. What stands or lies keeps its lowest point where it was, what hangs from
+ * the ceiling its highest, and what is on a wall its middle. In metres:
+ *   { lean, tip (radians), about (how high its middle is upright), rise (how much higher it is as it lies),
+ *     spread: [left, right, back, front] from its middle, outline (what it covers of the floor), z: [low, high],
+ *     point([x, y, z]), way([x, y, z]) (a place on it, and a direction, from upright to as it lies) }
+ */
+export function leanOf(item) {
+  if (!item.lean && !item.tip) return null
+  const f = frameOf(item)
+  const [z1, z2] = heightsOf(item)
+  const about = (z1 + z2) / 2
+  const [lean, tip] = [item.lean || 0, item.tip || 0].map(d => d * Math.PI / 180)
+  const [cl, sl, ct, st] = [Math.cos(lean), Math.sin(lean), Math.cos(tip), Math.sin(tip)]
+  /** Along its front, out of it and up, as it lies. */
+  const lay = (a, b, c) => { const [a1, c1] = [a * ct + c * st, c * ct - a * st]; return [a1, b * cl + c1 * sl, c1 * cl - b * sl] }
+  const own = ([x, y]) => [x * f.right[0] + y * f.right[1], x * f.n[0] + y * f.n[1]]
+  const [l, r, b, d] = f.outline ? [] : reachWith(item, f.size)
+  const flat = f.outline ? f.outline.map(p => own([p[0] - f.mid[0], p[1] - f.mid[1]])) : [[l, d], [r, d], [r, b], [l, b]]
+  const corners = flat.flatMap(([a, o]) => [z1, z2].map(z => lay(a, o, z - about)))
+  const [low, high] = [Math.min, Math.max].map(g => about + g(...corners.map(c => c[2])))
+  const on = standsOn(item)
+  const rise = on === 'wall' ? 0 : on === 'ceiling' ? z2 - high : z1 - low
+  const way = ([x, y, z]) => { const [a, o, up] = lay(...own([x, y]), z); return [a * f.right[0] + o * f.n[0], a * f.right[1] + o * f.n[1], up] }
+  return {
+    lean, tip, about, rise, way,
+    spread: [0, 0, 1, 1].map((k, i) => (i % 2 ? Math.max : Math.min)(...corners.map(c => c[k]))),
+    outline: hull(corners.map(([a, o]) => [0, 1].map(k => f.mid[k] + a * f.right[k] + o * f.n[k]))),
+    z: [low + rise, high + rise],
+    point: ([x, y, z]) => way([x - f.mid[0], y - f.mid[1], z - about]).map((v, i) => v + [f.mid[0], f.mid[1], about + rise][i]),
+  }
+}
+
+/** From how low to how high a thing is as it stands or lies, in millimetres. */
+export const reachesOf = item => leanOf(item)?.z.map(v => v / M) || item.z || [0, 900]
+
 /** The corners an item covers on the floor. Stairs cover what is in people's way (options.base): they walk under the rest. A table's are its seats' too. */
 export function footprintOf(item) {
   if (item.kind === 'staircase' && item.options?.base) return footprintOf({ ...item.options.base, faces: item.faces })
+  const lies = leanOf(item)
+  if (lies) return lies.outline
   const f = frameOf(item)
   if (f.outline) return f.outline
   const at = (a, d) => [f.mid[0] + f.right[0] * a + f.n[0] * d, f.mid[1] + f.right[1] * a + f.n[1] * d]
@@ -42,8 +84,10 @@ export function coldRoomOf(item) {
   const [w, d] = frameOf(item).size
   return { door: Math.min(0.95, w - 0.5), wall: 0.1, open: w >= 1.4 && d >= 1.1 }
 }
-/** What of a thing is in people's way, as things: itself, or the walls of one they walk into. */
+/** What of a thing is in people's way, as things: itself, or the walls of one they walk into. One that leans or lies is what it covers of the floor. */
 export function solidsOf(item) {
+  const lies = leanOf(item)
+  if (lies) return [{ level: item.level, z: lies.z.map(v => v / M), faces: degreesOf(item.faces), outline: lies.outline.map(p => p.map(v => v / M)) }]
   if (item.kind !== 'coldRoom' || item.outline || !coldRoomOf(item).open) return [item]
   const f = frameOf(item)
   const [w, d] = f.size
@@ -56,9 +100,9 @@ export function solidsOf(item) {
   ]
 }
 
-/** The seats that come with a table as corners on the floor, and the table's own: { seats: [corners], table: corners }; null for anything else. */
+/** The seats that come with a table as corners on the floor, and the table's own: { seats: [corners], table: corners }; null for anything else, and for one that leans or lies. */
 export function tableOf(item) {
-  if (!(item.options?.seats > 0)) return null
+  if (!(item.options?.seats > 0) || leanOf(item)) return null
   const f = frameOf(item)
   const size = thingFor(chairOf(item)).size
   const seats = seatsOf(item, f.size).map(s => footprintOf({ faces: degreesOf(item.faces) + s.turn * 180 / Math.PI, size, spot: [0, 1].map(k => (f.mid[k] + f.right[k] * s.x + f.n[k] * s.z) / M) }))
@@ -118,6 +162,7 @@ export function slotsOf(plan) {
     const f = frameOf(item)
     const [W, D] = f.size
     const [z1, z2] = heightsOf(item)
+    const first = out.length
     const put = (key, [a1, a2], [lo, hi], depth, way = 1) => {
       if (a2 - a1 <= 0.01 || hi - lo <= 0.01) return
       // `way` -1 is the back: seen from behind, left and right change places.
@@ -150,6 +195,8 @@ export function slotsOf(plan) {
       const n = Math.min(item.options?.count || 3, MAX_IN_A_ROW)
       for (let i = 0; i < n; i += 1) put(item.id + ':' + (i + 1), [-W / 2 + i * W / n + 0.03, -W / 2 + (i + 1) * W / n - 0.03], [z1 + 0.025, z2 - 0.025], screenFront(D) + 0.006)
     }
+    const lies = out.length > first && leanOf(item)
+    if (lies) for (const s of out.slice(first)) Object.assign(s, { o: lies.point(s.o), u: lies.way(s.u), v: lies.way(s.v), n: lies.way(s.n) })
   }
   return out
 }

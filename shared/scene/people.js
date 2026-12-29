@@ -6,7 +6,7 @@
 // each other, rides.js on stairs, escalators and in lifts, and the page draws them (admin/src/components/scene/three/person.js).
 
 import { makeCrowd } from './crowd.js'
-import { frameOf } from './frame.js'
+import { frameOf, leanOf } from './frame.js'
 import { groundOf } from './levels.js'
 import { makeRides } from './rides.js'
 
@@ -37,7 +37,8 @@ export function lookOf(id) {
 /** Where someone stands to use a thing, and the way they look then. */
 export function standAt(item, side = 1, reach = 0.42) {
   const f = frameOf(item)
-  const out = f.size[1] / 2 + reach
+  const lies = leanOf(item)?.spread
+  const out = (lies ? (side > 0 ? lies[3] : -lies[2]) : f.size[1] / 2) + reach
   return { at: [f.mid[0] + f.n[0] * out * side, f.mid[1] + f.n[1] * out * side, item.level], look: [-f.n[0] * side, -f.n[1] * side] }
 }
 
