@@ -9,7 +9,7 @@ import { GROUPS } from '@shared/scene/things.js'
 import { isWay } from '@shared/scene/ways.js'
 import { makeMaterials } from '../../three/materials.js'
 import { fetchModels } from '../../three/models.js'
-import { buildRoom } from '../../three/room.js'
+import { renderer3d, sitting } from '../../three/portrait.js'
 import { litScreen, reflected } from '../../three/world.js'
 
 const [WIDE, HIGH] = [264, 208]
@@ -17,10 +17,7 @@ const things = GROUPS.flatMap(g => g.things)
 
 window.shoot = async columns => {
   const canvas = document.createElement('canvas')
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true })
-  Object.assign(renderer, { toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.15 })
-  renderer.shadowMap.enabled = true
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap
+  const renderer = renderer3d(canvas, true)
   renderer.setPixelRatio(2) // twice as large and then half, so that thin things aren't ragged
   renderer.setSize(WIDE, HIGH, false)
   // A made up logo and picture, so that the list shows what they are for.
@@ -46,49 +43,11 @@ window.shoot = async columns => {
     // Standing by itself, facing the camera, whatever wall it went to; a lamp as if the room were low.
     const item = { ...find(next, id), ...(thing.kind === 'picture' ? { options: { image: photo } } : {}), ...(isWay(thing) ? {} : { faces: 'south' }), ...(thing.on === 'ceiling' && !thing.flush ? { z: [1900, 2600] } : {}) }
     const level = onLevel({ ...next, items: [item] }, item.level)
-    const room = buildRoom({ ...level, rooms: [], walls: [] }, mats)
-    for (const s of room.slots) s.face.material = lit
-    for (const f of [...room.devices.values()].flat()) f.material = lit
-    const scene = new THREE.Scene()
-    scene.background = new THREE.Color(thing.on === 'ceiling' || /[lL]amp|festoon|neon|lightStrip|stripCurtain/.test(thing.kind) ? 0x9c9184 : 0xe9e2d6)
-    scene.environment = around
-    scene.environmentIntensity = 0.62
-    scene.add(new THREE.HemisphereLight(0xdfe6f5, 0x9a8672, 0.9), room.group)
-    // What is drawn, less the air: steam and glows reach further than the thing.
-    const box = new THREE.Box3()
-    room.group.remove(room.air.group)
-    room.group.updateMatrixWorld(true)
-    box.setFromObject(room.group)
-    const [size, mid] = [box.getSize(new THREE.Vector3()), box.getCenter(new THREE.Vector3())]
-    const r = size.length() / 2
-    const sun = new THREE.DirectionalLight(0xfff0dc, 2.3)
-    sun.position.set(mid.x - r * 1.6, mid.y + r * 3, mid.z + r * 1.8)
-    sun.target.position.copy(mid)
-    sun.castShadow = true
-    sun.shadow.mapSize.set(1024, 1024)
-    sun.shadow.normalBias = 0.01 * r
-    Object.assign(sun.shadow.camera, { left: -r * 1.6, right: r * 1.6, top: r * 1.6, bottom: -r * 1.6, near: 0.01, far: r * 8 })
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(400, 400).rotateX(-Math.PI / 2), new THREE.ShadowMaterial({ opacity: 0.16 }))
-    floor.position.set(mid.x, box.min.y - 0.001, mid.z)
-    floor.receiveShadow = true
-    const hangs = thing.on === 'wall' || thing.on === 'ceiling'
-    scene.add(sun, sun.target, ...(hangs ? [] : [floor]))
-    const [turn, tilt] = hangs ? [0.42, 0.16] : [0.62, 0.42]
-    const camera = new THREE.PerspectiveCamera(22, WIDE / HIGH, 0.01, 400)
-    const way = new THREE.Vector3(Math.sin(turn) * Math.cos(tilt), Math.sin(tilt), Math.cos(turn) * Math.cos(tilt))
-    // As near as all its corners allow.
-    let far = r
-    for (let k = 0; k < 60; k += 1) {
-      camera.position.copy(mid).addScaledVector(way, far)
-      camera.lookAt(mid)
-      camera.updateMatrixWorld()
-      const out = [0, 1, 2, 3, 4, 5, 6, 7].some(c => { const p = new THREE.Vector3(c & 1 ? box.min.x : box.max.x, c & 2 ? box.min.y : box.max.y, c & 4 ? box.min.z : box.max.z).project(camera); return Math.abs(p.x) > 0.9 || Math.abs(p.y) > 0.88 || p.z > 1 })
-      if (!out) break
-      far *= 1.06
-    }
+    const one = sitting(level, mats, around, lit, { hangs: thing.on === 'wall' || thing.on === 'ceiling', dark: thing.on === 'ceiling' || /[lL]amp|festoon|neon|lightStrip|stripCurtain/.test(thing.kind) })
+    const { scene, camera } = one.look(WIDE / HIGH)
     renderer.render(scene, camera)
     g.drawImage(canvas, (i % columns) * WIDE, Math.floor(i / columns) * HIGH, WIDE, HIGH)
-    room.dispose()
+    one.dispose()
   }
   return { url: sheet.toDataURL('image/png'), keys: things.map(t => t.key), wide: WIDE, high: HIGH, columns }
 }

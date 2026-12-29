@@ -239,7 +239,8 @@ export default async function sceneRoutes(app) {
     return row
   })
 
-  app.put('/venues/:venueId/plan', { preHandler: canSetup }, async req => {
+  // Things built from shapes are on the plan whole (PLAN_SHAPES of them at most): more than the usual 1 MB.
+  app.put('/venues/:venueId/plan', { preHandler: canSetup, bodyLimit: 3 * 1024 * 1024 }, async req => {
     const venueId = UUID.parse(req.params.venueId)
     const plan = req.body?.plan
     const wrong = checkPlan(plan)

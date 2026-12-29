@@ -24,6 +24,7 @@ export function Section() {
           ['scene_links', 'Which device is at a place on the plan: place (the thing\'s id, with :n for one of a row of menu screens) and device_id or screen_id. A device has one place. Goes with its plan, or with a deleted device. A device switched off or at another venue keeps its row, which no route returns until it is back.'],
           ['scene_crews', 'Migration 419: whether staff and customers run by themselves at a venue, how busy it is, when the next customer comes and whose beat it is (busy_until).'],
           ['scene_plan_versions', 'Migration 417: the last ten plans of a venue that a save or a removal took the place of, with who saved them and when.'],
+          ['scene_things', 'Migration 437: things a group had built from photos, for the plans of all its venues: name, thing (jsonb, passed by isMade()), picture (a small WebP), who made it. No venue: class shared, so somebody limited to certain venues reads it and can\'t change it.'],
         ]}
       />
       <P>
@@ -70,6 +71,9 @@ export function Section() {
           ['PUT /api/scene/venues/:venueId/crew', 'pos_setup manage, a practice group', '{ running, pace: quiet, steady or busy }: staff and customers that run by themselves. Answers what the venue read has under crew: { running, pace, tills, kiosks, stations, works, yours, asking, why }.'],
           ['POST /api/scene/venues/:venueId/crew/beat', 'pos_setup manage, a practice group', 'Their next step: { did }, the events made. The page asks every 3 seconds while they run.'],
           ['POST /api/ai/scene/finish', 'pos_setup manage and ai_assistant view, Pepper on', '{ on: floor or wall, wide, tall (mm), colours: [{ colour, share }], picture (base64, 3 MB) }: { look, what, differs, fits: good, near or poor }. look is a finish or null when none is like it. 10 a minute; nothing is saved (routes/sceneReadAi.js).'],
+          ['POST /api/ai/scene/thing', 'pos_setup manage and ai_assistant view, Pepper on', '{ what, on: floor, counter, wall or ceiling, wide, deep, high (mm, one of them at least), picture (base64, 3 MB), again: { made, drawn, change } }: { name, made, differs, closest }. closest is a thing of the list with its size and colours, or null. 6 a minute; nothing is saved.'],
+          ['GET /api/scene/things', 'pos_setup view', 'The group\'s own things: { things: [{ id, name, thing, picture }] }.'],
+          ['POST, PATCH, DELETE /api/scene/things', 'pos_setup manage, every venue', '{ name, thing, picture } to add one (100 a group at most), { name } to rename. 403 for somebody limited to certain venues.'],
           ['POST /api/scene/venues/:venueId/seat', 'pos_setup manage (view at a practice location)', '{ place, take }: { url, device_id, expires_at }, a 12-hour link that opens a till, kiosk or kitchen screen at that place on the saved plan. For practice device_id is the device that stands there, which it starts as; null and the app shows a code to link. 409 seat_taken while someone else has that device, unless take. At a live venue device_id is always null: it is a device of its own (below).'],
         ]}
       />

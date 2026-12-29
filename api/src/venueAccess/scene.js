@@ -5,7 +5,10 @@ import { open, group, later } from './answers.js'
 
 export const answers = {
   // Reads the picture it is sent and nothing of a venue's.
-  ...open('POST /api/ai/scene/finish'),
+  ...open('POST /api/ai/scene/finish', 'POST /api/ai/scene/thing'),
+  // The group's own list of things to put on a plan is every venue's: read by everybody, changed by whoever has them all.
+  ...open('GET /api/scene/things'),
+  ...group('POST /api/scene/things', 'PATCH /api/scene/things/:thingId', 'DELETE /api/scene/things/:thingId'),
   // The database gives a limited person only their venues.
   ...open(
     'GET /api/scene/venues/:venueId',

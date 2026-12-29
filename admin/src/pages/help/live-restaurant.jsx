@@ -128,6 +128,27 @@ export function Section() {
         is kept in your Media. Raised panels look flatter than they are. Nothing is kept on the floor plan until you save it.
       </P>
 
+      <H3>A thing of your own from a photo</H3>
+      <P>
+        When the list has nothing like it, tap <strong>Your own</strong> under Things, then <strong>From a photo</strong>. Pepper builds the thing from simple shapes in the right size.
+      </P>
+      <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li>Take or choose a photo of the thing alone, from a little to one side, so its front and one side show.</li>
+        <li>Say what it is, and type at least one of its sizes. Measure all three if you can: what you leave out is judged from the photo. Say where it goes: on the floor, on a counter, on a wall or from the ceiling.</li>
+        <li>Tap <strong>Build it</strong>. It can take a few minutes. Drag the result to look at it from every side, next to your photo.</li>
+        <li>Something wrong? Write it under <strong>What should be different</strong>, such as &quot;the legs are thinner&quot;, and tap <strong>Build it again</strong>. <strong>Back to the one before</strong> undoes that.</li>
+        <li><strong>Closest in the list</strong> shows the nearest thing the designer already has, in your size and colours. For ordinary equipment that is often the better one.</li>
+        <li>Tap <strong>Add it to the plan</strong>. It goes in the middle of what you see: move it, turn it and colour its parts as you would any other thing.</li>
+      </ol>
+      <P>
+        What Pepper built stays under <strong>Your own</strong>, for the plans of all your venues. <strong>Rename or remove</strong> tidies that list; taking a thing off it
+        leaves it on the plans that have it. If you look after some venues only, yours goes on your plan and not on the shared list. The photo is not kept.
+      </P>
+      <P>
+        It suits furniture, equipment, stands, signs without words and lamps. Soft or very irregular things (a plant, a statue) come out plain, and writing and logos are left out.
+        A table built this way has no seats: for guests to sit down, use one from the list.
+      </P>
+
       <H3>Change the shape of a room</H3>
       <P>Tap <strong>Rooms</strong> on the left, then tap a room on the floor. Its corners, its sides and how long they are show in blue.</P>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">

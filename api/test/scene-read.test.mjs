@@ -12,6 +12,7 @@ const claude = await startFakeClaude()
 const { as, ok, sql, closeApp } = await import('./support/app.mjs')
 const { resetAndSeed, A } = await import('./support/seed.mjs')
 const { isFinish } = await import('../../shared/scene/finishes.js')
+const { isOwnThing } = await import('../../shared/scene/own.js')
 
 const answer = obj => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(obj) }], usage: { input_tokens: 900, output_tokens: 90 } })
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
@@ -62,5 +63,53 @@ test('refused before the model is asked', async () => {
   await ok(owner.patch('/api/ai/settings', { staff_enabled: false }))
   await refused(owner.post('/api/ai/scene/finish', piece), 403)
   await ok(owner.patch('/api/ai/settings', { staff_enabled: true }))
+  assert.equal(claude.requests.length, before)
+})
+
+// ── A thing from a photo (POST /api/ai/scene/thing) ──────────────
+
+const THING = '/api/ai/scene/thing'
+const shape = o => ({ what: 'x', kind: 'box', part: 0, at: [0, 450, 0], size: [500, 900, 300], turn: [], edge: 5, top: 1, points: [], mirror: false, copies: 1, step: [], ...o })
+const built = { name: 'Cake stand', on: 'top', size: { wide: 300, deep: 280, high: 410 }, parts: [{ name: 'Body', of: 'paint', colour: '#c02020' }], shapes: [shape({}), shape({ kind: 'ball', at: [0, 950, 0], size: [100, 100, 100] })], closest: 'bottle-fridge', closest_colours: [], differs: 'The writing' }
+const known = { picture: PNG, what: 'cake stand', on: 'top', wide: 320, deep: null, high: 400 }
+
+test('a photo and a size: a thing for the list, and the closest one there is', async () => {
+  claude.script.push(() => answer(built))
+  const before = await requests()
+  const out = await ok(owner.post(THING, known))
+  assert.deepEqual([out.name, out.differs, out.thing.kind, out.thing.on], ['Cake stand', 'The writing', 'made', 'top'])
+  assert.deepEqual([out.thing.size, out.thing.z], [[320, 280], [900, 1300]], 'the sizes typed, and the one judged where none was')
+  const { key, name, ...thing } = out.thing
+  assert.ok(isOwnThing(thing))
+  assert.deepEqual([out.closest.key, out.closest.size], ['bottle-fridge', [320, 280]])
+  assert.equal(await requests(), before + 1)
+  const { body } = claude.requests.at(-1)
+  assert.match(body.system.map(b => b.text).join(''), /bottle-fridge = Bottle fridge/)
+  assert.match(JSON.stringify(body.messages), /\\"wide_mm\\":320,\\"deep_mm\\":null,\\"high_mm\\":400/)
+  assert.doesNotMatch(JSON.stringify(body.messages), /[0-9a-f]{8}-[0-9a-f]{4}-/, 'no id goes to the model')
+})
+
+test('built again with what should be different: it sees what it built and how that looked', async () => {
+  claude.script.push(() => answer(built))
+  const { thing } = await ok(owner.post(THING, known))
+  claude.script.push(() => answer({ ...built, closest: 'nothing like it' }))
+  const out = await ok(owner.post(THING, { ...known, again: { made: thing.options.made, change: 'thinner legs', drawn: PNG } }))
+  assert.equal(out.closest, null)
+  const { content } = claude.requests.at(-1).body.messages[0]
+  assert.equal(content.filter(c => c.type === 'image').length, 2)
+  const said = content.filter(c => c.type === 'text').map(c => c.text).join('\n')
+  assert.match(said, /"colour":"#c02020"/)
+  assert.match(said, /thinner legs/)
+})
+
+test('an answer with nothing in it to draw is a sentence, not a thing', async () => {
+  claude.script.push(() => answer({ ...built, shapes: [], closest: '' }))
+  await refused(owner.post(THING, known), 422)
+})
+
+test('a thing: refused before the model is asked', async () => {
+  const before = claude.requests.length
+  await refused(viewer.post(THING, known), 403)
+  for (const bad of [{ wide: null, high: null }, { on: 'roof' }, { wide: 5 }, { picture: 'x!' }, { again: { made: {}, change: 'a', drawn: null } }, { more: 1 }]) await refused(owner.post(THING, { ...known, ...bad }), 400, JSON.stringify(bad))
   assert.equal(claude.requests.length, before)
 })

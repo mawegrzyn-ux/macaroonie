@@ -488,3 +488,20 @@ section 18: "You can't walk into the cold room", "No cook stands at the teppan t
   along and up, and which colour is which. `finishFrom()` (`shared/scene/match.js`) makes a finish of it: a size is what was measured divided by the count,
   taken as a size tiles are sold in when within 7%, and a colour is the photo's. Whatever is said, only what `isFinish()` lets through comes back, or null.
 - A `picture` lies on floors too, from 2 cm wide, with a `shine` and a `relief` (what is light in it stands out a little).
+
+## 21. A thing from a photo
+
+29 Dec 2026, migration 437. The owner's ask: "could pepper generate assets based on images".
+
+- **What it is** (`shared/scene/made.js`): a thing of kind `made`, whose `options.made` is data and never code: its size, up to 8 parts (a name, a material of
+  `MADE_OF`, a colour) and up to 100 shapes in millimetres, x to the right, y up from its foot, z to the front. Six kinds of shape: box, round, ball, turned (a lathe), cut
+  (a flat board to an outline) and pipe. `mirror` adds the mirror image, `copies` and `step` a row. `isMade()` is what the plan, the routes and the group's list all check.
+- **How it is built** (`POST /api/ai/scene/thing`, `buildThing()` in `services/sceneReadAi.js`): the model gets the photo, what the thing is called, where it stands and the
+  sizes typed, and answers in shapes. `madeFrom()` drops what can't be drawn, then stretches the rest to exactly the sizes typed, foot at 0. Nothing the model says is used as it is.
+- **Again**: what it built, a picture of that as it was drawn, and the words of what should be different go with the photo.
+- **The closest in the list** comes with every answer: a key, held to `sizes.js` and the thing's own parts, in the size and colours of the photo.
+- **Drawn** by `three/made.js` in the materials the other things use, at any size and in any lean; seen before it is kept in `makePortrait()` (`three/portrait.js`), the room's own light.
+- **The group's own list** (`shared/scene/own.js`, table `scene_things`, `routes/sceneThings.js`): 100 at most, for every venue. A plan holds its own copy, so a list can change without
+  changing a plan. Class `shared`: somebody limited to certain venues picks from it and doesn't change it; what they build goes on their plan alone.
+- **Tried** with a stand-in for the model on three pictures drawn from known sizes (a wooden chair, a tall fridge, a floor mixer): all three were told at once. The first try showed what the
+  instructions missed (a board of its own shape, a leg that narrows), the second a fault in `mirror` for a board turned on its edge.

@@ -17,33 +17,14 @@ import { uploadMedia } from '@/lib/fileDrop'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 import { finishName } from '@shared/scene/finishes.js'
 import { coloursOf, isPiece, repeating, shapeOf } from '@shared/scene/photo.js'
+import { base64Of, canvasOf, jpegOf, readPhoto } from './photoFile'
 
-const SEEN = 1600 // the photo's long side while it is worked on, in points
 const KEPT = 1024 // the finished piece's: what the 3D room shows at most
 const SMALL = 320 // the one looked at here
 const NAMES = ['Top left', 'Top right', 'Bottom right', 'Bottom left']
 const LIGHT = [{ value: 1, label: 'As taken' }, { value: 1.4, label: 'Lighter' }, { value: 1.9, label: 'Much lighter' }]
 const PICKED = [{ value: true, label: 'Whole tiles or panels' }, { value: false, label: 'Part of a surface' }]
 
-/** A file as points the browser can read, no larger than it is worked on. */
-async function read(file) {
-  const url = URL.createObjectURL(file)
-  try {
-    const img = new Image()
-    img.src = url
-    await img.decode()
-    const k = Math.min(1, SEEN / Math.max(img.naturalWidth, img.naturalHeight))
-    const [width, height] = [img.naturalWidth, img.naturalHeight].map(v => Math.max(1, Math.round(v * k)))
-    const c = Object.assign(document.createElement('canvas'), { width, height })
-    const g = c.getContext('2d', { willReadFrequently: true })
-    g.fillStyle = '#ffffff'
-    g.fillRect(0, 0, width, height)
-    g.drawImage(img, 0, 0, width, height)
-    return { canvas: c, points: g.getImageData(0, 0, width, height) }
-  } finally { URL.revokeObjectURL(url) }
-}
-const canvasOf = p => { const c = Object.assign(document.createElement('canvas'), { width: p.width, height: p.height }); c.getContext('2d').putImageData(new ImageData(p.data, p.width, p.height), 0, 0); return c }
-const jpegOf = (c, how = 0.9) => new Promise((ok, no) => c.toBlob(b => (b ? ok(b) : no(new Error('The photo couldn\'t be made ready.'))), 'image/jpeg', how))
 const within = (v, hi) => Math.max(0, Math.min(hi, v))
 /** A piece so wide and high in points, its long side `most`. */
 const pointsFor = ({ wide, tall }, most) => { const k = most / Math.max(wide, tall); return [wide, tall].map(v => Math.max(16, Math.round(v * k))) }
@@ -158,8 +139,7 @@ export function FromPhoto({ on, Piece, onTake, onClose }) {
   const ask = useMutation({
     mutationFn: async () => {
       const flat = repeating(photo.points, corners, ...pointsFor(size, KEPT), true, light).picture
-      const blob = await jpegOf(canvasOf(flat), 0.85)
-      const picture = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = no; r.readAsDataURL(blob) })
+      const picture = await base64Of(await jpegOf(canvasOf(flat), 0.85))
       const mine = asked.current
       const said = await api.post('/ai/scene/finish', { on, wide: Math.round(size.wide), tall: Math.round(size.tall), colours: coloursOf(flat), picture })
       return mine === asked.current ? said : null // the piece was changed meanwhile: it isn't its answer
@@ -181,7 +161,7 @@ export function FromPhoto({ on, Piece, onTake, onClose }) {
     if (!file) return
     setRefused(null)
     try {
-      const p = await read(file)
+      const p = await readPhoto(file)
       const [w, h] = [p.canvas.width, p.canvas.height]
       if (Math.min(w, h) < 64) { setRefused('That photo is too small. Take one closer to the ' + on + '.'); return }
       setPhoto(p); setMatch(null); setHigh(null)
