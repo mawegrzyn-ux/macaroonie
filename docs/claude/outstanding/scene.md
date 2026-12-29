@@ -118,7 +118,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - Pictures without words of what they show: the 3D room has none for a screen reader anyway.
 - Fabrics have no sheen, and marble joints aren't drawn on tops.
 
-**804. What the full kitchen left** *(29 Dec 2026)*
+**808. What the full kitchen left** *(29 Dec 2026)*
 - Not tried on a real tablet.
 - A cold room is a closed box: it can't be walked into, and its door doesn't open.
 - Nobody cooks at a teppan table: a cook would stand behind it, and cooks stand at a thing's front. Nor at things that stand on a counter (a griddle, a kebab grill).
