@@ -54,12 +54,17 @@ export function areaPostcode(text) {
 
 /**
  * Postcodes typed or pasted in one box: commas, new lines or spaces between
- * them. { postcodes: [each once, as typed in order], problems: [text] }.
+ * them, never a range. { postcodes: [each once, as typed in order], problems: [text] }.
  */
 export function readPostcodes(text) {
   const postcodes = []
   const problems = []
   for (const chunk of String(text ?? '').split(/[,;\n\r]+/)) {
+    // SG12-SG14 or SG1-3: read as two postcodes it would leave some out.
+    if (/[A-Z0-9]\s*[-\u2010-\u2015]\s*[A-Z0-9]/i.test(chunk)) {
+      problems.push(chunk.trim().toUpperCase() + ': type each one, with commas between them.')
+      continue
+    }
     const words = tidy(chunk).split(' ').filter(Boolean)
     for (let i = 0; i < words.length; i++) {
       let word = words[i]

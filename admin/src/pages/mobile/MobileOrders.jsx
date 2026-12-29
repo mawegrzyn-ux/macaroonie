@@ -4,10 +4,11 @@
 // orders page (components/orders/shared.jsx), one column with status
 // tabs. Sold out, pause, today's hours and sound share one row of buttons.
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Ban } from 'lucide-react'
 import { useApi } from '@/lib/api'
+import { useDeepLink } from '@/lib/deepLink'
 import { OrderBoard, AvailabilityModal, PauseButton, HoursButton, HoursNotice, useOrders, todayIn } from '@/components/orders/shared'
 import { shortDay } from '@/components/orders/orderWords'
 import { Btn } from '@/components/kit'
@@ -27,6 +28,23 @@ export default function MobileOrders() {
   const [day, setDay] = useState(null)
   const date = day || today
   useEffect(() => { setDay(null) }, [venueId])
+  // ?venue=&date= from a card on Today, as on the Online orders page: the day
+  // waits for its venue (another venue's board starts on today, above).
+  const linkDay = useRef(null)
+  useDeepLink('/orders', {
+    ready: venues.length > 0,
+    apply: l => {
+      const v = l.venue && venues.some(x => x.id === l.venue) ? l.venue : null
+      if (v) setVenueId(v)
+      if (l.date) linkDay.current = { date: l.date, venue: v }
+    },
+  })
+  useEffect(() => {
+    const p = linkDay.current
+    if (!p || !venue || (p.venue && venueId !== p.venue)) return
+    linkDay.current = null
+    setDay(p.date)
+  })
   const board = useOrders(venueId, date)
   const ordering = board.data?.ordering
   const { canManage } = usePermission('web_orders')

@@ -494,7 +494,7 @@ const SOURCES = {
       key: 'web_orders:' + v.id + ':' + d.date, area: 'online_orders', kind: 'online_orders', compliance: false,
       title: plural(d.fresh, 'online order') + ' for ' + shortDate(d.date) + ' waiting to be accepted',
       detail: null, due: null, group: 'now',
-      action: { path: '/orders?date=' + d.date, label: 'Open the board' },
+      action: { path: '/orders?venue=' + v.id + '&date=' + d.date, label: 'Open the board' },
     }))
     if (!waiting.length) return ahead
     return [...ahead, {

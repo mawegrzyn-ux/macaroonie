@@ -520,7 +520,7 @@ async function startOrdering() {
       if (saved.how === 'delivery') setHow('delivery')
     } catch {}
     // Nothing to pay a collection with: delivery is the way to order.
-    if (!ord.payment_methods.length) setHow('delivery')
+    if (!collects()) setHow('delivery')
   }
   const PROMO_KEY = 'maca_promos_' + venue.id
   try {
@@ -543,8 +543,13 @@ async function startOrdering() {
     if (!FLOWS) return null
     return delivering() ? { ...FLOWS, order_type_id: FLOWS.delivery_order_type_id } : FLOWS
   }
+  // Whether a collection can be ordered: with no way to pay for one, delivery is all there is.
+  function collects() { return !DEL || ord.payment_methods.length > 0 }
   function setHow(how) {
-    state.how = DEL && how === 'delivery' ? 'delivery' : 'collection'
+    const next = DEL && how === 'delivery' ? 'delivery' : 'collection'
+    // The words to agree to are another sentence for a delivery: read and ticked again.
+    if (next !== state.how) state.form.data_consent = false
+    state.how = next
     // A dish whose VAT differs on a delivery is priced with that rate.
     for (const list of [itemsById, comboCtx.itemsById]) {
       for (const i of Object.values(list)) {
@@ -568,7 +573,7 @@ async function startOrdering() {
       if (w.area.min_order_pence) parts.push('the minimum order is ' + money(w.area.min_order_pence))
       return '<p class="mo-how-says" data-delivers>We deliver to ' + esc(w.postcode) + '. ' + parts.join(' and ') + '.</p>'
     }
-    if (w.code === 'outside') return '<p class="mo-how-says is-no" data-no-delivery>' + esc(w.error) + '. You can still order for collection.</p>'
+    if (w.code === 'outside') return '<p class="mo-how-says is-no" data-no-delivery>' + esc(w.error) + '.' + (collects() ? ' You can still order for collection.' : '') + '</p>'
     if (late && w.code === 'postcode') return '<p class="mo-how-says is-no">' + esc(w.error) + '.</p>'
     return '<p class="mo-how-says mo-muted">We check we deliver to you, and what it costs.</p>'
   }
@@ -577,9 +582,9 @@ async function startOrdering() {
       '<div data-how-says aria-live="polite">' + saysHtml(state.postcodeLeft) + '</div>'
   }
   function howHtml(withPostcode) {
-    if (!DEL) return ''
+    if (!DEL || (!collects() && !withPostcode)) return ''
     const b = (key, label) => '<button type="button" class="mo-slot' + (state.how === key ? ' is-on' : '') + '" data-how="' + key + '" aria-pressed="' + (state.how === key) + '">' + label + '</button>'
-    return '<div class="mo-how"><div class="mo-how-pick" role="group" aria-label="Collection or delivery">' + b('collection', 'Collection') + b('delivery', 'Delivery') + '</div>' +
+    return '<div class="mo-how">' + (!collects() ? '' : '<div class="mo-how-pick" role="group" aria-label="Collection or delivery">' + b('collection', 'Collection') + b('delivery', 'Delivery') + '</div>') +
       (withPostcode && delivering() ? '<div class="mo-how-post">' + postcodeHtml() + '</div>' : '') + '</div>'
   }
   // Days with a name of their own that can be ordered for already (New Year's Eve).
@@ -590,14 +595,27 @@ async function startOrdering() {
         (on ? '' : '<button type="button" class="mo-btn" data-pick-day="' + d.date + '">Order for this day</button>') + '</div>'
     }).join('')
   }
-  // Redrawn while the guest types their postcode: the box keeps its focus.
+  // Redrawn while the guest is typing (their postcode, or the times came in): the box keeps its focus.
   function drawTyping() {
     const el = document.activeElement
-    const at = el && 'postcode' in (el.dataset || {}) ? el.selectionStart : null
+    const d = (el && root.contains(el) && el.dataset) || {}
+    const box = 'postcode' in d ? '[data-postcode]' : d.f && el.type !== 'checkbox' ? '[data-f="' + d.f + '"]' : null
+    const at = box ? el.selectionStart : null
     draw()
-    if (at == null) return
-    const box = root.querySelector('[data-postcode]')
-    if (box) { box.focus({ preventScroll: true }); box.setSelectionRange(at, at) }
+    const now = box && root.querySelector(box)
+    if (!now) return
+    now.focus({ preventScroll: true })
+    if (at != null) now.setSelectionRange(at, at)
+  }
+  // The postcode typed: what it means is said at once, and the rest (charge,
+  // minimum, Checkout) is drawn a moment later. A phone fills in the whole form
+  // in one go, and a redraw in the middle would lose the boxes still to fill.
+  let typing = null
+  function postcodeTyped() {
+    const says = root.querySelector('[data-how-says]')
+    if (says) says.innerHTML = saysHtml(false)
+    clearTimeout(typing)
+    typing = setTimeout(() => { if (state.step === 'menu' || state.step === 'checkout') drawTyping() }, 150)
   }
   function toPostcode() {
     toAppTop(false)
@@ -1745,13 +1763,17 @@ async function startOrdering() {
   }
 
   // ── Checkout ──
+  let asked = 0   // only the last times asked for count: the guest may have changed the day or the way since
   async function loadSlots() {
+    const ask = ++asked
     state.slots = null
     draw()
     try {
       // The basket's dishes decide which times are offered (menu schedules).
       const items = [...new Set(state.basket.map(l => l.item_id))].join(',')
-      state.slots = await api('/venues/' + venue.id + '/slots?date=' + state.date + (items ? '&items=' + encodeURIComponent(items) : '') + (delivering() ? '&how=delivery' : ''))
+      const slots = await api('/venues/' + venue.id + '/slots?date=' + state.date + (items ? '&items=' + encodeURIComponent(items) : '') + (delivering() ? '&how=delivery' : ''))
+      if (ask !== asked) return
+      state.slots = slots
       // A time picked earlier may be gone (e.g. the basket changed).
       const stillOk = state.when === 'asap' ? state.slots.asap.available
         : state.slots.slots.some(s => s.at === state.when && s.available)
@@ -1761,9 +1783,10 @@ async function startOrdering() {
         else state.when = (state.slots.slots.find(s => s.available) || {}).at || null
       }
     } catch (e) {
+      if (ask !== asked) return
       state.error = e.message
     }
-    draw()
+    drawTyping()
   }
 
   function checkoutHtml() {
@@ -2162,7 +2185,7 @@ async function startOrdering() {
       if (!CFG.hideTitle) h += '<h1>' + esc(OPT.title ? fill(OPT.title) : venue.name) + '</h1>'
       if (!OPT.hideSubtitle) {
         h += '<p class="mo-muted">' + (OPT.subtitle ? esc(fill(OPT.subtitle)).split('\n').join('<br>')
-          : (DEL ? 'Order for collection or delivery' : 'Order for collection') + (venue.address_line1 ? ' · ' + esc(venue.address_line1) : '')) + '</p>'
+          : (!DEL ? 'Order for collection' : collects() ? 'Order for collection or delivery' : 'Order for delivery') + (venue.address_line1 ? ' · ' + esc(venue.address_line1) : '')) + '</p>'
       }
       h += howHtml(true)
       const note = delivering() ? DEL.note : ord.collection_instructions
@@ -2329,7 +2352,7 @@ async function startOrdering() {
       state.postcode = e.target.value
       state.postcodeLeft = false
       saveHow()
-      if (JSON.stringify(where()) !== before) drawTyping()
+      if (JSON.stringify(where()) !== before) postcodeTyped()
       return
     }
     if ('voucherInput' in d) { state.voucherText = e.target.value; return }

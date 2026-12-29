@@ -116,6 +116,7 @@ export function Section() {
         <li>Switch on <strong>Deliver online orders</strong>.</li>
         <li><strong>Add an area</strong> for each charge you want. Type its postcodes with commas between them: a
           whole one (SG12 9DP), or the start of one (SG12 9, or SG12 for the whole district). SG1 never takes in SG12.
+          Type each one: a range such as SG12-SG14 isn&apos;t taken.
           Where two areas fit, the closer one counts, so one street can cost more than the district round it.</li>
         <li>Give each area its <strong>Delivery charge</strong> (£0.00 is free) and its <strong>Smallest order</strong>.
           Leave the smallest order empty to use the one for collection.</li>

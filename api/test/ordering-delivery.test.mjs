@@ -238,7 +238,7 @@ test("orders for later days are said on today's board and on Today", async () =>
   assert.equal(card.delivery_fee_pence, 250)
   const today = await ok(owner.get(`/api/ops/today?venue_id=${V}`))
   const all = JSON.stringify(today)
-  assert.ok(new RegExp(fresh + ' online orders? for ').test(all) && all.includes('/orders?date=' + EVE), 'a task on Today')
+  assert.ok(new RegExp(fresh + ' online orders? for ').test(all) && all.includes('&date=' + EVE), 'a task on Today')
 })
 
 test('the address goes with the guest: exported, then erased', async () => {

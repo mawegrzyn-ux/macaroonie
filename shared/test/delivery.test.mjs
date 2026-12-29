@@ -40,6 +40,9 @@ test('postcodes pasted in one box', () => {
   assert.deepEqual(r.postcodes, ['SG12'])
   assert.equal(r.problems.length, 2)
   assert.deepEqual(readPostcodes(''), { postcodes: [], problems: [] })
+  // A range is refused: read as two postcodes it would leave SG13 out.
+  assert.deepEqual(readPostcodes('SG12-SG14, EN11'), { postcodes: ['EN11'], problems: ['SG12-SG14: type each one, with commas between them.'] })
+  assert.deepEqual(readPostcodes('sg1 - 3').postcodes, [])
 })
 
 test('the area a postcode is in: the first part whole, the closest match first', () => {
