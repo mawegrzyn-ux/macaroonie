@@ -1,4 +1,4 @@
-// The default main menu (migrations 196 + 202 + 208 + 211 + 216 + 219 + 221 + 225 + 227 + 228 + 230 + 231 + 235 + 240 + 241 + 243 + 258 + 263 + 273 + 277 + 279 + 291 + 301 + 303 + 307 + 327 + 239 + 352 + 403 + 406 + 409 + 412 + 426): the migrations' tree is the
+// The default main menu (migrations 196 + 202 + 208 + 211 + 216 + 219 + 221 + 225 + 227 + 228 + 230 + 231 + 235 + 240 + 241 + 243 + 258 + 263 + 273 + 277 + 279 + 291 + 301 + 303 + 307 + 327 + 239 + 352 + 403 + 406 + 409 + 412 + 426 + 433): the migrations' tree is the
 // same as DEFAULT_NAV_TREE, every page in the route catalogue is in it once,
 // and a new tenant gets it through /api/me. Migration 241 gave the designers
 // their own links and every entry a description: its SQL is run here on
@@ -63,7 +63,7 @@ async function storedTree(tenantId) {
 
 // Migration 196's tree with 202's change applied: Till setup (and its Floor
 // plan) and Menu screens out, the Store tech section in after Venues.
-test('migrations 196 + 202 + 208 + 211 + 216 + 219 + 221 + 225 + 227 + 228 + 230 + 231 + 235 + 240 + 241 + 243 + 258 + 263 + 273 + 277 + 279 + 291 + 301 + 303 + 307 + 327 + 239 + 352 + 403 + 406 + 409 + 412 + 426 hold the same tree as DEFAULT_NAV_TREE', () => {
+test('migrations 196 + 202 + 208 + 211 + 216 + 219 + 221 + 225 + 227 + 228 + 230 + 231 + 235 + 240 + 241 + 243 + 258 + 263 + 273 + 277 + 279 + 291 + 301 + 303 + 307 + 327 + 239 + 352 + 403 + 406 + 409 + 412 + 426 + 433 hold the same tree as DEFAULT_NAV_TREE', () => {
   const read = f => fs.readFileSync(new URL('../../migrations/' + f, import.meta.url), 'utf8').match(/\$nav\$([\s\S]*?)\$nav\$/)[1]
   const drop = nodes => nodes.filter(n => !['/pos', '/pos/floor', '/screens'].includes(n.route))
     .map(n => (n.children ? { ...n, children: drop(n.children) } : n))
@@ -172,6 +172,10 @@ test('migrations 196 + 202 + 208 + 211 + 216 + 219 + 221 + 225 + 227 + 228 + 230
   // 426: Petty cash receipts straight after Cash-up.
   money.children.splice(money.children.findIndex(n => n.route === '/cash-recon') + 1, 0,
     { label: 'Petty cash receipts', icon: 'Receipt', route: '/cash-recon/receipts', module: 'cash_recon' })
+  // 433: Guest chats straight after Customers.
+  const guests = tree.find(x => (x.children || []).some(n => n.route === '/customers'))
+  guests.children.splice(guests.children.findIndex(n => n.route === '/customers') + 1, 0,
+    { label: 'Guest chats', icon: 'MessagesSquare', route: '/guest-chats', module: 'guest_chats' })
   // 403 and 409: plainer names.
   assert.ok(NAMES_403.length >= 25, 'read ' + NAMES_403.length + ' names')
   const rename = list => list.forEach(n => { if (n.route) n.label = named(n.route, n.label); rename(n.children || []) })
