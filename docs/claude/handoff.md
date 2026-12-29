@@ -8,7 +8,7 @@ Each section is replaced, not added to; git keeps the earlier ones. Check a clai
 code before acting on it, as with a compacted summary. Names and where things live only, never a
 credential or secret value.
 
-Last written: 28 Dec 2026 at about 16:50Z. Merged since the file before this one, on the owner's word and with every
+Last written: 29 Dec 2026 at about 16:45Z. Merged since the file before this one, on the owner's word and with every
 check green on the merged head:
 - The hub's printer test on an address of its own, and the file before this one (#774).
 - The live restaurant's view moves freely: walk and fly inside, full screen (#775, no migration).
@@ -39,23 +39,30 @@ check green on the merged head:
   an adviser per country.
 - The route for a small fix when something live is broken now (#788, notes only, `docs/HOT_PATCH.md`; outstanding infra 797).
 - Supplier orders show the quantity and its unit bigger, in two columns side by side, with a total at the end (#792, no migration).
-- Tables with their seats, benches, lamps and the bar in the store designer (#793, no migration); outstanding 795 and 796 are
-  on `main` once each again (the scene ones are 798 and 799).
-
+- The store designer's asset library is finished, steps 1 to 7 of `docs/SCENE_ASSETS.md` 9 (#790, #791, #793, #795, #799 and #801,
+  no migration): finishes, a list with pictures, real materials, the full kitchen, doors and signs, eight styles. What each left
+  is in `docs/claude/outstanding/scene.md` 798 to 801, 808 and 810; none of it has been seen on a real tablet.
+- Menu screens are set up in the live restaurant's picture, and a menu on a board with several columns fills all of them
+  (#800, no migration, outstanding scene 809).
+- A menu screen (#804), then a till, a kitchen screen and a kiosk (#805), can be added before there is one and linked later (no
+  migration, outstanding screens 811). A row with no code and no key is therefore an ordinary thing: `addDevice()` and `addScreen()`.
+- The website's Publish button shows the number of changes again (#798). The central kitchen's food goes at cost, the owner's
+  decision (#803).
 - Delivery by postcode, and days with their own times such as New Year's Eve, in online ordering (#794, migration 433,
   `docs/claude/history/ordering.md`, outstanding 803). The owner sets it up for New Year's Eve themselves and places one real
   order first; the VAT on the delivery charge is for their accountant.
-- Each venue offers collection only, delivery only, or both (migration 435, `docs/claude/history/ordering.md`). Checking
-  addresses waits for the owner's choice (outstanding 803 has what was found).
+- Each venue offers collection only, delivery only, or both (#802, migration 435, `docs/claude/history/ordering.md`). A free
+  check that a delivery postcode exists, and Find my address (#806, migration 436, outstanding ordering 812): the list stays off
+  until a group saves its own Ideal Postcodes key on Online ordering setup, Delivery. Neither has met the real service yet.
 - The website chat tells guests the days that are closed or have other hours, and a booking or a loyalty join with no phone
   keeps the number on file (no migration, `docs/claude/history/pepper.md` and `bookings.md`).
 
 WhatsApp for guests, steps 1a and 1b, is on `main` (migration 434, the Guest chats page, `docs/WHATSAPP.md`): the owner
 accepted the plan's eight recommendations on 28 Dec and said yes to the merge on 29 Dec. It answers nobody until a number is
 connected. It waits for the owner's own jobs with Meta (section 12 there) and has met neither the real WhatsApp nor the real
-model; steps 2 to 6 are to be started on their word (`docs/claude/outstanding/pepper.md` 804 to 807, the next free number is 808).
+model; steps 2 to 6 are to be started on their word (`docs/claude/outstanding/pepper.md` 804 to 807).
 
-The highest migration on `main` is 435 (two each of 406, 407, 408, 410 and 414; the runner tracks names).
+The highest migration on `main` is 436 (two each of 406, 407, 408, 410 and 414; the runner tracks names).
 The next session starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be started
 without them.
 
