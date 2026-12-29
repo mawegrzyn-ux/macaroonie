@@ -27,8 +27,8 @@ const REACH = 14    // how near a thing a tap still finds it, in pixels
 const STICK = 12    // how near a line a thing sticks to it, in pixels
 const HANDLE = 24   // a corner's: half of what a finger needs
 const COLOURS = {
-  'Counter, tills and kiosks': '#f3cfb8', Screens: '#8fa3c4', 'Cooking and keeping warm': '#f0b9a8', 'Lights and plants': '#cfdfb4', Preparing: '#d3dbe1',
-  'Fridges and drinks': '#b9dbe8', 'Washing and bins': '#c3dcd4', 'Bar and coffee': '#d9c0ae', Tables: '#ecdcb6', Seating: '#e6cfa4', 'Between levels': '#c9c2e6', 'Doors and windows': '#bcd3da', 'Signs, pictures and columns': '#d9d4c9',
+  'Counter, tills and kiosks': '#f3cfb8', Screens: '#8fa3c4', Cooking: '#f0b9a8', 'Keeping warm': '#f4c79a', 'Lights and plants': '#cfdfb4', Preparing: '#d3dbe1',
+  'Fridges and stores': '#b9dbe8', 'Washing and cleaning': '#c3dcd4', 'Drinks, bar and coffee': '#d9c0ae', Tables: '#ecdcb6', Seating: '#e6cfa4', 'Between levels': '#c9c2e6', 'Doors and windows': '#bcd3da', 'Signs, pictures and columns': '#d9d4c9',
 }
 const FLOORS = { stone: '#f1ece2', kitchen: '#e9ecee', green: '#e0ede4', dark: '#e2e1e6', wood: '#efe3d3' }
 

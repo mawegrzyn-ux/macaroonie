@@ -99,7 +99,7 @@ export function Section() {
       <P>
         A table keeps <Mono>options.seats</Mono> and <Mono>options.chair</Mono>; its size on the plan is the table&apos;s alone. <Mono>shared/scene/seats.js</Mono> says how many
         fit, where each stands and which kinds suit its height, and <Mono>footprintOf()</Mono> covers both, so nothing is put on the chairs and people walk round them.
-        What hangs from a ceiling follows it (<Mono>hangFrom()</Mono>). Tables and seats are drawn by <Mono>three/furniture.js</Mono>, lamps by <Mono>lamps.js</Mono>, the bar by <Mono>bar.js</Mono>.
+        What hangs from a ceiling follows it (<Mono>hangFrom()</Mono>). Tables and seats are drawn by <Mono>three/furniture.js</Mono>, lamps by <Mono>lamps.js</Mono>, the bar by <Mono>bar.js</Mono>, ovens and grills by <Mono>hot.js</Mono>, the rest of the kitchen by <Mono>back.js</Mono>. What cooks work at is <Mono>COOKING</Mono> in <Mono>shared/scene/edit.js</Mono>.
       </P>
       <P>
         <Mono>shared/scene/stuffs.js</Mono> lists the 12 surfaces that come from pictures (<Mono>scene/things/surfaces</Mono>, 22 to 236 KB each, free CC0 ones listed in{' '}

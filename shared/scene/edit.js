@@ -268,7 +268,7 @@ function newName(plan, name) {
 
 /** Walking on one level (onLevel()) and no other: a place on it needs no level named. */
 const walkOn = level => { const walk = makeWalk({ view: level.view, rooms: level.rooms, walls: level.walls, items: level.items }); return { ...walk, near: p => walk.near(p.slice(0, 2)) } }
-const COUNTERS = ['counter', 'barCounter', 'cabinet', 'drawerBench', 'sinkTable']
+const COUNTERS = ['counter', 'barCounter', 'cabinet', 'drawerBench', 'sinkTable', 'counterFridge', 'butcherBlock']
 const nearFirst = mid => (a, b) => Math.hypot(a.mid[0] - mid[0], a.mid[1] - mid[1]) - Math.hypot(b.mid[0] - mid[0], b.mid[1] - mid[1])
 /** The first of these ({ mid, faces }) that `fits`, the nearest first. */
 const firstFit = (places, mid, fits) => places.sort(nearFirst(mid)).find(fits)
@@ -415,7 +415,7 @@ export function emptyRoom({ wide, deep, name = 'My restaurant', shape = 'rect', 
 
 // ── Where people stand ───────────────────────────────────────────
 
-const COOKING = ['wokCooker', 'gasHob', 'fryer', 'fryBin', 'sauceTable', 'drawerBench', 'drawerWarmer']
+const COOKING = ['wokCooker', 'gasHob', 'fryer', 'fryBin', 'sauceTable', 'drawerBench', 'drawerWarmer', 'chargrill', 'noodleBoiler', 'pizzaOven', 'domeOven', 'pizzaCounter', 'saladCounter', 'butcherBlock']
 /** With `spots.auto`, the door, the queue, the collection point and the cooks follow what is on the plan. */
 export function peopleOn(plan) {
   if (!plan.spots?.auto) return plan

@@ -17,7 +17,7 @@ const PACKS = [0x2c3346, 0x7c2f2c, 0x3d4a35, 0x26262b, 0x8a6a3c]
 const SHOES = [0x1c1a1c, 0xe8e6e2, 0x5a3b28, 0x2f4668]
 export const WAITS = ['phone', 'hips', 'look', 'arms']
 // What a cook does at a thing.
-const WORK = { fryer: 'fry', wokCooker: 'toss', gasHob: 'stir', sauceTable: 'chop', drawerBench: 'chop', plainBench: 'chop', sinkTable: 'wash', handBasin: 'wash', dishwasher: 'wash' }
+const WORK = { fryer: 'fry', wokCooker: 'toss', gasHob: 'stir', sauceTable: 'chop', drawerBench: 'chop', plainBench: 'chop', sinkTable: 'wash', handBasin: 'wash', dishwasher: 'wash', hoodWasher: 'wash', rinseSink: 'wash', noodleBoiler: 'fry', chargrill: 'stir', pizzaCounter: 'chop', saladCounter: 'chop', butcherBlock: 'chop' }
 
 const hash = s => { let h = 2166136261; for (const c of String(s)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0 }
 const one = (list, n) => list[n % list.length]

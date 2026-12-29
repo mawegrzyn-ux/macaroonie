@@ -117,3 +117,10 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - If pictures are ever kept on another host than the page's (`STORAGE_DRIVER=s3`), that host must allow the office to read them (CORS), or they stay blank in 3D.
 - Pictures without words of what they show: the 3D room has none for a screen reader anyway.
 - Fabrics have no sheen, and marble joints aren't drawn on tops.
+
+**808. What the full kitchen left** *(29 Dec 2026)*
+- Not tried on a real tablet.
+- A cold room is a closed box: it can't be walked into, and its door doesn't open.
+- Nobody cooks at a teppan table: a cook would stand behind it, and cooks stand at a thing's front. Nor at things that stand on a counter (a griddle, a kebab grill).
+- Three cooks at most, at the first nine things to work at, as before.
+- Extraction hoods don't follow the thing under them.

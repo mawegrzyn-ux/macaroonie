@@ -419,3 +419,15 @@ Step 5 of `docs/SCENE_ASSETS.md` (29 Dec 2026, no migration).
   The plan keeps the address of a file in Media. The route refuses any other: a plan is drawn in everyone's browser.
 - **Ceilings**: plaster, square panels, wood slats, or open with ducts, a room each, on top of its walls. Only who is inside sees them; an
   opening in the floor over it is left out.
+
+## 18. The full kitchen
+
+Step 6 of `docs/SCENE_ASSETS.md` (29 Dec 2026, no migration, no files to fetch).
+
+- **50 more things, all drawn in code**, at ordinary makes' sizes and with no maker's badge: grills, ovens, boilers and what keeps food warm in
+  `three/hot.js`; preparing, cold, stores and washing in `three/back.js`.
+- **Groups**: Cooking and Keeping warm are two again, Fridges and stores has the racks, shelves and lockers, and the drinks machines are with the bar.
+  Groups are only the list's: a plan names kinds, so nothing saved changes.
+- **A pizza oven has `options.decks`**, 1 to 3 (the list offers 1 and 2), changed on the floor as a hob's burners are.
+- **A teppan table takes seats** at its front, as a window bar does.
+- **Cooks work at the new ones** (`COOKING` in `edit.js`, `WORK` in `people.js`), and small things stand on a counter fridge and a butcher's block (`COUNTERS`).
