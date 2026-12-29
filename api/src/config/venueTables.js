@@ -76,7 +76,7 @@ export const VENUE_TABLES = Object.fromEntries([
   ...list('hidden', 'allergen_checks calorie_checks ext_documents recipe_pack_items recipe_pack_links recipe_pack_recipes recipe_pack_taken recipe_pack_versions recipe_packs report_data_links store_openings'),
   // Set up once for every venue: read by all, changed only with every venue.
   ...list('shared', `
-    practice_venues ai_image_keys ai_settings brand_fonts central_kitchen_items central_kitchens costing_settings custom_fields dashboard_tiles email_look ext_catalog
+    practice_venues address_lookup_settings ai_image_keys ai_settings brand_fonts central_kitchen_items central_kitchens costing_settings custom_fields dashboard_tiles email_look ext_catalog
     hs_action_categories inv_categories inv_item_units inv_items inv_quotes inv_substitutes kds_designs
     kiosk_design_versions kiosk_designs loyalty_programmes loyalty_rewards loyalty_stamp_cards loyalty_wallet_devices
     loyalty_wallet_settings media_categories media_items menu_allergen_notice menu_dietary_tags menu_translations
@@ -89,7 +89,7 @@ export const VENUE_TABLES = Object.fromEntries([
     website_preview_links website_publishes`),
   // Made or changed by a day's work (a guest, a loyalty visit, a voucher spent) or a person's own.
   ...list('group', `
-    ai_access_tokens ai_images ai_oauth_grants ai_requests ai_usage ai_usage_people customers feature_request_upvotes
+    address_lookup_days ai_access_tokens ai_images ai_oauth_grants ai_requests ai_usage ai_usage_people customers feature_request_upvotes
     feature_requests home_suggestion_hides issue_log loyalty_codes loyalty_member_rewards loyalty_members
     loyalty_sessions pos_pairings push_devices remote_pairings report_schedules report_stars reports screen_pairings
     stock_batches usage_events user_notify user_office_pins users voucher_emails voucher_tries vouchers`),

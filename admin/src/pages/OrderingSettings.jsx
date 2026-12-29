@@ -24,6 +24,7 @@ import { usePermission } from '@/hooks/usePermission'
 import { inRole } from '@/components/InRole'
 import { ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import StripeAccountCard, { useStripeAccount } from '@/components/orders/StripeAccountCard'
+import AddressLookup from '@/components/orders/AddressLookup'
 import { usePageVenue } from '@/components/layout/venue'
 import { useLeaveQuestion } from '@/components/layout/leaveGuard'
 import { PriceInput } from '@/components/menus/shared'
@@ -475,6 +476,7 @@ function OrderingSettings() {
                   </Section>
                 )}
               </ReadOnlyFieldset>
+              {part === 'delivery' && delivers && <AddressLookup canManage={canManage} />}
 
               {part === 'messages' && canSeeEmails && (
                 <Section title="The emails about an order" hint="Change their words and how they look on the Emails page.">

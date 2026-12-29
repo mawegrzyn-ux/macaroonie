@@ -147,6 +147,12 @@ export function Section() {
         charge as its own line, and at checkout they type the address and a note for the driver. The address isn&apos;t
         checked: only the postcode decides whether you deliver.
       </P>
+      <P>
+        Macaroonie also looks up whether the postcode exists, on a free list. If it isn&apos;t there, or Royal Mail no
+        longer uses it, the page asks the guest to check it. They can still order, because the list can be up to three
+        months old and a new street may be missing. Northern Ireland postcodes (BT) aren&apos;t looked up, and nothing is
+        said when the list can&apos;t be reached. There is nothing to set up.
+      </P>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
         <li>The time a guest picks is when the food reaches them. The kitchen sees it that many minutes on the road earlier.</li>
         <li>On Online orders a delivery says so on its card with its postcode. Open it for the address, the note for the
@@ -158,6 +164,25 @@ export function Section() {
           this is right for you.</li>
         <li>The <strong>Delivery confirmed</strong> and <strong>Order on its way</strong> emails can be changed on the
           Emails page, like the others.</li>
+      </ul>
+      <H3>Guests pick their address from a list</H3>
+      <P>
+        At checkout a guest can tap <strong>Find my address</strong> and pick theirs from the list for their postcode, so
+        the driver gets the right door number. It is off until you add a key from <strong>Ideal Postcodes</strong>, a
+        company that has Royal Mail&apos;s list. You have your own account with them and pay them for each lookup.
+      </P>
+      <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li>Open an account at Ideal Postcodes and buy lookups there. Copy the <strong>API key</strong>, which starts with ak_. Leave its list of allowed websites empty.</li>
+        <li>In <strong>Online ordering setup</strong>, open <strong>Delivery</strong> and find <strong>Guests pick their address from a list</strong>.</li>
+        <li>Paste the key and tap <strong>Save key</strong>. It works at every venue in your group that delivers.</li>
+        <li>Say how many addresses to look up in a day at most. It starts at 50.</li>
+      </ol>
+      <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li>One tap on Find my address uses one lookup, whether or not they order. A postcode with no addresses uses none, and neither does a guest who types their address.</li>
+        <li>The page shows how many were used today, this month and last month. What you have left is in your Ideal Postcodes account.</li>
+        <li>One visitor can look up five postcodes an hour. After that, or once your limit for the day is reached, guests type their address as before. The same happens when the service is down or you run out of lookups, and the page here says why.</li>
+        <li>A guest can change what they picked, or type an address that isn&apos;t in the list. Only the postcode decides whether you deliver, and what it costs.</li>
+        <li>The lists aren&apos;t kept: only the address on an order is.</li>
       </ul>
       <H3>New Year's Eve and other days with their own times</H3>
       <P>

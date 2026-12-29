@@ -73,7 +73,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - `processOrderEmailJob()` skips a type `email_log` already has, but a worker killed between the provider's send and the `email_log` row sends it again when its job runs again (BullMQ runs a stalled job once more). Writing a queued row before the send, and sent after, would close it, with a sweep for queued rows older than a few minutes. A failed email keeps its job, so the catch-up sweep doesn't queue it again and nothing retries it (the queue's attempts are 1).
 
 **803. Delivery: what is not built** *(noted 29 Dec 2026, migration 433)*
-- Whether a postcode exists isn't checked, only its shape and its area; the address isn't checked at all. Looked at on 29 Dec 2026: postcodes.io (free, open data) says whether a postcode is real; an address list for a postcode is Royal Mail's data and costs a few pence each time (Ideal Postcodes: from 4.5p, charged when an address is picked). Asked only after the postcode is in one of the venue's areas, that is about one lookup for each delivery. getAddress.io reportedly stopped its UK service in Feb 2026. Waits for the owner's choice.
+- ~~Whether a postcode exists isn't checked~~ (done 29 Dec 2026: the page asks the guest to check one that isn't found). A guest can pick their address from a list where the group has a key (migration 436, item 812); one they type isn't checked. Staff don't see on an order that its postcode wasn't found, and Northern Ireland's aren't looked up (business use needs a licence).
 - Collection only, delivery only or both (migration 435) is changed in Online ordering setup, at Manage: nobody can switch delivery off for the evening from the orders board, and Pepper can't say or change which a venue offers.
 - UK postcodes only. A venue abroad can't list areas.
 - No free delivery over an amount, no delivery hours apart from collection's, no last time to order for a day (a special day closes for orders only by its times and the ready time), no venue that delivers without taking collections.
@@ -82,3 +82,11 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - Staff can't change an address or move an order between collection and delivery: they cancel and the guest orders again. No delivery from the till or the kiosk.
 - The delivery charge takes the highest VAT rate among the order's dishes: the owner checks it with their accountant.
 - Pepper can't set areas or special days. It says an order is a delivery, and where to.
+
+**812. Delivery addresses: what is not checked or built** *(noted 29 Dec 2026, migration 436)*
+- Tested only against stand-ins for postcodes.io and Ideal Postcodes: their pages couldn't be opened from the build environment. The shapes and what a credit is come from Ideal Postcodes' published API description (`@ideal-postcodes/openapi` 5.5.0) and web searches. First real use: save a key, tap Find my address once on the ordering page, and compare the count in Online ordering setup with the account's.
+- Ideal Postcodes' terms on keeping addresses weren't read. Only the address on an order is kept.
+- A postcode with more than 100 addresses shows the first 100 (another page would cost again).
+- When the group's daily limit is reached the button still shows, and a tap says to type the address. Nobody is told by email that the limit was reached or the credit ran out: Online ordering setup says it.
+- A venue's practice copy with delivery on would use the group's real key.
+- Not for bookings, customers or suppliers.
