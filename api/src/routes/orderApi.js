@@ -5,6 +5,7 @@
 // reachable by its public token (like a booking's manage_token). CORS is
 // open so the ordering page works on custom domains too.
 //
+//   GET  /delivery.js                               shared/delivery.js: postcodes and areas
 //   GET  /pricing.js                                shared/orderPricing.js for the ordering page
 //   GET  /promotions.js, /menuSchedule.js, /loyalty.js, /businessNames.js, /siteConfig.js  the shared files pricing.js imports
 //   GET  /pos/orderFlows.js, /pos/charges.js, /pos/ids.js, /tax.js   order flows and their charges (migration 236)
@@ -27,14 +28,16 @@ import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import { sql, withTenant, systemSql } from '../config/db.js'
 import { httpError } from '../middleware/error.js'
-import { getGateway, checkoutGateways, paymentContext, leastCharge } from '../services/paymentGateways/index.js'
+import { getGateway, paymentContext, leastCharge } from '../services/paymentGateways/index.js'
 import {
   loadSettings, loadOrderingMenu, loadPrivacy, publicItem, computeSlots, orderingDates, itemOffAt, basketCombos, basketFlows,
   createOrder, startPayment, applyPaymentResult, loadPublicOrderByToken, publicOrder, localParts,
+  deliversTo, orderGateways, specialDay, dayWindows,
 } from '../services/orderSvc.js'
 import { onlineFlows, publicFlows, flowDishIds } from '../services/orderFlowSvc.js'
 import { cleanFlowsOff } from '../../../shared/pos/orderFlows.js'
 import { priceBasket } from '../../../shared/orderPricing.js'
+import { checkPostcode, areaMinimum } from '../../../shared/delivery.js'
 import { venuePromotions, publicPromotion, findByCode } from '../services/promoSvc.js'
 import { loadAllergenNotice } from './menus.js'
 import { sessionMember, onlineRewardPicks, ensureProgramme, deviceLoyalty, tenantSite } from '../services/loyaltySvc.js'
@@ -54,7 +57,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 // Order flows (migration 236): ./pos/orderFlows.js, and ./pos/charges.js
 // with what it imports (./pos/ids.js, ./tax.js), at the same paths.
 const SHARED_JS = Object.fromEntries(['orderPricing', 'promotions', 'menuSchedule', 'menuTags', 'combos', 'loyalty',
-  'businessNames', 'siteConfig', 'pos/orderFlows', 'pos/charges', 'pos/ids', 'tax'].map(n =>
+  'businessNames', 'siteConfig', 'pos/orderFlows', 'pos/charges', 'pos/ids', 'tax', 'delivery'].map(n =>
   [n, readFileSync(path.join(__dirname, '../../../shared/' + n + '.js'), 'utf8')]))
 
 const uuid = z.string().uuid()
@@ -97,8 +100,13 @@ const FlowFields = {
   })).max(60).default([]),
 }
 
+// Collection, or delivery to a postcode the venue delivers to (migration 433).
+const How = z.enum(['collection', 'delivery']).default('collection')
+
 const QuoteBody = z.object({
   lines:       z.array(LineBody).max(100),
+  fulfilment:  How,
+  postcode:    z.string().trim().max(12).optional(),
   tip_percent: z.number().int().min(0).max(50).default(0),
   ...PromoFields,
   ...FlowFields,
@@ -120,6 +128,16 @@ const OrderBody = z.object({
     email: z.string().trim().email().max(200),
     phone: z.string().trim().min(5).max(40),
   }),
+  fulfilment:       How,
+  // Where a delivery goes. Its area, charge and minimum are worked out from
+  // the postcode on the server (createOrder()), never sent.
+  delivery: z.object({
+    line1:        z.string().trim().max(160),
+    line2:        z.string().trim().max(160).nullable().optional(),
+    town:         z.string().trim().max(80).nullable().optional(),
+    postcode:     z.string().trim().max(12),
+    instructions: z.string().trim().max(300).nullable().optional(),
+  }).nullable().optional(),
   notes:            z.string().max(500).nullable().optional(),
   allergy_note:     z.string().max(500).nullable().optional(),
   // GDPR (migration 125): the guest must agree to the order-only use of
@@ -191,6 +209,7 @@ export default async function orderApiRoutes(app) {
   app.get('/pos/charges.js', serveJs('pos/charges'))
   app.get('/pos/ids.js', serveJs('pos/ids'))
   app.get('/tax.js', serveJs('tax'))
+  app.get('/delivery.js', serveJs('delivery'))
 
   app.get('/venues/:venueId', async (req) => {
     const { venue, settings } = await requireOrderingVenue(req.params.venueId)
@@ -205,7 +224,11 @@ export default async function orderApiRoutes(app) {
       await onlineFlows(tx, venue, settings),
       await vouchersOn(tx, venue.tenant_id),
     ])
-    const gateways = checkoutGateways(settings, { venue, ...(await paymentContext(venue)) })
+    const payCtx = { venue, ...(await paymentContext(venue)) }
+    const payBy = how => orderGateways(settings, payCtx, how).map(g => ({ key: g.key, label: how === 'delivery' && !g.online ? 'Pay the driver' : g.label, online: !!g.online }))
+    const dates = orderingDates(venue, settings)
+    const areas = deliversTo(settings)
+    const byDelivery = areas.length ? payBy('delivery') : []
     return {
       venue: {
         id: venue.id, name: venue.name, slug: venue.slug, timezone: venue.timezone, currency: venue.currency || 'GBP',
@@ -219,9 +242,20 @@ export default async function orderApiRoutes(app) {
         tips_enabled: settings.tips_enabled,
         tip_percents: settings.tips_enabled ? settings.tip_percents : [],
         collection_instructions: settings.collection_instructions,
-        dates: orderingDates(venue, settings),
+        dates,
+        // Dates with a name of their own (New Year's Eve), and the ones that can be ordered for early.
+        special_days: dates.map(date => ({ date, name: specialDay(settings, date)?.name || '', open: dayWindows(settings, date).length > 0 }))
+          .filter(d => d.name || !d.open),
+        // Delivery (migration 433), or null: the areas with their charges, so
+        // the page prices as the server will (shared/delivery.js). Off while
+        // a delivery has no way to be paid.
+        delivery: byDelivery.length ? {
+          areas: areas.map(a => ({ id: a.id, name: a.name || '', postcodes: a.postcodes, fee_pence: a.fee_pence || 0, min_order_pence: areaMinimum(a, settings.min_order_pence) })),
+          note: settings.delivery_instructions || null,
+          payment_methods: byDelivery,
+        } : null,
         today: localParts(new Date(), venue.timezone).date,
-        payment_methods: gateways.map(g => ({ key: g.key, label: g.label, online: !!g.online })),
+        payment_methods: payBy('collection'),
         // The checkout's Gift voucher box shows while the group takes gift vouchers (O1).
         gift_vouchers: giftVouchers,
       },
@@ -272,6 +306,7 @@ export default async function orderApiRoutes(app) {
     const date = String(req.query?.date || localParts(new Date(), venue.timezone).date)
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw httpError(400, 'date must be YYYY-MM-DD')
     // ?items=id,id (the basket): only times when every dish is on its menu.
+    const how = How.catch('collection').parse(req.query?.how)
     const itemIds = String(req.query?.items || '').split(',').filter(id => uuid.safeParse(id).success).slice(0, 100)
     return withTenant(venue.tenant_id, async tx => {
       let isOn = null
@@ -280,7 +315,7 @@ export default async function orderApiRoutes(app) {
         const dow = new Date(date + 'T00:00:00Z').getUTCDay()
         isOn = minutes => !itemOffAt(itemIds.filter(id => itemMenus[id]), itemMenus, settings, { date, dow, minutes })
       }
-      return computeSlots(tx, { venue, settings, date, isOn })
+      return computeSlots(tx, { venue, settings, date, isOn, fulfilment: how })
     })
   })
 
@@ -308,9 +343,9 @@ export default async function orderApiRoutes(app) {
   async function priceQuote(venue, settings, body) {
     const at = localParts(new Date(), venue.timezone)
     const [menu, promos, flows] = await withTenant(venue.tenant_id, async tx => [
-      await loadOrderingMenu(tx, venue, settings),
+      await loadOrderingMenu(tx, venue, settings, { fulfilment: body.fulfilment }),
       await venuePromotions(tx, venue, at.date),
-      await onlineFlows(tx, venue, settings),
+      await onlineFlows(tx, venue, settings, body.fulfilment),
     ])
     const tip = settings.tips_enabled && settings.tip_percents.includes(body.tip_percent) ? body.tip_percent : 0
     const unlocked = body.promo_codes.map(c => findByCode(promos, c)?.id).filter(Boolean)
@@ -328,11 +363,17 @@ export default async function orderApiRoutes(app) {
         } catch (err) { loyaltyError = { code: 'reward_invalid', error: err.message } }
       }
     }
+    // A delivery's charge and minimum, by its postcode (none typed yet: neither).
+    const where = body.fulfilment === 'delivery' ? checkPostcode(deliversTo(settings), body.postcode) : null
     const q = priceBasket(menu.itemsById, body.lines, {
       tipPercent: tip, promos, promoCtx: { at, venueId: venue.id, unlocked, chosen: body.promo_ids }, combos: basketCombos(menu), rewards,
       flows: basketFlows(flows, menu, settings, { off: cleanFlowsOff(body.flows_off) }),
+      delivery: where?.ok ? { fee_pence: where.area.fee_pence } : null,
     })
-    return { ...q, min_order_pence: settings.min_order_pence, loyalty_error: loyaltyError }
+    return {
+      ...q, min_order_pence: where?.ok ? areaMinimum(where.area, settings.min_order_pence) : settings.min_order_pence, loyalty_error: loyaltyError,
+      ...(where ? { delivery: where.ok ? { postcode: where.postcode, area_id: where.area.id } : { error: where.error, code: where.code } } : {}),
+    }
   }
 
   app.post('/venues/:venueId/orders', async (req, reply) => {

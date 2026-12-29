@@ -52,6 +52,35 @@ test('2: a changed day goes back with the whole week', () => {
   assert.equal(next.find(h => h.day === 1).windows.length, 1)
 })
 
+test('2: delivery areas and special days are checked before they are sent', () => {
+  const area = (o = {}) => ({ id: 'a', name: 'Ware', postcodes: ['SG12'], fee_pence: 250, min_order_pence: null, ...o })
+  const wrong = o => w.setupProblem(settings(o))
+  assert.equal(wrong({ delivery_enabled: true, delivery_areas: [area()] }), null)
+  assert.deepEqual(wrong({ delivery_enabled: true, delivery_areas: [] }), { text: 'Add the postcodes you deliver to, or switch delivery off.', part: 'delivery' })
+  assert.match(wrong({ delivery_areas: [w.withPostcodes(area(), 'SG12, HELLO')] }).text, /^Ware: HELLO isn't a postcode/)
+  assert.match(wrong({ delivery_areas: [area(), area({ id: 'b', name: 'Two' })] }).text, /SG12 is in two areas/)
+  assert.deepEqual(w.toSave({ delivery_areas: [w.withPostcodes(area(), 'sg12 7, SG13')] }).delivery_areas, [area({ postcodes: ['SG12 7', 'SG13'] })], 'sent without the text of the box')
+  const eve = { date: '2026-12-31', name: "New Year's Eve", windows: [{ open: '16:00', close: '21:00' }], early: true }
+  assert.equal(wrong({ special_days: [eve, { date: '2027-01-01', name: '', windows: [], early: false }] }), null)
+  assert.equal(wrong({ special_days: [eve, eve] }).text, '2026-12-31 is there twice: keep one.')
+  assert.equal(wrong({ special_days: [{ ...eve, windows: [{ open: '16:00', close: '' }] }] }).text, "New Year's Eve has a time left empty.")
+  // A new day keeps that weekday's times until they are changed, and follows the date meanwhile.
+  const usual = settings({ hours: week([3, 4]) })
+  const added = w.newDay(usual, '2026-12-30')
+  assert.deepEqual(added.windows, [{ open: '11:00', close: '22:00' }])
+  assert.deepEqual(w.moveDay(usual, added, '2027-01-01').windows, [], 'a Friday: closed as usual')
+  assert.deepEqual(w.moveDay(usual, eve, '2026-12-30').windows, eve.windows, 'times of its own stay')
+  // Only that day: guests can order, for it.
+  assert.deepEqual(keys(facts(settings({ hours: week([]), special_days: [eve] }))), [])
+  assert.equal(w.setupSentence({ venue: 'Soho', settings: settings({ hours: week([]), special_days: [eve], delivery_enabled: true, delivery_areas: [area()] }), stops: [] }), "Guests can order from Soho, to collect on New Year's Eve. You deliver to 1 area.")
+  // Switched on with no way to pay for it.
+  const gateways = [{ key: 'stripe', online: true }, { key: 'pay_at_venue', online: false }]
+  const unpaid = o => w.deliveryUnpaid({ settings: settings({ delivery_enabled: true, ...o }), gateways, stripeReady: false })
+  assert.match(unpaid({}), /take card payments \(Payment\), or let them pay the driver/)
+  assert.match(unpaid({ payment_methods: ['stripe'] }), /your Stripe account can't take payments/)
+  assert.equal(unpaid({ delivery_pay_on_arrival: true }), null)
+})
+
 test('3: a pause made on the orders board while the page was open is kept', () => {
   const before = settings({ is_paused: false, auto_accept: false, pause_message: null })
   const mine = { ...before, auto_accept: true }

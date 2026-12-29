@@ -9,15 +9,15 @@ export const pages = [
     section: 'Service', order: 50, catalogOrder: 100,
     accepts: ['venue', 'date', 'tab'], tabs: ['board', 'report', 'transactions'],
     asks: ['online order', 'online orders', 'orders', 'sold out'],
-    keywords: 'online orders web ordering board collection takeaway preparing ready refund pause sold out transactions',
+    keywords: 'online orders web ordering board collection delivery takeaway driver preparing ready refund pause sold out transactions',
     description: 'Online orders as they come in: accept, prepare, mark ready, refund, pause ordering, mark dishes sold out and see every transaction.',
   },
   {
     path: '/orders/settings', label: 'Online ordering setup', icon: 'Settings2', module: 'web_ordering_setup',
     section: 'Venues', order: 50, catalogOrder: 120,
     asks: ['ordering setup'],
-    keywords: 'ordering setup online ordering settings collection slots hours payment methods stripe tips minimum order',
-    description: 'Online ordering for each venue: collection times, lead time, payment methods, tips and the minimum order.',
+    keywords: 'ordering setup online ordering settings collection delivery postcodes areas charge slots hours special days new year payment methods stripe tips minimum order',
+    description: 'Online ordering for each venue: collection and delivery, the postcodes you deliver to, times, days with their own hours, payment methods, tips and the minimum order.',
   },
   {
     path: '/promotions', label: 'Promotions', icon: 'BadgePercent', module: 'promotions',

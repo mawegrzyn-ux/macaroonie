@@ -99,6 +99,7 @@ import { withTenant, systemSql, withSystem } from '../config/db.js'
 import { itemType, showsInKitchen } from '../../../shared/catalogue.js'
 import { broadcast } from '../config/ws.js'
 import { httpError } from '../middleware/error.js'
+import { travelOf } from '../../../shared/delivery.js'
 import { ulid } from '../../../shared/pos/ids.js'
 import {
   onlineOrderId, gloriaFoodOrderId, stationSettings, boardFeed, STALE_HOURS, BUMP_KINDS, resolveSharedFlow,
@@ -1209,7 +1210,20 @@ export async function kitchenPrintsDue(log = console) {
 
 const firstName = s => String(s || '').trim().split(/\s+/)[0]?.slice(0, 40) || null
 
-/** The kitchen's copy of an online order (kitchen.order_in payload). */
+/**
+ * An online order goes to the kitchen once it is at most this long until it
+ * is due. The kitchen drops an order STALE_HOURS (16) after it arrived there
+ * (shared/pos/kitchen.js isStale()), so one sent when it was placed two days
+ * ahead was gone from the screens before its time; and numbers start again
+ * each day, so tomorrow's #1 stood beside today's. The minute sweep
+ * (orderSvc.js catchUpOnlineOrders()) sends the ones held back.
+ */
+export const KITCHEN_AHEAD_HOURS = 10
+
+/** When the food has to be ready: a delivery's time less the road, in ms, or null. */
+const readyBy = order => (order.promised_at ? new Date(order.promised_at).getTime() - travelOf(order) * 60000 : null)
+
+/** The kitchen's copy of an online order (kitchen.order_in payload). A delivery's time here is when it leaves. */
 async function onlineSnapshot(tx, order) {
   const items = await tx`
     SELECT id, menu_item_id, name, options, parts, qty, note FROM order_items
@@ -1232,7 +1246,7 @@ async function onlineSnapshot(tx, order) {
   if (!order.is_asap && order.promised_at) {
     const [s] = await tx`SELECT lead_time_mins FROM ordering_settings WHERE venue_id = ${order.venue_id} AND tenant_id = ${order.tenant_id}`
     const lead = Number(s?.lead_time_mins ?? 20)
-    const t = new Date(order.promised_at).getTime() - lead * 60000
+    const t = readyBy(order) - lead * 60000
     if (t > Date.now()) fireAt = new Date(t).toISOString()
   }
   const [type] = order.order_type_id
@@ -1250,7 +1264,7 @@ async function onlineSnapshot(tx, order) {
     type_name: type ? String(type.name).slice(0, 40) : null,
     stream: stream?.id || null,
     stream_name: stream ? String(stream.name).slice(0, 80) : null,
-    promised_at: order.promised_at ? new Date(order.promised_at).toISOString() : null,
+    promised_at: order.promised_at ? new Date(readyBy(order)).toISOString() : null,
     fire_at: fireAt,
     note: order.notes ? String(order.notes).slice(0, 500) : null,
     allergy: order.allergy_note ? String(order.allergy_note).slice(0, 500) : null,
@@ -1295,7 +1309,7 @@ export async function kitchenOnOnlineOrder(order, { follow = true } = {}) {
     const venueId = order.venue_id
     const kid = onlineOrderId(order.id)
     const plan = await withTenant(tenantId, async tx => {
-      const [now] = await tx`SELECT status FROM orders WHERE id = ${order.id} AND tenant_id = ${tenantId} AND venue_id = ${venueId}`
+      const [now] = await tx`SELECT status, promised_at FROM orders WHERE id = ${order.id} AND tenant_id = ${tenantId} AND venue_id = ${venueId}`
       if (!now) return null
       const status = now.status
       const [{ n }] = await tx`SELECT count(*)::int AS n FROM kds_stations WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND is_active AND kind = ANY(${KITCHEN_KINDS})`
@@ -1304,6 +1318,8 @@ export async function kitchenOnOnlineOrder(order, { follow = true } = {}) {
       const [existing] = await tx`SELECT status FROM kds_orders WHERE id = ${kid} AND tenant_id = ${tenantId}`
       if (['accepted', 'preparing'].includes(status)) {
         if (existing || s?.kds_online_orders === false) return null
+        // Not yet: the sweep sends it when it is near enough (KITCHEN_AHEAD_HOURS).
+        if (now.promised_at && new Date(now.promised_at).getTime() > Date.now() + KITCHEN_AHEAD_HOURS * 3600_000) return null
         return { type: 'kitchen.order_in', payload: { order: await onlineSnapshot(tx, order) } }
       }
       const to = ONLINE_TO_KITCHEN[status]

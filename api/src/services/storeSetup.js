@@ -622,8 +622,11 @@ const AREAS = {
     const { tx, tenantId, to } = s
     const enabled = plan.ordering.enabled && !s.opensLater
     if (mode === 'copy') {
-      const [tpl] = await tx`SELECT menu_ids FROM ordering_settings WHERE venue_id = ${s.from} AND tenant_id = ${tenantId}`
-      const rows = await copyTable(s, 'ordering_settings', { set: { is_enabled: enabled, is_paused: false } })
+      const [tpl] = await tx`SELECT menu_ids, delivery_enabled FROM ordering_settings WHERE venue_id = ${s.from} AND tenant_id = ${tenantId}`
+      // The postcodes are round the other location: delivery starts off, with no areas.
+      const rows = await copyTable(s, 'ordering_settings', {
+        set: { is_enabled: enabled, is_paused: false, delivery_enabled: false, delivery_areas: () => [], delivery_instructions: null },
+      })
       if (!rows.length) {
         await tx`INSERT INTO ordering_settings (venue_id, tenant_id, is_enabled) VALUES (${to}, ${tenantId}, false)`
         return ['Nothing to copy: set up, switched off']
@@ -635,7 +638,8 @@ const AREAS = {
       // Menus picked in the wizard are added to the copied ones.
       const extra = (await planMenus(s, plan)).filter(id => !(rows[0].menu_ids || []).includes(id))
       if (extra.length) await tx`UPDATE ordering_settings SET menu_ids = menu_ids || ${extra}::uuid[] WHERE venue_id = ${to} AND tenant_id = ${tenantId}`
-      return [(enabled ? 'Switched on' : 'Switched off until opening') + ', ' + plural((rows[0].menu_ids || []).length + extra.length, 'menu'), lost ? lost + ' (a menu of the location copied from only) left out' : null].filter(Boolean)
+      return [(enabled ? 'Switched on' : 'Switched off until opening') + ', ' + plural((rows[0].menu_ids || []).length + extra.length, 'menu'), lost ? lost + ' (a menu of the location copied from only) left out' : null,
+        tpl.delivery_enabled ? 'Delivery left off: add this location\'s own postcodes in Online ordering setup' : null].filter(Boolean)
     }
     const menus = await planMenus(s, plan)
     await tx`INSERT INTO ordering_settings (venue_id, tenant_id, is_enabled, menu_ids) VALUES (${to}, ${tenantId}, false, ${menus}::uuid[])`

@@ -33,6 +33,7 @@ import { onlineFlows } from './orderFlowSvc.js'
 import { cleanFlowsOff, cleanFlowsAsked } from '../../../shared/pos/orderFlows.js'
 import { loadBusinessNames, wordsFingerprint, privacyPagePath } from './businessNamesSvc.js'
 import { fillNames } from '../../../shared/businessNames.js'
+import { checkPostcode, areaMinimum, areaName, travelOf } from '../../../shared/delivery.js'
 
 // An unpaid online order holds its slot this long, then expires.
 export const PENDING_TTL_MINS = 30
@@ -105,13 +106,32 @@ const SETTINGS_DEFAULTS = {
   order_type_ids: {}, revenue_stream_id: null,
   tips_enabled: false, tip_percents: [10, 12, 15], payment_methods: ['pay_at_venue'],
   collection_instructions: null, confirmation_note: null,
+  delivery_enabled: false, delivery_areas: [], delivery_travel_mins: 20, max_deliveries_per_slot: null,
+  delivery_pay_on_arrival: false, delivery_instructions: null, special_days: [],
 }
 
 function normaliseSettings(row, venueId) {
   const s = { ...SETTINGS_DEFAULTS, ...(row || {}), venue_id: venueId }
   s.order_type_ids = s.order_type_ids && typeof s.order_type_ids === 'object' ? s.order_type_ids : {}
   s.hours = Array.isArray(s.hours) ? s.hours : []
+  s.delivery_areas = Array.isArray(s.delivery_areas) ? s.delivery_areas : []
+  s.special_days = Array.isArray(s.special_days) ? s.special_days : []
   return s
+}
+
+/** Whether guests can pick Delivery: switched on, with somewhere to deliver to (migration 433). */
+export const deliversTo = settings => (settings.delivery_enabled ? settings.delivery_areas.filter(a => a.postcodes?.length) : [])
+
+/**
+ * How a guest may pay for an order: the venue's payment methods that can be
+ * used now. A delivery is paid online, or on arrival where the venue takes
+ * that (its own switch: paying at the counter says nothing about the door).
+ */
+export function orderGateways(settings, ctx, fulfilment = 'collection') {
+  const all = checkoutGateways(settings, ctx)
+  if (fulfilment !== 'delivery') return all
+  const atDoor = settings.delivery_pay_on_arrival ? getGateway('pay_at_venue') : null
+  return [...all.filter(g => g.online), ...(atDoor ? [atDoor] : [])]
 }
 
 // Ordering hours default to the venue's opening hours (website hours or
@@ -197,6 +217,9 @@ export async function loadOrderingMenu(tx, venue, settings, { fulfilment = 'coll
   // Tax per dish for this order type (migration 170): dish, section, menu.
   const rates = await loadTaxRates(tx, venue.tenant_id)
   const ctx = orderContext(venue.id, settings, fulfilment)
+  // The guest page prices both ways to order from one menu: a dish whose VAT
+  // differs on a delivery carries that rate too (vat_rate_delivery).
+  const deliveryCtx = settings.delivery_enabled && fulfilment !== 'delivery' ? orderContext(venue.id, settings, 'delivery') : null
   const menus = []
   const itemsById = {}
   const itemMenus = {}
@@ -236,6 +259,9 @@ export async function loadOrderingMenu(tx, venue, settings, { fulfilment = 'coll
     const choices = itemChoices(it, rules)
     const combo = it.kind === 'combo' ? normaliseCombo(it.combo) : null
     const dealGroups = combo ? dealGroupsOf(combo, rules) : null
+    const taxes = [it.tax, s.tax, full.tax]
+    const vatRate = taxFor(taxes, ctx, rates).vat_rate
+    const deliveryRate = deliveryCtx ? taxFor(taxes, deliveryCtx, rates).vat_rate : vatRate
     return {
       id: it.id, section_id: s.id, name: it.name, native_name: it.native_name || null, kind: it.kind === 'combo' ? 'combo' : 'dish',
       description: it.description || null, notes: it.notes || null,
@@ -250,7 +276,8 @@ export async function loadOrderingMenu(tx, venue, settings, { fulfilment = 'coll
       ...(dealGroups ? { deal_groups: dealGroups } : {}),
       sold_out: soldOut.has(it.id),
       min_qty: it.min_order_qty > 1 ? it.min_order_qty : null,   // migration 133
-      vat_rate: taxFor([it.tax, s.tax, full.tax], ctx, rates).vat_rate,
+      vat_rate: vatRate,
+      ...(deliveryRate !== vatRate ? { vat_rate_delivery: deliveryRate } : {}),
       variants: it.variants || [], variant_groups: it.variant_groups || [],
     }
   }
@@ -361,7 +388,7 @@ export function publicItem(item) {
   return rest
 }
 
-// ── Collection slots ───────────────────────────────────────────
+// ── Collection and delivery times ──────────────────────────────
 
 function slotMinutesFor(windows, interval) {
   const out = []
@@ -381,27 +408,33 @@ function bucketOf(minutes, slotMins) {
 
 async function slotCounts(tx, venueId, date, tz, slotMins, excludeOrderId = null) {
   const rows = await tx`
-    SELECT promised_at FROM orders
+    SELECT promised_at, fulfilment FROM orders
      WHERE venue_id = ${venueId} AND service_date = ${date}
        AND (status = ANY(${ACTIVE_STATUSES})
             OR (status = 'pending_payment' AND created_at > now() - make_interval(mins => ${PENDING_TTL_MINS})))
        AND (${excludeOrderId}::uuid IS NULL OR id <> ${excludeOrderId}::uuid)
   `
-  const counts = {}
+  const counts = { all: {}, delivery: {} }
   for (const r of rows) {
     const b = bucketOf(localParts(new Date(r.promised_at), tz).minutes, slotMins)
-    if (b != null) counts[b] = (counts[b] || 0) + 1
+    if (b == null) continue
+    counts.all[b] = (counts.all[b] || 0) + 1
+    if (r.fulfilment === 'delivery') counts.delivery[b] = (counts.delivery[b] || 0) + 1
   }
   return counts
 }
 
-// A day's ordering windows (venue time, sorted), with that day's extension
-// from the orders board (migration 223): the last window closes at `until`,
-// or a day with none opens at `open` until `until`. The one rule: slots,
-// ASAP, order placement and the board's hours all come from it.
+/** A date with hours of its own (migration 433), or null: { date, name, windows, early }. */
+export const specialDay = (settings, date) => (settings.special_days || []).find(d => d?.date === date) || null
+
+// A day's ordering windows (venue time, sorted): the week's, or a special
+// day's own (migration 433: none = no orders that day), with that day's
+// extension from the orders board (migration 223): the last window closes at
+// `until`, or a day with none opens at `open` until `until`. The one rule:
+// slots, ASAP, order placement and the board's hours all come from it.
 export function dayWindows(settings, date) {
   const dow = new Date(date + 'T00:00:00Z').getUTCDay()
-  const day = (settings.hours || []).find(h => Number(h.day) === dow)
+  const day = specialDay(settings, date) || (settings.hours || []).find(h => Number(h.day) === dow)
   let windows = (day?.windows || [])
     .filter(w => w.open && w.close && toMins(w.close) >= toMins(w.open))
     .map(w => ({ open: hhmm(toMins(w.open)), close: hhmm(toMins(w.close)) }))
@@ -459,30 +492,40 @@ export function extensionFor(settings, venue, until, { now = new Date(), by = nu
   return { date, until, open: hhmm(Math.floor(minutes / 5) * 5), by, at: now.toISOString() }
 }
 
-// Collection times for one day. `now` is a Date. `isOn(minutes)` (optional)
+/** Minutes on the road for an order: none for a collection. */
+export const travelMins = (settings, fulfilment) => (fulfilment === 'delivery' ? Number(settings.delivery_travel_mins) || 0 : 0)
+
+// Collection times for one day, or delivery times (fulfilment 'delivery':
+// when the food arrives). `now` is a Date. `isOn(minutes)` (optional)
 // says whether the basket's dishes are on the menu at that minute of the
 // day (menu schedules, migration 130); times when they aren't are left out.
-export async function computeSlots(tx, { venue, settings, date, now = new Date(), isOn = null }) {
+// A delivery needs the ready time and the time on the road, so the first one
+// is that long after opening; the last arrives by closing time.
+export async function computeSlots(tx, { venue, settings, date, now = new Date(), isOn = null, fulfilment = 'collection' }) {
   const tz = venue.timezone
   const today = localParts(now, tz).date
+  const travel = travelMins(settings, fulfilment)
+  const lead = settings.lead_time_mins + travel
   const windows = dayWindows(settings, date)
   const interval = settings.slot_interval_mins
   const slotMins = slotMinutesFor(windows, interval)
-  const lastDate = addDays(today, settings.max_days_ahead)
-  if (date < today || date > lastDate || !slotMins.length) {
+  if (!orderingDates(venue, settings, now).includes(date) || !slotMins.length) {
     return { date, is_open: false, asap: { available: false }, slots: [] }
   }
   const counts = await slotCounts(tx, venue.id, date, tz, slotMins)
   const cap = settings.max_orders_per_slot
-  const earliest = new Date(now.getTime() + settings.lead_time_mins * 60000)
+  const drops = fulfilment === 'delivery' ? settings.max_deliveries_per_slot : null
+  const isFull = m => (cap != null && (counts.all[m] || 0) >= cap) || (drops != null && (counts.delivery[m] || 0) >= drops)
+  const reachable = m => !travel || windows.some(w => m >= toMins(w.open) + travel && m <= toMins(w.close))
+  const earliest = new Date(now.getTime() + lead * 60000)
   let offMenu = 0
-  const slots = slotMins.filter(m => {
+  const slots = slotMins.filter(reachable).filter(m => {
     if (!isOn || isOn(m)) return true
     offMenu++
     return false
   }).map(m => {
     const at = zonedToUtc(date, hhmm(m), tz)
-    const full = cap != null && (counts[m] || 0) >= cap
+    const full = isFull(m)
     return { time: hhmm(m), at: at.toISOString(), available: at >= earliest && !full, full }
   })
 
@@ -494,12 +537,12 @@ export async function computeSlots(tx, { venue, settings, date, now = new Date()
       const openAt = zonedToUtc(date, w.open, tz)
       const closeAt = zonedToUtc(date, w.close, tz)
       if (now.getTime() < openAt.getTime() - settings.lead_time_mins * 60000) continue
-      const ready = new Date(Math.max(earliest.getTime(), openAt.getTime()))
+      const ready = new Date(Math.max(earliest.getTime(), openAt.getTime() + travel * 60000))
       if (ready > closeAt) continue
       const rounded = new Date(Math.ceil(ready.getTime() / 300000) * 300000)
       if (isOn && !isOn(localParts(rounded, tz).minutes)) break
       const b = bucketOf(localParts(rounded, tz).minutes, slotMins)
-      const full = cap != null && (counts[b] || 0) >= cap
+      const full = isFull(b)
       asap = { available: !full, full, promised_at: rounded.toISOString(), ready_in_mins: Math.max(0, Math.round((rounded - now) / 60000)) }
       break
     }
@@ -507,11 +550,15 @@ export async function computeSlots(tx, { venue, settings, date, now = new Date()
   return { date, is_open: true, asap, slots, off_menu: offMenu }
 }
 
+/** The dates guests can order for: today to max_days_ahead, and special days taken early (migration 433). */
 export function orderingDates(venue, settings, now = new Date()) {
   const today = localParts(now, venue.timezone).date
   const out = []
   for (let i = 0; i <= settings.max_days_ahead; i++) out.push(addDays(today, i))
-  return out
+  for (const d of settings.special_days || []) {
+    if (d?.early && d.windows?.length && d.date > today && !out.includes(d.date)) out.push(d.date)
+  }
+  return out.sort()
 }
 
 // ── Serialisers ────────────────────────────────────────────────
@@ -534,6 +581,11 @@ const shapeCharges = rows => (Array.isArray(rows) ? rows : []).map(x => ({
   name: x.name, label: x.label || x.name, amount_pence: int(x.amount_pence) || 0, vat_rate: Number(x.vat_rate) || 0, vat_pence: int(x.vat_pence) || 0,
 }))
 
+// Where a delivery order goes, as the guest and staff see it (migration 433).
+const shapeDelivery = order => (order.fulfilment === 'delivery' ? {
+  line1: '', line2: null, town: null, postcode: null, instructions: null, area_name: null, ...(order.delivery || {}),
+} : null)
+
 const shapePromos = rows => (rows || []).map(p => ({ name: p.name, code: p.code, discount_pence: p.discount_pence, combo: !!p.combo_item_id }))
 
 export function publicOrder(order, items, venue, promotions = []) {
@@ -551,6 +603,7 @@ export function publicOrder(order, items, venue, promotions = []) {
     subtotal_pence: order.subtotal_pence, discount_pence: order.discount_pence || 0, tip_pence: order.tip_pence,
     promotions: shapePromos(promotions),
     charges: shapeCharges(order.charges), charges_pence: int(order.charges_pence) || 0,
+    delivery: shapeDelivery(order),
     total_pence: order.total_pence, vat_pence: order.vat_pence,
     // What gift vouchers pay (O1, migration 358) and what is paid so far: the rest is due at collection.
     voucher_pence: int(order.voucher_pence) || 0, paid_pence: int(order.paid_pence) || 0,
@@ -572,6 +625,7 @@ export function adminOrder(order, items = [], extra = {}, promotions = []) {
     items: shapeItems(items),
     promotions: shapePromos(promotions),
     charges: shapeCharges(order.charges), charges_pence: int(order.charges_pence) || 0,
+    delivery: shapeDelivery(order), delivery_fee_pence: int(order.delivery_fee_pence) || 0,
     ...extra,
   }
 }
@@ -618,7 +672,7 @@ function settleLoyalty(order) {
 
 /**
  * The one job id of an order's email of a type (order_confirmation,
- * order_ready, order_cancelled: each goes at most once per order). BullMQ
+ * order_ready, order_sent, order_cancelled: each goes at most once per order). BullMQ
  * keeps one job per id, so adding it again (the catch-up sweep, a step run
  * twice) is a no-op while the first is kept; the worker also skips an email
  * email_log already has (jobs/orderEmailWorker.js).
@@ -652,7 +706,10 @@ function toKitchen(order) {
 function afterStatus(order, from) {
   notify(order, 'updated')
   toKitchen(order)
-  if (order.status === 'ready' && from !== 'ready') queueEmail(order, 'order_ready')
+  // A collection's guest hears that it's ready; a delivery's that it has left.
+  const delivers = order.fulfilment === 'delivery'
+  if (order.status === 'ready' && from !== 'ready' && !delivers) queueEmail(order, 'order_ready')
+  if (order.status === 'completed' && delivers) queueEmail(order, 'order_sent')
   if ((order.status === 'rejected' || order.status === 'cancelled') && order.placed_at) {
     queueEmail(order, 'order_cancelled')
   }
@@ -692,7 +749,7 @@ async function placeWithVouchers(tx, order, settings, actor, { unpaid = order.pa
     if (used) await addEvent(tx, o, 'payment', { detail: { gateway: GIFT_VOUCHER, amount_pence: used, status: 'succeeded' }, actor })
     for (const f of failed) {
       await addEvent(tx, o, 'note', {
-        detail: { message: 'Gift voucher ' + (f.code_hint ? '...' + f.code_hint + ' ' : '') + 'was put back before the order was placed: take ' + pounds(f.amount_pence) + ' when the guest collects', payment_id: f.payment_id },
+        detail: { message: 'Gift voucher ' + (f.code_hint ? '...' + f.code_hint + ' ' : '') + 'was put back before the order was placed: take ' + pounds(f.amount_pence) + (o.fulfilment === 'delivery' ? ' on delivery' : ' when the guest collects'), payment_id: f.payment_id },
         actor: 'system',
       })
     }
@@ -724,6 +781,10 @@ const CreateError = (status, message, extra) => Object.assign(httpError(status, 
 export const ORDER_CONSENT =
   'I agree that {legal_name} uses my details, including any allergy information I give, only to prepare this order and to contact me about it.'
 
+/** The same for a delivery: the driver gets the address and the phone number too. */
+export const DELIVERY_CONSENT =
+  'I agree that {legal_name} uses my details, including my address and any allergy information I give, only to prepare and deliver this order and to contact me about it.'
+
 /** The answer to an order whose words changed while the guest was on the page (409 words_changed). */
 export const WORDS_CHANGED_WORDS = 'The words you agree to have changed since this page opened: please read them and tick again'
 
@@ -735,7 +796,10 @@ export const WORDS_CHANGED_WORDS = 'The words you agree to have changed since th
 /**
  * The checkout's privacy words: { business (the Brand name), policy_url
  * (the published privacy page, or null), data_text (ORDER_CONSENT filled),
- * marketing_text (the group's newsletter sentence, filled), fingerprint }.
+ * marketing_text (the group's newsletter sentence, filled), delivery_text
+ * (DELIVERY_CONSENT filled: shown in data_text's place for a delivery),
+ * fingerprint }. The fingerprint is of the collection sentences: the delivery
+ * one changes only with the names in them, so it changes with it.
  */
 export async function loadPrivacy(tx, tenantId) {
   const names = await loadBusinessNames(tx, tenantId)
@@ -748,6 +812,7 @@ export async function loadPrivacy(tx, tenantId) {
     business: names?.brand.name || '',
     policy_url: policyUrl,
     ...words,
+    delivery_text: fillNames(DELIVERY_CONSENT, names?.values).text,
     fingerprint: wordsFingerprint(words.data_text, words.marketing_text),
   }
 }
@@ -788,39 +853,58 @@ export async function createOrder({ venue, body, gatewayCtx = {}, ip = null }) {
       throw httpError(409, WORDS_CHANGED_WORDS, { code: 'words_changed', privacy })
     }
 
+    // Delivery (migration 433): the server finds the area from the postcode,
+    // never from what the page sends: its charge and minimum follow from it.
+    const fulfilment = body.fulfilment === 'delivery' ? 'delivery' : 'collection'
+    let area = null
+    let delivery = null
+    if (fulfilment === 'delivery') {
+      const areas = deliversTo(settings)
+      if (!areas.length) throw CreateError(422, "We don't deliver online orders right now: please choose collection", { code: 'delivery_off' })
+      const where = checkPostcode(areas, body.delivery?.postcode)
+      if (!where.ok) throw CreateError(422, where.error, { code: 'delivery_area' })
+      if (!body.delivery.line1?.trim()) throw CreateError(422, 'Type the address to deliver to', { code: 'delivery_address' })
+      area = where.area
+      delivery = {
+        line1: body.delivery.line1.trim(), line2: body.delivery.line2?.trim() || null, town: body.delivery.town?.trim() || null,
+        postcode: where.postcode, instructions: body.delivery.instructions?.trim() || null,
+        area_id: area.id, area_name: areaName(area), travel_mins: travelMins(settings, fulfilment),
+      }
+    }
+
     // No payment method is needed when gift vouchers pay for everything (checked once the order is priced).
     let gateway = null
     if (body.payment_method) {
-      gateway = checkoutGateways(settings, { venue, ...gatewayCtx }).find(g => g.key === body.payment_method)
+      gateway = orderGateways(settings, { venue, ...gatewayCtx }, fulfilment).find(g => g.key === body.payment_method)
       if (!gateway) throw CreateError(422, 'That payment method is not available')
     } else if (!codes.length) throw CreateError(422, 'Choose how to pay')
 
-    // Collection time
+    // Collection or delivery time
     let promisedAt
     let isAsap
     let requestedFor = null
     const serviceDate = body.when === 'asap' ? localParts(now, tz).date : localParts(new Date(body.when), tz).date
     await tx`SELECT pg_advisory_xact_lock(hashtextextended(${venue.id + ':' + serviceDate}, 0))`
-    const day = await computeSlots(tx, { venue, settings, date: serviceDate, now })
+    const day = await computeSlots(tx, { venue, settings, date: serviceDate, now, fulfilment })
     if (body.when === 'asap') {
-      if (!day.asap.available) throw CreateError(422, 'ASAP collection is not available now: please choose a time', { code: 'slot_unavailable' })
+      if (!day.asap.available) throw CreateError(422, `ASAP ${fulfilment} is not available now: please choose a time`, { code: 'slot_unavailable' })
       promisedAt = new Date(day.asap.promised_at)
       isAsap = true
     } else {
       const wanted = new Date(body.when).toISOString()
       const slot = day.slots.find(s => s.at === wanted)
-      if (!slot || !slot.available) throw CreateError(422, 'That collection time is no longer available: please choose another', { code: 'slot_unavailable' })
+      if (!slot || !slot.available) throw CreateError(422, `That ${fulfilment} time is no longer available: please choose another`, { code: 'slot_unavailable' })
       promisedAt = new Date(slot.at)
       requestedFor = promisedAt
       isAsap = false
     }
 
     // Prices, and every dish must be on its menu at the collection time.
-    const orderingMenu = await loadOrderingMenu(tx, venue, settings, { fulfilment: 'collection' })
+    const orderingMenu = await loadOrderingMenu(tx, venue, settings, { fulfilment })
     const { itemsById, itemMenus } = orderingMenu
     const off = itemOffAt(body.lines.map(l => l.item_id), itemMenus, settings, localParts(promisedAt, tz))
     if (off && itemsById[off]) {
-      throw CreateError(422, `${itemsById[off].name} isn't on the menu at that collection time: please choose another time or remove it`, { code: 'slot_unavailable' })
+      throw CreateError(422, `${itemsById[off].name} isn't on the menu at that ${fulfilment} time: please choose another time or remove it`, { code: 'slot_unavailable' })
     }
     const tipPercent = settings.tips_enabled && settings.tip_percents.includes(Number(body.tip_percent))
       ? Number(body.tip_percent) : 0
@@ -852,19 +936,22 @@ export async function createOrder({ venue, body, gatewayCtx = {}, ip = null }) {
     // Order flows (migration 236): what they put on by themselves, worked
     // out again here from the guest's own dishes, at the collection time; the
     // guest's word counts only for what may be taken off.
-    const flows = await onlineFlows(tx, venue, settings)
+    const flows = await onlineFlows(tx, venue, settings, fulfilment)
     const priced = priceBasket(itemsById, body.lines, {
       tipPercent, promos, promoCtx, combos: basketCombos(orderingMenu),
       rewards: reserved.map(r => ({ ...r.reward, id: r.redemption.id })),
       flows: basketFlows(flows, orderingMenu, settings, { off: cleanFlowsOff(body.flows_off), at: localParts(promisedAt, tz) }),
+      delivery: area ? { fee_pence: area.fee_pence } : null,
     })
     const rewardErr = priced.errors.find(e => e.code === 'reward')
     if (rewardErr) throw CreateError(422, rewardErr.error, { code: 'reward_invalid' })
     if (priced.errors.length) throw CreateError(422, priced.errors[0].error, { code: 'basket_invalid', errors: priced.errors })
     if (!priced.lines.length) throw CreateError(422, 'Your basket is empty')
-    // The minimum order is on the guest's own dishes' full price, before promotions.
-    if (priced.own_subtotal_pence < settings.min_order_pence) {
-      throw CreateError(422, 'The minimum order is £' + (settings.min_order_pence / 100).toFixed(2), { code: 'min_order' })
+    // The minimum order is on the guest's own dishes' full price, before promotions
+    // (a delivery: its area's, where it has one).
+    const minimum = area ? areaMinimum(area, settings.min_order_pence) : settings.min_order_pence
+    if (priced.own_subtotal_pence < minimum) {
+      throw CreateError(422, 'The minimum order ' + (area ? 'for delivery to ' + delivery.postcode + ' ' : '') + 'is £' + (minimum / 100).toFixed(2), { code: 'min_order' })
     }
     const usedUp = await lockUses(tx, venue.tenant_id, priced.promotions.map(p => p.id))
     if (usedUp) throw CreateError(422, `Sorry, ${usedUp} has just run out: please check your basket`, { code: 'promo_invalid' })
@@ -904,7 +991,7 @@ export async function createOrder({ venue, body, gatewayCtx = {}, ip = null }) {
     }
     const consentAt = now.toISOString()
     const consent = {
-      data: { text: privacy.data_text, at: consentAt },
+      data: { text: area ? privacy.delivery_text : privacy.data_text, at: consentAt },
       marketing: body.marketing_opt_in ? { text: privacy.marketing_text, at: consentAt } : null,
       policy_url: privacy.policy_url,
     }
@@ -917,16 +1004,17 @@ export async function createOrder({ venue, body, gatewayCtx = {}, ip = null }) {
                           currency, subtotal_pence, discount_pence, tip_pence, total_pence, vat_pence,
                           platform_fee_percent, platform_fee_pence, voucher_pence,
                           payment_method, payment_status, order_type_id, revenue_stream_id,
-                          charges, charges_pence, flows)
-      VALUES (${venue.tenant_id}, ${venue.id}, 'web', 'collection', ${serviceDate}, ${Number(next)},
+                          charges, charges_pence, delivery, delivery_fee_pence, flows)
+      VALUES (${venue.tenant_id}, ${venue.id}, 'web', ${fulfilment}, ${serviceDate}, ${Number(next)},
               'pending_payment', ${isAsap}, ${requestedFor}, ${promisedAt}, ${customerId},
               ${body.customer.name}, ${body.customer.email || null}, ${body.customer.phone || null},
               ${body.notes || null}, ${body.allergy_note || null}, ${!!body.marketing_opt_in},
               ${consentAt}, ${tx.json(consent)},
               ${venue.currency || 'GBP'}, ${priced.subtotal_pence}, ${priced.discount_pence}, ${priced.tip_pence}, ${priced.total_pence}, ${priced.vat_pence},
               ${feePercent}, ${feePence}, ${voucherPence},
-              ${gateway.key}, 'unpaid', ${settings.order_type_ids?.collection || null}, ${settings.revenue_stream_id || null},
+              ${gateway.key}, 'unpaid', ${settings.order_type_ids?.[fulfilment] || null}, ${settings.revenue_stream_id || null},
               ${tx.json(priced.charges || [])}, ${priced.charges_pence || 0},
+              ${delivery ? tx.json(delivery) : null}, ${priced.delivery_fee_pence || 0},
               ${flows ? tx.json({
                 asked: cleanFlowsAsked(body.flows_asked, new Set(flows.list.map(f => f.id))),
                 off: Object.fromEntries((priced.flows_off || []).map(w => [w.key, true])),
@@ -1171,7 +1259,8 @@ export async function changeStatus(tenantId, orderId, to, { actor, reason = null
       rejected: sql`cancelled_at = now()`, cancelled: sql`cancelled_at = now()`,
     }[to] ?? sql`updated_at = now()`
     const promised = to === 'accepted' && prepMinutes
-      ? sql`, promised_at = GREATEST(promised_at, now() + make_interval(mins => ${Number(prepMinutes)}))`
+      // For a delivery the time given is the kitchen's: the road comes on top.
+      ? sql`, promised_at = GREATEST(promised_at, now() + make_interval(mins => ${Number(prepMinutes) + travelOf(o)}))`
       : sql``
     const [u] = await tx`
       UPDATE orders
@@ -1350,8 +1439,10 @@ export async function expireStaleOrders(log) {
 // is between CATCH_UP_GRACE_SECS (the live step has had its chance) and
 // CATCH_UP_MINS old: an accepted order with no kitchen ticket goes to the
 // kitchen, an order the kitchen finished moves to ready (and collected), and
-// a confirmation or ready email that email_log doesn't have is queued (its
-// one job id, so never twice). The broadcast needs nothing: the Online orders
+// a confirmation, ready or on its way email that email_log doesn't have is
+// queued (its one job id, so never twice). It is also what sends an order for
+// a later day to the kitchen on its day (kitchenSvc.js KITCHEN_AHEAD_HOURS):
+// kitchenOnOnlineOrder() holds it back until then, whenever it was placed. The broadcast needs nothing: the Online orders
 // board polls. Loyalty has its own sweep (sweepLoyalty()).
 export const CATCH_UP_GRACE_SECS = 30
 export const CATCH_UP_MINS = 15
@@ -1365,7 +1456,7 @@ export const CATCH_UP_ACTOR = 'Kitchen screen (caught up)'
  */
 export function catchUpSteps(r) {
   const preparing = ['accepted', 'preparing'].includes(r.status)
-  const kitchen = preparing && r.has_kitchen && r.kitchen_takes && !r.kitchen_status && !!r.accepted_due
+  const kitchen = preparing && r.has_kitchen && r.kitchen_takes && !r.kitchen_status && !!(r.accepted_due || r.kitchen_time)
   const moves = []
   if (r.kitchen_moves && r.kitchen_status === 'ready' && preparing && r.kitchen_ready_due) {
     moves.push({ source: 'online', order_id: r.id, status: 'ready' })
@@ -1376,7 +1467,9 @@ export function catchUpSteps(r) {
   }
   const emails = []
   if (r.guest_email && r.placed_due && !r.confirmation_logged) emails.push('order_confirmation')
-  if (r.guest_email && r.status === 'ready' && r.ready_due && !r.ready_logged) emails.push('order_ready')
+  const delivers = r.fulfilment === 'delivery'
+  if (r.guest_email && r.status === 'ready' && r.ready_due && !r.ready_logged && !delivers) emails.push('order_ready')
+  if (r.guest_email && r.status === 'completed' && r.completed_due && !r.sent_logged && delivers) emails.push('order_sent')
   return { kitchen, moves, emails }
 }
 
@@ -1384,7 +1477,9 @@ export function catchUpSteps(r) {
  * The online-catch-up job's sweep, across tenants (system mode to find the
  * orders, each order's steps as its tenant). Online orders still in the
  * kitchen's hands (placed to ready) placed within the kitchen's day
- * (STALE_HOURS); each step only within its own window. Every step is safe to
+ * (STALE_HOURS), deliveries that have just left, and orders placed on an
+ * earlier day whose time in the kitchen has come (kitchen_time, until two
+ * hours after they were due); each step only within its own window. Every step is safe to
  * run twice. Returns { kitchen, moved, emails }; never throws.
  */
 export async function catchUpOnlineOrders({ log = console } = {}) {
@@ -1408,17 +1503,28 @@ export async function catchUpOnlineOrders({ log = console } = {}) {
              COALESCE(${due(systemSql`o.placed_at`)}, false) AS placed_due,
              COALESCE(${due(systemSql`o.accepted_at`)}, false) AS accepted_due,
              COALESCE(${due(systemSql`o.ready_at`)}, false) AS ready_due,
+             COALESCE(${due(systemSql`o.completed_at`)}, false) AS completed_due,
+             (o.status IN ('accepted', 'preparing') AND k.id IS NULL
+               AND o.promised_at BETWEEN now() - interval '2 hours' AND now() + make_interval(hours => ${k.KITCHEN_AHEAD_HOURS})
+             ) AS kitchen_time,
              COALESCE(${due(systemSql`k.ready_at`)}, false) AS kitchen_ready_due,
              COALESCE(${due(systemSql`k.collected_at`)}, false) AS kitchen_collected_due,
              ${sent('order_confirmation')} AS confirmation_logged,
-             ${sent('order_ready')} AS ready_logged
+             ${sent('order_ready')} AS ready_logged,
+             ${sent('order_sent')} AS sent_logged
         FROM orders o
         LEFT JOIN kds_orders k ON k.id = 'web-' || o.id::text AND k.tenant_id = o.tenant_id
         LEFT JOIN pos_settings ps ON ps.venue_id = o.venue_id AND ps.tenant_id = o.tenant_id
-       WHERE o.status IN ('placed', 'accepted', 'preparing', 'ready')
-         AND o.placed_at > now() - make_interval(hours => ${STALE_HOURS})
+       WHERE (o.status IN ('placed', 'accepted', 'preparing', 'ready')
+              AND o.placed_at > now() - make_interval(hours => ${STALE_HOURS}))
+          OR (o.status IN ('accepted', 'preparing')
+              AND o.promised_at BETWEEN now() - interval '2 hours' AND now() + make_interval(hours => ${STALE_HOURS}))
+          OR (o.status IN ('ready', 'completed') AND o.placed_at > now() - interval '61 days'
+              AND GREATEST(o.ready_at, o.completed_at) > now() - make_interval(mins => ${CATCH_UP_MINS}))
      ) x
-     WHERE placed_due OR accepted_due OR ready_due OR kitchen_ready_due OR kitchen_collected_due`
+     WHERE placed_due OR accepted_due OR ready_due OR kitchen_ready_due OR kitchen_collected_due
+        OR (completed_due AND fulfilment = 'delivery')
+        OR (kitchen_time AND has_kitchen AND kitchen_takes)`
     for (const r of rows) {
       const steps = catchUpSteps(r)
       try {

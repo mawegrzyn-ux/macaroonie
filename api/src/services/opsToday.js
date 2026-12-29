@@ -489,8 +489,15 @@ const SOURCES = {
   async online_orders(ctx, v, s) {
     const board = await callApi(ctx, 'GET', `/api/orders?venue_id=${v.id}&date=${s.date}`)
     const waiting = (board?.orders || []).filter(o => o.status === 'placed')
-    if (!waiting.length) return []
-    return [{
+    // New orders for days to come (New Year's Eve, ordered on the 29th) wait too: a task a day.
+    const ahead = (board?.later || []).filter(d => d.fresh > 0 && d.date !== s.date).map(d => ({
+      key: 'web_orders:' + v.id + ':' + d.date, area: 'online_orders', kind: 'online_orders', compliance: false,
+      title: plural(d.fresh, 'online order') + ' for ' + shortDate(d.date) + ' waiting to be accepted',
+      detail: null, due: null, group: 'now',
+      action: { path: '/orders?venue=' + v.id + '&date=' + d.date, label: 'Open the board' },
+    }))
+    if (!waiting.length) return ahead
+    return [...ahead, {
       key: 'web_orders:' + v.id, area: 'online_orders', kind: 'online_orders', compliance: false,
       title: plural(waiting.length, 'online order') + ' waiting to be accepted',
       detail: waiting.slice(0, 3).map(o => '#' + (o.day_number ?? o.number ?? '') + (o.customer_name ? ' ' + o.customer_name : '')).join(', '),

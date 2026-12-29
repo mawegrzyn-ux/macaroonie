@@ -148,7 +148,7 @@ function Orders() {
           {tab === 'board' && <HoursNotice ordering={ordering} />}
 
           {!venueId ? (venuesLoaded && !venues.length && <EmptyPage icon={ShoppingBag} title="Add a venue first" text="Each venue takes its own online orders." />)
-            : tab === 'board' ? <OrderBoard venueId={venueId} date={date} />
+            : tab === 'board' ? <OrderBoard venueId={venueId} date={date} onDay={setDate} />
             : tab === 'report' ? <OrdersReport venueId={venueId} today={today} />
             : <TransactionsReport key={venueId} venueId={venueId} venue={venue} today={today} />}
 

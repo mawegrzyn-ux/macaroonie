@@ -26,6 +26,7 @@ import { ToolError, callApi, requireStaffPermission } from '../context.js'
 import { loadMenuVersions } from '../../services/menuReleases.js'
 import { soldOutRows } from '../../services/soldOut.js'
 import { numberText } from '../../../../shared/pos/numbers.js'
+import { addressLine } from '../../../../shared/delivery.js'
 import {
   DateStr, TimeStr, VenueText, venueFor, venueToday, longDate, shortDate, localParts, zonedInstant,
   pence, plural, pickByName, audited,
@@ -40,6 +41,7 @@ const OPEN = ['placed', 'accepted', 'preparing', 'ready']
 const isGf = o => o.source === 'gloriafood'
 const numberOf = o => (isGf(o) ? 'GF ' : '#') + (o.order_number ?? '?')
 const guestOf = o => o.guest_name || null
+const toHome = o => o.fulfilment === 'delivery' || o.order_type === 'delivery'
 const PAID = { paid: 'paid', refunded: 'refunded', partially_refunded: 'part refunded', pending: 'paying', failed: 'payment failed' }
 
 function orderLine(o, tz, cur) {
@@ -47,7 +49,9 @@ function orderLine(o, tz, cur) {
   const items = (o.items || []).map(i => (i.qty > 1 ? i.qty + ' x ' : '') + i.name).join(', ')
   return {
     order: numberOf(o),
-    status: STATUS_WORD[o.status] || o.status,
+    status: (o.status === 'completed' && toHome(o) ? 'sent out' : STATUS_WORD[o.status]) || o.status,
+    ...(toHome(o) ? { delivery: o.delivery ? addressLine(o.delivery) || 'yes' : o.address || 'yes' } : {}),
+    ...(o.delivery?.instructions ? { for_the_driver: o.delivery.instructions } : {}),
     ...(guestOf(o) ? { name: guestOf(o) } : {}),
     ...(at ? { time: at } : {}),
     ...(items ? { items } : {}),
@@ -228,8 +232,9 @@ export const orderTools = [
     section: 'orders',
     title: 'Online orders',
     description:
-      'A day\'s online orders at a venue (default today): number, status, name, collection time, dishes, total, paid or not, ' +
-      'plus GloriaFood orders when they show on the board, and whether online ordering is paused. Open orders first.',
+      'A day\'s online orders at a venue (default today): number, status, name, collection or delivery time, the address of a delivery, ' +
+      'dishes, total, paid or not, plus GloriaFood orders when they show on the board, whether online ordering is paused, and how many ' +
+      'orders are in for days to come. Open orders first.',
     input: z.object({
       venue: VenueText,
       date: DateStr.optional(),
@@ -250,6 +255,7 @@ export const orderTools = [
         open: open.map(o => orderLine(o, venue.timezone, venue.currency)),
         ...(input.only_open ? {} : { done: rest.map(o => orderLine(o, venue.timezone, venue.currency)) }),
         count: plural(list.length, 'order'),
+        ...(board.later?.length ? { days_to_come: board.later.map(d => longDate(d.date) + ': ' + plural(d.orders, 'order') + (d.fresh ? ', ' + d.fresh + ' to accept' : '')) } : {}),
       }
     },
   },

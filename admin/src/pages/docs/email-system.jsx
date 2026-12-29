@@ -59,7 +59,7 @@ export function Section() {
         head={['Kinds file (group)', 'Kinds', 'Sender', 'Logged']}
         rows={[
           ['shared/emails/bookings.js (Table bookings)', 'booking.confirmation, .reminder, .modification, .cancellation; per venue', 'processEmailJob(), api/src/jobs/emailWorker.js (bookings)', "email_log, the job type (confirmation ...)"],
-          ['shared/emails/ordering.js (Online orders)', 'order.confirmation, .ready, .cancelled; per venue', 'processOrderEmailJob(), api/src/jobs/orderEmailWorker.js (ordering)', "email_log, the job type (order_confirmation, order_ready, order_cancelled), with order_id"],
+          ['shared/emails/ordering.js (Online orders)', 'order.confirmation, .delivery, .ready, .sent, .cancelled; per venue', 'processOrderEmailJob(), api/src/jobs/orderEmailWorker.js (ordering)', "email_log, the job type (order_confirmation, order_ready, order_sent, order_cancelled), with order_id. kindOfJob(type, order): a delivery's order_confirmation is order.delivery"],
           ['shared/emails/vouchers.js (Gift vouchers)', 'voucher.gift, voucher.own, voucher.receipt; group-only, subjects {brand} only', 'sendDueEmails(), api/src/services/voucherEmails.js (vouchers)', 'voucher_emails rows, not email_log'],
           ['shared/emails/loyalty.js (Loyalty)', 'loyalty.code; group-only, the code in the subject', 'requestSignInCode(), api/src/services/loyaltySvc.js (loyalty)', 'not logged'],
           ['shared/emails/kiosk.js (Kiosk)', 'kiosk.receipt; per venue', 'kioskReceipt() and sendWaitingReceipts(), api/src/services/receiptSvc.js (kiosk)', 'pos_receipts (the address is not kept), not email_log'],

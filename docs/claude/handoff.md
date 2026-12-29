@@ -24,8 +24,7 @@ check green on the merged head:
   (#781, migration 430, `docs/RESTAURANT_SCENE.md`).
 - Building in the 3D room in the store designer, with the asset library's plan (#783, no migration, `docs/SCENE_ASSETS.md`;
   its step 2, tiles, panels and paint, is in too, #790). Step 3 (the picture list, search, part colours and ten free models) is
-  in as #791. Outstanding 795 and 796 are on `main` twice (hs and scene); the scene ones become 798 and 799 with the next change
-  from `claude/scene-asset-library-plan`, so the next free number is 800.
+  in as #791. It moved on again as #793.
 - An approver changes the delivery day and note of an order before ordering it, and **Live practice** on the Venues page
   opens the live restaurant of a venue's practice copy (#784, no migration).
 - Estimates: one file for each piece of work (#785), and the Testing page's Estimates tab that shows them against how long
@@ -39,8 +38,16 @@ check green on the merged head:
   1 April 2027, whether any group has a central kitchen, sending the FSA letter (`docs/manuals-research/fsa-letter-draft.md`) and
   an adviser per country.
 - The route for a small fix when something live is broken now (#788, notes only, `docs/HOT_PATCH.md`; outstanding infra 797).
+- Supplier orders show the quantity and its unit bigger, in two columns side by side, with a total at the end (#792, no migration).
+- Tables with their seats, benches, lamps and the bar in the store designer (#793, no migration); outstanding 795 and 796 are
+  on `main` once each again (the scene ones are 798 and 799).
 
-Main's highest migration is 432 (two each of 406, 407, 408, 410 and 414; the runner tracks names).
+On its branch, not merged yet: delivery by postcode, and days with their own times such as New Year's Eve, in online ordering
+(migration 433, `docs/claude/history/ordering.md`, outstanding 803). `claude/whatsapp-guests-plan` (a plan, not
+merged) also has an outstanding 800, which scene took on `main`: its 800 to 802 become 804 to 806 when it comes in, so the
+next free number is 807.
+
+The highest migration on `main` is 432, 433 once delivery is in (two each of 406, 407, 408, 410 and 414; the runner tracks names).
 The next session starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be started
 without them.
 

@@ -49,6 +49,7 @@ import { kitchenOnGloriaFood } from '../services/kitchenSvc.js'
 import { setSoldOut, soldOutItemIds, announceSoldOut } from '../services/soldOut.js'
 import { onlineTransactions, transactionsCsv, MAX_DAYS } from '../services/onlineSalesSvc.js'
 import { isScheduled, scheduleLabel } from '../../../shared/menuSchedule.js'
+import { areasProblem, MAX_AREAS, MAX_POSTCODES } from '../../../shared/delivery.js'
 
 const uuid = z.string().uuid()
 const hm = z.string().regex(/^\d{2}:\d{2}$/)
@@ -90,6 +91,26 @@ const SettingsBody = z.object({
   payment_methods:         z.array(z.string().max(40)).min(1).max(10),
   collection_instructions: z.string().max(1000).nullable().optional(),
   confirmation_note:       z.string().max(1000).nullable().optional(),
+  // Delivery (migration 433): the areas' rules are shared/delivery.js.
+  delivery_enabled:        z.boolean().default(false),
+  delivery_areas: z.array(z.object({
+    id:              z.string().min(1).max(40),
+    name:            z.string().trim().max(60).default(''),
+    postcodes:       z.array(z.string().max(10)).max(MAX_POSTCODES),
+    fee_pence:       z.number().int().min(0).max(100000),
+    min_order_pence: z.number().int().min(0).max(1000000).nullable().default(null),
+  })).max(MAX_AREAS).default([]),
+  delivery_travel_mins:    z.number().int().min(0).max(180).default(20),
+  max_deliveries_per_slot: z.number().int().min(1).max(500).nullable().default(null),
+  delivery_pay_on_arrival: z.boolean().default(false),
+  delivery_instructions:   z.string().max(500).nullable().optional(),
+  // Dates with hours of their own: none = no orders that day.
+  special_days: z.array(z.object({
+    date:    ymd,
+    name:    z.string().trim().max(60).default(''),
+    windows: z.array(z.object({ open: hm, close: hm })).max(6).default([]),
+    early:   z.boolean().default(false),
+  })).max(60).default([]),
 })
 
 const StatusBody = z.object({
@@ -164,6 +185,15 @@ export default async function ordersRoutes(app) {
         if (w.close < w.open) throw httpError(400, 'An ordering window closes before it opens')
       }
     }
+    const areasWrong = areasProblem(b.delivery_areas)
+    if (areasWrong) throw httpError(400, areasWrong.text)
+    if (b.delivery_enabled && !b.delivery_areas.length) throw httpError(400, 'Add the postcodes you deliver to, or switch delivery off')
+    if (new Set(b.delivery_areas.map(a => a.id)).size !== b.delivery_areas.length) throw httpError(400, 'Two delivery areas have the same id')
+    if (new Set(b.special_days.map(d => d.date)).size !== b.special_days.length) throw httpError(400, 'A special day is there twice: keep one')
+    if (b.special_days.some(d => d.windows.some(w => w.close < w.open))) throw httpError(400, 'A special day closes before it opens')
+    // Days gone by are dropped: nothing reads them again.
+    const yesterday = new Date(Date.now() - 36 * 3600_000).toISOString().slice(0, 10)
+    const days = b.special_days.filter(d => d.date >= yesterday).sort((x, y) => (x.date < y.date ? -1 : 1))
     const row = await withTenant(req.tenantId, async tx => {
       const venue = await venueOf(tx, req.params.venueId)
       const typeIds = Object.fromEntries(Object.entries(b.order_type_ids || {}).filter(([, v]) => v))
@@ -180,13 +210,17 @@ export default async function ordersRoutes(app) {
                                        allow_asap, lead_time_mins, slot_interval_mins, max_orders_per_slot, max_days_ahead,
                                        min_order_pence, auto_accept, order_type_ids, revenue_stream_id,
                                        tips_enabled, tip_percents,
-                                       payment_methods, collection_instructions, confirmation_note)
+                                       payment_methods, collection_instructions, confirmation_note,
+                                       delivery_enabled, delivery_areas, delivery_travel_mins, max_deliveries_per_slot,
+                                       delivery_pay_on_arrival, delivery_instructions, special_days)
         VALUES (${req.params.venueId}, ${req.tenantId}, ${b.is_enabled}, ${b.is_paused}, ${b.pause_message ?? null},
                 ${tx.json(b.hours)},
                 ${b.allow_asap}, ${b.lead_time_mins}, ${b.slot_interval_mins}, ${b.max_orders_per_slot}, ${b.max_days_ahead},
                 ${b.min_order_pence}, ${b.auto_accept}, ${tx.json(typeIds)}, ${b.revenue_stream_id ?? null},
                 ${b.tips_enabled}, ${b.tip_percents}::int[],
-                ${methods}::text[], ${b.collection_instructions ?? null}, ${b.confirmation_note ?? null})
+                ${methods}::text[], ${b.collection_instructions ?? null}, ${b.confirmation_note ?? null},
+                ${b.delivery_enabled}, ${tx.json(b.delivery_areas)}, ${b.delivery_travel_mins}, ${b.max_deliveries_per_slot},
+                ${b.delivery_pay_on_arrival}, ${b.delivery_instructions ?? null}, ${tx.json(days)})
         ON CONFLICT (venue_id) DO UPDATE SET
           is_enabled = EXCLUDED.is_enabled, is_paused = EXCLUDED.is_paused, pause_message = EXCLUDED.pause_message,
           hours = EXCLUDED.hours, allow_asap = EXCLUDED.allow_asap,
@@ -197,6 +231,10 @@ export default async function ordersRoutes(app) {
           revenue_stream_id = EXCLUDED.revenue_stream_id, tips_enabled = EXCLUDED.tips_enabled,
           tip_percents = EXCLUDED.tip_percents, payment_methods = EXCLUDED.payment_methods,
           collection_instructions = EXCLUDED.collection_instructions, confirmation_note = EXCLUDED.confirmation_note,
+          delivery_enabled = EXCLUDED.delivery_enabled, delivery_areas = EXCLUDED.delivery_areas,
+          delivery_travel_mins = EXCLUDED.delivery_travel_mins, max_deliveries_per_slot = EXCLUDED.max_deliveries_per_slot,
+          delivery_pay_on_arrival = EXCLUDED.delivery_pay_on_arrival, delivery_instructions = EXCLUDED.delivery_instructions,
+          special_days = EXCLUDED.special_days,
           updated_at = now()
         RETURNING *
       `
@@ -431,6 +469,17 @@ export default async function ordersRoutes(app) {
         ...gfOrders,
       ]
       if (gfOrders.length) all.sort((a, b) => new Date(a.promised_at) - new Date(b.promised_at))
+      // Orders for the days after today (New Year's Eve ordered on the 29th):
+      // today's board says they are there, whatever day it shows.
+      const later = await tx`
+        SELECT service_date::text AS date, count(*)::int AS orders,
+               count(*) FILTER (WHERE status = 'placed')::int AS fresh,
+               max(placed_at) FILTER (WHERE status = 'placed') AS newest
+          FROM orders
+         WHERE tenant_id = ${req.tenantId} AND venue_id = ${venue.id}
+           AND service_date > ${localParts(new Date(), venue.timezone).date}
+           AND status IN ('placed', 'accepted', 'preparing', 'ready')
+         GROUP BY service_date ORDER BY service_date`
       return {
         date,
         venue: { id: venue.id, name: venue.name, timezone: venue.timezone },
@@ -439,6 +488,7 @@ export default async function ordersRoutes(app) {
           hours_today: todayHours(settings, venue),
         },
         gloriafood: { show_on_board: !!gf?.show_on_board },
+        later,
         orders: all,
       }
     })

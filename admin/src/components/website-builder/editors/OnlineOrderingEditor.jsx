@@ -32,7 +32,7 @@ export function OnlineOrderingEditor({ data, onChange }) {
           )}
           <Tick label="Hide the words under the title" checked={data.hide_subtitle} onChange={set('hide_subtitle')} />
           {!data.hide_subtitle && (
-            <Words label="Words under the title" rows={2} hint="Empty: Order for collection and the address. {venue} and {address} work here too."
+            <Words label="Words under the title" rows={2} hint="Empty: Order for collection (or delivery, where you deliver) and the address. {venue} and {address} work here too."
               value={data.subtitle_text} onChange={set('subtitle_text')} placeholder="Order for collection, and the address" />
           )}
         </Fold>
