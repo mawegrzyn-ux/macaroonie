@@ -48,13 +48,12 @@ check green on the merged head:
 - The website chat tells guests the days that are closed or have other hours, and a booking or a loyalty join with no phone
   keeps the number on file (no migration, `docs/claude/history/pepper.md` and `bookings.md`).
 
-Built on `claude/whatsapp-guests-plan`, not merged: WhatsApp for guests, steps 1a and 1b (its own migration 433, the Guest
-chats page). It waits for the owner's word on a pull request, and for the owner's own jobs with Meta (`docs/WHATSAPP.md`
-section 12, on that branch). Its outstanding 800 to 803 clash with 800 (scene) and 803 (ordering) on `main`: they become
-804 to 807 when it comes in, so the next free number is 808. It has its own closed days in `get_restaurant`
-(`differentDays()`): `other_days`, on `main`, replaces that.
+WhatsApp for guests, steps 1a and 1b, is on `main` (migration 434, the Guest chats page, `docs/WHATSAPP.md`): the owner
+accepted the plan's eight recommendations on 28 Dec and said yes to the merge on 29 Dec. It answers nobody until a number is
+connected. It waits for the owner's own jobs with Meta (section 12 there) and has met neither the real WhatsApp nor the real
+model; steps 2 to 6 are to be started on their word (`docs/claude/outstanding/pepper.md` 804 to 807, the next free number is 808).
 
-The highest migration on `main` is 433 (two each of 406, 407, 408, 410 and 414; the runner tracks names).
+The highest migration on `main` is 434 (two each of 406, 407, 408, 410 and 414; the runner tracks names).
 The next session starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be started
 without them.
 
