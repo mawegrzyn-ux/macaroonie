@@ -59,6 +59,8 @@ export default defineConfig({
         // so it never installs. Page loads always come from nginx, which
         // already sends index.html for app routes.
         globPatterns: ['**/*.{js,css,ico,png,svg,woff,woff2}'],
+        // The PDF reader is fetched when somebody opens a PDF (the store designer), not kept on every device.
+        globIgnores: ['**/node_modules/**/*', '**/pdf.*.js'],
         // Push notices for the Today tasks (migration 262): the push and
         // notification click handlers, a plain file in public/.
         importScripts: ['push-sw.js'],

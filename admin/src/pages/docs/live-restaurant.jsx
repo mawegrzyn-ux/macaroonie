@@ -25,6 +25,7 @@ export function Section() {
           ['scene_crews', 'Migration 419: whether staff and customers run by themselves at a venue, how busy it is, when the next customer comes and whose beat it is (busy_until).'],
           ['scene_plan_versions', 'Migration 417: the last ten plans of a venue that a save or a removal took the place of, with who saved them and when.'],
           ['scene_things', 'Migration 437: things a group had built from photos, for the plans of all its venues: name, thing (jsonb, passed by isMade()), picture (a small WebP), who made it. No venue: class shared, so somebody limited to certain venues reads it and can\'t change it.'],
+          ['scene_drawings', 'Migration 438: the drawing under a level of a venue\'s plan in the store designer: level, picture (a JPEG as a data address, 2.4 million letters at most), at_x and at_y (its left top), wide and deep, in millimetres on the plan. In the row and not in Media, whose files open for whoever has the address. A practice copy doesn\'t take it.'],
         ]}
       />
       <P>
@@ -72,6 +73,8 @@ export function Section() {
           ['POST /api/scene/venues/:venueId/crew/beat', 'pos_setup manage, a practice group', 'Their next step: { did }, the events made. The page asks every 3 seconds while they run.'],
           ['POST /api/ai/scene/finish', 'pos_setup manage and ai_assistant view, Pepper on', '{ on: floor or wall, wide, tall (mm), colours: [{ colour, share }], picture (base64, 3 MB) }: { look, what, differs, fits: good, near or poor }. look is a finish or null when none is like it. 10 a minute; nothing is saved (routes/sceneReadAi.js).'],
           ['POST /api/ai/scene/thing', 'pos_setup manage and ai_assistant view, Pepper on', '{ what, on: floor, counter, wall or ceiling, wide, deep, high (mm, one of them at least), picture (base64, 3 MB), again: { made, drawn, change } }: { name, made, differs, closest }. closest is a thing of the list with its size and colours, or null. 6 a minute; nothing is saved.'],
+          ['POST /api/ai/scene/plan', 'pos_setup manage and ai_assistant view, Pepper on', '{ picture, grid (the same with numbered lines; base64, 3 MB each), width, height (points), mm (one point\'s millimetres), says, again: { draft, change, drawn } }: { draft, wide, missing }. draft is rooms, walls, doors and things in millimetres from the left top. 422 when it finds no room. 4 a minute.'],
+          ['GET, PUT /api/scene/venues/:venueId/drawings', 'pos_setup manage', '{ drawings: [{ level, x, y, wide, deep, picture }] }, all of a venue\'s: those left out go, and one sent without its picture keeps the one it has (422 when it has none).'],
           ['GET /api/scene/things', 'pos_setup view', 'The group\'s own things: { things: [{ id, name, thing, picture }] }.'],
           ['POST, PATCH, DELETE /api/scene/things', 'pos_setup manage, every venue', '{ name, thing, picture } to add one (100 a group at most), { name } to rename. 403 for somebody limited to certain venues.'],
           ['POST /api/scene/venues/:venueId/seat', 'pos_setup manage (view at a practice location)', '{ place, take }: { url, device_id, expires_at }, a 12-hour link that opens a till, kiosk or kitchen screen at that place on the saved plan. For practice device_id is the device that stands there, which it starts as; null and the app shows a code to link. 409 seat_taken while someone else has that device, unless take. At a live venue device_id is always null: it is a device of its own (below).'],
@@ -128,6 +131,12 @@ export function Section() {
         It is uploaded to Media only when it is taken, as a finish of the sort <Mono>picture</Mono>, on floors too now, with a <Mono>shine</Mono> and a <Mono>relief</Mono> (light parts stand out).
         For a match the model gets the flat piece, its size and its colours by letter; it counts and names, and <Mono>finishFrom()</Mono> in <Mono>shared/scene/match.js</Mono> makes the
         numbers, so sizes come from the person and colours from the photo. The use is <Mono>store_designer</Mono>.
+      </P>
+      <P>
+        A plan from a drawing (29 Dec 2026): <Mono>designer/drawing.jsx</Mono> opens the file (<Mono>drawingFile.js</Mono>; a PDF through <Mono>pdfjs-dist</Mono>, fetched only then and
+        left out of the service worker&apos;s list; a DXF through <Mono>shared/scene/dxf.js</Mono>). The model gives rooms, doors and things in points of the picture;
+        <Mono>shared/scene/drawing.js</Mono> makes millimetres of them (<Mono>draftFrom()</Mono>), lays the walls on the lines really drawn (<Mono>onto()</Mono>, in the browser) and
+        makes a plan that <Mono>checkPlan()</Mono> passes (<Mono>planFrom()</Mono>), saying what found no place. <Mono>scaleOf()</Mono> turns the lengths typed into millimetres a point.
       </P>
       <H3>Drawing</H3>
       <P>

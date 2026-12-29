@@ -9,6 +9,7 @@ import { format } from 'date-fns'
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Copy, RotateCcw, RotateCw, Trash2 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { Btn, Check, ErrorNote, Field, IconBtn, Modal, NumberBox, Pick, Section, Segmented, Tabs, inputCls } from '@/components/kit'
+import { ASSISTANT_NAME } from '@shared/assistant.js'
 import { boxOf, change, changeWay, degrees, emptyRoom, leanTo, leans, limitsOf, moveTo, sizeTo, sortTo, turnTo } from '@shared/scene/edit.js'
 import { ROOM_SHAPES } from '@shared/scene/rooms.js'
 import { frameOf } from '@shared/scene/frame.js'
@@ -204,7 +205,7 @@ export function Floor({ plan, onPlan, locked, onAnother }) {
 }
 
 /** Where a plan starts: a ready made one, an empty room, or one saved here before. `onClose` null: there is nothing to go back to. */
-export function StartFrom({ venueId, first, onStart, onClose }) {
+export function StartFrom({ venueId, first, onStart, onDrawing, onClose }) {
   const api = useApi()
   const [tab, setTab] = useState('new')
   const [wide, setWide] = useState(8)
@@ -226,6 +227,10 @@ export function StartFrom({ venueId, first, onStart, onClose }) {
             <Btn kind={first ? 'main' : 'plain'} disabled={!wide || !deep} onClick={() => onStart(emptyRoom({ wide: wide * 1000, deep: deep * 1000, shape }))}>Start with this room</Btn>
           </div>
           <p className="text-sm">Every corner and side can be changed after, and more rooms and levels added.</p>
+        </Section>
+        <Section title="A drawing you have">
+          <Btn onClick={onDrawing} data-testid="start-drawing">Start from a drawing</Btn>
+          <p className="text-sm">A photo, a picture, a PDF or a DXF of the place. Trace it, or let {ASSISTANT_NAME} draw it for you to check.</p>
         </Section>
         <Section title="A ready made plan">
           <div className="flex flex-wrap gap-2">{[...READY_PLANS, SAMPLE_PLAN].map(p => <Btn key={p.name} onClick={() => onStart(p)}>{p.name}</Btn>)}</div>

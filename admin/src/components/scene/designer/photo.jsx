@@ -16,81 +16,17 @@ import { useApi } from '@/lib/api'
 import { uploadMedia } from '@/lib/fileDrop'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 import { finishName } from '@shared/scene/finishes.js'
-import { coloursOf, isPiece, repeating, shapeOf } from '@shared/scene/photo.js'
+import { coloursOf, repeating, shapeOf } from '@shared/scene/photo.js'
+import { Corners } from './corners'
 import { base64Of, canvasOf, jpegOf, readPhoto } from './photoFile'
 
 const KEPT = 1024 // the finished piece's: what the 3D room shows at most
 const SMALL = 320 // the one looked at here
-const NAMES = ['Top left', 'Top right', 'Bottom right', 'Bottom left']
 const LIGHT = [{ value: 1, label: 'As taken' }, { value: 1.4, label: 'Lighter' }, { value: 1.9, label: 'Much lighter' }]
 const PICKED = [{ value: true, label: 'Whole tiles or panels' }, { value: false, label: 'Part of a surface' }]
 
-const within = (v, hi) => Math.max(0, Math.min(hi, v))
 /** A piece so wide and high in points, its long side `most`. */
 const pointsFor = ({ wide, tall }, most) => { const k = most / Math.max(wide, tall); return [wide, tall].map(v => Math.max(16, Math.round(v * k))) }
-
-/** The photo with its four corners to move, by finger, mouse or arrow keys. */
-function Corners({ photo, corners, onMove, off }) {
-  const box = useRef(null)
-  const near = useRef(null)
-  const [held, setHeld] = useState(null)
-  const { width: W, height: H } = photo.canvas
-  const show = useRef(null)
-  useEffect(() => { show.current.getContext('2d').drawImage(photo.canvas, 0, 0) }, [photo])
-  // What is under the finger, larger, in the corner away from it.
-  useEffect(() => {
-    if (held == null || !near.current) return
-    const g = near.current.getContext('2d')
-    const [x, y] = corners[held]
-    const r = Math.max(W, H) / 22
-    g.fillStyle = '#555'
-    g.fillRect(0, 0, 160, 160)
-    g.drawImage(photo.canvas, x - r, y - r, r * 2, r * 2, 0, 0, 160, 160)
-    g.strokeStyle = '#fff'; g.lineWidth = 3; g.strokeRect(78, 78, 4, 4)
-    g.strokeStyle = '#111'; g.lineWidth = 1; g.beginPath(); g.moveTo(80, 0); g.lineTo(80, 160); g.moveTo(0, 80); g.lineTo(160, 80); g.stroke()
-  }, [held, corners, photo, W, H])
-  const put = (i, x, y) => { const next = corners.map((c, k) => (k === i ? [within(x, W), within(y, H)] : c)); if (isPiece(next)) onMove(next) }
-  const start = (i, e) => {
-    if (off) return
-    e.preventDefault()
-    e.currentTarget.focus()
-    e.currentTarget.setPointerCapture(e.pointerId)
-    setHeld(i)
-  }
-  const move = (i, e) => {
-    if (held !== i) return
-    const b = box.current.getBoundingClientRect()
-    put(i, (e.clientX - b.left) / b.width * W, (e.clientY - b.top) / b.height * H)
-  }
-  const key = (i, e) => {
-    const by = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]
-    if (!by || off) return
-    e.preventDefault()
-    const far = e.shiftKey ? 10 : 1
-    put(i, corners[i][0] + by[0] * far, corners[i][1] + by[1] * far)
-  }
-  const pts = corners.map(([x, y]) => `${x / W * 100},${y / H * 100}`)
-  const away = held != null && corners[held][0] < W / 2 ? 'right-2' : 'left-2'
-  return (
-    <div className="flex justify-center">
-      <div ref={box} className="relative select-none" style={{ width: `min(100%, ${44 * W / H}vh)` }} data-testid="photo-box">
-        <canvas ref={show} width={W} height={H} className="block w-full rounded-lg" aria-label="Your photo" role="img" />
-        <svg className="absolute inset-0 h-full w-full pointer-events-none" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>
-          <path d={`M0,0H100V100H0Z M${pts.join('L')}Z`} fillRule="evenodd" fill="rgb(0 0 0 / 0.45)" />
-          <polygon points={pts.join(' ')} fill="none" stroke="#fff" strokeWidth="2" vectorEffect="non-scaling-stroke" />
-        </svg>
-        {corners.map(([x, y], i) => (
-          // kit-ok: a corner to drag on the photo
-          <button key={NAMES[i]} type="button" aria-label={NAMES[i] + ' corner'} disabled={off} onPointerDown={e => start(i, e)} onPointerMove={e => move(i, e)} onPointerUp={() => setHeld(null)} onPointerCancel={() => setHeld(null)} onKeyDown={e => key(i, e)}
-            className="absolute h-12 w-12 -translate-x-1/2 -translate-y-1/2 touch-none flex items-center justify-center rounded-full outline-none group" style={{ left: `${x / W * 100}%`, top: `${y / H * 100}%` }} data-testid={'photo-corner-' + i}>
-            <span className="h-6 w-6 rounded-full border-[3px] border-white bg-black/50 shadow group-focus-visible:ring-4 group-focus-visible:ring-primary" />
-          </button>
-        ))}
-        {held != null && <canvas ref={near} width={160} height={160} className={'absolute top-2 h-28 w-28 rounded-full border-4 border-white shadow-lg pointer-events-none ' + away} aria-hidden />}
-      </div>
-    </div>
-  )
-}
 
 /** The piece as it goes on again and again, `across` millimetres of it. */
 function Again({ tile, size, across, className }) {
@@ -176,7 +112,7 @@ export function FromPhoto({ on, Piece, onTake, onClose }) {
       <FileDropArea onFiles={onFiles} onRefused={setRefused} disabled={busy} className="space-y-4">
         {!photo && <p className="text-sm">Stand straight in front of the {on === 'floor' ? 'floor' : 'wall or panel'} where the light is even, without your shadow on it. Measure what you photograph: a photo doesn&apos;t say how large things are.</p>}
         {photo && <p className="text-sm">Drag the four corners round a piece you have measured. {whole ? 'Take a few whole tiles, from the middle of a joint to the middle of a joint, so they go on without a break.' : 'Take as much as you can that looks the same all over: its edges fade into each other.'}</p>}
-        {photo && <Corners photo={photo} corners={corners} onMove={changed(setCorners)} off={busy} />}
+        {photo && <Corners picture={photo.canvas} points={corners} onMove={changed(setCorners)} off={busy} />}
         {choose}
         {refused && <Note>{refused}</Note>}
         <input ref={input} type="file" accept="image/*" className="hidden" onChange={e => { onFiles([...e.target.files]); e.target.value = '' }} data-testid="photo-file" />

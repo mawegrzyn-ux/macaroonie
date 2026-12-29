@@ -149,6 +149,28 @@ export function Section() {
         A table built this way has no seats: for guests to sit down, use one from the list.
       </P>
 
+      <H3>Start from a drawing of the place</H3>
+      <P>
+        An architect&apos;s or a kitchen supplier&apos;s plan, a printout you photographed or your own sketch can lie under your floor plan at its real size.
+        Trace it, or let Pepper draw the rooms, doors, counters, equipment and tables for you to check.
+      </P>
+      <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li>For a new plan tap <strong>Start from another plan</strong>, then <strong>Start from a drawing</strong>. To put one under the level you are on, tap <strong>Rooms</strong>, then <strong>From a drawing</strong>.</li>
+        <li>Choose a photo, a picture, a PDF or a DXF file. A DWG has to be saved as a DXF or a PDF first, by whoever made it.</li>
+        <li>Drag the corners round the floor plan itself: one floor, with the sizes written round it, without the title and the lists. For a photo taken at a slant tap <strong>At a slant</strong> and put each corner on a corner of the sheet.</li>
+        <li>Say how large it is. Drag the blue line along something you know the length of, the longest you can find, and type that length. A photo taken at a slant has a green line too, for a length the other way. A DXF file knows its own size: check it.</li>
+        <li>Tap <strong>Let Pepper draw it</strong>, which can take a few minutes, or <strong>Trace it yourself</strong>.</li>
+        <li>What Pepper read is shown in colour over your drawing. Check the walls first. Write what should be different and tap <strong>Draw it again</strong>, or put it on the plan and move the rest by hand.</li>
+      </ol>
+      <P>
+        Nothing is kept until you tap <strong>Save changes</strong>, and Undo brings back what was there. Stairs, lifts and escalators are not read off a drawing: add them yourself.
+        If the sizes written on the drawing don&apos;t agree with the line you measured, the page says so before you go on.
+      </P>
+      <P>
+        The drawing stays under that level in the designer, on the plan from above, for people who can change this venue&apos;s floor. Guests and the live restaurant never show it.
+        <strong> The drawing under this level</strong>, beside the plan, hides it, moves it, reads it again or takes it away. On a keyboard the arrows move it a centimetre at a time.
+      </P>
+
       <H3>Change the shape of a room</H3>
       <P>Tap <strong>Rooms</strong> on the left, then tap a room on the floor. Its corners, its sides and how long they are show in blue.</P>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
