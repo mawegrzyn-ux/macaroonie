@@ -42,12 +42,19 @@ check green on the merged head:
 - Tables with their seats, benches, lamps and the bar in the store designer (#793, no migration); outstanding 795 and 796 are
   on `main` once each again (the scene ones are 798 and 799).
 
-On its branch, not merged yet: delivery by postcode, and days with their own times such as New Year's Eve, in online ordering
-(migration 433, `docs/claude/history/ordering.md`, outstanding 803). `claude/whatsapp-guests-plan` (a plan, not
-merged) also has an outstanding 800, which scene took on `main`: its 800 to 802 become 804 to 806 when it comes in, so the
-next free number is 807.
+- Delivery by postcode, and days with their own times such as New Year's Eve, in online ordering (#794, migration 433,
+  `docs/claude/history/ordering.md`, outstanding 803). The owner sets it up for New Year's Eve themselves and places one real
+  order first; the VAT on the delivery charge is for their accountant.
+- The website chat tells guests the days that are closed or have other hours, and a booking or a loyalty join with no phone
+  keeps the number on file (no migration, `docs/claude/history/pepper.md` and `bookings.md`).
 
-The highest migration on `main` is 432, 433 once delivery is in (two each of 406, 407, 408, 410 and 414; the runner tracks names).
+Built on `claude/whatsapp-guests-plan`, not merged: WhatsApp for guests, steps 1a and 1b (its own migration 433, the Guest
+chats page). It waits for the owner's word on a pull request, and for the owner's own jobs with Meta (`docs/WHATSAPP.md`
+section 12, on that branch). Its outstanding 800 to 803 clash with 800 (scene) and 803 (ordering) on `main`: they become
+804 to 807 when it comes in, so the next free number is 808. It has its own closed days in `get_restaurant`
+(`differentDays()`): `other_days`, on `main`, replaces that.
+
+The highest migration on `main` is 433 (two each of 406, 407, 408, 410 and 414; the runner tracks names).
 The next session starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be started
 without them.
 

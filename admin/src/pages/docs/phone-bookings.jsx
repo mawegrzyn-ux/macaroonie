@@ -288,7 +288,8 @@ export function Section() {
         <Mono>POST /admin-override</Mono> after the commit (fire and forget), and{' '}
         <Mono>PATCH /:id/guest</Mono> in its transaction (a new email relinks; a cleared email keeps the
         link; a phone on a booking with no customer and no email links by phone). Guest bookings stay on{' '}
-        <Mono>upsertCustomer()</Mono>.
+        <Mono>upsertCustomer()</Mono>: for every caller (bookings, online orders, loyalty, vouchers) no phone,
+        be it undefined, null or empty, keeps the one on file; only a number changes it (29 Dec 2026).
       </P>
 
       <H3>move_others on POST /bookings/holds</H3>
