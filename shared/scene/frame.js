@@ -4,6 +4,7 @@
 // tested in Node: x to the right on the plan, y down the sheet, z up.
 
 import { MAX_IN_A_ROW } from './plan.js'
+import { chairOf, reachWith, seatsOf, thingFor } from './seats.js'
 
 const M = 0.001
 const WAYS = { south: 0, east: 90, north: 180, west: -90 }
@@ -26,14 +27,23 @@ export function frameOf(item) {
   return { mid: [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2], size: [hi[0] - lo[0], hi[1] - lo[1]], n, right, outline: pts }
 }
 
-/** The corners an item covers on the floor. Stairs cover what is in people's way (options.base): they walk under the rest. */
+/** The corners an item covers on the floor. Stairs cover what is in people's way (options.base): they walk under the rest. A table's are its seats' too. */
 export function footprintOf(item) {
   if (item.kind === 'staircase' && item.options?.base) return footprintOf({ ...item.options.base, faces: item.faces })
   const f = frameOf(item)
   if (f.outline) return f.outline
   const at = (a, d) => [f.mid[0] + f.right[0] * a + f.n[0] * d, f.mid[1] + f.right[1] * a + f.n[1] * d]
-  const [w, d] = f.size.map(v => v / 2)
-  return [at(-w, d), at(w, d), at(w, -d), at(-w, -d)]
+  const [l, r, b, d] = reachWith(item, f.size)
+  return [at(l, d), at(r, d), at(r, b), at(l, b)]
+}
+
+/** The seats that come with a table as corners on the floor, and the table's own: { seats: [corners], table: corners }; null for anything else. */
+export function tableOf(item) {
+  if (!(item.options?.seats > 0)) return null
+  const f = frameOf(item)
+  const size = thingFor(chairOf(item)).size
+  const seats = seatsOf(item, f.size).map(s => footprintOf({ faces: degreesOf(item.faces) + s.turn * 180 / Math.PI, size, spot: [0, 1].map(k => (f.mid[k] + f.right[k] * s.x + f.n[k] * s.z) / M) }))
+  return { seats, table: footprintOf({ ...item, options: {} }) }
 }
 
 /** An item's heights in metres: [bottom, top]. */

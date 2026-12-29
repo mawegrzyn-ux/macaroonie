@@ -389,3 +389,18 @@ Step 3 of `docs/SCENE_ASSETS.md`, no migration.
 - **One material a model and part**, joined like everything else, not one stack of pictures for all (`SCENE_ASSETS.md` 6.2): forty chairs are still one or two shapes to draw.
 - **New in code:** a booth, a combi oven and a coffee machine, at any size.
 - A lamp hangs from its level's ceiling. A thing from a file changes size by a fifth at most.
+
+## 16. Tables with their seats, benches, lamps and the bar
+
+Step 4 of `docs/SCENE_ASSETS.md` (28 Dec 2026, no migration, no new files to fetch).
+
+- **A table comes with its seats** as one thing: `options: { seats: 4, chair: 'paddedChair' }`. Its size is the table's; how many fit follows
+  from it, about 58 cm each. A long table fills its long sides, then its ends; a round one goes round; a window bar has them in front.
+  Tables of 95 cm and higher take high stools. Seats have colours of their own (`options.look['chair-seat']`).
+- **What it covers is both**, one rectangle: `footprintOf()`. A small thing stands on the table alone. The plan draws each seat.
+- **Benches at any length** (a booth, one with its table, a corner, along a wall), a sofa, two chairs, a child's chair, tables low, high, shared
+  and for outdoors, all in code.
+- **Lamps**: shades on cables, a row, spots, ceiling lights, a wall and a table lamp, a string of bulbs. Each glows; the three strongest light the
+  room, as before. They go along when their ceiling is raised or lowered.
+- **The bar and coffee corner**: counter, back bar, taps, sink, wine, glasses, grinder, blender and the rest.
+- A thing can be made of others (`t.put()` in `kinds.js`): a booth with its table is two booths and a table.

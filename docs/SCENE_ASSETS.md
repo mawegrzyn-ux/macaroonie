@@ -337,7 +337,7 @@ its things come first in the list.
 
 The kinds painted from numbers are built (28 Dec 2026; `docs/RESTAURANT_SCENE.md` 14). Different from below: a wall has one
 `band` by height and is split for a part of its length, not up to 6 parts; a plan has at most 16 finishes of its own; tiles start
-at a corner only. Not built: zellige, penny round, patterned cement, chevron, dark block, corner guards (outstanding 795).
+at a corner only. Not built: zellige, penny round, patterned cement, chevron, dark block, corner guards (outstanding 798).
 
 ### 4.1 The finishes
 
@@ -471,8 +471,7 @@ product. What they make is usually heavy and untidy, and needs the same shrinkin
 ## 6. How it works
 
 Built as `docs/RESTAURANT_SCENE.md` 15 says (28 Dec 2026). Different from below: the files are a small format of our own, not GLB
-(no decoder to load); each model has a material of its own; the pictures are one sheet; **Just used** and seats that come with a
-table aren't built.
+(no decoder to load); each model has a material of its own; the pictures are one sheet; **Just used** isn't built.
 
 ### 6.1 Files
 
@@ -624,7 +623,7 @@ Agent time with checks, by what the last scene steps took (`docs/claude/estimate
 | 1. Design in 3D (built 28 Dec 2026) | Section 2: Plan, 3D or Both; add, drag, turn and copy in the 3D room, with people. After several floors is merged | 60 to 90 min |
 | 2. Tiles, panels and paint (built 28 Dec 2026) | 4.1's kinds that come from numbers, for a room's floor, a wall and part of a wall; brand colours; trims. No files at all | 75 to 120 min |
 | 3. The library itself (built 28 Dec 2026) | The list with pictures and search, looks to choose, the loader, the script, the register and its test, and the first 10 files: chairs, stools, plants, lamps. Timed on a modern tablet | 75 to 120 min |
-| 4. Seating, lighting and coffee | Booths, banquettes, tables with their seats, pendants, the coffee bar | 75 to 120 min |
+| 4. Seating, lighting and coffee (built 28 Dec 2026) | Booths, banquettes, tables with their seats, pendants, the coffee bar | 75 to 120 min |
 | 5. Finishes from pictures | Wood, terrazzo, leather, fabric; worktops and seats; ceilings; a group's own pictures and logo | 60 to 90 min |
 | 6. The full kitchen | The rest of Cooking, Preparing, Cold and Washing, in code | 90 to 120 min |
 | 7. The rest, and styles | Doors and windows, toilets, bar, signs, safety, outdoor; one-tap styles | 90 to 120 min |

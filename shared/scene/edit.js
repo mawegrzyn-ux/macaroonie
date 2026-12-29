@@ -26,7 +26,7 @@ import { addRoom, outlineOf, roomProblems } from './rooms.js'
 import { inside, linesCross as sidesCross, sidesOf as cornersSides, toLine } from './shape.js'
 import { gatesOf, isWay, settleWays, trouble } from './ways.js'
 import { standAt } from './people.js'
-import { FLEX, standsOn, thingOf } from './things.js'
+import { FLEX, hangFrom, standsOn, thingOf } from './things.js'
 import { makeWalk } from './walk.js'
 
 export const GRID = 50
@@ -123,13 +123,16 @@ function onWall(plan, item, mid, reach) {
   return { mid: at.map(round), faces: turnOf(Math.atan2(best.n[0], best.n[1]) * 180 / Math.PI) }
 }
 
+/** A table without its seats. */
+const alone = item => (item.options?.seats ? { ...item, options: { ...item.options, seats: 0 } } : item)
+
 /** The top of what is under a point: a counter or bench up to a person's chest. Null for the floor. */
 function topUnder(plan, id, mid) {
   let best = null
   for (const i of plan.items) {
     if (i.id === id || i.solid === false || standsOn(i)) continue
     const high = i.z?.[1] ?? 900
-    if (high < 500 || high > 1300 || !inside(cornersOf(i), mid)) continue
+    if (high < 500 || high > 1300 || !inside(cornersOf(alone(i)), mid)) continue
     best = Math.max(best ?? 0, high)
   }
   return best
@@ -249,7 +252,7 @@ export function sortTo(plan, id, thing) {
   const item = find(plan, id)
   if (!item || item.kind !== thing.kind) return plan
   const { deep } = boxOf(item)
-  const next = sizeTo(swap(plan, id, i => ({ ...i, options: { ...thing.options } })), id, { wide: thing.size[0], deep: thing.size[1] })
+  const next = sizeTo(swap(plan, id, i => ({ ...i, options: { ...thing.options, ...(i.options?.look ? { look: i.options.look } : {}) } })), id, { wide: thing.size[0], deep: thing.size[1] })
   const { n } = frameOf(item)
   return swap(next, id, i => shifted(i, ...[0, 1].map(a => round(n[a] * (thing.size[1] - deep) / 2))))
 }
@@ -265,7 +268,7 @@ function newName(plan, name) {
 
 /** Walking on one level (onLevel()) and no other: a place on it needs no level named. */
 const walkOn = level => { const walk = makeWalk({ view: level.view, rooms: level.rooms, walls: level.walls, items: level.items }); return { ...walk, near: p => walk.near(p.slice(0, 2)) } }
-const COUNTERS = ['counter', 'cabinet', 'drawerBench', 'sinkTable']
+const COUNTERS = ['counter', 'barCounter', 'cabinet', 'drawerBench', 'sinkTable']
 const nearFirst = mid => (a, b) => Math.hypot(a.mid[0] - mid[0], a.mid[1] - mid[1]) - Math.hypot(b.mid[0] - mid[0], b.mid[1] - mid[1])
 /** The first of these ({ mid, faces }) that `fits`, the nearest first. */
 const firstFit = (places, mid, fits) => places.sort(nearFirst(mid)).find(fits)
@@ -381,7 +384,7 @@ export function addThing(whole, thing, at, level = groundOf(whole)) {
   const item = { id, level, kind: thing.kind, name: newName(whole, thing.called || thing.name), spot: mid, size: [...thing.size], z: [...thing.z], faces: 'south', ...(thing.solid === false ? { solid: false } : {}), ...(thing.options ? { options: { ...thing.options } } : {}) }
   const to = (thing.on === 'wall' ? onFreeWall : thing.on === 'top' ? onCounter : thing.solid === false ? () => null : onFloor)(plan, item, mid)
   // From the ceiling of its own level, however high that is.
-  if (thing.on === 'ceiling') { const top = round(plan.high * MM); item.z = [Math.max(0, Math.min(thing.z[0], top - 600)), top] }
+  if (thing.on === 'ceiling') item.z = hangFrom(thing, thing.z, round(plan.high * MM))
   const put = { ...item, ...(to ? { spot: to.mid.map(round) } : {}), ...(to?.faces != null ? { faces: typeof to.faces === 'string' ? to.faces : turnOf(to.faces) } : {}) }
   return { plan: { ...whole, items: [...whole.items, settled(plan, put)] }, id }
 }
@@ -469,7 +472,11 @@ function onTop(a, b) {
 function drawnIn(item, by) {
   const box = boxOf(item)
   if (item.outline) return cornersOf({ ...item, outline: item.outline.map(([x, y]) => [x + Math.sign(box.mid[0] - x) * by, y + Math.sign(box.mid[1] - y) * by]) })
-  return cornersOf({ faces: item.faces, spot: box.mid, size: [Math.max(10, box.wide - 2 * by), Math.max(10, box.deep - 2 * by)] })
+  // From its corners as they are: a table's seats are in them.
+  const pts = cornersOf(item)
+  const mid = [0, 1].map(k => pts.reduce((n, p) => n + p[k], 0) / 4)
+  const [wide, deep] = [Math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]), Math.hypot(pts[2][0] - pts[1][0], pts[2][1] - pts[1][1])]
+  return cornersOf({ faces: item.faces, spot: mid, size: [Math.max(10, wide - 2 * by), Math.max(10, deep - 2 * by)] })
 }
 
 /**
