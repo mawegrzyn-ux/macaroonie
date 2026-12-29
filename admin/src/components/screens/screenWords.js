@@ -34,6 +34,13 @@ export function screenShows(s, now = Date.now()) {
   return (on ? 'Shows ' : 'Set to show ') + part + from + '.'
 }
 
+/** The size a screen with no device yet starts with: that of the board it is given, or of its playlist's first; else Full HD. */
+export function sizeForContent({ design_id, playlist_id }, designs, playlists) {
+  const id = playlist_id ? playlists.find(p => p.id === playlist_id)?.items?.[0]?.design_id : design_id
+  const d = designs.find(x => x.id === id)
+  return d ? { width: d.width, height: d.height } : { width: 1920, height: 1080 }
+}
+
 const COL_NAMES = n => (n === 2 ? ['left', 'right'] : n === 3 ? ['left', 'middle', 'right'] : null)
 const ROW_NAMES = n => (n === 2 ? ['top', 'bottom'] : n === 3 ? ['top', 'middle', 'bottom'] : null)
 /** A screen's place in a wall: "left", "top right", "row 2 screen 3". */

@@ -11,6 +11,7 @@ export const answers = {
     'GET /api/screens/menu-data',
     'GET /api/screens/playlists',
     'GET /api/screens/screens',
+    'POST /api/screens/screens',
     'DELETE /api/screens/screens/:id',
     'PATCH /api/screens/screens/:id',
     'POST /api/screens/screens/:id/identify',

@@ -96,6 +96,7 @@ export function Section() {
         head={['Route', 'Notes']}
         rows={[
           ['GET /screens', '{ screens, player_url } (screensOrigin()); each screen with online, shows { kind, name }, status.'],
+          ['POST /screens', '{ name, venue_id, design_id | playlist_id, width?, height?, rotation? }: a screen with no secret yet (paired false), 1920 x 1080 unless a size is sent. It is linked later by POST /screens/claim { code, screen_id }, which keeps all of it. The page sends the size of its board (sizeForContent(), screenWords.js).'],
           ['POST /screens/claim', '{ code, name, venue_id, design_id | playlist_id, width?, height?, rotation? } or { code, screen_id }. Size defaults to the device report (CSS px x devicePixelRatio). 20 a minute.'],
           ['PATCH /screens/:id, PATCH /screens/reorder, DELETE /screens/:id, POST /screens/:id/identify | reload', 'Showing a board clears the playlist and the other way round; both at once is a 422.'],
           ['GET / POST /designs, GET / PUT / DELETE /designs/:id', 'POST takes copy_from, or layout (normalised: the Walls tab sends the guide lines). PUT stores normalizeBoard(layout) (unknown block types dropped, positions clamped), at most 500 KB. The list adds wall_count and video_secs (longest video block, from opts.duration). Delete removes the board from playlists, screens and walls.'],
