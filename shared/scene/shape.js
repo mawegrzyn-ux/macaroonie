@@ -94,3 +94,17 @@ export function cutOut(outline, holes) {
   }
   return pieces
 }
+
+/** The smallest outline without a hollow round some points. */
+export function hull(points) {
+  const all = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1])
+  const half = list => {
+    const out = []
+    for (const p of list) {
+      while (out.length > 1) { const [a, b] = out.slice(-2); if ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) > 1e-9) break; out.pop() }
+      out.push(p)
+    }
+    return out.slice(0, -1)
+  }
+  return [...half(all), ...half(all.reverse())]
+}

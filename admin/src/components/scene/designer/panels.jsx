@@ -9,7 +9,7 @@ import { format } from 'date-fns'
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Copy, RotateCcw, RotateCw, Trash2 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { Btn, Check, ErrorNote, Field, IconBtn, Modal, NumberBox, Pick, Section, Segmented, Tabs, inputCls } from '@/components/kit'
-import { boxOf, change, changeWay, degrees, emptyRoom, limitsOf, moveTo, sizeTo, sortTo, turnTo } from '@shared/scene/edit.js'
+import { boxOf, change, changeWay, degrees, emptyRoom, leanTo, leans, limitsOf, moveTo, sizeTo, sortTo, turnTo } from '@shared/scene/edit.js'
 import { ROOM_SHAPES } from '@shared/scene/rooms.js'
 import { frameOf } from '@shared/scene/frame.js'
 import { levelOf } from '@shared/scene/levels.js'
@@ -129,14 +129,13 @@ export function Picked({ plan, item, onPlan, onCopy, onRemove, onDone }) {
       </>}
       {thingOf(item)?.options?.words && <Words value={item.options?.words || ''} onChange={words => opt({ words })} />}
       <PartColours plan={plan} item={item} onPlan={onPlan} />
-      <Field label="Which way it looks" group hint={item.kind === 'void' ? null : isWay(item) ? 'People step on at the bottom from the side it faces.' : 'The thick line on the plan is its front.'}>
-        <div className="flex flex-wrap items-center gap-1">
-          <IconBtn icon={RotateCcw} label="Turn it left" onClick={() => onPlan(turnTo(plan, id, turn + 15))} />
-          <NumberBox value={turn} max={360} decimals={1} ariaLabel="Degrees" className="w-20" onChange={v => v != null && onPlan(turnTo(plan, id, v))} />
-          <IconBtn icon={RotateCw} label="Turn it right" onClick={() => onPlan(turnTo(plan, id, turn - 15))} />
-          <Btn onClick={() => onPlan(turnTo(plan, id, turn + 90))}>Quarter turn</Btn>
-        </div>
-      </Field>
+      <Angle label="Which way it looks" hint={item.kind === 'void' ? null : isWay(item) ? 'People step on at the bottom from the side it faces.' : 'The thick line on the plan is its front.'}
+        value={turn} min={0} max={360} less="Turn it left" more="Turn it right" step={-15} onChange={v => onPlan(turnTo(plan, id, v))} />
+      {leans(item) && <>
+        <Angle label="Lean it forward or back" hint="The green handle in the 3D room. Below 0 is back; -90 lies on its back." value={item.lean || 0} less="Lean it back" more="Lean it forward" onChange={lean => onPlan(leanTo(plan, id, { lean }))} />
+        <Angle label="Tip it to its side" hint="The orange handle. 90 lies on its side." value={item.tip || 0} less="Tip it left" more="Tip it right" onChange={tip => onPlan(leanTo(plan, id, { tip }))} />
+        {(item.lean || item.tip) && <Btn onClick={() => onPlan(leanTo(plan, id, { lean: 0, tip: 0 }))}>Stand up</Btn>}
+      </>}
       {isWay(item) && <Way plan={plan} item={item} onPlan={onPlan} />}
       {!isWay(item) && <div className="grid grid-cols-2 gap-3">
         <Cm label="Width, cm" value={wide} {...cm(limits.wide)} onChange={v => onPlan(sizeTo(plan, id, { wide: v }))} />
@@ -152,6 +151,20 @@ export function Picked({ plan, item, onPlan, onCopy, onRemove, onDone }) {
         </div>
       </Field>
     </Section>
+  )
+}
+
+/** An angle in degrees: typed, by `step` with the arrow buttons (`more` adds it), or a quarter at a time. */
+function Angle({ label, hint, value, min = -180, max = 180, less, more, step = 15, onChange }) {
+  return (
+    <Field label={label} group hint={hint}>
+      <div className="flex flex-wrap items-center gap-1">
+        <IconBtn icon={RotateCcw} label={less} onClick={() => onChange(value - step)} />
+        <NumberBox value={value} min={min} max={max} decimals={1} ariaLabel={label + ', degrees'} className="w-20" onChange={v => v != null && onChange(v)} />
+        <IconBtn icon={RotateCw} label={more} onClick={() => onChange(value + step)} />
+        <Btn className="!px-2" aria-label={label + ', a quarter more'} onClick={() => onChange(value + 90)}>+90</Btn>
+      </div>
+    </Field>
   )
 }
 

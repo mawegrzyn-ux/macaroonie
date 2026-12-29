@@ -12,10 +12,10 @@
 import { useContext, useEffect, useRef, useState } from 'react'
 import { Minus, Plus, RotateCcw, RotateCw, Users } from 'lucide-react'
 import { Btn, Check, IconBtn, Note } from '@/components/kit'
-import { boxOf, degrees, find, moveTo, turnTo } from '@shared/scene/edit.js'
+import { boxOf, degrees, find, leanTo, leans, moveTo, turnTo } from '@shared/scene/edit.js'
 import { CUTS } from '@shared/scene/floor.js'
-import { footprintOf, frameOf, heightsOf } from '@shared/scene/frame.js'
-import { reachOf, stepSeen, turnedTo } from '@shared/scene/hand.js'
+import { footprintOf, frameOf, leanOf, reachesOf } from '@shared/scene/frame.js'
+import { pulledTo, reachOf, stepSeen, turnedTo } from '@shared/scene/hand.js'
 import { makeCast } from '@shared/scene/people.js'
 import { placesOf } from '@shared/scene/places.js'
 import { standsOn } from '@shared/scene/things.js'
@@ -34,8 +34,30 @@ const HANDLE = 24     // half of what a finger needs on the round handle
 const CLEAR = 58      // pixels from a thing's middle to its handle at the least, so that a small thing can be taken without it
 const EIGHTH = Math.PI / 4
 const OUT = 0.14      // metres a door is held before its wall while it is dragged, or the wall would hide it
-const [BLUE, RED] = ['#4da3ff', '#ff6b5e']
+const [BLUE, RED, GREEN, ORANGE] = ['#4da3ff', '#ff6b5e', '#35b57c', '#f09a3e']
 const NOBODY = []
+// What is drawn on each round handle: a turn on the floor, over to the front and back, and over to the sides.
+const GLYPHS = {
+  turn: 'M-5.5 2.5A6 6 0 1 1 3 5.2M-1 7l4.2-1.7L1.6 1',
+  lean: 'M0 7V-7M-3.5-3.5L0-7l3.5 3.5M-3.5 3.5L0 7l3.5-3.5',
+  tip: 'M-7 0H7M-3.5-3.5L-7 0l3.5 3.5M3.5-3.5L7 0l-3.5 3.5',
+}
+
+/** From how low to how high it is as it stands or lies, in metres. */
+const heights = item => reachesOf(item).map(v => v / 1000)
+/** Where the handle of a thing is that leans it, or tips it, at an angle: over it and beside it, `least` metres from its middle or more. `y` is its level's height. */
+function pullAt(item, how, y, least) {
+  const f = frameOf(item)
+  const lies = leanOf(item)
+  const [z1, z2] = (item.z || [0, 900]).map(v => v / 1000)
+  const mid = [...f.mid, y + (z1 + z2) / 2 + (lies?.rise || 0)]
+  const [W, H] = [f.size[0] / 2, (z2 - z1) / 2]
+  const tip = lies?.tip || 0
+  const far = Math.max(least, (how === 'lean' ? Math.abs(H * Math.cos(tip)) + Math.abs(W * Math.sin(tip)) : W) + 0.3)
+  const over = a => [f.n[0] * Math.sin(a), f.n[1] * Math.sin(a), Math.cos(a)] // up, leant by it
+  const up = over(lies?.lean || 0)
+  return { mid, at: deg => { const a = deg * Math.PI / 180; const way = how === 'lean' ? over(a) : [0, 1, 2].map(i => (f.right[i] || 0) * Math.cos(a) - up[i] * Math.sin(a)); return mid.map((v, i) => v + way[i] * far) } }
+}
 
 /** Drawn on its own while it is picked: anything but what shapes the rooms round it (house.js). */
 const apart = item => !!item && !isWay(item) && item.kind !== 'void'
@@ -53,7 +75,7 @@ export default function Room3d({ plan, level, picked, onPick, onPlan, onLevel, o
   const world = useRef(null)
   const wake = useRef(() => {})
   const cast = useRef(NOBODY)
-  const act = useRef(null)      // the thing in the hand: { id, how: 'move' or 'turn', ... now: { plan, lines } }
+  const act = useRef(null)      // the thing in the hand: { id, how: 'move', 'turn', 'lean' or 'tip', ... now: { plan, lines } }
   const many = plan.levels.length > 1
   const now = useRef({})
   now.current = { plan, picked, part, level, wrong, locked, large, shown: all && many ? 'all' : level }
@@ -154,14 +176,20 @@ export default function Room3d({ plan, level, picked, onPick, onPlan, onLevel, o
     const out = []
     const seen = i => shown === 'all' || i.level === here || i.joins?.includes(here)
     const line = (pts, colour, wide, fill = 'none') => { const p = pts.map(q => w.project(q)); if (p.every(Boolean)) out.push(`<polygon points="${p.map(q => q.map(v => v.toFixed(1)).join()).join(' ')}" fill="${fill}" fill-opacity=".16" stroke="${colour}" stroke-width="${wide}" stroke-linejoin="round"/>`); return p }
-    const foot = i => { const y = w.yOf(i.level) + (standsOn(i) ? heightsOf(i)[0] : 0.02); return footprintOf(i).map(([px, py]) => [px, py, y]) }
+    const foot = i => { const y = w.yOf(i.level) + (standsOn(i) ? heights(i)[0] : 0.02); return footprintOf(i).map(([px, py]) => [px, py, y]) }
     for (const i of current.items) if (bad?.has(i.id) && i.id !== id && seen(i)) line(foot(i), RED, 2)
     // The wall or the room that is picked.
     const face = now.current.part?.kind === 'wall' && current.walls.find(x => x.id === now.current.part.wall)
     if (face && seen(face)) { const y = w.yOf(face.level); const [p, q] = face.line.map(v => v.map(n => n / 1000)); const [lo, hi] = (face.z || [0, 2600]).map(v => v / 1000 + y); line([[...p, lo], [...q, lo], [...q, hi], [...p, hi]], BLUE, 3) }
     const floor = now.current.part?.kind === 'room' && current.rooms.find(x => x.id === now.current.part.room)
     if (floor && seen(floor)) line(floor.outline.map(p => [p[0] / 1000, p[1] / 1000, w.yOf(floor.level) + 0.02]), BLUE, 3)
-    let [top, handle] = [null, null]
+    let top = null
+    const handles = [] // { how, at (in the picture), ... }
+    /** A round handle on a line from the thing's middle. */
+    const knob = (how, from, to, colour) => {
+      handles.push({ how, at: to })
+      out.push(`<path d="M${from.join()}L${to.join()}" stroke="${colour}" stroke-width="2.5"/><g data-testid="designer-handle${how === 'turn' ? '' : '-' + how}" transform="translate(${to.join()})"><circle r="14" fill="#fff" stroke="${colour}" stroke-width="3"/><path d="${GLYPHS[how]}" fill="none" stroke="#1b2026" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></g>`)
+    }
     if (item && seen(item)) {
       const y = w.yOf(item.level)
       const f = frameOf(item)
@@ -174,24 +202,39 @@ export default function Room3d({ plan, level, picked, onPick, onPlan, onLevel, o
         for (const l of a.now?.lines || []) { const [q, r] = l.x != null ? [p(l.x / 1000, y1), p(l.x / 1000, y2)] : [p(x1, l.y / 1000), p(x2, l.y / 1000)]; if (q && r) out.push(`<path d="M${q.join()}L${r.join()}" stroke="${BLUE}" stroke-width="1.5"/>`) }
       }
       line(foot(item), bad?.has(id) ? RED : BLUE, 3.5, BLUE)
-      top = w.project([...f.mid, y + Math.min(heightsOf(item)[1], 2.6) + 0.12])
+      const [low, high] = heights(item)
+      top = w.project([...f.mid, y + Math.min(high, 2.6) + 0.12])
       if (!off && turns(item)) {
-        handle = w.project([0, 1].map(k => f.mid[k] + f.n[k] * (f.size[1] / 2 + 0.4)).concat(y + (standsOn(item) ? heightsOf(item)[0] : 0.02)))
-        const from = w.project(f.mid.concat(y + (standsOn(item) ? heightsOf(item)[0] : 0.02)))
+        const [front, ground] = [leanOf(item)?.spread[3] ?? f.size[1] / 2, y + (standsOn(item) ? low : 0.02)]
+        let handle = w.project([0, 1].map(k => f.mid[k] + f.n[k] * (front + 0.4)).concat(ground))
+        const from = w.project(f.mid.concat(ground))
         const far = handle && from && Math.hypot(handle[0] - from[0], handle[1] - from[1])
         if (far > 1 && far < CLEAR) handle = [0, 1].map(k => from[k] + (handle[k] - from[k]) / far * CLEAR)
-        if (handle && from) out.push(`<path d="M${from.join()}L${handle.join()}" stroke="${BLUE}" stroke-width="2.5"/><g data-testid="designer-handle" transform="translate(${handle.join()})"><circle r="14" fill="#fff" stroke="${BLUE}" stroke-width="3"/><path d="M-5.5 2.5A6 6 0 1 1 3 5.2M-1 7l4.2-1.7L1.6 1" fill="none" stroke="#1b2026" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></g>`)
+        if (handle && from) knob('turn', from, handle, BLUE)
+      }
+      // One that leans it and one that tips it, as far out as a finger needs.
+      if (!off && leans(item)) for (const [how, colour] of [['lean', GREEN], ['tip', ORANGE]]) {
+        const { mid } = pullAt(item, how, y, 0)
+        const from = w.project(mid)
+        const metre = from && w.pixelsAt(mid)
+        const to = from && w.project(pullAt(item, how, y, CLEAR / metre).at(item[how] || 0))
+        if (to) knob(how, from, to, colour)
       }
     }
-    now.current.handle = handle
+    now.current.handles = handles
     svg.innerHTML = out.join('')
     // The buttons over it, kept inside the picture; away while it is moved.
     if (bar.current) {
       const r = host.current.getBoundingClientRect()
       const [bw, bh] = [bar.current.offsetWidth, bar.current.offsetHeight]
       const show = top && !(a?.far > DRAG)
+      // Over the handles too, else under all of it.
+      const ys = handles.map(h => h.at[1])
+      const above = Math.min(top?.[1] ?? 0, ...ys.map(v => v - 8)) - bh - 14
+      const under = Math.max(top?.[1] ?? 0, ...ys) + 28
+      const to = above >= 8 || under + bh > r.height - 72 ? above : under
       bar.current.style.visibility = show ? 'visible' : 'hidden'
-      if (show) bar.current.style.transform = `translate(${Math.max(8, Math.min(r.width - bw - 8, top[0] - bw / 2)).toFixed(0)}px, ${Math.max(8, Math.min(r.height - bh - 72, top[1] - bh - 14)).toFixed(0)}px)`
+      if (show) bar.current.style.transform = `translate(${Math.max(8, Math.min(r.width - bw - 8, top[0] - bw / 2)).toFixed(0)}px, ${Math.max(8, Math.min(r.height - bh - 72, to)).toFixed(0)}px)`
     }
     if (big) {
       const [cw, ch] = [host.current.clientWidth, host.current.clientHeight]
@@ -213,8 +256,10 @@ export default function Room3d({ plan, level, picked, onPick, onPlan, onLevel, o
     if (!w || locked || view.fingers() || e.button || e.shiftKey) return view.picture.onPointerDown(e)
     const [x, y] = at(e)
     const mine = picked && find(plan, picked)
-    const { handle } = now.current
-    if (mine && handle && Math.hypot(handle[0] - x, handle[1] - y) < HANDLE) act.current = { id: picked, how: 'turn', mid: boxOf(mine).mid, z: w.yOf(mine.level) + (standsOn(mine) ? heightsOf(mine)[0] : 0) }
+    const off = h => Math.hypot(h.at[0] - x, h.at[1] - y)
+    const [handle] = mine ? [...now.current.handles || []].filter(h => off(h) < HANDLE).sort((p, q) => off(p) - off(q)) : []
+    if (handle?.how === 'turn') act.current = { id: picked, how: 'turn', mid: boxOf(mine).mid, z: w.yOf(mine.level) + (standsOn(mine) ? heights(mine)[0] : 0) }
+    else if (handle) act.current = { id: picked, how: handle.how, was: mine[handle.how] || 0 }
     else {
       const hit = w.grab(x, y)
       // A finger moves only what is picked, a mouse any thing. In the small picture a finger turns and picks: the page scrolls under it.
@@ -242,6 +287,12 @@ export default function Room3d({ plan, level, picked, onPick, onPlan, onLevel, o
     if (a.how === 'turn') {
       const to = w.planeAt(x, y, a.z)
       if (to) a.now = { plan: turnTo(plan, a.id, turnedTo(a.mid, to.map(v => v * 1000), degrees(item))) }
+    } else if (a.how !== 'move') {
+      const now = a.now ? find(a.now.plan, a.id) : item
+      const high = w.yOf(item.level)
+      const pull = pullAt(now, a.how, high, CLEAR / w.pixelsAt(pullAt(now, a.how, high, 0).mid))
+      a.was = pulledTo(d => w.project(pull.at(d)), [x, y], a.was)
+      a.now = { plan: leanTo(plan, a.id, { [a.how]: a.was }) }
     } else {
       const to = w.planeAt(x, y, a.z)
       const wall = a.wall && w.wallAt(x, y)
@@ -308,6 +359,7 @@ export default function Room3d({ plan, level, picked, onPick, onPlan, onLevel, o
       {!failed && large && !locked && item && !isWay(item) && (
         <div ref={bar} style={{ visibility: 'hidden' }} className="absolute left-0 top-0 z-[5] flex gap-1 rounded-xl border bg-background shadow-lg p-1" role="group" aria-label={item.name || 'What is picked'} data-testid="designer-3d-bar">
           {turns(item) && <Btn className="border-0" onClick={() => onPlan(turnTo(plan, item.id, degrees(item) + 45))}>Turn</Btn>}
+          {(item.lean || item.tip) && <Btn className="border-0" onClick={() => onPlan(leanTo(plan, item.id, { lean: 0, tip: 0 }))}>Stand up</Btn>}
           <Btn className="border-0" onClick={onCopy}>Copy</Btn>
           <Btn className="border-0" onClick={onRemove}>Remove</Btn>
         </div>

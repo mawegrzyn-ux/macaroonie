@@ -84,6 +84,7 @@ export function checkPlan(plan) {
     if (!placed) return what + ' has no place on the plan.'
     if (i.kind === 'void' && i.outline) return what + ' must be a rectangle.'
     if (!heights(i.z)) return what + ' has no proper height.'
+    if (![i.lean, i.tip].every(v => from(v, -180, 180))) return what + ' leans or lies in a way that can\'t be drawn.'
     if (!plain(i.options) || !list(i.options?.bowls, 20, () => true)) return what + ' has options that can\'t be read.'
     if (!plain(i.options?.look) || Object.keys(i.options?.look || {}).length > MAX_PARTS || !Object.values(i.options?.look || {}).every(isPart)) return what + ' has a colour that isn\'t one.'
     if (i.options?.image != null && !isPicture(i.options.image)) return what + ' has a picture that can\'t be shown.'

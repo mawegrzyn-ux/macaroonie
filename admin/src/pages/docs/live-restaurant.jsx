@@ -107,6 +107,11 @@ export function Section() {
         What hangs from a ceiling follows it (<Mono>hangFrom()</Mono>). Tables and seats are drawn by <Mono>three/furniture.js</Mono>, lamps by <Mono>lamps.js</Mono>, the bar by <Mono>bar.js</Mono>, ovens and grills by <Mono>hot.js</Mono>, the rest of the kitchen by <Mono>back.js</Mono>, doors by <Mono>doors.js</Mono>, toilets by <Mono>washroom.js</Mono>, signs, plants, safety and outdoor things by <Mono>decor.js</Mono>. A room&apos;s style is <Mono>dress()</Mono> in <Mono>shared/scene/styles.js</Mono>. What people walk into (a cold room) is walls to them: <Mono>solidsOf()</Mono> in <Mono>frame.js</Mono>. What cooks work at is <Mono>COOKING</Mono> in <Mono>shared/scene/edit.js</Mono>.
       </P>
       <P>
+        A thing may have <Mono>lean</Mono> (its top to its front, below 0 to its back) and <Mono>tip</Mono> (to its right as someone in front of it sees it), in degrees from -180 to 180, changed with{' '}
+        <Mono>leanTo()</Mono>. <Mono>leanOf()</Mono> in <Mono>frame.js</Mono> is the one place that says how it then lies: what it covers of the floor, how high it reaches, and where a point on it goes, its
+        real screen with it. <Mono>standing()</Mono> in <Mono>three/room.js</Mono> is the same as a matrix. No migration: it is in the plan.
+      </P>
+      <P>
         <Mono>shared/scene/stuffs.js</Mono> lists the 12 surfaces that come from pictures (<Mono>scene/things/surfaces</Mono>, 22 to 236 KB each, free CC0 ones listed in{' '}
         <Mono>surfaces.json</Mono>): a finish of the sort <Mono>stuff</Mono>, the wood of boards, or what a part is made of. A group&apos;s own pictures are kept as the address of a
         file in Media, 24 a plan at most, the logo as <Mono>brand:logo</Mono>. <Mono>PUT .../plan</Mono> answers 422 for a picture that isn&apos;t in the tenant&apos;s Media and

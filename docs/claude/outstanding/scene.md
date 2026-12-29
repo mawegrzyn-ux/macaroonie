@@ -147,3 +147,11 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - A picture block, video and font on a board come from the group's own files; a practice group shows another font for an uploaded one (782).
 - A turned screen (Rotation) hangs unturned, as before.
 - Not tried on a real tablet.
+
+**814. Things that lean and lie: what they don't do** *(29 Dec 2026)*
+- What stands on a thing doesn't lean with it: lean a counter and its till stays where it was. Nothing new can be put on one that is at a slant.
+- Doors, windows, stairs, escalators, lifts and openings can't lean. A door inside a wall has no use for it; a sloping floor would be a thing of its own.
+- What is in people's way is all the floor it covers, also where someone could walk under a slanted side.
+- The handles go in steps of 5 degrees; a finer angle is typed. The plan from above has no handles to lean or tip, the panel beside it does.
+- With Up and Down the row of buttons takes two lines in the designer's 3D room below about 1400 px wide.
+- Not tried on a real tablet.

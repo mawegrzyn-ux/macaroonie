@@ -24,5 +24,22 @@ export function turnedTo(mid, to, was) {
   return ((Math.round(Math.atan2(dx, dy) * 180 / Math.PI / SNAP) * SNAP) % 360 + 360) % 360
 }
 
+/**
+ * How far a thing leans or tips (degrees, -175 to 180 in steps of 5) with its handle pulled to `to`, in pixels: the angle
+ * whose place in the picture, `seen(angle)`, is nearest. Seen from its side a handle's round is a line, where two angles
+ * are in one place: then the one nearest to `was`.
+ */
+export function pulledTo(seen, to, was) {
+  let best = { a: was, off: Infinity }
+  for (let a = -175; a <= 180; a += 5) {
+    const p = seen(a)
+    if (!p) continue
+    const from = Math.abs(((a - was) % 360 + 540) % 360 - 180)
+    const off = Math.hypot(p[0] - to[0], p[1] - to[1]) + from * 0.1
+    if (off < best.off) best = { a, off }
+  }
+  return best.a
+}
+
 /** How near a line a thing sticks to it, in millimetres, for `pixels` of the picture where a metre is `long` pixels. */
 export const reachOf = (pixels, long) => Math.max(30, Math.min(250, pixels / Math.max(1, long) * 1000))

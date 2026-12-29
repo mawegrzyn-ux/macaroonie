@@ -1,7 +1,7 @@
 // Where the picture of the restaurant is seen from (docs/RESTAURANT_SCENE.md 11).
 // Two ways to look, one after the other with no jump between them:
 //
-//   from above   round a spot on the floor: turned, tilted, nearer or further, slid along
+//   from above   round a spot on the floor: turned, tilted, nearer or further, slid along, straight up and down
 //   inside       on foot, or flying: looking round from where you stand and going where you like
 //
 // Pure arithmetic in the plan's metres, z up. `turn` is where the camera stands
@@ -21,6 +21,9 @@ const [LOW, HIGH] = [0.25, 14]
 const PACE = 2.4       // metres a second on foot
 const ON_FOOT = 2.3    // eyes higher than this over the floor fly
 const BEYOND = 6       // how far outside the room you may go
+const STEP = 0.06      // straight up from above, at a tap: this much of how far off it is
+const STEPS = 4        // and so many of them a second while it is held
+const RISE = 0.22      // at the most this much of how far off all of the floor is seen from, so the floor stays in the picture
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v))
 const ease = (now, want, dt, speed = 7) => { const next = now + (want - now) * (1 - Math.exp(-speed * dt)); return Math.abs(want - next) < 1e-3 ? want : next }
@@ -42,7 +45,7 @@ export function makeCamera(room, door = null) {
   let feet = 0 // how high the floor under who walks inside is
   let mid = middle()
   let wide = 1
-  const view = { ...HOME, near: 1, look: 0, at: mid, slide: [0, 0], inside: 0, eye: [0, 0, EYES] }
+  const view = { ...HOME, near: 1, look: 0, at: mid, slide: [0, 0], high: 0, inside: 0, eye: [0, 0, EYES] }
   const want = { ...view }
   const going = { on: 0, side: 0, up: 0, fast: false }
 
@@ -57,10 +60,10 @@ export function makeCamera(room, door = null) {
     // Close by, the middle of the floor is what was slid to, not what shows all of it.
     const all = (1 - v.look) / Math.max(1, v.near)
     const { right, up, back } = axes
-    const about = mid.map((m, i) => m * (1 - v.look) + v.at[i] * v.look + (right[i] * fit.side + up[i] * fit.rise) * all + (v.slide[i] || 0))
+    const about = mid.map((m, i) => m * (1 - v.look) + v.at[i] * v.look + (right[i] * fit.side + up[i] * fit.rise) * all + (i === 2 ? v.high : v.slide[i]))
     const above = about.map((m, i) => m + back[i] * dist)
     const t = smooth(v.inside)
-    return { eye: above.map((m, i) => m * (1 - t) + v.eye[i] * t), axes, tan: Math.tan(fov / 2), dist }
+    return { eye: above.map((m, i) => m * (1 - t) + v.eye[i] * t), axes, tan: Math.tan(fov / 2), dist, whole: fit.dist }
   }
   /** The spot of the floor (at height z) seen at [x, y] of the picture, each -1 to 1, up being 1; null in the sky. */
   function floorAt(v, x, y, z = v.inside > 0.5 ? feet : base) {
@@ -74,6 +77,10 @@ export function makeCamera(room, door = null) {
   function hold(v) {
     const centre = [0, 1].map(i => mid[i] * (1 - v.look) + v.at[i] * v.look)
     v.slide = [0, 1].map(i => clamp(centre[i] + v.slide[i], box[i] - 1, box[i + 2] + 1) - centre[i])
+    if (!v.high) return
+    // Down to just over the floor at the lowest.
+    const { eye, whole } = poseOf({ ...v, inside: 0 })
+    v.high = clamp(v.high, Math.min(0, Math.max(-whole * RISE, base + LOW - eye[2] + v.high)), whole * RISE)
   }
   const slideBy = (a, b) => { if (!a || !b) return; want.slide = want.slide.map((s, i) => s + a[i] - b[i]); hold(want) }
 
@@ -109,13 +116,21 @@ export function makeCamera(room, door = null) {
       const s = want.inside ? -1 : 1
       want.turn += side * s
       want.tilt = want.inside ? clamp(want.tilt - down, -STEEPEST * 0.75, STEEPEST) : clamp(want.tilt + down, FLATTEST, STEEPEST)
+      if (want.high) hold(want)
+    },
+    /** Straight up, or down (below 0), looking the same way: `by` taps of a button. */
+    lift(by) {
+      if (want.inside) { camera.stand([want.eye[0], want.eye[1], want.eye[2] + by * 0.5]); return }
+      want.high += by * STEP * poseOf(want).dist
+      hold(want)
     },
     /** `times` closer, keeping what is at [x, y] of the picture where it is. Inside: a step that way. */
     closer(times, x = 0, y = 0) {
       if (want.inside) { const f = axesOf(want.turn, want.tilt).forward; const by = Math.log2(times) * 1.6; camera.stand(want.eye.map((e, i) => e + f[i] * by)); return }
       const before = floorAt(want, x, y)
       want.near = clamp(want.near * times, 0.6, CLOSEST)
-      if (x || y) slideBy(before, floorAt(want, x, y))
+      hold(want)
+      if (x || y || want.high) slideBy(before, floorAt(want, x, y))
     },
     /** What was at one place of the picture is brought to another. */
     slide(from, to) {
@@ -129,6 +144,7 @@ export function makeCamera(room, door = null) {
       if (want.inside) { camera.stand([...spot, want.eye[2]]); return }
       const now = floorAt(want, 0, 0)
       want.near = clamp(Math.max(want.near * 1.8, 3.2), 1, CLOSEST)
+      want.high = 0
       slideBy(spot, now)
       slideBy(spot, floorAt(want, 0, 0))
     },
@@ -136,12 +152,13 @@ export function makeCamera(room, door = null) {
     lookAt(at) {
       if (at) want.at = [at[0], at[1], base + 0.9]
       if (at && !view.look) view.at = want.at
-      Object.assign(want, { look: at ? 1 : 0, near: 1, slide: [0, 0], inside: 0, tilt: want.inside ? HOME.tilt : Math.max(want.tilt, HOME.tilt * 0.6) })
+      Object.assign(want, { look: at ? 1 : 0, near: 1, slide: [0, 0], high: 0, inside: 0, tilt: want.inside ? HOME.tilt : Math.max(want.tilt, HOME.tilt * 0.6) })
     },
     /** As it was when the page opened, the shorter way round. */
     reset() {
       const round = Math.PI * 2
-      Object.assign(want, { near: 1, look: 0, slide: [0, 0], inside: 0, tilt: HOME.tilt, turn: HOME.turn + Math.round((want.turn - HOME.turn) / round) * round })
+      Object.assign(going, { on: 0, side: 0, up: 0 })
+      Object.assign(want, { near: 1, look: 0, slide: [0, 0], high: 0, inside: 0, tilt: HOME.tilt, turn: HOME.turn + Math.round((want.turn - HOME.turn) / round) * round })
     },
     stand(eye) {
       const [x, y] = [clamp(eye[0], box[0] - BEYOND, box[2] + BEYOND), clamp(eye[1], box[1] - BEYOND, box[3] + BEYOND)]
@@ -161,7 +178,7 @@ export function makeCamera(room, door = null) {
     walkIn(on) {
       if (on === camera.inside) return
       Object.assign(going, { on: 0, side: 0, up: 0 })
-      if (!on) { Object.assign(want, { inside: 0, tilt: HOME.tilt }); return }
+      if (!on) { Object.assign(want, { inside: 0, tilt: HOME.tilt, high: 0 }); return }
       const from = door?.at || [mid[0], box[3]]
       feet = door?.up ?? base
       const to = [from[0] - mid[0], from[1] - mid[1]]
@@ -170,7 +187,7 @@ export function makeCamera(room, door = null) {
       if (!view.inside) view.eye = want.eye
       Object.assign(want, { inside: 1, tilt: 0.1, turn: want.turn + Math.atan2(Math.sin(turn - want.turn), Math.cos(turn - want.turn)) })
     },
-    /** While a key or the stick is held: { on, side, up } each -1 to 1, and `fast`. */
+    /** While a key, a button or the stick is held: { on, side, up } each -1 to 1, and `fast`. From above only `up` counts. */
     go(how) { Object.assign(going, how) },
     /** Brings the view towards where it should be; true while it is on its way. */
     move(dt) {
@@ -179,14 +196,14 @@ export function makeCamera(room, door = null) {
         const { forward, right } = axesOf(want.turn, 0)
         const by = PACE * (going.fast ? 2.6 : 1) * Math.min(dt, 0.1)
         camera.stand([0, 1, 2].map(i => want.eye[i] + (forward[i] * going.on + right[i] * going.side) * by + (i === 2 ? going.up * by : 0)))
-      }
+      } else if (going.up) camera.lift(going.up * STEPS * (going.fast ? 2.6 : 1) * Math.min(dt, 0.1))
       for (const k of ['turn', 'tilt']) view[k] = ease(view[k], want[k], dt, want.inside ? 14 : 10)
-      for (const k of ['near', 'look']) view[k] = ease(view[k], want[k], dt)
+      for (const k of ['near', 'look', 'high']) view[k] = ease(view[k], want[k], dt)
       view.inside = ease(view.inside, want.inside, dt, 3.5)
       view.at = view.at.map((v, i) => ease(v, want.at[i], dt))
       view.slide = view.slide.map((v, i) => ease(v, want.slide[i], dt, 9))
       view.eye = view.eye.map((v, i) => ease(v, want.eye[i], dt, 9))
-      return before !== JSON.stringify(view) || !!(want.inside && (going.on || going.side || going.up))
+      return before !== JSON.stringify(view) || !!(going.up || (want.inside && (going.on || going.side)))
     },
     floorAt: (x, y, z) => floorAt(view, x, y, z),
   }

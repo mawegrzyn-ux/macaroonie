@@ -90,7 +90,7 @@ export function makeWorld(canvas, first, brand = null) {
   }
   dark()
 
-  const camera = new THREE.PerspectiveCamera(30, 1, NEAREST, 200)
+  const camera = new THREE.PerspectiveCamera(30, 1, NEAREST, 600) // a 40 m floor in a narrow picture is seen from over 200 m
   const lens = makeLens(renderer, scene, camera)
   // Who is there is drawn once their shapes have come (people/folk.js): the room doesn't wait for them, and a room nobody is in never asks.
   let crowd = null
@@ -293,6 +293,8 @@ export function makeWorld(canvas, first, brand = null) {
       const v = new THREE.Vector3(x, z, y).applyMatrix4(camera.matrixWorldInverse)
       return v.z > -NEAREST ? null : onScreen(v.applyMatrix4(camera.projectionMatrix))
     },
+    /** How many pixels of the picture a metre is there. */
+    pixelsAt([x, y, z]) { const v = new THREE.Vector3(x, z, y).applyMatrix4(camera.matrixWorldInverse); return H / 2 / Math.tan(camera.fov * Math.PI / 360) / Math.max(NEAREST, -v.z) },
     /** A place `high` metres over a person's feet in the picture; null when they can't be seen. */
     over(p, high) { const feet = house.feetOf(p); return feet == null ? null : world.project([p.pos[0], p.pos[1], feet + high]) },
     /** A spot of the picture (pixels) as the camera counts it: each -1 to 1, up being 1. */

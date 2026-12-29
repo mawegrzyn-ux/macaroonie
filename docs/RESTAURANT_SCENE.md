@@ -78,7 +78,7 @@ A plan is JSON in millimetres: x to the right, y down the sheet, z up (`checkPla
 | `accent` | The colour of the counter, caps and aprons |
 | `rooms` | Outlines with a floor finish, and zones of another finish in them |
 | `walls` | A line, its heights and its finish |
-| `items` | Each thing: `id`, `kind` (the builders in `admin/src/components/scene/three/kinds.js` and `cooking.js`; one without a builder is a plain steel box), where it is (`at`, or `spot` and `size` and `turn`, or `outline`), `z`, and which way it `faces` |
+| `items` | Each thing: `id`, `kind` (the builders in `admin/src/components/scene/three/kinds.js` and `cooking.js`; one without a builder is a plain steel box), where it is (`at`, or `spot` and `size`, or `outline`), `z`, which way it `faces`, and how it leans (`lean`, `tip`; section 13) |
 | `spots` | Where people stand: the door, the tills' staff side, the wait, the collection point, the cooks |
 | `looks` | The places the page can bring closer |
 
@@ -237,7 +237,7 @@ same route, so everything that reads plans stays as it is.
 - Start from the venue's saved plan, a ready made one, or an empty room of a typed size.
 - Add from a list grouped as people speak (now with pictures and a search: section 15): Counter and tills, Kiosks, Screens, Kitchen, Fridges, Seating,
   Doors and signs. Each comes at its usual size.
-- Drag to move (it sticks to walls, neighbours and a 5 cm grid), turn by 15 degrees or a typed angle,
+- Drag to move (it sticks to walls, neighbours and a 5 cm grid), turn by 15 degrees or a typed angle, lean and tip (section 13),
   type a size, name it, copy it, remove it. Undo and redo.
 - What a thing offers: a till's stand (low or tall), a kiosk's sides (one or two), how many menu screens
   in the row, which way a screen looks.
@@ -296,6 +296,9 @@ The owner, 27 Dec 2026: "can you give more freedom to camera pls, need zoom, fly
   is clicked, and on a touch page one finger up and down is still the page's.
 - Full screen takes the picture with its card, not the page. Where a browser has none (an iPhone) it fills the window.
 - You walk through things and people: nothing stops the camera.
+- **Straight up and down** (the owner, 29 Dec 2026: "i need simple camera vertically up or down"): the Up and Down buttons, held to keep
+  going, and E and Q, from above and inside (`lift()`, `want.high`). It looks the same way all the while, and stops while the floor is
+  still in the picture, or just over it. Inside, the double arrows look up and down.
 
 ## 12. Rooms of any shape, and levels
 
@@ -368,6 +371,18 @@ day (no migration), as step 1 of `docs/SCENE_ASSETS.md`.
 - **The marks** (outline, handle, lines it sticks to, half metre squares, what is in the way in red) are an SVG over the canvas,
   drawn with each picture. The handle keeps 58 pixels from the thing's middle, so a small thing can be taken without it.
 - **The staff** stand still where they would work, worked out once the hand rests. Nothing is drawn while nothing changes.
+
+**Every way round** (the owner, 29 Dec 2026: "items i can rotate them in one axis only, i need all of them"). Besides the way it looks a
+thing has `lean` (its top to its front, below 0 to its back) and `tip` (to its right as someone in front of it sees it), in degrees.
+
+- Tipped first, then leant, then turned: a menu screen tipped by 90 is on end, and one leant by 15 looks down at the queue.
+- It turns about its middle. What stands or lies keeps its lowest point where it was, what hangs from the ceiling its highest, and what
+  is on a wall its middle and its back against the wall.
+- `leanOf()` (`shared/scene/frame.js`) is the one place that says how it lies. The floor it covers, what is in people's way, what is on top of
+  what, the real screens on it and the drawing all follow from it.
+- In 3D a green handle over it leans it and an orange one beside it tips it, in steps of 5 degrees: the angle whose place in the picture is
+  nearest the finger (`pulledTo()`, `hand.js`). The panel takes a typed angle.
+- Doors, stairs, escalators, lifts and openings stand straight, as they shape the walls and floors round them.
 
 ## 14. Tiles, panels and paint
 

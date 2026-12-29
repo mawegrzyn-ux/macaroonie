@@ -12,7 +12,7 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Maximize, Minus, Plus } from 'lucide-react'
 import { IconBtn } from '@/components/kit'
-import { footprintOf, frameOf, tableOf } from '@shared/scene/frame.js'
+import { footprintOf, frameOf, leanOf, tableOf } from '@shared/scene/frame.js'
 import { boxOf, find, moveTo } from '@shared/scene/edit.js'
 import { onLevel, wallPieces } from '@shared/scene/floor.js'
 import { nextTo } from '@shared/scene/levels.js'
@@ -262,8 +262,8 @@ export default function PlanSheet({ plan, level, picked, onPick, onPlan, wrong, 
   const parts = useMemo(() => shown.items.map(i => {
     const pts = cornersOf(i)
     const f = frameOf(i)
-    const [w, d] = f.size.map(v => v * 500)
-    const front = i.outline ? null : [-1, 1].map(s => [0, 1].map(k => f.mid[k] * 1000 + f.right[k] * w * s * 0.8 + f.n[k] * d))
+    const [left, right, , d] = (leanOf(i)?.spread || [-f.size[0] / 2, f.size[0] / 2, 0, f.size[1] / 2]).map(v => v * 1000)
+    const front = i.outline ? null : [left, right].map(a => [0, 1].map(k => f.mid[k] * 1000 + f.right[k] * a * 0.8 + f.n[k] * d))
     return { item: i, pts, front, area: areaOf(pts), wide: Math.max(...pts.map(p => p[0])) - Math.min(...pts.map(p => p[0])), tall: Math.max(...pts.map(p => p[1])) - Math.min(...pts.map(p => p[1])), mid: nameAt(pts, f.mid.map(v => v * 1000)) }
     // The floor's own things first, then what hangs over them or stands on them.
   }).sort((a, b) => (a.item.z?.[0] ?? 0) - (b.item.z?.[0] ?? 0) || b.area - a.area), [shown])

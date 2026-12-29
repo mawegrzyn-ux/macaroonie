@@ -376,6 +376,45 @@ test('from above: all of the floor to begin with; closer keeps what is pointed a
   for (const p of floorOf(SAMPLE_PLAN).corners) for (const v of seen(p)) assert.ok(Math.abs(v) <= 1)
 })
 
+test('straight up and down: the same way looked, the floor still in the picture, and never under it', () => {
+  const cam = makeCamera(floorOf(SAMPLE_PLAN))
+  cam.shape(1.6)
+  const rise = p => { const { eye, axes: { forward, up }, tan } = cam.pose; const dot = a => a.reduce((s, v, i) => s + v * (p[i] - eye[i]), 0); return dot(up) / dot(forward) / tan }
+  const [x1, y1, x2, y2] = floorOf(SAMPLE_PLAN).box
+  const middle = [(x1 + x2) / 2, (y1 + y2) / 2, 0]
+  const from = cam.pose
+  const moved = () => cam.pose.eye.map((v, i) => v - from.eye[i])
+  cam.lift(1); settle(cam)
+  near(moved()[0], 0, 1e-3); near(moved()[1], 0, 1e-3)
+  assert.ok(moved()[2] > 0.5, 'a tap can be seen: ' + moved()[2])
+  assert.deepEqual(cam.pose.axes, from.axes)
+  cam.lift(-1); settle(cam)
+  near(moved()[2], 0, 1e-2)
+  // Held it goes on, and stops when it is let go.
+  cam.go({ up: 1 }); for (let i = 0; i < 30; i += 1) assert.equal(cam.move(1 / 30), true)
+  cam.go({ up: 0 }); settle(cam)
+  const high = moved()[2]
+  assert.ok(high > 3); settle(cam); near(moved()[2], high, 1e-6)
+  // As far as it goes, either way, from any tilt and distance.
+  for (const [closer, tilt] of [[1, 0], [1, 9], [1, -9], [6, 0], [6, -9]]) for (const way of [1, -1]) {
+    cam.reset(); cam.turnBy(0, tilt); cam.closer(closer); cam.lift(way * 500); settle(cam)
+    assert.ok(cam.pose.eye[2] > 0.2, 'over the floor: ' + cam.pose.eye[2])
+    if (closer === 1) assert.ok(Math.abs(rise(middle)) < 1, 'the floor is in the picture: ' + rise(middle))
+  }
+  // Closer after going up: what is in the middle stays there.
+  cam.reset(); cam.lift(3); settle(cam)
+  const spot = cam.floorAt(0, 0)
+  cam.closer(3); settle(cam)
+  near(rise([...spot, 0]), 0, 0.02)
+  cam.goTo(0, 0); assert.equal(cam.want.high, 0)
+  cam.lift(2); cam.reset(); settle(cam)
+  near(moved()[2], 0, 1e-2)
+  cam.walkIn(true); settle(cam)
+  const eyes = cam.pose.eye[2]
+  cam.lift(1); settle(cam)
+  near(cam.pose.eye[2] - eyes, 0.5, 1e-2)
+})
+
 test('inside: in at the door at the height of eyes, looking in; forward is where you look, and never far from the room', () => {
   const door = SAMPLE_PLAN.spots.door.slice(0, 2).map(v => v / 1000)
   const cam = makeCamera(floorOf(SAMPLE_PLAN), { at: door, up: 0 })
