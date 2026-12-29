@@ -43,8 +43,9 @@ check green on the merged head:
   on `main` once each again (the scene ones are 798 and 799).
 
 On its branch, not merged yet: delivery by postcode, and days with their own times such as New Year's Eve, in online ordering
-(migration 433, `docs/claude/history/ordering.md`, outstanding 803). Outstanding 800 to 802 belong to
-`claude/whatsapp-guests-plan` (a plan, not merged), so the next free number is 804.
+(migration 433, `docs/claude/history/ordering.md`, outstanding 803). `claude/whatsapp-guests-plan` (a plan, not
+merged) also has an outstanding 800, which scene took on `main`: its 800 to 802 become 804 to 806 when it comes in, so the
+next free number is 807.
 
 The highest migration on `main` is 432, 433 once delivery is in (two each of 406, 407, 408, 410 and 414; the runner tracks names).
 The next session starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be started
