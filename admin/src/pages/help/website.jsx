@@ -362,7 +362,9 @@ export function Section() {
       <P>
         What you save shows on the preview straight away. Guests see it once you publish. The line under the
         page&apos;s name says how it stands: <em>Live at yourrestaurant.macaroonie.com. 3 changes guests
-        don&apos;t see yet.</em>
+        don&apos;t see yet.</em> The same number is in the small circle on the <strong>Publish</strong> button.
+        Each page, pop-up, location or setting counts once, however often you saved it. No circle means
+        guests have it all, or the website has never been published.
       </P>
       <P>
         Tap <strong>Publish</strong> to open its window. It says how many changes wait and what the check found.
