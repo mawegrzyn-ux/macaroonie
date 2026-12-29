@@ -19,6 +19,7 @@ import {
   loadBookingById, canModify, canCancel, cancelBlockReason, rescheduleBooking, cancelBooking,
 } from '../../services/guestBookingSvc.js'
 import { loadOpeningHours } from '../../services/siteDataSvc.js'
+import { specialDayHours } from '../../services/openDays.js'
 import { businessNames } from '../../../../shared/businessNames.js'
 import { guestManageOrigin } from '../../jobs/emailWorker.js'
 import { loadMenuVersions } from '../../services/menuReleases.js'
@@ -29,12 +30,35 @@ import { timesLabel } from '../../../../shared/menuTimes.js'
 import { isScheduled } from '../../../../shared/menuSchedule.js'
 import { norm, sameName, money, dishOptions, matchDish, readWants, spicyTags, spiceChoice } from './dishSearch.js'
 import {
-  DateStr, TimeStr, PartySize, localParts, longDate, whenText, zonedInstant, reference,
+  DateStr, TimeStr, PartySize, localParts, longDate, addDays, whenText, zonedInstant, reference,
   venueRules, checkBookableDate, nearestTimes, asTool,
 } from './util.js'
 
 const VenueId = z.string().uuid().describe('The restaurant\'s venue_id from find_restaurants')
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+
+// How far ahead get_restaurant looks for days closed or with other hours.
+const OTHER_DAYS_AHEAD = 90
+const hoursText = rows => (rows.length ? rows.map(h => h.opens_at + '-' + h.closes_at).join(', ') : 'closed')
+
+/**
+ * The days that are not the usual week, as the chat is told them:
+ * { date, hours }, days in a row with the same hours together. A day with its
+ * weekday's usual hours is left out, unless it is the weekly closing day in the
+ * middle or at the end of a closure: that closure stays in one piece.
+ */
+function otherDays(special) {
+  const out = []
+  for (const { date, hours, usual } of special) {
+    const text = hoursText(hours)
+    const last = out[out.length - 1]
+    if (last && last.hours === text && addDays(last.to, 1) === date) last.to = date
+    else if (!usual) out.push({ from: date, to: date, hours: text })
+  }
+  return out.map(d => ({
+    date: longDate(d.from) + (d.to === d.from ? '' : ' to ' + longDate(d.to)), hours: d.hours,
+  }))
+}
 
 // What the names rule reads (shared/businessNames.js, docs/BUSINESS_NAMES.md),
 // as columns of a venue row: the group's Account and Brand names and the
@@ -146,34 +170,6 @@ async function guestBookingView(booking) {
     can_cancel:  canCancel(booking),
     ...(cancelReason ? { cancel_note: cancelReason } : {}),
   }
-}
-
-const DIFFERENT_DAYS_AHEAD = 90
-
-/**
- * The dates coming up when the weekly hours don't hold (a closure, a holiday's
- * own times, a one-off day), in words: the weekly hours alone said a
- * restaurant closed on New Year's Day was open.
- */
-async function differentDays(tx, venue, today) {
-  const span = (from, to) => longDate(from) + (to !== from ? ' to ' + longDate(to) : '')
-  const periods = await tx`
-    SELECT date_from::text AS from, date_to::text AS to, is_closed FROM schedule_exceptions
-     WHERE venue_id = ${venue.id} AND tenant_id = ${venue.tenant_id}
-       AND date_to >= ${today}::date AND date_from <= ${today}::date + ${DIFFERENT_DAYS_AHEAD}::int
-     ORDER BY date_from, id`
-  const days = await tx`
-    SELECT o.override_date::text AS day, o.is_open,
-           (SELECT string_agg(to_char(s.opens_at, 'HH24:MI') || '-' || to_char(s.closes_at, 'HH24:MI'), ', ' ORDER BY s.opens_at)
-              FROM override_sittings s WHERE s.override_id = o.id) AS hours
-      FROM schedule_date_overrides o
-     WHERE o.venue_id = ${venue.id} AND o.tenant_id = ${venue.tenant_id}
-       AND o.override_date >= ${today}::date AND o.override_date <= ${today}::date + ${DIFFERENT_DAYS_AHEAD}::int
-     ORDER BY o.override_date`
-  return [
-    ...periods.map(p => ({ dates: span(p.from, p.to), hours: p.is_closed ? 'closed' : 'different times: check_availability has them' })),
-    ...days.map(d => ({ dates: longDate(d.day), hours: d.is_open ? (d.hours || 'different times: check_availability has them') : 'closed' })),
-  ]
 }
 
 async function bookingForKey(ctx, accessKey) {
@@ -375,30 +371,32 @@ export const guestTools = [
     title: 'Restaurant details',
     activity: 'Looked up the restaurant',
     description:
-      'Details for one restaurant: address, phone, opening hours with the dates that differ (closed days, holidays), party sizes taken online, how far ahead ' +
-      'it takes bookings, and today\'s date there (use it to work out dates like "tomorrow" or "Friday").',
+      'Details for one restaurant: address, phone, opening hours, days closed or with other hours, party sizes ' +
+      'taken online, how far ahead it takes bookings, and today\'s date there (use it to work out dates like ' +
+      '"tomorrow" or "Friday"). opening_hours is a usual week. other_days lists the dates up to ' +
+      'other_days_checked_to that are not: for a date in it, its hours are the right ones.',
     input: z.object({ venue_id: VenueId }),
     readOnly: true,
     async run(ctx, { venue_id }) {
       const venue = await guestVenue(ctx, venue_id)
       const rules = await venueRules(venue)
       const today = localParts(new Date(), venue.timezone)
-      const { cfg, hours, different, ordering } = await withTenant(venue.tenant_id, async tx => {
+      const ahead = Array.from({ length: OTHER_DAYS_AHEAD + 1 }, (_, i) => addDays(today.date, i))
+      const { cfg, hours, special, ordering } = await withTenant(venue.tenant_id, async tx => {
         const [cfg] = await tx`
           SELECT id, address_line1, address_line2, city, postcode, phone, email, opening_hours_source
             FROM website_config WHERE venue_id = ${venue.id} AND tenant_id = ${venue.tenant_id}
         `
         const hours = await loadOpeningHours(tx, venue.id, cfg)
-        const different = await differentDays(tx, venue, today.date)
+        const special = await specialDayHours(tx, venue.tenant_id, venue.id, ahead)
         const [ordering] = await tx`
           SELECT 1 FROM ordering_settings WHERE venue_id = ${venue.id} AND tenant_id = ${venue.tenant_id} AND is_enabled = true`
-        return { cfg, hours, different, ordering }
+        return { cfg, hours, special, ordering }
       })
       const site = siteUrl(venue)
-      const byDay = DAYS.map((name, i) => {
-        const rows = (hours || []).filter(h => Number(h.day_of_week) === i && !h.is_closed && h.opens_at)
-        return { day: name, hours: rows.length ? rows.map(h => h.opens_at + '-' + h.closes_at).join(', ') : 'closed' }
-      })
+      const byDay = DAYS.map((name, i) => ({
+        day: name, hours: hoursText((hours || []).filter(h => Number(h.day_of_week) === i && !h.is_closed && h.opens_at)),
+      }))
       return {
         venue_id:      venue.id,
         name:          venue.name,
@@ -412,10 +410,8 @@ export const guestTools = [
         today:         today.date + ' (' + today.weekday + ')',
         time_now:      today.time,
         opening_hours: hours?.length ? byDay : 'not known: the guest should ask the restaurant',
-        ...(different.length ? {
-          different_days: different,
-          different_days_note: 'On these dates the times above don\'t hold. Always check them before saying whether the restaurant is open on a date.',
-        } : {}),
+        other_days:    otherDays(special),
+        other_days_checked_to: ahead[ahead.length - 1],
         party_size:    { min: rules.min_covers, max: rules.max_covers },
         books_up_to_days_ahead: rules.book_until_days,
         booking_length_minutes: rules.slot_duration_mins,

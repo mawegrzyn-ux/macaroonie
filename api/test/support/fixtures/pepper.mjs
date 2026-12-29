@@ -3,7 +3,7 @@
 // come from the model), a slide deck in that chat (363), a form draft
 // (migration 275), a capture (281), a field of the group's own and its value
 // on a supplier (285), a rule with one run (286), and a WhatsApp number with
-// a guest's chat (433).
+// a guest's chat (434).
 import { sql } from '../app.mjs'
 import { MONDAY } from './parts.mjs'
 import { normaliseDeck } from '../../../../shared/pepperDecks.js'
@@ -55,7 +55,7 @@ export async function fill(ctx) {
   const deck = normaliseDeck(input, { currency: 'GBP' })
   await sql`INSERT INTO ai_decks (tenant_id, conversation_id, deck_key, version, title, kind, spec, bytes)
             VALUES (${tenantId}, ${conv.id}, gen_random_uuid(), 1, ${deck.title}, ${deck.kind}, ${sql.json({ slides: deck.slides })}, ${Buffer.byteLength(JSON.stringify(input))})`
-  // A WhatsApp number (migration 433), and a guest's chat on it with one message
+  // A WhatsApp number (migration 434), and a guest's chat on it with one message
   // each way (written here: chats only come from Meta), already answered.
   const wa = await step('whatsapp number', () => post('/api/guest-chats/numbers', {
     venue_id: V, phone_number_id: String(parseInt(tenantId.slice(0, 8), 16)).padStart(12, '1'), display_phone: '+44 1234 567890', contact_phone: '01234 567890',

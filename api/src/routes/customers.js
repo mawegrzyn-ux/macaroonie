@@ -24,12 +24,12 @@ import { z } from 'zod'
 import { withTenant, sql } from '../config/db.js'
 import { atPracticeLocation } from '../services/practice.js'
 import { requireAuth, requirePermission, requireRole } from '../middleware/auth.js'
-import { eraseFromAi, phoneKeysOf, emailsOf } from '../ai/erase.js'
-import { customerWhatsApp } from '../services/whatsappErase.js'
+import { eraseFromAi, phoneKeysOf, emailsOf, customerWhatsApp } from '../ai/erase.js'
 import { forgetPersonalFiles, removeStored } from '../reports/fileErasure.js'
 import { CustomInput, customValues, writeCustom, loadDefinitions } from '../services/customFields.js'
 import { importColumns, importValues } from '../../../shared/customFields.js'
 import { phoneKey, phoneSearch } from '../../../shared/phone.js'
+import { addressLine } from '../../../shared/delivery.js'
 
 // Customers permission: view reads (including the booking screens' guest
 // search), manage changes, anonymise and export.
@@ -50,8 +50,8 @@ function httpError(code, msg) {
 // no email makes no customer).
 // Public (areas.json): bookings, online orders, loyalty and gift vouchers
 // (a website buyer, docs/VOUCHERS.md D26) make their guests customers here.
-//   phone      a value or null sets it; left out (undefined) keeps the one on
-//              file (gift vouchers ask no phone: a buyer keeps theirs)
+//   phone      a number sets it; none (undefined, null or empty) keeps the one
+//              on file: a guest who gave no number this time hasn't taken it back
 //   marketing  true: the guest's own newsletter tick, recorded with `source`
 //              (where they gave it) unless they had opted in already. Not
 //              ticking is never an unsubscribe (ordering.md).
@@ -70,7 +70,7 @@ export async function upsertCustomer(tx, tenantId, { name, email, phone, marketi
     await tx`
       UPDATE customers
          SET name       = ${name},
-             phone      = ${phone === undefined ? tx`phone` : (phone ?? null)},
+             phone      = COALESCE(${phone || null}, phone),
              updated_at = now()
        WHERE id = ${existing.id}
     `
@@ -78,7 +78,7 @@ export async function upsertCustomer(tx, tenantId, { name, email, phone, marketi
   } else {
     const [created] = await tx`
       INSERT INTO customers (tenant_id, name, email, phone)
-      VALUES (${tenantId}, ${name}, ${email}, ${phone ?? null})
+      VALUES (${tenantId}, ${name}, ${email}, ${phone || null})
       RETURNING id
     `
     id = created.id
@@ -563,6 +563,7 @@ export default async function customersRoutes(app) {
                guest_phone  = null,
                notes        = null,
                allergy_note = null,
+               delivery     = NULL,
                consent      = '{}'::jsonb
          WHERE customer_id = ${req.params.id} AND tenant_id = ${req.tenantId}
       `
@@ -621,7 +622,7 @@ export default async function customersRoutes(app) {
 
     const orders = await withTenant(req.tenantId, tx => tx`
       SELECT o.id, o.order_number, o.service_date::text AS service_date, o.status, o.fulfilment,
-             o.guest_name, o.guest_email, o.guest_phone, o.notes, o.allergy_note,
+             o.guest_name, o.guest_email, o.guest_phone, o.delivery, o.notes, o.allergy_note,
              o.marketing_opt_in, o.data_consent_at, o.consent,
              o.total_pence, o.currency, o.created_at, v.name AS venue_name,
              COALESCE((SELECT json_agg(json_build_object('name', i.name, 'qty', i.qty, 'options', i.options, 'note', i.note)
@@ -633,7 +634,7 @@ export default async function customersRoutes(app) {
        ORDER BY o.created_at DESC
     `)
 
-    // Their WhatsApp chats (migration 433), found as an erasure finds them.
+    // Their WhatsApp chats (migration 434), found as an erasure finds them.
     const whatsapp = await withTenant(req.tenantId, async tx => {
       const phones = await tx`
         SELECT guest_phone AS phone, guest_email AS email FROM bookings WHERE customer_id = ${req.params.id} AND tenant_id = ${req.tenantId}
@@ -678,6 +679,8 @@ export default async function customersRoutes(app) {
         name:             o.guest_name,
         email:            o.guest_email,
         phone:            o.guest_phone,
+        fulfilment:       o.fulfilment,
+        delivery:         o.delivery ? { address: addressLine(o.delivery), instructions: o.delivery.instructions } : null,
         notes:            o.notes,
         allergy_note:     o.allergy_note,
         items:            o.items,

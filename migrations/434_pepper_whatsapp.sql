@@ -1,4 +1,4 @@
--- 433_pepper_whatsapp.sql
+-- 434_pepper_whatsapp.sql
 --
 -- WhatsApp for guests, steps 1a and 1b (docs/WHATSAPP.md, 29 Dec 2026): a
 -- group's own WhatsApp number, connected straight to Meta, answered by the

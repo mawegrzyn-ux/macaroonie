@@ -241,8 +241,14 @@ test('an order cancelled while the catch-up sends it to the kitchen never stays 
     await sql`UPDATE orders SET status = 'cancelled', cancelled_at = now() WHERE id = ${row.id}`
     return kitchenOnOnlineOrder({ ...row, status: 'cancelled' })
   }
+  // Due soon, so the kitchen would take it: an order for tomorrow is held back (KITCHEN_AHEAD_HOURS).
+  const dueSoon = async () => {
+    const made = await cardOrder()
+    await sql`UPDATE orders SET promised_at = now() + interval '2 hours' WHERE id = ${made.order.id}`
+    return made
+  }
   // Cancelled after the sweep read it: its copy still says accepted.
-  const { order: a, paymentId: pa } = await cardOrder()
+  const { order: a, paymentId: pa } = await dueSoon()
   assert.equal((await commitPaymentResult(ids.a, pa, { status: 'succeeded', raw: {} })).placed.status, 'accepted')
   const [readA] = await sql`SELECT * FROM orders WHERE id = ${a.id}`
   assert.equal(await cancel(readA), false, 'no ticket to cancel')
@@ -251,7 +257,7 @@ test('an order cancelled while the catch-up sends it to the kitchen never stays 
 
   // Cancelled while its ticket waits for the venue's sequencer (held here),
   // after the order was read as accepted.
-  const { order: b, paymentId: pb } = await cardOrder()
+  const { order: b, paymentId: pb } = await dueSoon()
   await commitPaymentResult(ids.a, pb, { status: 'succeeded', raw: {} })
   const [readB] = await sql`SELECT * FROM orders WHERE id = ${b.id}`
   let release, locked

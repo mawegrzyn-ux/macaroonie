@@ -1079,6 +1079,12 @@ export function Section() {
         with one location has no page of its own for it); with several, it is the
         location&apos;s page.
       </P>
+      <P>
+        Asked whether you are open on a day, the chat goes by <strong>Booking hours</strong>: your usual
+        week, and any day you closed or gave other hours to in the next 90 days, such as New
+        Year&apos;s Day. So close the day there and the chat says so. It never tells guests the name
+        you gave the closure.
+      </P>
       <H3>Menu, dietary and allergy questions in the website chat</H3>
       <P>
         Guests can ask about your menu in the chat on your website and in their own AI apps:

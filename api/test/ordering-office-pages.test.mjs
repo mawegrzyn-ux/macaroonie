@@ -39,6 +39,20 @@ test('1: the board says new ones first, and what is late', () => {
   assert.equal(say(board([{ status: 'completed', total_pence: 3240 }, { status: 'rejected', total_pence: 900 }], { date: '2026-12-20' }), 2), '2 new orders to accept today. Sunday 20 December: 1 order, £32.40.')
 })
 
+test('1: a delivery is sent out, not collected, and orders for later days are said', () => {
+  const home = { fulfilment: 'delivery' }
+  assert.equal(orders.statusOf({ ...home, status: 'completed' }).label, 'Sent out')
+  assert.equal(orders.statusOf({ order_type: 'delivery', status: 'completed' }).label, 'Sent out', "GloriaFood's")
+  assert.equal(orders.statusOf({ fulfilment: 'collection', status: 'completed' }).label, 'Collected')
+  assert.equal(orders.methodWords('pay_at_venue', true), 'Pay the driver')
+  assert.equal(orders.laterWords({ date: '2026-12-31', orders: 4, fresh: 2 }), '4 orders for Thursday 31 December, 2 to accept')
+  const board = {
+    date: '2026-12-21', ordering: { is_enabled: true, is_paused: false }, later: [{ date: '2026-12-31', orders: 4, fresh: 2 }],
+    orders: [{ ...due(10, 'ready'), ...home }, { ...due(10, 'ready') }, { ...due(-20, 'completed'), ...home, total_pence: 1200, paid_pence: 0 }],
+  }
+  assert.equal(orders.boardSentence(board, '2026-12-21', now), '1 ready to collect. 1 ready to send out. 2 new orders to accept for a later day. 1 delivery sent out and not marked paid.')
+})
+
 test('2: a refund is never more than is left, and is asked again when it is not a number', () => {
   assert.deepEqual(orders.refundAmount('£1,250.00', 200000), { pence: 125000, problem: null })
   assert.equal(orders.refundAmount('12,50', 200000).pence, null)

@@ -12,7 +12,7 @@ The evidence behind `docs/WHATSAPP.md`, gathered on 28 Dec 2026. Reference only.
   dates and exceptions can be lost, so these are leads to confirm, not proof.
 - **Report**: articles by companies that mostly sell WhatsApp services. Several copy one another.
 - To settle the index claims, a person opens the links below, or the owner allows the first five hosts in the environment's network settings
-  and a session reads them (item 801).
+  and a session reads them (item 805).
 
 ## Meta and WhatsApp
 

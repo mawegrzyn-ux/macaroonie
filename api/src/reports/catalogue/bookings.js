@@ -243,7 +243,7 @@ export const subjects = [
     fields: {
       type: choice({ sql: "(CASE WHEN right({t}.template_type, 5) = '_test' THEN 'test' ELSE {t}.template_type END)" }, {
         confirmation: 'Booking confirmation', reminder: 'Booking reminder', modification: 'Booking change', cancellation: 'Booking cancelled',
-        ai_access_code: 'Pepper access code', order_confirmation: 'Order confirmation', order_ready: 'Order ready', order_cancelled: 'Order cancelled',
+        ai_access_code: 'Pepper access code', order_confirmation: 'Order confirmation', order_ready: 'Order ready', order_sent: 'Order on its way', order_cancelled: 'Order cancelled',
         test: 'Test email',
       }, { label: 'Email' }),
       to: text('recipient', { label: 'Sent to', pii: true }),

@@ -167,6 +167,33 @@ test('floors and walls of its own are kept as written, and the brand colours com
   assert.equal(res.status, 422, JSON.stringify(res.json))
 })
 
+test('a picture on a plan is the group\'s own: from its Media, or on a plan here before; the logo comes with the venue', async () => {
+  const media = (tenant, name) => sql.begin(async tx => {
+    await tx`SELECT set_config('app.bypass_rls', 'on', true)`
+    const url = `/uploads/${tenant}/images/${name}.png`
+    await tx`INSERT INTO media_items (tenant_id, url, filename, scope, storage_key, mimetype, bytes) VALUES (${tenant}, ${url}, ${name + '.png'}, 'shared', ${url}, 'image/png', 1)`
+    return url
+  })
+  const [mine, theirs] = [await media(ids.a, 'zq-mine'), await media(ids.b, 'zq-theirs')]
+  const hung = url => plan({ items: [...SAMPLE_PLAN.items, { id: 'picture-1', level: SAMPLE_PLAN.levels[0].id, kind: 'picture', name: 'Picture', spot: [2000, 100], size: [800, 40], z: [1300, 1900], faces: 'south', solid: false, options: { image: url } }] })
+  await ok(savePlan(hung(mine)))
+  const { version } = await now()
+  for (const url of [theirs, `/uploads/${ids.a}/images/never.png`, 'https://example.com/a.png']) {
+    const res = await savePlan(hung(url))
+    assert.equal(res.status, 422, url)
+    assert.match(res.json.error, /Media/)
+  }
+  assert.equal((await savePlan(hung('javascript:alert(1)'))).status, 422)
+  assert.equal((await now()).version, version, 'nothing was changed')
+  // Deleted from Media since: the plan that has it still saves, and so does going back to it.
+  await sql.begin(async tx => { await tx`SELECT set_config('app.bypass_rls', 'on', true)`; await tx`DELETE FROM media_items WHERE url = ${mine}` })
+  await ok(savePlan({ ...hung(mine), name: 'Zq again' }))
+  await ok(savePlan())
+  await ok(savePlan(hung(mine)))
+  const { brand } = await ok(owner.get('/api/scene/venues/' + V))
+  assert.ok('logo' in brand)
+})
+
 test('a device is linked to its place, moves to another, and is unlinked; places not named stay', async () => {
   await ok(savePlan())
   await ok(link([{ place: 'till-2', device_id: till }, { place: 'pass-screen', device_id: kitchen }, { place: 'menu-screens:3', screen_id: screen }, { place: 'order-status', screen_id: numbers }]))

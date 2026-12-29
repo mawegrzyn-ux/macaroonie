@@ -5,5 +5,5 @@
 - Read every chat on Guest chats, those that need a person first, and stop the assistant with one button.
 - A warning about allergies is added to every answer that touches them, and someone having a reaction is told to call 999.
 - Set the most messages to send in a month. Erasing a customer deletes their WhatsApp chats too.
-- The chat on your website now knows your closed days and holidays when a guest asks if you are open, and always knows today's date.
-- Migration 433 (`whatsapp_numbers`, `whatsapp_chats`, `whatsapp_messages`, the Guest chats permission and menu link).
+- The chat on your website always knows today's date, also in a chat a guest comes back to another day.
+- Migration 434 (`whatsapp_numbers`, `whatsapp_chats`, `whatsapp_messages`, the Guest chats permission and menu link).

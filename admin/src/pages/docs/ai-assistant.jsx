@@ -33,7 +33,9 @@ export function Section() {
       <H3>Tools</H3>
       <P>
         <Mono>tools/guest.js</Mono>: find_restaurants, get_restaurant (includes today's date at
-        the venue), find_dishes (the menu, below), check_availability, hold_table, confirm_booking, release_hold,
+        the venue; <Mono>opening_hours</Mono> is the usual week and <Mono>other_days</Mono> the days in the next
+        90 that are closed or have other hours, from <Mono>specialDayHours()</Mono> in{' '}
+        <Mono>services/openDays.js</Mono>, days in a row together, an exception&apos;s name left out), find_dishes (the menu, below), check_availability, hold_table, confirm_booking, release_hold,
         request_booking_code, verify_booking_code, get_booking, change_booking, cancel_booking.{' '}
         <Mono>tools/staff.js</Mono>: list_venues, find_bookings, get_booking, day_overview,
         check_availability, create_booking, change_booking, set_booking_status,

@@ -8,6 +8,10 @@
 //   { sort: 'slats', wide: 27, gap: 13, colour, back }
 //   { sort: 'sheets', wide: 1220, strip: 30, stuff: 'steel' or 'plastic', colour }
 //   { sort: 'paint', colour }
+//   { sort: 'stuff', of: 'terrazzo', colour }             from a picture (stuffs.js); colour only where it is dyed
+//   { sort: 'picture', image, wide }                      the group's own, on a wall
+//
+// Boards, slats and a herringbone may be `of` a wood of stuffs.js: then they have no colour.
 //
 // with `turn`, the degrees a floor's is laid at. Sizes are millimetres. A colour is
 // a number, or 'brand:primary' and the like: the group's own, whatever it is then
@@ -15,6 +19,8 @@
 // heights from its level's floor, and `foot`, what runs along its foot.
 //
 // Pure: three/looks.js paints them, checkPlan() refuses what can't be painted.
+
+import { LAID, STUFFS, WOODS, isPicture, isStuff, isWood } from './stuffs.js'
 
 export const MAX_LOOKS = 16 // different ones made of numbers a plan may have: each is pictures on the graphics card
 export const BRAND_KEYS = ['primary', 'accent', 'background', 'surface', 'text', 'muted', 'border']
@@ -27,6 +33,8 @@ export const SORTS = {
   boards: { name: 'Wood boards', on: ['floor', 'wall'] },
   slats: { name: 'Slatted wood', on: ['wall'] },
   sheets: { name: 'Wall sheets', on: ['wall'] },
+  stuff: { name: 'Real materials', on: ['floor', 'wall'] },
+  picture: { name: 'Picture', on: ['wall'] },
 }
 export const BONDS = [['brick', 'Like brick'], ['third', 'A third over'], ['stack', 'In line'], ['check', 'Checkerboard'], ['herringbone', 'Herringbone'], ['hex', 'Hexagons']].map(([value, label]) => ({ value, label }))
 export const SHINES = [['gloss', 'Shiny'], ['satin', 'Satin'], ['matt', 'Matt']].map(([value, label]) => ({ value, label }))
@@ -47,6 +55,8 @@ export const FRESH = {
   boards: on => (on === 'floor' ? { sort: 'boards', wide: 180, colour: OAK } : { sort: 'boards', wide: 95, colour: 0xdedbd0, painted: true }),
   slats: () => ({ sort: 'slats', wide: 27, gap: 13, colour: OAK, back: 0x1c1b1c }),
   sheets: () => ({ sort: 'sheets', wide: 1220, strip: 30, stuff: 'steel', colour: 0xe2e6e9 }),
+  stuff: on => ({ sort: 'stuff', of: LAID[on][0] }),
+  picture: () => ({ sort: 'picture', image: null, wide: 1000 }),
 }
 
 const t = (name, on, look) => ({ name, on, look })
@@ -56,7 +66,7 @@ export const IDEAS = [
   t('Brand metro', 'wall', { ...FRESH.tiles('wall'), colour: 'brand:primary', grout: 0xd8d2c4 }),
   t('Tall stacked', 'wall', { ...FRESH.tiles('wall'), size: [50, 200], bond: 'stack', colour: 0xc7623a, grout: 0xe7ddcf }),
   t('White squares', 'wall', { ...FRESH.tiles('wall'), size: [100, 100], bond: 'stack', colour: 0xf4f2ec, grout: 0x55565a }),
-  t('Slatted oak', 'wall', FRESH.slats()),
+  t('Slatted oak', 'wall', { ...FRESH.slats(), of: 'oak' }),
   t('White boards', 'wall', FRESH.boards('wall')),
   t('Old brick', 'wall', FRESH.bricks()),
   t('White brick', 'wall', { ...FRESH.bricks(), colour: 0xe6e2d8, grout: 0xd8d3c7 }),
@@ -64,13 +74,19 @@ export const IDEAS = [
   t('White sheets', 'wall', { ...FRESH.sheets(), stuff: 'plastic', colour: 0xf2f3f1 }),
   t('Warm white', 'wall', { sort: 'paint', colour: 0xf0ebe0 }),
   t('Brand paint', 'wall', { sort: 'paint', colour: 'brand:primary' }),
+  t('Concrete', 'wall', { sort: 'stuff', of: 'concrete' }),
+  t('White marble', 'wall', { sort: 'stuff', of: 'marble' }),
+  t('Walnut slats', 'wall', { ...FRESH.slats(), of: 'walnut' }),
+  t('Terrazzo', 'floor', { sort: 'stuff', of: 'terrazzo' }),
+  t('Polished concrete', 'floor', { sort: 'stuff', of: 'concrete' }),
+  t('Brand carpet', 'floor', { sort: 'stuff', of: 'carpet', colour: 'brand:primary' }),
   t('Checkerboard', 'floor', { sort: 'tiles', size: [300, 300], joint: 2, bond: 'check', colour: 0xf0ede5, second: 0x26262a, grout: 0x8d8a84, shine: 'gloss' }),
   t('White hexagons', 'floor', { sort: 'tiles', size: [60], joint: 2, bond: 'hex', colour: 0xe9e8e2, grout: 0x8b8b86, shine: 'satin' }),
   t('Big grey tiles', 'floor', { sort: 'tiles', size: [600, 600], joint: 3, bond: 'stack', colour: 0xa9a7a2, grout: 0x77746e, shine: 'matt' }),
   t('Quarry tiles', 'floor', { sort: 'tiles', size: [150, 150], joint: 6, bond: 'stack', colour: 0x9a4a35, grout: 0x4f463f, shine: 'matt' }),
-  t('Oak boards', 'floor', FRESH.boards('floor')),
-  t('Dark boards', 'floor', { sort: 'boards', wide: 140, colour: 0x5d3f2b }),
-  t('Oak herringbone', 'floor', { sort: 'tiles', size: [600, 100], joint: 1, bond: 'herringbone', colour: OAK, grout: 0x4a3322, shine: 'satin' }),
+  t('Oak boards', 'floor', { ...FRESH.boards('floor'), of: 'oak' }),
+  t('Walnut boards', 'floor', { sort: 'boards', wide: 140, colour: 0x5d3f2b, of: 'walnut' }),
+  t('Oak herringbone', 'floor', { sort: 'tiles', size: [600, 100], joint: 1, bond: 'herringbone', of: 'oak', colour: OAK, grout: 0x4a3322, shine: 'satin' }),
 ]
 
 // ── Checked ──────────────────────────────────────────────────────
@@ -87,9 +103,19 @@ const FITS = {
   slats: l => num(l.wide, 10, 200) && num(l.gap, 3, 200) && isColour(l.back),
   sheets: l => num(l.wide, 200, 3000) && num(l.strip, 0, 100) && one(l.stuff, ['steel', 'plastic']),
   paint: () => true,
+  stuff: l => isStuff(l.of) && !WOODS.includes(l.of) && (l.colour === undefined || !!STUFFS[l.of].dye),
+  picture: l => (l.image === null || isPicture(l.image)) && num(l.wide, 200, 20000),
 }
+// What needs no colour, and what may be of a wood.
+const OWN = new Set(['stuff', 'picture'])
+const WOODEN = new Set(['boards', 'slats', 'tiles'])
+/** What a part of a thing is made of: a colour, or something of stuffs.js with one where it is dyed. */
+export const isPart = v => isColour(v) || (!!v && typeof v === 'object' && !Array.isArray(v) && isStuff(v.of) && (v.colour === undefined || (!!STUFFS[v.of].dye && isColour(v.colour))) && Object.keys(v).every(k => k === 'of' || k === 'colour'))
+// What the ceiling of a room is, seen from inside.
+export const CEILINGS = { plaster: 'Plaster', panels: 'Square panels', slats: 'Wood slats', open: 'Open, with ducts' }
+export const isCeiling = c => c == null || (typeof c === 'object' && Object.hasOwn(CEILINGS, c.look) && optional(c.colour, isColour))
 /** A finish that can be painted: a name, or numbers that make sense. */
-export const isFinish = f => f == null || (typeof f === 'string' ? f.length <= 40 : typeof f === 'object' && !Array.isArray(f) && Object.hasOwn(FITS, f.sort) && isColour(f.colour) && FITS[f.sort](f) && optional(f.turn, v => num(v, 0, 360)))
+export const isFinish = f => f == null || (typeof f === 'string' ? f.length <= 40 : typeof f === 'object' && !Array.isArray(f) && Object.hasOwn(FITS, f.sort) && (f.colour === undefined ? OWN.has(f.sort) : isColour(f.colour)) && (f.of === undefined || f.sort === 'stuff' || (WOODEN.has(f.sort) && isWood(f.of))) && FITS[f.sort](f) && optional(f.turn, v => num(v, 0, 360)))
 /** A wall's band and foot. */
 export const isDressed = w => (w.band == null || (typeof w.band === 'object' && num(w.band.from, 0, 20000) && num(w.band.up, 0, 20000) && w.band.up > w.band.from && w.band.finish != null && w.band.finish !== 'glass' && isFinish(w.band.finish) && optional(w.band.trim, v => Object.hasOwn(TRIMS, v))))
   && optional(w.foot, v => Object.hasOwn(TRIMS, v))
@@ -128,6 +154,8 @@ export function repeatOf(l) {
     return { cols, rows, wide: cols * w, tall: rows * h }
   }
   if (l.sort === 'boards' || l.sort === 'slats') { const one = l.wide + (l.gap || 0); const n = Math.max(4, Math.min(24, Math.round(1000 / one))); return { n, wide: 2400, tall: n * one } }
+  if (l.sort === 'stuff') { const [wide, tall] = STUFFS[l.of].across; return { wide, tall } }
+  if (l.sort === 'picture') return { wide: l.wide, tall: l.wide / (l.shape || 1) }
   if (l.sort === 'sheets') return { wide: l.wide, tall: l.wide }
   return { wide: 3000, tall: 3000 }
 }
@@ -138,7 +166,9 @@ export const sizeName = inches
 export function finishName(f, names = {}) {
   if (!f || typeof f === 'string') return names[f] || 'As the plan has it'
   if (f.sort === 'tiles') return 'Tiles, ' + inches(f.size)
-  if (f.sort === 'boards') return `${f.painted ? 'Painted' : 'Wood'} boards, ${f.wide / 10} cm`
+  if (f.sort === 'stuff') return STUFFS[f.of].name
+  if (f.sort === 'picture') return f.image ? `Your picture, ${Math.round(f.wide / 10)} cm wide` : 'No picture yet'
+  if (f.sort === 'boards') return `${f.of ? STUFFS[f.of].name : f.painted ? 'Painted' : 'Wood'} boards, ${f.wide / 10} cm`
   if (f.sort === 'sheets') return f.stuff === 'steel' ? 'Steel sheets' : 'Smooth wall sheets'
   return SORTS[f.sort].name
 }

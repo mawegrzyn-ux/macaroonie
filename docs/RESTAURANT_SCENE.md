@@ -389,3 +389,33 @@ Step 3 of `docs/SCENE_ASSETS.md`, no migration.
 - **One material a model and part**, joined like everything else, not one stack of pictures for all (`SCENE_ASSETS.md` 6.2): forty chairs are still one or two shapes to draw.
 - **New in code:** a booth, a combi oven and a coffee machine, at any size.
 - A lamp hangs from its level's ceiling. A thing from a file changes size by a fifth at most.
+
+## 16. Tables with their seats, benches, lamps and the bar
+
+Step 4 of `docs/SCENE_ASSETS.md` (28 Dec 2026, no migration, no new files to fetch).
+
+- **A table comes with its seats** as one thing: `options: { seats: 4, chair: 'paddedChair' }`. Its size is the table's; how many fit follows
+  from it, about 58 cm each. A long table fills its long sides, then its ends; a round one goes round; a window bar has them in front.
+  Tables of 95 cm and higher take high stools. Seats have colours of their own (`options.look['chair-seat']`).
+- **What it covers is both**, one rectangle: `footprintOf()`. A small thing stands on the table alone. The plan draws each seat.
+- **Benches at any length** (a booth, one with its table, a corner, along a wall), a sofa, two chairs, a child's chair, tables low, high, shared
+  and for outdoors, all in code.
+- **Lamps**: shades on cables, a row, spots, ceiling lights, a wall and a table lamp, a string of bulbs. Each glows; the three strongest light the
+  room, as before. They go along when their ceiling is raised or lowered.
+- **The bar and coffee corner**: counter, back bar, taps, sink, wine, glasses, grinder, blender and the rest.
+- A thing can be made of others (`t.put()` in `kinds.js`): a booth with its table is two booths and a table.
+
+## 17. Real materials, ceilings, own pictures and the logo
+
+Step 5 of `docs/SCENE_ASSETS.md` (29 Dec 2026, no migration).
+
+- **Twelve surfaces from free pictures** (`STUFFS` in `shared/scene/stuffs.js`): oak, walnut, two marbles, two terrazzos, concrete, carpet, leather
+  plain and quilted, linen, velvet. Made by `things/make/surfaces.mjs`, fetched only when a plan has one. Those that are dyed have their own
+  colour taken out, so the colour picked shows as itself.
+- **On floors and walls** `{ sort: 'stuff', of: 'terrazzo' }`; wood is cut into boards, slats or a herringbone from its picture
+  (`{ sort: 'boards', of: 'oak' }`). **On things** a part is `{ of: 'leather', colour }`: `stuffsFor()` says which suit it. Things from files keep
+  their own picture and take colours alone.
+- **A group's own pictures**: a framed one (`picture`), a wall's finish that repeats or fills it, and its logo (`brand:logo`, whatever it is then).
+  The plan keeps the address of a file in Media. The route refuses any other: a plan is drawn in everyone's browser.
+- **Ceilings**: plaster, square panels, wood slats, or open with ducts, a room each, on top of its walls. Only who is inside sees them; an
+  opening in the floor over it is left out.

@@ -5,6 +5,7 @@
 
 import { GROUND, MAX_LEVELS, SLAB, groundOf, levelOf } from './levels.js'
 import { holds } from './sizes.js'
+import { hangFrom, thingOf } from './things.js'
 import { isWay, settleWays } from './ways.js'
 
 const idFor = plan => { const ids = new Set(plan.levels.map(l => l.id)); let n = 1; while (ids.has('level-' + n)) n += 1; return 'level-' + n }
@@ -14,6 +15,12 @@ function nameFor(plan, up) {
   const over = plan.levels.filter(l => l.up >= 0).length
   const wants = up ? ORDINALS.slice(Math.max(1, over)) : ['Basement', 'Lower basement']
   return wants.find(n => !names.has(n.toLowerCase())) || Array.from({ length: 40 }, (_, i) => 'Level ' + (i + 1)).find(n => !names.has(n.toLowerCase()))
+}
+/** Lamps and what else hangs, under their ceilings as these are now: only of levels whose height isn't what it `was`. */
+function hungAgain(plan, was) {
+  const moved = new Map(plan.levels.filter(l => was.levels.some(o => o.id === l.id && o.high !== l.high)).map(l => [l.id, l.high]))
+  if (!moved.size) return plan
+  return { ...plan, items: plan.items.map(i => { const thing = moved.has(i.level) && thingOf(i); return thing && thing.on === 'ceiling' && i.z ? { ...i, z: hangFrom(thing, i.z, moved.get(i.level)) } : i }) }
 }
 const MEZZANINE = 2700 // over the floor it is in the room of
 const byHeight = levels => [...levels].sort((a, b) => a.up - b.up)
@@ -44,7 +51,7 @@ export function addLevel(plan, where, { beside = groundOf(plan), empty = false }
     levels = levels.map(l => ({ ...l, ...(l === under ? { high: Math.max(l.high, MEZZANINE + level.high) } : {}), up: deep ? (l.up <= under.up ? l.up - by : l.up) : l.up > under.up ? l.up + by : l.up }))
   } else if (where === 'under') level = { ...level, name: nameFor(plan, false), up: Math.min(low.up, 0) - GROUND.high - SLAB }
   else level = { ...level, name: nameFor(plan, true), up: top.up + top.high + SLAB }
-  const next = { ...plan, levels: byHeight([...levels, level]) }
+  const next = hungAgain({ ...plan, levels: byHeight([...levels, level]) }, plan)
   const from = where === 'under' ? low.id : where === 'mezzanine' ? beside : top.id
   const made = settleWays(empty ? next : copied(next, from, id, false))
   return holds(made) ? { plan: made, id } : { plan, id: null }
@@ -81,7 +88,7 @@ export function growLevel(plan, id, high) {
   const levels = plan.levels.map(l => (l.id === id ? { ...l, high, up: was.up < 0 ? l.up - by : l.up } : was.up < 0 ? (l.up < was.up ? { ...l, up: l.up - by } : l) : l.up > was.up ? { ...l, up: l.up + by } : l))
   if (levels.some((l, i) => i && l.up - levels[i - 1].up < 300)) return plan
   const walls = plan.walls.map(w => (w.level === id && w.z?.[1] > high ? { ...w, z: [w.z[0], Math.max(w.z[0], high)] } : w))
-  return settleWays({ ...plan, levels, walls })
+  return settleWays(hungAgain({ ...plan, levels, walls }, plan))
 }
 
 /** The levels in another order, from the bottom up: stacked again, the place at the street staying at 0. */

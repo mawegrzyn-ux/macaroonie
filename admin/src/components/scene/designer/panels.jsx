@@ -3,7 +3,7 @@
 // where a plan starts from. Sizes are typed in centimetres and kept in
 // millimetres. The rules are shared/scene/edit.js and things.js.
 
-import { useState } from 'react'
+import { useContext, useRef, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { format } from 'date-fns'
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Copy, RotateCcw, RotateCw, Trash2 } from 'lucide-react'
@@ -11,21 +11,28 @@ import { useApi } from '@/lib/api'
 import { Btn, Check, ErrorNote, Field, IconBtn, Modal, NumberBox, Pick, Section, Segmented, Tabs, inputCls } from '@/components/kit'
 import { boxOf, change, changeWay, degrees, emptyRoom, limitsOf, moveTo, sizeTo, sortTo, turnTo } from '@shared/scene/edit.js'
 import { ROOM_SHAPES } from '@shared/scene/rooms.js'
+import { frameOf } from '@shared/scene/frame.js'
 import { levelOf } from '@shared/scene/levels.js'
+import { chairOf, chairsFor, mostSeats, takesSeats } from '@shared/scene/seats.js'
 import { cabinOf, escalatorOf, isWay, riseOf, shapeOf, stairsOf } from '@shared/scene/ways.js'
 import { sortOf, sortsOf, standsOn, thingOf } from '@shared/scene/things.js'
 import { READY_PLANS } from '@shared/scene/plans/index.js'
 import { SAMPLE_PLAN } from '@shared/scene/plans/sample.js'
 import { MAX_IN_A_ROW } from '@shared/scene/plan.js'
+import { PicturePick } from '@/components/media/PicturePick'
+import { Brand } from './finishes'
 import { PartColours } from './things'
 
 const Cm = ({ label, value, min = 1, max = 2000, onChange }) => <Field label={label}><NumberBox value={Math.round(value) / 10} decimals={1} min={min} max={max} className="w-full" onChange={v => v != null && onChange(Math.round(v * 10))} /></Field>
+
+/** How wide a picture is for its height; null when it can't be had. */
+const pictureShape = url => new Promise(done => { const i = new Image(); i.onload = () => done(i.naturalWidth && i.naturalHeight ? i.naturalWidth / i.naturalHeight : null); i.onerror = () => done(null); i.src = url })
 
 /** A size's least and most, as typed. */
 const cm = ([lo, hi]) => ({ min: Math.max(1, lo / 10), max: Math.min(2000, hi / 10) })
 
 // What the sorts of a thing are counted in.
-const SORTS = { gasHob: 'Burners', wokCooker: 'Woks' }
+const SORTS = { gasHob: 'Burners', wokCooker: 'Woks', shadeLamp: 'Shade' }
 
 const SHAPE_NAMES = { straight: 'Straight', landing: 'With a landing', l: 'L turn', u: 'U turn', spiral: 'Spiral' }
 const RUN_NAMES = { up: 'Up', down: 'Down', pair: 'Both' }
@@ -92,6 +99,10 @@ export function Picked({ plan, item, onPlan, onCopy, onRemove, onDone }) {
   const nudge = (dx, dy) => onPlan(moveTo(plan, id, [mid[0] + dx, mid[1] + dy], 0).plan)
   const sorts = sortsOf(item.kind)
   const limits = limitsOf(item)
+  const logo = useContext(Brand)?.logo
+  // Once its shape is known a picture's frame takes it, as wide as it was; not when another was picked since.
+  const fits = useRef(null)
+  fits.current = (image, shape) => { if (item.options?.image === image) onPlan(sizeTo(plan, id, { z: [z1, z1 + Math.round(Math.min(2400, wide / shape))] })) }
   const opt = options => onPlan(change(plan, id, { options }))
   return (
     <Section title={thingOf(item)?.called || thingOf(item)?.name || item.name || 'Thing'} testid="designer-picked-panel" actions={<Btn onClick={onDone}>Done</Btn>}>
@@ -101,8 +112,21 @@ export function Picked({ plan, item, onPlan, onCopy, onRemove, onDone }) {
       {item.kind === 'kiosk' && <Field label="Screens" group hint={item.options?.sides === 2 ? 'Two kiosks back to back: each side has a device of its own.' : null}>
         <Segmented label="Screens" value={item.options?.sides === 2 ? '2' : '1'} onChange={v => opt({ sides: v === '2' ? 2 : null })} options={[{ value: '1', label: 'One side' }, { value: '2', label: 'Two sides' }]} /></Field>}
       {item.kind === 'menuScreens' && <Field label="Screens in the row"><NumberBox value={item.options?.count || 3} min={1} max={MAX_IN_A_ROW} onChange={v => v && opt({ count: v })} /></Field>}
+      {takesSeats(item) && (() => {
+        const most = mostSeats(item, frameOf(item).size)
+        return (
+          <>
+            <Field label="Seats" hint={most + ' at most'}><NumberBox value={Math.min(item.options?.seats || 0, most)} min={0} max={most} className="w-24" onChange={v => v != null && opt({ seats: Math.min(v, most) || null })} /></Field>
+            {item.options?.seats > 0 && <Field label="Kind of seat"><Pick className="w-full" value={chairOf(item)} onChange={v => opt({ chair: v })} options={chairsFor(item)} /></Field>}
+          </>
+        )
+      })()}
       {sorts.length > 0 && <Field label={SORTS[item.kind]} group hint={item.kind === 'wokCooker' ? '2+1 is two woks with one small burner behind them.' : null}>
         <Segmented label={SORTS[item.kind]} value={sortOf(item)?.sort} onChange={v => onPlan(sortTo(plan, id, sorts.find(s => s.sort === v)))} options={sorts.map(s => ({ value: s.sort, label: s.sort }))} /></Field>}
+      {item.kind === 'picture' && <Field label="Which picture" group><div className="flex items-center gap-3"><PicturePick url={item.options?.image || null} onChange={image => { opt({ image }); if (image) pictureShape(image).then(shape => shape && fits.current?.(image, shape)) }} label="picture" testId="designer-picture" /><p className="text-sm">{item.options?.image ? 'What doesn\'t fit its frame is cut off.' : 'Pick one from your Media, or drop one here.'}</p></div></Field>}
+      {item.kind === 'logo' && <>
+        {logo ? <Check label="Lit from inside" checked={!!item.options?.lit} onChange={v => opt({ lit: v || null })} /> : <p className="text-sm">You have no logo yet. Add it in Brand &amp; theme and it shows here.</p>}
+      </>}
       <PartColours plan={plan} item={item} onPlan={onPlan} />
       <Field label="Which way it looks" group hint={item.kind === 'void' ? null : isWay(item) ? 'People step on at the bottom from the side it faces.' : 'The thick line on the plan is its front.'}>
         <div className="flex flex-wrap items-center gap-1">

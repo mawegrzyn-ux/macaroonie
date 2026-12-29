@@ -1036,6 +1036,7 @@
     "api/src/views/site/blocks/online_ordering.eta",
     "api/src/views/site/shared/ordering.eta",
     "api/test/online-sales.test.mjs",
+    "api/test/ordering-delivery.test.mjs",
     "api/test/ordering-emails.test.mjs",
     "api/test/ordering-hours.test.mjs",
     "api/test/ordering-privacy.test.mjs",
@@ -1045,8 +1046,10 @@
     "api/test/support/fake-stripe-connect.mjs",
     "api/test/support/onlineDays.mjs",
     "office-app/index.js",
+    "shared/delivery.js",
     "shared/nav/index.js",
     "shared/promotions.js",
+    "shared/test/delivery.test.mjs",
     "shared/test/ordering-emails.test.mjs"
    ],
    "public": [
@@ -1059,6 +1062,7 @@
     "api/src/services/orderVouchers.js",
     "api/src/services/promoSvc.js",
     "api/src/services/stripeConnect.js",
+    "shared/delivery.js",
     "shared/nav/index.js",
     "shared/nav/ordering.js",
     "shared/promotions.js"
@@ -1179,6 +1183,7 @@
     "api/test/pepper-captures.test.mjs",
     "api/test/pepper-chart-to-report.test.mjs",
     "api/test/pepper-chat-names.test.mjs",
+    "api/test/pepper-closed-days.test.mjs",
     "api/test/pepper-decks.test.mjs",
     "api/test/pepper-eval.test.mjs",
     "api/test/pepper-eval-*.test.mjs",
@@ -1831,6 +1836,8 @@
     "shared/test/scene-hand.test.mjs",
     "shared/test/scene-finishes.test.mjs",
     "shared/test/scene-things.test.mjs",
+    "shared/test/scene-seats.test.mjs",
+    "shared/test/scene-stuffs.test.mjs",
     "admin/src/pages/help/live-restaurant.jsx",
     "admin/src/pages/docs/live-restaurant.jsx",
     "docs/RESTAURANT_SCENE.md",

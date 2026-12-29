@@ -12,7 +12,7 @@ export function Section() {
     <section id="guest-chats" data-doc="">
       <H2>WhatsApp for guests</H2>
       <P>
-        Migration 433, 29 Dec 2026; the plan, the rules and their sources are <Mono>docs/WHATSAPP.md</Mono> (steps 1a and
+        Migration 434, 29 Dec 2026; the plan, the rules and their sources are <Mono>docs/WHATSAPP.md</Mono> (steps 1a and
         1b are built). A group connects its own number straight to Meta&apos;s Cloud API, with an app of its own, and the website
         chat&apos;s assistant answers on the channel <Mono>guest_whatsapp</Mono>.
       </P>

@@ -1,16 +1,21 @@
-// The things that come from files (../things/files, made by ../things/make/make.mjs):
-// each fetched once a page, only when a plan has it. A file is a head in JSON, then
+// What comes from files, each fetched once a page, only when a plan has it, and asked
+// for by a name: a thing (../things/files, made by ../things/make/make.mjs) by its kind,
+// a surface (../things/surfaces, by make/surfaces.mjs) as 'stuff:oak', a picture of
+// the group's own as 'picture:<address>'. For a thing: A file is a head in JSON, then
 // its shapes and its pictures. Until one is here its thing is a plain box
 // (kinds.js), and one that can't be fetched stays that.
 
 import * as THREE from 'three'
 
 const FILES = Object.fromEntries(Object.entries(import.meta.glob('../things/files/*.bin', { eager: true, query: '?url', import: 'default' })).map(([p, url]) => [p.match(/([^/]+)\.bin$/)[1], url]))
+const PICTURES = import.meta.glob('../things/surfaces/*.webp', { eager: true, query: '?url', import: 'default' })
 const here = new Map() // name: what is in it, or null when it can't be had
 const coming = new Map()
 
 export const isModel = kind => Object.hasOwn(FILES, kind)
-/** What is in a file, or undefined while it isn't here. */
+/** Where a surface's picture is, for a swatch. */
+export const surfaceUrl = name => PICTURES[`../things/surfaces/${name}-colour.webp`]
+/** What is in a file: undefined while it isn't here, null when it can't be had. */
 export const modelOf = name => here.get(name)
 
 async function read(buffer) {
@@ -41,10 +46,36 @@ async function read(buffer) {
   return { size: head.size, looks, sets }
 }
 
-/** Fetches the named ones not here yet: the names that came. */
+const image = (src, any) => new Promise((done, fail) => { const i = new Image(); if (any) i.crossOrigin = 'anonymous'; i.onload = () => done(i); i.onerror = () => fail(new Error('it isn\'t there')); i.src = src })
+async function surface(name) {
+  const [colour, normal, rough] = await Promise.all(['colour', 'normal', 'rough'].map(k => image(PICTURES[`../things/surfaces/${name}-${k}.webp`])))
+  return { colour, normal, rough }
+}
+/** A picture no larger than it is seen, and whether it is see-through somewhere (a logo cut out). */
+async function picture(url) {
+  const i = await image(url, true)
+  // A drawing may have no size of its own.
+  const [w, h] = [i.naturalWidth || 1024, i.naturalHeight || 1024]
+  const k = Math.min(1, 1024 / Math.max(w, h))
+  const c = document.createElement('canvas')
+  Object.assign(c, { width: Math.max(1, Math.round(w * k)), height: Math.max(1, Math.round(h * k)) })
+  const g = c.getContext('2d', { willReadFrequently: true })
+  g.drawImage(i, 0, 0, c.width, c.height)
+  const { data } = g.getImageData(0, 0, c.width, c.height)
+  let clear = false
+  for (let p = 3; p < data.length && !clear; p += 4 * 7) clear = data[p] < 250
+  return { canvas: c, shape: w / h, clear }
+}
+const load = name => {
+  if (name.startsWith('stuff:')) return surface(name.slice(6))
+  if (name.startsWith('picture:')) return picture(name.slice(8))
+  return fetch(FILES[name]).then(a => { if (!a.ok) throw new Error(a.status); return a.arrayBuffer() }).then(read)
+}
+
+/** Fetches the named ones not here yet: the names that came. One that can't be had is asked for once. */
 export async function fetchModels(names) {
   const came = await Promise.all(names.filter(n => !here.has(n)).map(name => {
-    if (!coming.has(name)) coming.set(name, fetch(FILES[name]).then(a => { if (!a.ok) throw new Error(a.status); return a.arrayBuffer() }).then(read).then(m => { here.set(name, m); return name }, e => { console.warn('A thing for the picture didn\'t come: ' + name + ' (' + e.message + ')'); coming.delete(name); return null }))
+    if (!coming.has(name)) coming.set(name, load(name).then(m => { here.set(name, m); return name }, e => { console.warn('Something for the picture didn\'t come: ' + name.split(':')[0] + ' (' + e.message + ')'); here.set(name, null); return null }))
     return coming.get(name)
   }))
   return came.filter(Boolean)

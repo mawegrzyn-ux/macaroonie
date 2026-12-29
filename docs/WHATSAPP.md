@@ -1,9 +1,9 @@
 # WhatsApp for restaurant guests (plan)
 
 **Status: plan, 28 Dec 2026, its eight decisions accepted by the owner the same day (section 11). Steps 1a and 1b were built on 29 Dec
-2026 (migration 433) against stand-ins. No account is opened and nothing was sent to Meta or any provider.** Written from `main` at 1b20a9e (highest migration 432). Area: pepper. The research,
+2026 (migration 434) against stand-ins. No account is opened and nothing was sent to Meta or any provider.** Written from `main` at 1b20a9e (highest migration 432). Area: pepper. The research,
 with every source and how it was read, is `docs/whatsapp-research/README.md`. Open items are in
-`docs/claude/outstanding/pepper.md`, 800 to 803. **This is not legal advice**: section 7.4 lists what
+`docs/claude/outstanding/pepper.md`, 804 to 807. **This is not legal advice**: section 7.4 lists what
 a lawyer or Meta must confirm.
 
 How a claim about the outside world is known is marked beside it:
@@ -53,7 +53,7 @@ What the owner was told before this plan, checked:
 | A guest can | How it works today (`api/src/ai/tools/guest.js`) | What changes on WhatsApp |
 |---|---|---|
 | Ask about the menu, diets and allergies | `find_dishes`: the menus guests are served, with sold out dishes and allergens | Section 6 |
-| Ask the address and opening times | `get_restaurant` | Must also give one-off closed days, which it leaves out today (item 802) |
+| Ask the address and opening times | `get_restaurant` | Must also give one-off closed days, which it leaves out today (item 806) |
 | Book a table | `check_availability`, `hold_table`, then a Confirm card | The card is a message with **Confirm booking** and **No thanks** buttons. The phone number is filled in by the code, not asked for |
 | Change or cancel a booking | Reference and email, then a 6-digit code by email | The same on day one; easier in step 3 (section 4) |
 | Order food, buy a voucher | Not in the chat | A link to the restaurant's own page, only where that is switched on |
@@ -80,7 +80,7 @@ What the owner was told before this plan, checked:
 | Text | Streams as it is written | Whole messages. The "typing" sign shows for up to 25 seconds [index] |
 | Length | Any | Kept short by instruction: a phone screen, plain text, no tables. Each message costs, so one good message beats three |
 | How guests write | One message at a time | "hi", "table for 4", "tomorrow?" in three messages. Today a second message during a reply is refused as busy; here messages are gathered (3.4) |
-| How long a chat lasts | One visit | For ever, with days between messages. A new conversation starts for Pepper after 12 quiet hours, and every message carries today's date (item 802) |
+| How long a chat lasts | One visit | For ever, with days between messages. A new conversation starts for Pepper after 12 quiet hours, and every message carries today's date (item 806) |
 | The table hold | 5 minutes unless the venue changed it | People answer WhatsApp later. If Confirm is pressed after the hold ran out, the same table time is tried again: booked if still free, otherwise the nearest times are offered and nothing is booked |
 | Voice notes | None | Day one: "I can't listen to voice notes yet, please type it." The AI reads no sound, so this needs a transcription service, another company to approve (step 6) |
 | Pictures and files | None | Day one: "I can't open pictures here." Not downloaded, not kept |
@@ -272,7 +272,7 @@ message, whenever the search avoided an allergen or the reply names one:
 > about any allergy when you book and again when you order.
 
 - **Someone is ill now** ("my throat is closing"): a fixed line first, "If someone is having an allergic reaction, call 999
-  now", then the restaurant's number, and staff are told. The website chat has nothing for this (item 802).
+  now", then the restaurant's number, and staff are told. The website chat has nothing for this (item 806).
 - **An allergy on a booking** goes in its notes and is shown on the Confirm message, so the guest sees what the kitchen will. The
   message doesn't say the kitchen can cater for it.
 - **"Can you make it without?"** is answered from the menu's "can be made without" or passed to staff. Never a promise.
@@ -410,7 +410,7 @@ on the website and a QR code in the restaurant. Read every chat in the first for
 It goes on to step 2 if, in those two weeks: no wrong allergy answer, no wrong booking, no reply seen by the wrong person,
 and at least half of the chats end without a phone call. **Any of the first three stops it**, with the switch.
 
-Step 1 also has to have: item 802's date and closed-days faults put right for this channel; the erasure of section 4; tests for a bad signature, a
+Step 1 also has to have: item 806's date and closed-days faults put right for this channel; the erasure of section 4; tests for a bad signature, a
 repeat, wrong order, two groups, a late Confirm, the AI down and Redis down; and evaluation tasks for the guest tools.
 
 ## 11. Decisions for the owner

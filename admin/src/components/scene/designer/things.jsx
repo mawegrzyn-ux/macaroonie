@@ -4,14 +4,16 @@
 // things/make/pictures.mjs.
 
 import { useMemo, useState } from 'react'
-import { Btn, Pick, Segmented, inputCls } from '@/components/kit'
+import { Btn, Field, Pick, Segmented, inputCls } from '@/components/kit'
 import { cn } from '@/lib/utils'
 import { colourPart } from '@shared/scene/edit.js'
 import { GROUPS, findThings, sortOf, thingOf } from '@shared/scene/things.js'
+import { partsOf } from '@shared/scene/seats.js'
 import { isWay } from '@shared/scene/ways.js'
 import sheet from '../things/pictures.webp'
 import pictures from '../things/pictures.json'
-import { Colour } from './finishes'
+import { Colour, Surfaces } from './finishes'
+import { STUFFS, stuffsFor } from '@shared/scene/stuffs.js'
 
 const HERE = 'here'
 const AT = new Map(pictures.keys.map((k, i) => [k, i]))
@@ -58,10 +60,32 @@ export function AddThings({ plan, onAdd, alone, first = GROUPS[0].name, onLevels
   )
 }
 
-/** The colours of what is picked: a part each, as it comes or one's own. */
+/** What a part may be made of: nothing but its colour for what is drawn from a file, also the seats of a table. */
+const stuffsOf = (item, key, wood) => stuffsFor(key, wood, thingOf(item)?.file || (key.startsWith('chair-') && key !== 'chair'))
+
+/** One part: a surface where some suit it, and a colour where that takes one. */
+function Part({ label, colourLabel, wood, stuffs, value, onChange }) {
+  const of = value && typeof value === 'object' ? value.of : null
+  return (
+    <>
+      {stuffs.length > 0 && <Field label={label} group><Surfaces label={label} none="A colour" options={stuffs} value={of} colour={value?.colour} onChange={v => onChange(v ? { of: v } : null)} testid="part-stuff" /></Field>}
+      {(!of || STUFFS[of].dye) && <Colour few label={colourLabel} woods={!of && wood === 'wood' ? 'too' : false} value={of ? value.colour ?? null : value} onChange={c => onChange(of ? { of, ...(c == null ? {} : { colour: c }) } : c)} />}
+    </>
+  )
+}
+
+/** The colours of what is picked, as it comes or one's own: a part each, or with many one part at a time. */
 export function PartColours({ plan, item, onPlan }) {
-  const parts = Object.entries(thingOf(item)?.parts || {})
-  return parts.map(([key, [label, wood]]) => (
-    <Colour key={key} few label={label} woods={wood === 'wood' ? 'too' : false} value={item.options?.look?.[key] ?? null} onChange={v => onPlan(colourPart(plan, item.id, key, v))} />
-  ))
+  const parts = Object.entries(partsOf(item))
+  const [at, setAt] = useState(null)
+  const many = parts.length > 2
+  const now = parts.some(([key]) => key === at) ? at : parts[0]?.[0]
+  return (
+    <>
+      {many && <Field label="Colour of"><Pick className="w-full" value={now} onChange={setAt} options={parts.map(([value, [label]]) => ({ value, label }))} data-testid="part-pick" /></Field>}
+      {parts.filter(([key]) => !many || key === now).map(([key, [label, wood]]) => (
+        <Part key={key} label={many ? 'What it is made of' : label} colourLabel={many || stuffsOf(item, key, wood).length ? 'Colour' : label} wood={wood} stuffs={stuffsOf(item, key, wood)} value={item.options?.look?.[key] ?? null} onChange={v => onPlan(colourPart(plan, item.id, key, v))} />
+      ))}
+    </>
+  )
 }

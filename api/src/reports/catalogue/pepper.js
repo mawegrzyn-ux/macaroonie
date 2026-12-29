@@ -60,14 +60,14 @@ export const decisions = {
   // custom_fields (migration 285): a group's own fields; their values are fields of their objects' subjects (index.js customCatalogue()).
   // pepper_rules (migration 286): rules made from a sentence; their runs are in the audit (ai_actions.rule_id).
   // ai_image_keys (migration 336): a group's keys for the image makers, set on the Platform page.
-  // whatsapp_numbers (migration 433): a group's WhatsApp number at Meta and its limits.
+  // whatsapp_numbers (migration 434): a group's WhatsApp number at Meta and its limits.
   settings: ['ai_settings', 'custom_fields', 'pepper_rules', 'ai_image_keys', 'whatsapp_numbers'],
   out: {
     'Tokens, codes and sessions': ['ai_access_tokens', 'ai_oauth_clients', 'ai_oauth_grants', 'ai_booking_codes', 'ai_booking_grants'],
     // ai_captures (migration 281): a photo, a voice note or a line waiting on For review.
     // ai_decks (migration 363): the slide decks and handouts made in a chat, as versions of checked slides.
     'Conversations and files': ['ai_messages', 'ai_attachments', 'ai_captures', 'ai_decks'],
-    // Migration 433: read on the Guest chats page. How many there were is in pepper.chats and pepper.usage.
+    // Migration 434: read on the Guest chats page. How many there were is in pepper.chats and pepper.usage.
     'What guests wrote on WhatsApp and what was answered': ['whatsapp_chats', 'whatsapp_messages'],
     'Unsaved form drafts, each person\'s own': ['form_drafts'],
     // pepper_rule_firings (migration 286): each rule's claim on an event and the day's count, for the cap.

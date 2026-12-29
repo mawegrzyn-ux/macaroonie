@@ -1,4 +1,4 @@
-// WhatsApp for guests (docs/WHATSAPP.md, migration 433), against stand-ins for
+// WhatsApp for guests (docs/WHATSAPP.md, migration 434), against stand-ins for
 // Meta and the model: the webhook's checks, one answer per message, a booking
 // by its button only, a late Confirm, what the code says itself, the limits,
 // two groups kept apart, erasure, and who may do what in the office.
@@ -335,8 +335,8 @@ test('closed days are told with the opening hours', async () => {
   claude.script.push(use('get_restaurant', { venue_id: soho }), say('Closed that day.'))
   await hear(numA, text(NUM, newGuest(), 'open on that day?'))
   const r = lastResult(claude.requests.at(-1).body)
-  assert.equal(r.different_days.length, 1)
-  assert.equal(r.different_days[0].hours, 'closed')
+  assert.equal(r.other_days.length, 1)
+  assert.equal(r.other_days[0].hours, 'closed')
   await sql`DELETE FROM schedule_exceptions WHERE venue_id = ${soho}`
 })
 

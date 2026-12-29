@@ -32,10 +32,11 @@ export async function loadOrderFlows(tx, tenantId, venueId, { app = null } = {})
  * Order flows on online ordering at a venue, as shared/orderPricing.js
  * priceBasket() takes them (flows), or null when none runs there: the
  * flows, where online ordering is (its channel: the revenue stream Ordering
- * setup picks), the order's stream and order type (collection), and the
+ * setup picks), the order's stream and order type (its fulfilment's, and the
+ * delivery one for the guest page, which has both), and the
  * charges they put on as the list has them at this venue (with their VAT).
  */
-export async function onlineFlows(tx, venue, settings) {
+export async function onlineFlows(tx, venue, settings, fulfilment = 'collection') {
   const list = await loadOrderFlows(tx, venue.tenant_id, venue.id, { app: 'online' })
   if (!list.length) return null
   const streamId = settings?.revenue_stream_id || null
@@ -59,7 +60,8 @@ export async function onlineFlows(tx, venue, settings) {
     list,
     here: { venueId: venue.id, app: 'online', streams: stream ? { [stream.id]: stream.name } : {} },
     revenue_stream_id: stream?.id || null,
-    order_type_id: settings?.order_type_ids?.collection || null,
+    order_type_id: settings?.order_type_ids?.[fulfilment] || null,
+    delivery_order_type_id: settings?.order_type_ids?.delivery || null,
     charges,
   }
 }

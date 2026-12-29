@@ -12,7 +12,7 @@
 // how they are (rides.js's `states`).
 
 import * as THREE from 'three'
-import { CUTS, onLevel } from '@shared/scene/floor.js'
+import { CUTS, holesOf, onLevel } from '@shared/scene/floor.js'
 import { frameOf } from '@shared/scene/frame.js'
 import { groundOf } from '@shared/scene/levels.js'
 import { makeGround } from '@shared/scene/ground.js'
@@ -30,7 +30,7 @@ const shapesRoom = item => CUTS.has(item.kind) || isWay(item) || item.kind === '
 /** Two views of a level that would be drawn the same: things are never changed in place (edit.js). `loose` is drawn apart. */
 function alike(a, b, loose) {
   const list = (x, y) => x.length === y.length && x.every((v, i) => v === y[i] || (isWay(v) && JSON.stringify(v) === JSON.stringify(y[i])))
-  return a.high === b.high && a.accent === b.accent && a.view.join() === b.view.join() && list(a.rooms, b.rooms) && list(a.walls, b.walls) && list(...[a, b].map(v => v.items.filter(i => i.id !== loose || shapesRoom(i))))
+  return a.high === b.high && a.accent === b.accent && a.view.join() === b.view.join() && JSON.stringify(a.above) === JSON.stringify(b.above) && list(a.rooms, b.rooms) && list(a.walls, b.walls) && list(...[a, b].map(v => v.items.filter(i => i.id !== loose || shapesRoom(i))))
 }
 
 export function makeHouse(first, mats) {
@@ -91,7 +91,9 @@ export function makeHouse(first, mats) {
     if (loose?.id === item.id && loose.key === key) { loose.item = item; return lay() }
     drop()
     const view = { ...onLevel(plan, item.level), rooms: [], walls: [], items: [item] }
+    mats.asked()
     loose = { id: item.id, item, was: item, key, room: buildRoom(view, mats) }
+    loose.wants = mats.asked()
     group.add(loose.room.group)
     lay()
   }
@@ -100,6 +102,7 @@ export function makeHouse(first, mats) {
     for (const f of floors.values()) {
       f.group.visible = seen(f)
       for (const p of f.room.peeks) p.visible = !walking && show !== 'all'
+      f.room.ceiling.visible = walking
       for (const w of f.room.walls) w.tall(walking)
       // A floor over another would keep the sun off it.
       f.group.traverse(m => { if (m.isMesh) { m.userData.takes ??= m.receiveShadow; m.receiveShadow = m.userData.takes && (f === top || !walking && show !== 'all') } })
@@ -110,15 +113,17 @@ export function makeHouse(first, mats) {
     const was = new Map(floors)
     floors.clear()
     for (const l of plan.levels) {
-      const view = onLevel(plan, l.id)
+      const over = plan.levels[plan.levels.indexOf(l) + 1]
+      const view = { ...onLevel(plan, l.id), above: over ? holesOf(onLevel(plan, over.id)) : [] } // what its ceilings leave open
       const old = was.get(l.id)
       const skip = held?.level === l.id ? held.id : null
       let f = old && old.skip === skip && !old.short && alike(old.view, view, skip) ? old : null
       if (f) was.delete(l.id)
       else {
+        mats.asked()
         const room = buildRoom(view, mats, skip)
         for (const s of room.slots) s.low = s.o[2]
-        f = { id: l.id, room, group: new THREE.Group(), short: false }
+        f = { id: l.id, room, group: new THREE.Group(), short: false, wants: mats.asked() }
         f.group.add(room.group)
         group.add(f.group)
       }
@@ -172,10 +177,10 @@ export function makeHouse(first, mats) {
     setPlan(next, apart) { plan = next; build(apart) },
     /** Things from files that are here now: the levels that have one are built again, the rest is left. */
     came(names) {
-      const has = new Set(names)
-      for (const f of floors.values()) f.short = f.view.items.some(i => has.has(i.kind))
+      const needs = wants => names.some(n => wants.has(n))
+      for (const f of floors.values()) f.short = needs(f.wants)
       const held = loose?.id
-      if (loose && has.has(loose.item.kind)) drop()
+      if (loose && needs(loose.wants)) drop()
       build(held)
     },
     /** The thing drawn apart: { id, item, room }, or null. */

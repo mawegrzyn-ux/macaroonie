@@ -53,7 +53,7 @@ export function Section() {
       <DataTable
         head={['Route', 'Access', 'Gives']}
         rows={[
-          ['GET /api/scene/venues/:venueId', 'pos_setup view', 'Tills, kiosks and kitchen screens with whether each is on; menu screens (with Screens view); the kitchen\'s orders now and those finished in the last 3 minutes, as numbers and progress. Never a guest\'s name or a dish. Also plan_version (null: no plan) and the links; menu screens\' links with Screens view, and brand: the venue\'s brand colours.'],
+          ['GET /api/scene/venues/:venueId', 'pos_setup view', 'Tills, kiosks and kitchen screens with whether each is on; menu screens (with Screens view); the kitchen\'s orders now and those finished in the last 3 minutes, as numbers and progress. Never a guest\'s name or a dish. Also plan_version (null: no plan) and the links; menu screens\' links with Screens view, and brand: the venue\'s brand colours and logo.'],
           ['GET /api/scene/venues/:venueId/plan', 'pos_setup view', 'The saved plan, its version, when and by whom. 404 with none.'],
           ['PUT /api/scene/venues/:venueId/plan', 'pos_setup manage', '{ plan, base }. base is the version it was made from (null: none was saved); 409 plan_changed when another is saved now, left out the last save wins. 422 in words when checkPlan() refuses it. Links with no fitting place on the new plan are removed; unlinked says how many.'],
           ['DELETE /api/scene/venues/:venueId/plan', 'pos_setup manage', 'Removes the plan and its links.'],
@@ -95,6 +95,17 @@ export function Section() {
         thing&apos;s name and <Mono>words</Mono>. A thing&apos;s <Mono>parts</Mono> can each have a colour, kept on the plan as <Mono>options.look</Mono> and checked by <Mono>checkPlan()</Mono>.
         Ten things come from files (<Mono>scene/things/files</Mono>, about 1 MB in all, free CC0 models from Poly Haven listed in <Mono>register.json</Mono>). <Mono>three/models.js</Mono> fetches only
         those on the open plan, once a page; a plain box stands in until then. Files and pictures are made by hand with the scripts in <Mono>scene/things/make</Mono>.
+      </P>
+      <P>
+        A table keeps <Mono>options.seats</Mono> and <Mono>options.chair</Mono>; its size on the plan is the table&apos;s alone. <Mono>shared/scene/seats.js</Mono> says how many
+        fit, where each stands and which kinds suit its height, and <Mono>footprintOf()</Mono> covers both, so nothing is put on the chairs and people walk round them.
+        What hangs from a ceiling follows it (<Mono>hangFrom()</Mono>). Tables and seats are drawn by <Mono>three/furniture.js</Mono>, lamps by <Mono>lamps.js</Mono>, the bar by <Mono>bar.js</Mono>.
+      </P>
+      <P>
+        <Mono>shared/scene/stuffs.js</Mono> lists the 12 surfaces that come from pictures (<Mono>scene/things/surfaces</Mono>, 22 to 236 KB each, free CC0 ones listed in{' '}
+        <Mono>surfaces.json</Mono>): a finish of the sort <Mono>stuff</Mono>, the wood of boards, or what a part is made of. A group&apos;s own pictures are kept as the address of a
+        file in Media, 24 a plan at most, the logo as <Mono>brand:logo</Mono>. <Mono>PUT .../plan</Mono> answers 422 for a picture that isn&apos;t in the tenant&apos;s Media and
+        wasn&apos;t on a plan of that venue before. A room&apos;s <Mono>ceiling</Mono> is drawn only for who is inside.
       </P>
       <H3>Drawing</H3>
       <P>

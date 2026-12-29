@@ -1,5 +1,5 @@
 // src/services/whatsapp.js: a guest's message on a group's WhatsApp number,
-// from Meta's webhook to the answer (docs/WHATSAPP.md, migration 433).
+// from Meta's webhook to the answer (docs/WHATSAPP.md, migration 434).
 //
 //   receive(number, payload)   stores what Meta sent (once, however often it
 //                              sends it), returns the chats with something to
@@ -26,7 +26,7 @@ import { audienceTools, parseInput } from '../ai/tools/index.js'
 import { whenText } from '../ai/tools/util.js'
 import { guestInstructions } from '../ai/prompts.js'
 import { loadBusinessNames } from './businessNamesSvc.js'
-import { guestManageOrigin } from '../jobs/emailWorker.js'
+import { guestManageOrigin } from './guestEmails.js'
 import { isPractice } from './practice.js'
 import { unseal } from './vault.js'
 import { readWebhook, sendWhatsApp, showTyping, WhatsAppError } from './whatsappApi.js'

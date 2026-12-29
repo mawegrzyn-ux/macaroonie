@@ -44,7 +44,7 @@ export const routes = [
   [aiImageRoutes, { prefix: '/api/ai/images' }],
   // Slide decks and handouts made in Pepper's chat (migration 363)
   [aiDeckRoutes, { prefix: '/api/ai/decks' }],
-  // WhatsApp for guests (migration 433): the office's page, and Meta's calls at the root (/webhooks/whatsapp/:token)
+  // WhatsApp for guests (migration 434): the office's page, and Meta's calls at the root (/webhooks/whatsapp/:token)
   [guestChatRoutes, { prefix: '/api/guest-chats' }],
   [whatsappWebhookRoutes],
 ]

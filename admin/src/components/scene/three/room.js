@@ -8,15 +8,15 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { footprintOf, frameOf, heightsOf, slotsOf } from '@shared/scene/frame.js'
 import { TRIMS, layersOf } from '@shared/scene/finishes.js'
 import { holesOf, wallPieces } from '@shared/scene/floor.js'
-import { along, cutOut, inside, rightWay, sidesOf } from '@shared/scene/shape.js'
+import { along, cutOut, inside, rightWay, sidesOf, toLine } from '@shared/scene/shape.js'
 import { SOLID } from './lens.js'
 import { makeAir } from './air.js'
 import { builderOf, toolsFor } from './kinds.js'
 
 const WHITE = new THREE.Color(1, 1, 1)
-const ON_LEGS = new Set(['roundTable', 'slatStool', 'rack', 'drinksTower', 'paddedChair', 'woodenChair', 'plasticChair', 'armchair', 'highStool', 'roundStool'])
+const ON_LEGS = new Set(['roundTable', 'slatStool', 'rack', 'drinksTower', 'paddedChair', 'woodenChair', 'plasticChair', 'armchair', 'highStool', 'roundStool', 'metalChair', 'mouldedChair', 'childChair', 'diningTable', 'highTable', 'windowBar', 'lowTable', 'picnicTable', 'patioHeater'])
 // Flat things that hang on a wall, and go when it goes.
-const ON_WALLS = new Set(['accentPanel', 'wallSign', 'videoWall', 'insectKiller', 'plainDoor', 'electricCupboard', 'doorway', 'window', 'hatch'])
+const ON_WALLS = new Set(['accentPanel', 'logo', 'picture', 'wallSign', 'wallLamp', 'wineRack', 'videoWall', 'insectKiller', 'plainDoor', 'electricCupboard', 'doorway', 'window', 'hatch'])
 const CUT = 1.1 // a wall between two rooms is cut to this height, or it would hide the room behind it
 const POSTS = 2.1 // metres between a window's posts
 const FOOT = 0.55 // metres of floor in a wall's shade
@@ -174,6 +174,48 @@ function floors(plan, mats, into) {
   }
 }
 
+const OPEN = 0x2a2b2e // what an open ceiling is painted
+const CEILING = {
+  plaster: c => ({ sort: 'paint', colour: c.colour ?? 0xf0ebe0 }),
+  panels: c => ({ sort: 'tiles', size: [590, 590], joint: 10, bond: 'stack', colour: c.colour ?? 0xf1efe9, grout: 0xa9a9a6, shine: 'matt' }),
+  slats: () => ({ sort: 'slats', wide: 60, gap: 40, colour: 0xb98a56, back: 0x17181a, of: 'oak' }),
+  open: c => ({ sort: 'paint', colour: c.colour ?? OPEN }),
+}
+/** The ceilings of a level's rooms, seen from under them only. */
+function ceilings(plan, mats) {
+  const into = new THREE.Group()
+  const holes = plan.above || []
+  /** On top of the walls round it, where these are lower than the level is high. */
+  const over = pts => {
+    const tops = (plan.walls || []).filter(w => { const mid = [0, 1].map(k => (w.line[0][k] + w.line[1][k]) / 2000); return !w.inner && sidesOf(pts).some(s => toLine(mid, s).far < 0.3) }).map(w => (w.z?.[1] ?? 2600) / 1000)
+    return Math.min(plan.high || 3, tops.length ? Math.max(...tops) : Infinity) - 0.01
+  }
+  for (const room of plan.rooms) {
+    if (!room.ceiling) continue
+    const pts = metres(room.outline)
+    const y = over(pts)
+    const material = mats.floor(CEILING[room.ceiling.look](room.ceiling))
+    for (const p of holes.length ? cutOut(pts, holes) : [pts]) mesh(into, layLook(underside(p, y), material.userData, [pts[0][0], -pts[0][1]]), material)
+    if (room.ceiling.look !== 'open') continue
+    // A duct and two trays of cables the long way, as far as the room goes on each line.
+    const [x1, y1, x2, y2] = [0, 1].map(k => Math.min(...pts.map(p => p[k]))).concat([0, 1].map(k => Math.max(...pts.map(p => p[k]))))
+    const long = x2 - x1 >= y2 - y1
+    const [from, to, low, high] = long ? [x1, x2, y1, y2] : [y1, y2, x1, x2]
+    for (const [at, r] of [[0.5, 0.17], [0.22, 0], [0.78, 0]]) {
+      const side = low + (high - low) * at
+      const n = Math.max(2, Math.round((to - from) / 0.2))
+      const spots = Array.from({ length: n }, (_, i) => from + (i + 0.5) * (to - from) / n).filter(v => inside(pts, long ? [v, side] : [side, v]))
+      if (spots.length < 5) continue
+      const [a, b] = [spots[0], spots.at(-1)]
+      const g = r ? new THREE.CylinderGeometry(r, r, b - a, 20).rotateZ(Math.PI / 2) : new THREE.BoxGeometry(b - a, 0.05, 0.16)
+      if (!long) g.rotateY(Math.PI / 2)
+      const m = mesh(into, g, mats.finish('metal'), r ? 0xb9bec3 : 0x6c7176)
+      m.position.set(long ? (a + b) / 2 : side, y - (r ? 0.4 : 0.25), long ? side : (a + b) / 2)
+    }
+  }
+  return bake(into, { cast: false })
+}
+
 /**
  * One wall, less its doors and windows, with the way its inside looks: it is left out while the camera is
  * behind it, unless it stands in a room (`inner`). One with another room behind it is cut low while it is seen
@@ -194,6 +236,7 @@ function wallOf(wall, mats, rooms, foot, items) {
   const between = !!wall.inner || (here >= 0 && behind >= 0 && here !== behind)
   const pieces = wallPieces(wall, items).map(c => ({ from: c.from / 1000, to: c.to / 1000, low: c.low / 1000, high: c.high / 1000 }))
   const material = mats.wall(wall.finish)
+  if (wall.band) mats.wall(wall.band.finish) // asked for now, also when the wall is built whole only later
   const things = new THREE.Group()
   const out = { id: wall.id, group: new THREE.Group(), n, mid, things, between, inner: !!wall.inner, whole: !between }
 
@@ -313,7 +356,7 @@ function wallShadow() {
 }
 
 /**
- * Builds the room: { group, walls, slots, devices, lights, air, picks, moves, peeks, corners, dispose() }.
+ * Builds the room: { group, ceiling (hidden until someone is inside), walls, slots, devices, lights, air, picks, moves, peeks, corners, dispose() }.
  * `slots` are the real screens' faces by place, `devices` the tills' (each its list of faces) by item id;
  * `picks` are plain shapes for finding what was tapped, never drawn, in `found`. `moves` are told how the lifts
  * and escalators are; `peeks` is what is seen through a hole while this level is shown alone.
@@ -390,8 +433,9 @@ export function buildRoom(plan, mats, skip = null) {
     lamps.push(...t.lamps.map(there))
     airs.push(...t.airs.map(e => ({ ...there(e), ...(e.over ? { across: turned(e.over[0], 0), along: turned(0, e.over[1]) } : {}) })))
 
-    const m = pick(f.outline ? block(pts, z1, z2) : new THREE.BoxGeometry(Math.max(f.size[0], 0.05), Math.max(z2 - z1, 0.05), Math.max(f.size[1], 0.05)), { item: item.id, wall })
-    if (!f.outline) { m.position.set(f.mid[0], (z1 + z2) / 2, f.mid[1]); m.rotation.y = own.rotation.y }
+    const seated = item.options?.seats > 0 // a table is tapped at its chairs too
+    const m = pick(f.outline || seated ? block(pts, z1, z2) : new THREE.BoxGeometry(Math.max(f.size[0], 0.05), Math.max(z2 - z1, 0.05), Math.max(f.size[1], 0.05)), { item: item.id, wall })
+    if (!f.outline && !seated) { m.position.set(f.mid[0], (z1 + z2) / 2, f.mid[1]); m.rotation.y = own.rotation.y }
     if (item.solid !== false && !f.outline && !ON_LEGS.has(item.kind) && z1 < 0.3 && z2 > 0.1) {
       const g = new THREE.PlaneGeometry(f.size[0] + 0.34, f.size[1] + 0.34)
       g.rotateX(-Math.PI / 2)
@@ -400,7 +444,9 @@ export function buildRoom(plan, mats, skip = null) {
       s.rotation.y = own.rotation.y
     }
   }
-  group.add(bake(fixed), bake(dark, { cast: false }))
+  const ceiling = ceilings(plan, mats)
+  ceiling.visible = false
+  group.add(bake(fixed), bake(dark, { cast: false }), ceiling)
 
   for (const w of walls) { w.finish(); group.add(w.group) }
 
@@ -429,7 +475,7 @@ export function buildRoom(plan, mats, skip = null) {
   const kept = outlines.flat().filter(([x, y]) => x >= x1 - 0.01 && x <= x2 + 0.01 && y >= y1 - 0.01 && y <= y2 + 0.01)
   const corners = (kept.length > 2 ? kept : [[x1, y1], [x2, y1], [x2, y2], [x1, y2]]).flatMap(([x, y]) => [[x, y, 0], [x, y, high]])
   return {
-    group, walls, slots, devices, lights, air, picks, found, moves, peeks, corners, box: [x1, y1, x2, y2], high,
+    group, ceiling, walls, slots, devices, lights, air, picks, found, moves, peeks, corners, box: [x1, y1, x2, y2], high,
     dispose() {
       air.dispose()
       group.traverse(m => m.geometry?.dispose())

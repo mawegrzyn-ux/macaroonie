@@ -12,7 +12,19 @@ import { addLevel, changeLevel, copyLevel, growLevel, orderLevels, removeLevel, 
 import { MAX_LEVELS, groundOf, levelOf } from '@shared/scene/levels.js'
 import { ROOM_SHAPES, addCorner, addRoom, addWall, bowSide, changeRoom, changeWall, insideAngle, longSide, moveCorner, moveRoom, moveSide, moveWallEnd, outlineOf, removeCorner, removeRoom, removeWall, roomOf, roundCorner, slantOf, splitWall, thingsIn, turnSide, wallById, wallOff, wallsAlong, wallsOf } from '@shared/scene/rooms.js'
 import { areaOf, far, sidesOf } from '@shared/scene/shape.js'
-import { FinishPick, WallLook } from './finishes'
+import { Colour, FinishPick, WallLook } from './finishes'
+import { CEILINGS } from '@shared/scene/finishes.js'
+
+const CEILING_COLOURS = { plaster: 0xf0ebe0, panels: 0xf1efe9, open: 0x2a2b2e }
+/** A room's ceiling: seen only by who walks inside. */
+function Ceiling({ value, onChange }) {
+  return (
+    <>
+      <Field label="Ceiling" hint="Seen when you walk inside. From above it is left out."><Pick className="w-full" value={value?.look || ''} onChange={look => onChange(look ? { look } : undefined)} options={[{ value: '', label: 'None' }, ...Object.entries(CEILINGS).map(([v, label]) => ({ value: v, label }))]} data-testid="ceiling" /></Field>
+      {value && CEILING_COLOURS[value.look] != null && <Colour few label="Colour of the ceiling" value={value.colour ?? null} onChange={colour => onChange({ look: value.look, ...(colour == null ? {} : { colour }) })} />}
+    </>
+  )
+}
 
 /** Said when a change to the rooms can't be made. */
 export const ROOM_FULL = 'That doesn\'t fit. A floor can be 40 metres across at most, with 60 rooms, 400 walls and 400 things, and a side or a wall needs room for what you asked. Nothing was changed.'
@@ -128,6 +140,7 @@ export function PickedPart({ plan, part, onPlan, onPart, onDone }) {
     <Section title={room.name || 'Room'} testid="designer-room" hint={`${(areaOf(outline) / 1e6).toFixed(1)} square metres, ${n} corners.`} actions={done}>
       <Field label="Name"><input value={room.name || ''} maxLength={60} placeholder="Kitchen, terrace..." onChange={e => onPlan(changeRoom(plan, room.id, { name: e.target.value }))} className={inputCls} /></Field>
       <FinishPick label="Floor" on="floor" value={room.floor || 'stone'} onChange={floor => onPlan(changeRoom(plan, room.id, { floor }))} testid="finish-floor" />
+      <Ceiling value={room.ceiling} onChange={ceiling => onPlan(changeRoom(plan, room.id, { ceiling }))} />
       {own.length > 0 && <div className="border-t pt-4"><WallLook label="All its walls" walls={own} plan={plan} onPlan={onPlan} /></div>}
       <Field label="A corner or a side of it" hint="Or tap it on the plan. The + in a side adds a corner.">
         <Pick className="w-full" value="" onChange={v => { const [kind, i] = v.split(':'); if (kind) onPart({ kind, room: room.id, i: +i }) }}

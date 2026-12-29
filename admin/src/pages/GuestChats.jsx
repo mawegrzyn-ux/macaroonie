@@ -1,6 +1,6 @@
 // src/pages/GuestChats.jsx
 //
-// Guest chats (/guest-chats, docs/WHATSAPP.md, migration 433): what guests
+// Guest chats (/guest-chats, docs/WHATSAPP.md, migration 434): what guests
 // write to the group's WhatsApp number and what the assistant answers, read
 // only for now, with the ones who need a person first; and the numbers
 // themselves (Manage): connecting one, switching it on, its monthly limit.

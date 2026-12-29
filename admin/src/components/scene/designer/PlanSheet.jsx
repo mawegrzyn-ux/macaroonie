@@ -12,7 +12,7 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Maximize, Minus, Plus } from 'lucide-react'
 import { IconBtn } from '@/components/kit'
-import { footprintOf, frameOf } from '@shared/scene/frame.js'
+import { footprintOf, frameOf, tableOf } from '@shared/scene/frame.js'
 import { boxOf, find, moveTo } from '@shared/scene/edit.js'
 import { onLevel, wallPieces } from '@shared/scene/floor.js'
 import { nextTo } from '@shared/scene/levels.js'
@@ -28,7 +28,7 @@ const STICK = 12    // how near a line a thing sticks to it, in pixels
 const HANDLE = 24   // a corner's: half of what a finger needs
 const COLOURS = {
   'Counter, tills and kiosks': '#f3cfb8', Screens: '#8fa3c4', 'Cooking and keeping warm': '#f0b9a8', 'Lights and plants': '#cfdfb4', Preparing: '#d3dbe1',
-  'Fridges and drinks': '#b9dbe8', 'Washing and bins': '#c3dcd4', Seating: '#e6cfa4', 'Between levels': '#c9c2e6', 'Doors and windows': '#bcd3da', 'Signs and columns': '#d9d4c9',
+  'Fridges and drinks': '#b9dbe8', 'Washing and bins': '#c3dcd4', 'Bar and coffee': '#d9c0ae', Tables: '#ecdcb6', Seating: '#e6cfa4', 'Between levels': '#c9c2e6', 'Doors and windows': '#bcd3da', 'Signs, pictures and columns': '#d9d4c9',
 }
 const FLOORS = { stone: '#f1ece2', kitchen: '#e9ecee', green: '#e0ede4', dark: '#e2e1e6', wood: '#efe3d3' }
 
@@ -298,8 +298,9 @@ export default function PlanSheet({ plan, level, picked, onPick, onPlan, wrong, 
               const over = item.solid === false && standsOn(item) !== 'top'
               return (
                 <g key={item.id} data-item={item.id}>
-                  <polygon points={pointsOf(pts)} fill={COLOURS[thingOf(item)?.group] || '#dedbd4'} fillOpacity={over ? 0.45 : 1}
+                  <polygon points={pointsOf(pts)} fill={COLOURS[thingOf(item)?.group] || '#dedbd4'} fillOpacity={tableOf(item) ? 0.15 : over ? 0.45 : 1}
                     stroke={wrong.has(item.id) ? '#b3261e' : '#1b2026'} strokeOpacity={wrong.has(item.id) ? 1 : 0.55} strokeWidth={(wrong.has(item.id) ? 2.5 : 1) * px} strokeDasharray={over ? `${5 * px} ${4 * px}` : undefined} />
+                  {tableOf(item) && (({ seats, table }) => [...seats, table].map((c, k) => <polygon key={'s' + k} points={pointsOf(c.map(p => p.map(v => v * 1000)))} fill={COLOURS[k < seats.length ? 'Seating' : 'Tables']} stroke="#1b2026" strokeOpacity="0.55" strokeWidth={px} />))(tableOf(item))}
                   {isWay(item) && <WayMarks item={item} px={px} />}
                   {front && !isWay(item) && item.kind !== 'void' && <line x1={front[0][0]} y1={front[0][1]} x2={front[1][0]} y2={front[1][1]} stroke="#1b2026" strokeWidth={3 * px} strokeLinecap="round" />}
                   {(on || (room > name.length * 7 + 6 && (upright ? wide : tall) / px > 15)) && (

@@ -1,14 +1,16 @@
 // shared/emails/ordering.js (ordering): the online order emails as kinds of
 // the guest email designer (the email designer's spec 2.6 and 6, PR 2).
 //
-// Three kinds, one per order_email job type (KIND_OF_JOB): order.confirmation
-// (the order is placed), order.ready (ready to collect) and order.cancelled
-// (rejected or cancelled), each per venue. Their built-in designs carry the
+// Five kinds: order.confirmation (the order is placed), order.ready (ready to
+// collect), order.cancelled (rejected or cancelled), and for a delivery
+// (migration 433) order.delivery in the confirmation's place and order.sent
+// (on its way) in the ready one's, each per venue. kindOfJob() picks the kind
+// for an order_email job type and its order. Their built-in designs carry the
 // words of the old HTML (render() and layout() in jobs/orderEmailWorker.js);
 // the details are the order's lines and totals, itemsTable()'s rule moved
 // here as detailsFor(). The sender, processOrderEmailJob() in
 // api/src/jobs/orderEmailWorker.js, calls fieldsFor() and detailsFor() and
-// renders the kind KIND_OF_JOB[type].
+// renders the kind kindOfJob() gives.
 //
 // Imports shared/emailDesign.js and pure shared rules (orderPricing.js for
 // money, combos.js for a meal deal's parts), never shared/emails/index.js or
@@ -17,6 +19,7 @@
 import { kindFields, venueValues, richText, makeDesign } from '../emailDesign.js'
 import { formatPence } from '../orderPricing.js'
 import { countParts } from '../combos.js'
+import { addressLine } from '../delivery.js'
 
 export const group = 'Online orders'
 
@@ -24,10 +27,17 @@ export const group = 'Online orders'
 export const KIND_OF_JOB = Object.freeze({
   order_confirmation: 'order.confirmation',
   order_ready: 'order.ready',
+  order_sent: 'order.sent',
   order_cancelled: 'order.cancelled',
 })
 
-// Every field of the three kinds; each kind lists the ones its email can fill.
+/** The kind a job type sends for an order (null: not one): a delivery has a confirmation of its own. */
+export function kindOfJob(type, order) {
+  if (!Object.hasOwn(KIND_OF_JOB, type)) return null
+  return type === 'order_confirmation' && order?.fulfilment === 'delivery' ? 'order.delivery' : KIND_OF_JOB[type]
+}
+
+// Every field of the kinds; each kind lists the ones its email can fill.
 const F = {
   guest_name: { key: 'guest_name', label: 'Guest name', type: 'text', example: 'John Smith', group: 'Guest' },
   allergy_note: { key: 'allergy_note', label: 'Allergy note', type: 'multiline', example: 'No peanuts, please', group: 'Guest', maybe_empty: true },
@@ -40,11 +50,18 @@ const F = {
   refund_line: { key: 'refund_line', label: 'Refund line', type: 'text', example: 'We have refunded £24.50. It can take a few days to reach your account.', group: 'Order', maybe_empty: true },
   order_link: { key: 'order_link', label: 'Order page link', type: 'link', example: 'https://thaigarden.macaroonie.com/order/status/abc-123', group: 'Order' },
   collection_instructions: { key: 'collection_instructions', label: 'Collection instructions', type: 'multiline', example: 'Come to the takeaway window on Church Street.', group: 'Online ordering setup', maybe_empty: true },
+  deliver_day: { key: 'deliver_day', label: 'Delivery day', type: 'text', example: 'Thursday 31 December', group: 'Order' },
+  deliver_time: { key: 'deliver_time', label: 'Delivery time', type: 'text', example: '18:30', group: 'Order' },
+  delivery_address: { key: 'delivery_address', label: 'Delivery address', type: 'text', example: '1 High Street, Ware, SG12 9DP', group: 'Order' },
+  delivery_note: { key: 'delivery_note', label: 'Words about delivery', type: 'multiline', example: 'Our driver calls when they are outside.', group: 'Online ordering setup', maybe_empty: true },
   confirmation_note: { key: 'confirmation_note', label: 'Confirmation email note', type: 'multiline', example: 'Thanks for ordering with us!', group: 'Online ordering setup', maybe_empty: true },
 }
 const own = (...keys) => keys.map(k => F[k])
 const BASE = ['guest_name', 'order_number', 'collect_day', 'collect_time', 'collect_words', 'order_link']
+const DELIVERED = ['guest_name', 'order_number', 'deliver_day', 'deliver_time', 'delivery_address', 'order_link', 'payment_line', 'allergy_note', 'delivery_note']
 const FIELDS = {
+  'order.delivery': kindFields(own(...DELIVERED, 'confirmation_note'), { venue: true }),
+  'order.sent': kindFields(own(...DELIVERED), { venue: true }),
   'order.confirmation': kindFields(own(...BASE, 'payment_line', 'allergy_note', 'collection_instructions', 'confirmation_note'), { venue: true }),
   'order.ready': kindFields(own(...BASE, 'payment_line', 'allergy_note', 'collection_instructions'), { venue: true }),
   'order.cancelled': kindFields(own(...BASE, 'cancel_reason', 'refund_line'), { venue: true }),
@@ -72,15 +89,18 @@ function paymentLine(order, kindId) {
   const voucher = Number(order.voucher_pence) || 0
   const total = Number(order.total_pence) || 0
   const left = Math.max(0, total - (Number(order.paid_pence) || 0))
-  const atCounter = left > 0 && left < total ? 'Please pay ' + formatPence(left, order.currency) + ' when you collect.' : 'Please pay when you collect.'
-  if (kindId === 'order.confirmation') {
+  const some = left > 0 && left < total ? formatPence(left, order.currency) : null
+  const atCounter = order.fulfilment === 'delivery'
+    ? (some ? 'Please pay the driver ' + some + '.' : 'Please pay the driver.')
+    : (some ? 'Please pay ' + some + ' when you collect.' : 'Please pay when you collect.')
+  if (kindId === 'order.confirmation' || kindId === 'order.delivery') {
     if (order.payment_status === 'paid') {
       return voucher > 0 && voucher >= total ? 'Paid by gift voucher.'
         : voucher > 0 ? 'Paid online and by gift voucher.' : 'Paid online.'
     }
     return left > 0 ? atCounter : ''
   }
-  if (kindId === 'order.ready') {
+  if (kindId === 'order.ready' || kindId === 'order.sent') {
     return order.payment_status !== 'paid' && left > 0 ? atCounter : ''
   }
   return ''
@@ -105,7 +125,7 @@ function refundLine(order) {
  * An order's field values for a kind. order: the orders row; venue: { name,
  * timezone, address_line1, city, postcode, phone, email } (its website_config
  * contact details); ordering: the venue's ordering_settings
- * (collection_instructions, confirmation_note); orderLink: the guest's order
+ * (collection_instructions, confirmation_note, delivery_instructions); orderLink: the guest's order
  * page. Guest-typed text (the name, the allergy note) goes in as values only:
  * the renderer escapes it. The common fields come from the brand.
  */
@@ -117,6 +137,10 @@ export function fieldsFor({ kindId, order, venue, ordering, orderLink }) {
     collect_day: day,
     collect_time: time,
     collect_words: order.is_asap ? 'from' : 'at',
+    deliver_day: day,
+    deliver_time: time,
+    delivery_address: order.fulfilment === 'delivery' ? addressLine(order.delivery) : '',
+    delivery_note: ordering?.delivery_instructions || '',
     order_link: orderLink || '',
     payment_line: paymentLine(order, kindId),
     allergy_note: order.allergy_note || '',
@@ -231,6 +255,35 @@ export const kinds = [
       line('{payment_line}', 'muted'),
       line('Allergy note: {allergy_note}', 'muted'),
       line('{confirmation_note}', 'muted'),
+      viewOrder,
+    ]),
+  }),
+  kind('delivery', 'Delivery confirmed', {
+    subject: 'Order #{order_number} confirmed – {venue_name}',
+    preheader: 'We deliver around {deliver_time}, {deliver_day}.',
+    design: makeDesign('od', [
+      small('{venue_name}'),
+      heading('Order #{order_number} confirmed'),
+      line('Thanks {guest_name}, we have your order.'),
+      heading('We deliver around {deliver_time}, {deliver_day}.', 16),
+      line('To {delivery_address}'),
+      line('{delivery_note}', 'muted'),
+      details,
+      line('{payment_line}', 'muted'),
+      line('Allergy note: {allergy_note}', 'muted'),
+      line('{confirmation_note}', 'muted'),
+      viewOrder,
+    ]),
+  }),
+  kind('sent', 'Order on its way', {
+    subject: 'Order #{order_number} is on its way – {venue_name}',
+    preheader: '{guest_name}, your order is on its way.',
+    design: makeDesign('os', [
+      small('{venue_name}'),
+      heading('Order #{order_number} is on its way'),
+      line('{guest_name}, your order has left us and is on its way to {delivery_address}.'),
+      line('{delivery_note}', 'muted'),
+      line('{payment_line}'),
       viewOrder,
     ]),
   }),
