@@ -42,3 +42,6 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - Menu screens, tills, kitchen screens and kiosks can be added now and linked later. A venue hub can't: its installer makes it on the PC.
 - The installer app only adds one with its code: adding one to wait is done in the office.
 - With several waiting, a code typed in an Add window (or scanned with the installer) starts on "A new one"; only when exactly one waits is it picked already. Link a device on the right row avoids the choice.
+
+**830. Digital signage: planned, not built** *(30 Dec 2026)*
+- The owner's ask: menu boards as digital signage. The plan, its five steps and three questions for the owner are in `docs/SIGNAGE.md`; section 2 there lists what is missing, checked in the code.

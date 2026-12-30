@@ -1649,6 +1649,7 @@
     "api/test/screen-assist.test.mjs",
     "api/test/screen-tech-status.test.mjs",
     "api/test/screens-link-later.test.mjs",
+    "docs/SIGNAGE.md",
     "pos/src/screens/Login.jsx",
     "screen/icon-192.png",
     "screen/icon-512.png",
