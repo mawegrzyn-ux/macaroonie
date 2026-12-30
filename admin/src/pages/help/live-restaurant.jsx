@@ -128,25 +128,31 @@ export function Section() {
         is kept in your Media. Raised panels look flatter than they are. Nothing is kept on the floor plan until you save it.
       </P>
 
-      <H3>A thing of your own from a photo</H3>
+      <H3>A thing of your own from photos or a PDF</H3>
       <P>
-        When the list has nothing like it, tap <strong>Your own</strong> under Things, then <strong>From a photo</strong>. Pepper builds the thing from simple shapes in the right size.
+        When the list has nothing like it, tap <strong>Your own</strong> under Things, then <strong>From pictures or a PDF</strong>. Pepper builds the thing from simple shapes in
+        its real size, looks at what it built from four sides, and puts it right.
       </P>
       <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li>Take or choose a photo of the thing alone, from a little to one side, so its front and one side show.</li>
-        <li>Say what it is, and type at least one of its sizes. Measure all three if you can: what you leave out is judged from the photo. Say where it goes: on the floor, on a counter, on a wall or from the ceiling.</li>
-        <li>Tap <strong>Build it</strong>. It can take a few minutes. Drag the result to look at it from every side, next to your photo.</li>
-        <li>Something wrong? Write it under <strong>What should be different</strong>, such as &quot;the legs are thinner&quot;, and tap <strong>Build it again</strong>. <strong>Back to the one before</strong> undoes that.</li>
+        <li>Add photos of the thing alone: from the front, from a side, and a little from above. If you have its maker&apos;s PDF with drawings and sizes, add that too. You can add several files.</li>
+        <li>Of a PDF you see the pages. Tick those that show the thing, or tick none and let Pepper look through them. It is built from six pictures and pages at most.</li>
+        <li>With a PDF, tap <strong>Find it and read its sizes</strong>. If there are several things in it, such as an equipment list, say which one: they are built one at a time. For photos of a label or a spec sheet there is <strong>Read its sizes</strong>.</li>
+        <li>Check the sizes. Pepper only fills in what is written there, and shows the words it read. Type over any that is wrong: what you type always counts. Without a PDF, type at least one.</li>
+        <li>Say where it goes, then tap <strong>Build it</strong>. You see each version as it comes, and what Pepper is putting right. It takes a few minutes. <strong>Stop and keep this one</strong> ends it whenever it is good enough.</li>
+        <li>Something still wrong? Write it under <strong>What should be different</strong>, such as &quot;the legs are thinner&quot;, and tap <strong>Change it</strong>. <strong>Back to the one before</strong> undoes that.</li>
         <li><strong>Closest in the list</strong> shows the nearest thing the designer already has, in your size and colours. For ordinary equipment that is often the better one.</li>
         <li>Tap <strong>Add it to the plan</strong>. It goes in the middle of what you see: move it, turn it and colour its parts as you would any other thing.</li>
       </ol>
       <P>
         What Pepper built stays under <strong>Your own</strong>, for the plans of all your venues. <strong>Rename or remove</strong> tidies that list; taking a thing off it
-        leaves it on the plans that have it. If you look after some venues only, yours goes on your plan and not on the shared list. The photo is not kept.
+        leaves it on the plans that have it. If you look after some venues only, yours goes on your plan and not on the shared list. The pictures and the PDF are not kept.
       </P>
       <P>
-        It suits furniture, equipment, stands, signs without words and lamps. Soft or very irregular things (a plant, a statue) come out plain, and writing and logos are left out.
-        A table built this way has no seats: for guests to sit down, use one from the list.
+        It is good at boxy things: fridges, ovens, counters, shelves, tables, stands, carts, lamps. Soft or uneven things (a padded armchair, a plant, a statue) come out plain: look in the list,
+        or add a 3D model. Short plain words such as SOUP can be on it; logos and brand names are left out. A table built this way has no seats: for guests to sit down, use one from the list.
+      </P>
+      <P>
+        Each look counts towards your group&apos;s AI allowance. Building one thing is up to four looks, and one change is up to three.
       </P>
 
       <H3>Your own 3D models</H3>

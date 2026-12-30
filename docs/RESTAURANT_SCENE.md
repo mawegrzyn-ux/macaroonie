@@ -489,22 +489,35 @@ section 18: "You can't walk into the cold room", "No cook stands at the teppan t
   taken as a size tiles are sold in when within 7%, and a colour is the photo's. Whatever is said, only what `isFinish()` lets through comes back, or null.
 - A `picture` lies on floors too, from 2 cm wide, with a `shine` and a `relief` (what is light in it stands out a little).
 
-## 21. A thing from a photo
+## 21. A thing from pictures and a maker's PDF
 
-29 Dec 2026, migration 437. The owner's ask: "could pepper generate assets based on images".
+29 Dec 2026, migration 437, from one photo; 30 Dec 2026, no migration, from several pictures and a PDF, with Pepper checking its own work. The owner's asks: "could pepper generate
+assets based on images", then "extend pepper functionality to be able to generate 3d assets from pdfs or images the way you do it".
 
 - **What it is** (`shared/scene/made.js`): a thing of kind `made`, whose `options.made` is data and never code: its size, up to 8 parts (a name, a material of
-  `MADE_OF`, a colour) and up to 100 shapes in millimetres, x to the right, y up from its foot, z to the front. Six kinds of shape: box, round, ball, turned (a lathe), cut
-  (a flat board to an outline) and pipe. `mirror` adds the mirror image, `copies` and `step` a row. `isMade()` is what the plan, the routes and the group's list all check.
-- **How it is built** (`POST /api/ai/scene/thing`, `buildThing()` in `services/sceneReadAi.js`): the model gets the photo, what the thing is called, where it stands and the
-  sizes typed, and answers in shapes. `madeFrom()` drops what can't be drawn, then stretches the rest to exactly the sizes typed, foot at 0. Nothing the model says is used as it is.
-- **Again**: what it built, a picture of that as it was drawn, and the words of what should be different go with the photo.
-- **The closest in the list** comes with every answer: a key, held to `sizes.js` and the thing's own parts, in the size and colours of the photo.
+  `MADE_OF`, a colour) and up to 80 shapes in millimetres, x to the right, y up from its foot, z to the front. Ten kinds of shape: box, round, ball, turned (a lathe), cut
+  (a flat board to an outline), pipe, and since 30 Dec frame (four bars round an opening), tray (open at the top, or to the front when turned), bent (a folded or curved sheet) and label (a few plain
+  letters, lit if its part is). `mirror` adds the mirror image, `copies` and `step` a row, `rows` and `apart` rows of that. `isMade()` is what the plan, the routes and the group's list all check. A frame
+  and a tray are drawn, measured and counted as their boards, so the limits (400 solids, 60,000 triangles) hold as before.
+- **What goes in** (`designer/thingFrom.jsx`): photos and PDFs, opened in the browser by `drawingFile.js`; up to 6 pictures and pages are sent, a page with its own words as text.
+- **Looking through** (`POST /api/ai/scene/thing/look`, `lookThrough()`): up to 12 pictures or pages; what is shown there, which pages show each, and the sizes that are written, never judged. The person
+  picks one when there are several. A size typed wins over one read.
+- **How it is built** (`POST /api/ai/scene/thing`, `buildThing()`): the model gets the pictures, what the thing is called, where it stands and the
+  sizes, and answers in shapes. `madeFrom()` drops what can't be drawn, then stretches the rest to exactly the sizes known, foot at 0. Nothing the model says is used as it is.
+- **It checks its own work** (`improve()` in `shared/scene/making.js`, driven by the page): the browser draws a sheet of four views (`sheetOf()` in `three/portrait.js`), three of them flat with
+  numbered millimetre lines; the model holds it against the pictures and answers what is wrong and what changes, by shape number (`amended()`). Two rounds, fewer when nothing is worth putting right.
+  Shown the newest beside the best one before, it says which is better, and what changes is changed on that one; one last question chooses between the last two. So the best is kept, not the last.
+  A change made in the same answer as "done" is still held against the one before. The page shows the newest, and Stop keeps what is shown.
+- **A change in words**: what it built, the sheet of it and the words go with the pictures, then one round of checking that is told what was asked for, so as not to undo it.
+- **What it costs** (worked out on 30 Dec 2026 from the maker's prices of 4 and 20 dollars a million tokens in and out, 0.20 read from the cache; not measured): looking through a PDF 5 to 15 cents;
+  building about 30; each look with what it changes about 15; the last choice about 7. One thing is some 45 to 80 US cents with up to four questions, a change in words 25 to 40. Before, one photo was one question of about 30.
+- **The closest in the list** comes with every answer: a key, held to `sizes.js` and the thing's own parts, in the size and colours of the pictures.
 - **Drawn** by `three/made.js` in the materials the other things use, at any size and in any lean; seen before it is kept in `makePortrait()` (`three/portrait.js`), the room's own light.
 - **The group's own list** (`shared/scene/own.js`, table `scene_things`, `routes/sceneThings.js`): 100 at most, for every venue. A plan holds its own copy, so a list can change without
   changing a plan. Class `shared`: somebody limited to certain venues picks from it and doesn't change it; what they build goes on their plan alone.
-- **Tried** with a stand-in for the model on three pictures drawn from known sizes (a wooden chair, a tall fridge, a floor mixer): all three were told at once. The first try showed what the
-  instructions missed (a board of its own shape, a leg that narrows), the second a fault in `mirror` for a board turned on its edge.
+- **Tried** on 30 Dec with two stand-ins for the model who saw only the instructions and made-up material, not on the real one. A coffee cart in three pictures with only its width known: right at the first go, the depth
+  judged within 1% and the height 3% too low for that width. A spec sheet of a heated display with a curved front: right in place at the first go, its glass, red and light put right at the second. Of a page with three products all three
+  were found with their sizes, and the packed size was left alone. What the two missed in the instructions was put in after.
 
 ## 22. A floor plan from a drawing
 
