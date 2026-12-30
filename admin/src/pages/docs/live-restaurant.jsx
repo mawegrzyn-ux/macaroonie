@@ -176,14 +176,14 @@ export function Section() {
       </P>
       <P>
         It draws at most 30 times a second and only while something moves. A device that takes over 60 ms a frame loses
-        sharpness, then the shade in corners, then shadows and steam (<Mono>LEVELS</Mono> in <Mono>world.js</Mono>).
+        the mirror in the floor and the glow, then sharpness, then the shade in corners, then shadows and steam (<Mono>LEVELS</Mono> in <Mono>world.js</Mono>).
       </P>
       <P>
         Surfaces are painted into canvases in the browser (<Mono>materials.js</Mono>), so only the people and the things from files have pictures to load. Steel, wood and
         stone are laid at their true size on every thing (<Mono>lay()</Mono> in <Mono>room.js</Mono>), whatever its shape.
       </P>
       <P>
-        <Mono>lens.js</Mono> darkens where things meet, and <Mono>air.js</Mono> draws steam, flames, bubbles, dust and the glow of lamps in one go.
+        <Mono>light.js</Mono> has <Mono>lightWorker.js</Mono> work out how light bounces in the room (<Mono>shared/scene/bounce.js</Mono>) each time the plan, the levels shown or the screens that are on change, and gives every material that light and the room&apos;s own reflections; <Mono>shine.js</Mono> draws the mirror in the floor and the glow round lamps and screens. <Mono>lens.js</Mono> darkens where things meet, and <Mono>air.js</Mono> draws steam, flames, bubbles, dust and the glow of lamps in one go.
         Neither changes how see-through a spot is, so the real screens&apos; holes stay open.
       </P>
       <P>

@@ -342,7 +342,7 @@ export function makeMaterials(renderer, brand = null) {
     // Wire with nothing between: a frying basket.
     wire: () => laid(0.1, 1, { roughness: 0.35, metalness: 0.8, map: texture(wires()), alphaTest: 0.4, side: THREE.DoubleSide }),
     leaf: () => laid(0.5, 1, { roughness: 0.55, map: texture(veins()), side: THREE.DoubleSide }),
-    glow: () => new THREE.MeshBasicMaterial({ vertexColors: true, color: new THREE.Color().setScalar(2.4) }), // brighter than anything it lights
+    glow: () => new THREE.MeshBasicMaterial({ vertexColors: true }),
     glass: () => std({ roughness: 0.05, transparent: true, opacity: 0.16, depthWrite: false }),
     // Jars and wine glasses: small, so they would be lost as clear as a pane.
     jar: () => std({ color: 0xdfeaf0, roughness: 0.08, transparent: true, opacity: 0.42, depthWrite: false }),

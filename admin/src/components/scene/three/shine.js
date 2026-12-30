@@ -38,7 +38,7 @@ export function makeShine(renderer, scene, camera, lens, mirror) {
   const [n1, n2, f1, f2] = [0, 1, 2, 3].map(() => new THREE.WebGLRenderTarget(1, 1, { ...HALF, depthBuffer: false }))
   const full = new THREE.Vector2(1, 1)
   const blur = shader(BLUR, { from: null, size: new THREE.Vector2(), along: new THREE.Vector2() })
-  const over = new THREE.Mesh(whole, shader(LAY, { own: own.texture, near: n1.texture, far: f1.texture, size: full, much: 0.34 }, { transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }))
+  const over = new THREE.Mesh(whole, shader(LAY, { own: own.texture, near: n1.texture, far: f1.texture, size: full, much: 0.27 }, { transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor }))
   over.frustumCulled = false
   over.renderOrder = 20
   scene.add(over)
@@ -99,8 +99,8 @@ export function makeShine(renderer, scene, camera, lens, mirror) {
       own.setSize(lens.size.x, lens.size.y)
       for (const [t, by] of [[n1, 4], [n2, 4], [f1, 10], [f2, 10]]) t.setSize(...(on ? [Math.ceil(w / by), Math.ceil(h / by)] : [1, 1]))
     },
-    /** Before the picture is drawn, after the lens has looked. `y`: how high the floor is; `hide`: what isn't of the room; `screens(true)` puts a picture on the real pages' places for as long. */
-    look(y, hide, screens) {
+    /** Before the picture is drawn, after the lens has looked. `y`: how high the floor is; `mirrored`: how much of a mirror, 0 to 1; `hide`: what isn't of the room; `screens(true)` puts a picture on the real pages' places for as long. */
+    look(y, mirrored, hide, screens) {
       if (!on) return
       const was = [scene.background, renderer.autoClear, renderer.getClearAlpha(), hide.map(o => o.visible)]
       scene.background = null
@@ -110,9 +110,11 @@ export function makeShine(renderer, scene, camera, lens, mirror) {
       // The room in its floor.
       mirror.mirror.value = null
       mirror.mirrorOn.value = 0
-      underneath(y)
-      renderer.setRenderTarget(floor)
-      renderer.render(scene, below)
+      if (mirrored > 0) {
+        underneath(y)
+        renderer.setRenderTarget(floor)
+        renderer.render(scene, below)
+      }
       // What gives light, where nothing stands before it.
       camera.layers.set(GLOW)
       renderer.setRenderTarget(own)
@@ -129,7 +131,7 @@ export function makeShine(renderer, scene, camera, lens, mirror) {
       renderer.setClearAlpha(was[2])
       scene.background = was[0]
       mirror.mirror.value = floor.texture
-      mirror.mirrorOn.value = 1
+      mirror.mirrorOn.value = mirrored
       mirror.mirrorY.value = y
     },
     dispose() { for (const t of [floor, own, n1, n2, f1, f2]) t.dispose(); whole.dispose(); blur.dispose(); over.material.dispose() },

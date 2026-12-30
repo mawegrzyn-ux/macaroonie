@@ -3,11 +3,12 @@
 // and it is darker under a table and inside a cold room, as less light finds its way in.
 //
 // Worked out once for a plan, in plain numbers. The room is a grid of small cubes,
-// each with its colour (light.js fills it). Lines go out from points all over the
+// each with its colour (fill). Lines go out from points all over the
 // room until they meet a cube or leave through where the roof would be. From what
 // they meet, which is lit by the sun, the lamps and by what bounced before, each
 // point knows how much light comes to it and from where. The graphics chip only
-// looks that up, so a picture costs next to nothing more.
+// looks that up, so a picture costs next to nothing more. It takes a second or
+// more, so a page has it done in a worker (admin's scene/three/lightWorker.js).
 //
 // x and z lie on the floor, y is up, all in metres.
 
@@ -34,6 +35,45 @@ export function makeGrid(low, high, side) {
   }
 }
 
+/**
+ * Puts a surface in the grid. `piece`: { position, color, index (all lists of numbers, as a 3D shape has them; `color`
+ * and `index` may be missing), matrix (16 numbers, column by column), colour: [r, g, b], lit: the light it gives by itself }.
+ */
+export function fill(grid, { position, color, index, matrix: m, colour, lit = 0 }) {
+  const { side } = grid
+  const step = side * 0.75
+  const count = index ? index.length : position.length / 3
+  const at = i => { const [x, y, z] = [position[i * 3], position[i * 3 + 1], position[i * 3 + 2]]; return [m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]] }
+  for (let i = 0; i + 2 < count; i += 3) {
+    const ia = index ? index[i] : i
+    const [A, B, C] = [at(ia), at(index ? index[i + 1] : i + 1), at(index ? index[i + 2] : i + 2)]
+    const [ux, uy, uz, vx, vy, vz] = [B[0] - A[0], B[1] - A[1], B[2] - A[2], C[0] - A[0], C[1] - A[1], C[2] - A[2]]
+    const [nx, ny, nz] = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx]
+    const twice = Math.hypot(nx, ny, nz)
+    if (!(twice > 2e-7)) continue
+    const k = -side * 0.25 / twice // a little into what it is the surface of
+    const n = Math.min(400, Math.max(1, Math.ceil(Math.max(Math.hypot(ux, uy, uz), Math.hypot(vx, vy, vz), Math.hypot(C[0] - B[0], C[1] - B[1], C[2] - B[2])) / step)))
+    const [r, g, b] = color ? [color[ia * 3] * colour[0], color[ia * 3 + 1] * colour[1], color[ia * 3 + 2] * colour[2]] : colour
+    const each = twice / 2 / n / n
+    for (let u = 0; u < n; u += 1) for (let v = 0; v < 2 * (n - u) - 1; v += 1) {
+      const [p, q] = v % 2 ? [(u + 2 / 3) / n, ((v - 1) / 2 + 2 / 3) / n] : [(u + 1 / 3) / n, (v / 2 + 1 / 3) / n]
+      grid.put(A[0] + ux * p + vx * q + nx * k, A[1] + uy * p + vy * q + ny * k, A[2] + uz * p + vz * q + nz * k, each, r, g, b, lit)
+    }
+  }
+}
+
+/** A number in the two bytes a graphics chip keeps it in, as a whole number. */
+const [asFloat, asBits] = (() => { const f = new Float32Array(1); return [f, new Uint32Array(f.buffer)] })()
+export function half(v) {
+  asFloat[0] = v
+  const bits = asBits[0]
+  const sign = (bits >>> 16) & 0x8000
+  const up = ((bits >>> 23) & 0xff) - 112
+  if (up <= 0) return sign // too small to matter
+  if (up >= 31) return sign | 0x7bff // as large as it gets
+  return sign | (up << 10) | ((bits >>> 13) & 0x3ff)
+}
+
 /** `count` directions spread evenly all round. */
 export function allRound(count) {
   const out = new Float32Array(count * 3)
@@ -51,7 +91,8 @@ const MOST = 0.82 // of the light that falls on it, the lightest thing gives bac
 /**
  * The light that comes to points all over the room, `apart` metres from each other (across, up).
  * `sun`: { to: the way to it, colour }. `lamps`: [{ at, colour, reach, drawn }], `drawn` when the picture
- * lights things with it anyway. `sky(y)`: what comes in from outside, by how steeply it does.
+ * lights things with it anyway. `sky`: what comes in from outside: { level, up, under }, colours: level, what is
+ * added straight from above, and from below.
  * Gives { n, low, size, light }: three times four numbers a point (red, green, blue), the light on
  * a surface there facing n being the first plus the other three times n.
  */
@@ -138,7 +179,7 @@ export function bounce(grid, { sun, lamps = [], sky, apart = [0.4, 0.4], rays = 
     open[p] = 1
     for (let r = 0; r < rays; r += 1) met[p * rays + r] = meet(x, y, z, dirs[r * 3], dirs[r * 3 + 1], dirs[r * 3 + 2], 1e9)
   }
-  const skies = Array.from({ length: rays }, (_, r) => sky(dirs[r * 3 + 1]))
+  const skies = Array.from({ length: rays }, (_, r) => { const y = dirs[r * 3 + 1]; return y > 0 ? sky.level.map((v, i) => v + sky.up[i] * y) : sky.under })
   // Lamps the picture has no light for shine on what is near the points themselves.
   const near = new Float32Array(points * 12)
   for (const l of lamps) if (!l.drawn) {
@@ -219,4 +260,13 @@ export function bounce(grid, { sun, lamps = [], sky, apart = [0.4, 0.4], rays = 
   gather(times < 2)
   for (let t = 1; t < times; t += 1) { again(); gather(t === times - 1) }
   return { n, low, size, light, faces, points }
+}
+
+/** All of it for one picture, ready for the graphics chip: { n, low, size, colours: [red, green, blue], each four `half`s a point }. */
+export function lightOf({ low, high, side, pieces, ...how }) {
+  const grid = makeGrid(low, high, side)
+  for (const p of pieces) fill(grid, p)
+  const { light, ...got } = bounce(grid, how)
+  const colours = [0, 1, 2].map(v => { const out = new Uint16Array(got.points * 4); for (let p = 0; p < got.points; p += 1) for (let a = 0; a < 4; a += 1) out[p * 4 + a] = half(light[p * 12 + v * 4 + a]); return out })
+  return { ...got, colours }
 }

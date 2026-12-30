@@ -24,11 +24,13 @@ const MAX_LIGHTS = 3 // beside the sun: each one costs on every spot of the pict
 // What is left out, step by step, on a device that can't keep up.
 const LEVELS = [
   { sharp: 2, shadow: 2048, shade: true, air: true, shine: true },
+  { sharp: 2, shadow: 2048, shade: true, air: true },
   { sharp: 1, shadow: 1024, shade: true, air: true },
   { sharp: 1, shadow: 1024, shade: false, air: true },
   { sharp: 1, shadow: 0, shade: false, air: false },
 ]
 const SLOW_MS = 60
+const [FLAT, STEEP] = [0.38, 0.54] // how steeply it is looked down on where the floor stops being a mirror: it would hardly show, and costs a second picture
 
 const NEAREST = 0.12 // metres from the camera: nothing closer is drawn
 const BEHIND = 0.15 // metres behind a wall's face a thing on it may lie and still be found
@@ -48,8 +50,9 @@ export function makeWorld(canvas, first, brand = null) {
   const scene = new THREE.Scene()
   scene.background = new THREE.Color(BACK)
   scene.add(house.group)
-  const bounced = makeLight(renderer, house)
-  let dim = true // the light that bounces is to be worked out again
+  const bounced = makeLight(renderer, house, () => world.onCrowd?.())
+  let version = 0 // another each time the room is built again
+  let lifting = false
 
   const surroundings = reflected(renderer)
   scene.environment = surroundings.texture
@@ -74,7 +77,6 @@ export function makeWorld(canvas, first, brand = null) {
     Object.assign(sun.shadow.camera, { left: -wide, right: wide, top: wide, bottom: -wide, near: 1, far: wide * 4 + 12 })
     sun.shadow.camera.updateProjectionMatrix()
     lamps.clear()
-    dim = true
     for (const l of [...house.shown.flatMap(f => f.room.lights.map(o => ({ ...o, up: f.y }))), ...(house.loose?.room.lights || []).map(o => ({ ...o, up: 0, at: o.at.clone().applyMatrix4(house.loose.room.group.matrix) }))].sort((a, b) => b.power - a.power).slice(0, MAX_LIGHTS)) {
       const lamp = new THREE.PointLight(l.colour, l.power, l.reach)
       lamp.position.copy(l.at)
@@ -103,7 +105,11 @@ export function makeWorld(canvas, first, brand = null) {
   /** What is in the scene and not of the room. */
   const extras = () => [...lens.own, shine.over, ...rooms().map(r => r.air.group)]
   /** How high the floor looked at is. */
-  const floorUp = () => (cam.inside ? house.yOf(here) : house.frame.base) ?? 0
+  const floorUp = () => (cam.inside ? house.yOf(here) : house.shown[0].y)
+  /** How much of a mirror the floor is from here. */
+  const mirrored = () => (cam.inside ? 1 : house.shown.length > 1 ? 0 : 1 - THREE.MathUtils.smoothstep(cam.view.tilt, FLAT, STEEP))
+  /** What the light depends on: the floors shown and how high they are, the plan, and which screens are on. */
+  const lightKey = () => [house.shown.map(f => f.id + f.y.toFixed(2)), version, [...new Set([...screens[0], ...screens[1]])].sort()].join('|')
   /** A picture where a real page shows, for what is mirrored and what glows. */
   const pages = on => { for (const s of slots()) if (screens[0].has(s.key)) s.face.material = on ? lit : hole }
   // Who is there is drawn once their shapes have come (people/folk.js): the room doesn't wait for them, and a room nobody is in never asks.
@@ -124,6 +130,7 @@ export function makeWorld(canvas, first, brand = null) {
     if (names.length) fetchModels(names).then(came => {
       if (gone || !came.length) return
       house.came(came)
+      version += 1
       for (const room of rooms()) room.air.group.visible = LEVELS[level].air
       light()
       dark()
@@ -213,12 +220,15 @@ export function makeWorld(canvas, first, brand = null) {
     onCrowd: null,
     /** Told when someone inside has come to another level. */
     onLevel: null,
+    /** The light that bounces is there and as the room is (light.js). */
+    get lit() { return bounced.done },
     /** This device couldn't keep up. */
-    get slow() { return level > 0 },
+    get slow() { return level > 1 },
     /** Another plan in the same picture, seen from where it was (the store designer). `apart`: the ids of what to draw on its own, so that moving it is quick (house.js). */
     setPlan(next, apart = []) {
       plan = next
       house.setPlan(plan, apart)
+      version += 1
       callThings()
       cam.setRoom(house.frame, house.door(house.show === 'all' ? groundOf(plan) : house.show))
       for (const room of rooms()) room.air.group.visible = LEVELS[level].air
@@ -254,7 +264,8 @@ export function makeWorld(canvas, first, brand = null) {
     /** Moves the camera towards where it should be; true while it is on its way. */
     move(dt) {
       const moved = cam.move(dt)
-      const lifted = house.move(dt)
+      const lifted = lifting = house.move(dt)
+      const dawns = bounced.move(dt)
       if (moved && cam.inside) {
         const now = house.levelAt(cam.feet)
         // Out again they see the level they were on.
@@ -263,7 +274,7 @@ export function makeWorld(canvas, first, brand = null) {
       seeAs(wanted)
       if (lifted) stale = 2
       if (moved || lifted) aim()
-      return moved || lifted
+      return moved || lifted || dawns
     },
     cast(list, clock, dt) {
       if (!crowd) { if (list.length && !asked) callCrowd(); return }
@@ -292,17 +303,22 @@ export function makeWorld(canvas, first, brand = null) {
      * stop: a device that can't keep up gets less. Shadows of people who walk are drawn every second time.
      */
     draw(gap, clock = 0) {
-      if (stale > 1) { renderer.shadowMap.needsUpdate = true; stale = 0 }
-      if (dim) {
+      if (stale > 1) {
+        renderer.shadowMap.needsUpdate = true
+        stale = 0
         bounced.takeAll(scene)
         for (const s of slots()) s.face.layers.enable(GLOW)
-        bounced.work(sun, lamps.children)
-        bounced.surround(scene, extras(), pages, floorUp(), surroundings.texture)
-        renderer.shadowMap.needsUpdate = true // the walls out of the way threw shadows in it
-        dim = false
       }
+      if (lifting) bounced.uniforms.bounceOn.value = 0 // the light is that of floors that stay where they are
+      else bounced.work(lightKey(), sun, lamps.children)
+      if (bounced.unseen) {
+        renderer.shadowMap.needsUpdate = true
+        bounced.surround(scene, extras(), pages, floorUp(), surroundings.texture)
+        renderer.shadowMap.needsUpdate = true // without the walls out of the camera's way
+      }
+      bounced.dress(scene)
       lens.look()
-      shine.look(floorUp(), extras(), pages)
+      shine.look(floorUp(), mirrored(), extras(), pages)
       renderer.getDrawingBufferSize(spots)
       for (const f of house.shown) f.room.air.at(clock, spots, lens)
       house.loose?.room.air.at(clock, spots, lens)
