@@ -3,6 +3,7 @@
 // built from a photo, to turn and look at before it is kept.
 
 import * as THREE from 'three'
+import { NEON_KIND } from '@shared/scene/neon.js'
 import { makeMaterials } from './materials.js'
 import { fetchModels } from './models.js'
 import { buildRoom } from './room.js'
@@ -159,18 +160,19 @@ export function makePortrait(canvas, brand = null) {
     const [w, h] = [canvas.clientWidth || 300, canvas.clientHeight || 300]
     renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1))
     renderer.setSize(w, h, false)
-    const { scene, camera } = now.look(w / h, turn, tilt, now.round / Math.min(1, w / h))
+    const { scene, camera } = now.look(w / h, turn, tilt, now.round / Math.min(1, w / h) * (item.kind === NEON_KIND ? 0.62 : 1)) // its glow reaches further than it does
     renderer.render(scene, camera)
   }
   function build() {
     now?.dispose()
     now = sitting({ format: 2, level: 'g', high: 6, view: [0, 0, 1000, 1000], accent: 0x9a3222, rooms: [], walls: [], items: [item] }, mats, target.texture, lit, { hangs })
+    if (item.kind === NEON_KIND) now.scene.background = new THREE.Color(0x2b2521) // light shows against something dark
     draw()
     const missing = mats.wanted()
     if (missing.length) { const mine = item; fetchModels(missing).then(came => { if (!gone && came.length && item === mine) build() }) }
   }
   return {
-    show(next, on) { item = next; hangs = on === 'wall' || on === 'ceiling'; build() },
+    show(next, on) { if (next.kind === NEON_KIND && item?.kind !== NEON_KIND) [turn, tilt] = [0.3, 0.08]; item = next; hangs = on === 'wall' || on === 'ceiling'; build() },
     turn(by, up) { turn += by; tilt = Math.max(-0.5, Math.min(1.45, tilt + up)); draw() },
     /** Seen from the usual side again. */
     home() { [turn, tilt] = [0.62, 0.3]; draw() },
@@ -180,6 +182,7 @@ export function makePortrait(canvas, brand = null) {
       renderer.setPixelRatio(2)
       renderer.setSize(w, h, false)
       const { scene, camera } = now.look(w / h)
+      if (item.kind === NEON_KIND) { camera.zoom = 1.55; camera.updateProjectionMatrix() }
       renderer.render(scene, camera)
       const c = Object.assign(document.createElement('canvas'), { width: w, height: h })
       const g = c.getContext('2d')

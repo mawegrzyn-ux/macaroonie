@@ -114,7 +114,7 @@ export function makeLens(renderer, scene, camera) {
   return {
     /** How far off everything solid is, for steam to thin out against; null while there is no shade. */
     get deep() { return on ? deep : null },
-    ends,
+    ends, size, depth: deep, own: [behind, over],
     /** `w` by `h` spots of the page, drawn at `ratio` times as many; `want` shade or not. */
     fit(w, h, ratio, want) {
       on = want
