@@ -12,7 +12,9 @@ import { Btn, Check, ErrorNote, Field, IconBtn, Modal, NumberBox, Pick, Section,
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 import { boxOf, change, changeWay, degrees, emptyRoom, leanTo, leans, limitsOf, moveTo, sizeTo, sortTo, turnTo } from '@shared/scene/edit.js'
 import { ROOM_SHAPES } from '@shared/scene/rooms.js'
+import { coldOf } from '@shared/scene/cold.js'
 import { frameOf } from '@shared/scene/frame.js'
+import { COLDEST, WARMEST } from '@shared/scene/sizes.js'
 import { levelOf } from '@shared/scene/levels.js'
 import { chairOf, chairsFor, mostSeats, takesSeats } from '@shared/scene/seats.js'
 import { cabinOf, escalatorOf, hoistOf, isHoist, isWay, riseOf, shapeOf, sillOf, spans, stairsOf } from '@shared/scene/ways.js'
@@ -93,6 +95,18 @@ function Way({ plan, item, onPlan }) {
 }
 
 /** A food lift: the floors it opens on, how high each opening is, and its cabin. */
+/** A cold room: a fridge or a freezer, how cold, where its door is, and a freezer that is reached through it. */
+function Cold({ item, onChange, onFreezer }) {
+  const { freezer, temp } = coldOf(item)
+  return (
+    <>
+      <Field label="Fridge or freezer" group><Segmented label="Fridge or freezer" value={freezer ? 'freezer' : 'fridge'} onChange={v => onChange({ cold: v === 'freezer' ? v : null, temp: null })} options={[{ value: 'fridge', label: 'Fridge' }, { value: 'freezer', label: 'Freezer' }]} /></Field>
+      <Field label="Set to, °C"><NumberBox value={temp} decimals={1} min={COLDEST} max={WARMEST} className="w-full" onChange={v => v != null && onChange({ temp: v })} /></Field>
+      <Field label="Door, as you face it" group><Segmented label="Door, as you face it" value={item.options?.door || 'middle'} onChange={v => onChange({ door: v === 'middle' ? null : v })} options={[{ value: 'left', label: 'Left' }, { value: 'middle', label: 'Middle' }, { value: 'right', label: 'Right' }]} /></Field>
+      {onFreezer && <Field label="A freezer behind it" group hint="It is reached through this one. You can also put any cold room against another, with its door to it: they open into each other."><Btn onClick={onFreezer} data-testid="cold-add-freezer">Add a walk in freezer</Btn></Field>}
+    </>
+  )
+}
 function Hoist({ plan, item, onPlan }) {
   const set = more => onPlan(changeWay(plan, item.id, more))
   const { wide, deep, high } = hoistOf(item)
@@ -178,7 +192,7 @@ export function Several({ plan, picked, picking, onPlan, onPick, onOne, onGroup,
 }
 
 /** `group`: how many are in a group with it (0 for none). */
-export function Picked({ plan, item, group = 0, onPlan, onCopy, onRemove, onDone, onMore, onWhole, onLeave }) {
+export function Picked({ plan, item, group = 0, onPlan, onCopy, onRemove, onDone, onMore, onWhole, onLeave, onFreezer }) {
   const { id } = item
   const { mid, wide, deep } = boxOf(item)
   const [z1, z2] = item.z || [0, 900]
@@ -198,6 +212,7 @@ export function Picked({ plan, item, group = 0, onPlan, onCopy, onRemove, onDone
       {group > 0 && <div className="space-y-2" data-testid="designer-in-group"><p className="text-sm">It is in a group of {group}. What you change here changes it alone.</p><div className="flex flex-wrap gap-2"><Btn onClick={onWhole}>Pick the group</Btn><Btn onClick={onLeave}>Take it out</Btn></div></div>}
       <Field label="Name"><input value={item.name || ''} maxLength={120} onChange={e => onPlan(change(plan, id, { name: e.target.value }))} className={inputCls} /></Field>
       {isHoist(item) && <Hoist plan={plan} item={item} onPlan={onPlan} />}
+      {item.kind === 'coldRoom' && <Cold item={item} onChange={opt} onFreezer={onFreezer && !item.lean && !item.tip ? onFreezer : null} />}
       {item.kind === 'till' && <Field label="Its stand" group><Segmented label="Its stand" value={item.options?.stand || 'low'} onChange={v => opt({ stand: v === 'low' ? null : v })} options={[{ value: 'low', label: 'Low' }, { value: 'tall', label: 'Tall' }]} /></Field>}
       {item.kind === 'kiosk' && <Field label="Screens" group hint={item.options?.sides === 2 ? 'Two kiosks back to back: each side has a device of its own.' : null}>
         <Segmented label="Screens" value={item.options?.sides === 2 ? '2' : '1'} onChange={v => opt({ sides: v === '2' ? 2 : null })} options={[{ value: '1', label: 'One side' }, { value: '2', label: 'Two sides' }]} /></Field>}
@@ -219,7 +234,7 @@ export function Picked({ plan, item, group = 0, onPlan, onCopy, onRemove, onDone
       </>}
       {thingOf(item)?.options?.words && <Words value={item.options?.words || ''} onChange={words => opt({ words })} />}
       <PartColours plan={plan} item={item} onPlan={onPlan} />
-      <Angle label="Which way it looks" hint={item.kind === 'void' ? null : isWay(item) ? 'People step on at the bottom from the side it faces.' : isHoist(item) ? 'It opens on the side it faces, the same on every floor.' : 'The thick line on the plan is its front.'}
+      <Angle label="Which way it looks" hint={item.kind === 'void' ? null : isWay(item) ? 'People step on at the bottom from the side it faces.' : isHoist(item) ? 'It opens on the side it faces, the same on every floor.' : item.kind === 'coldRoom' ? 'Its door is at its front.' : 'The thick line on the plan is its front.'}
         value={turn} min={0} max={360} less="Turn it left" more="Turn it right" step={-15} onChange={v => onPlan(turnTo(plan, id, v))} />
       {leans(item) && <>
         <Angle label="Lean it forward or back" hint="The green handle in the 3D room. Below 0 is back; -90 lies on its back." value={item.lean || 0} less="Lean it back" more="Lean it forward" onChange={lean => onPlan(leanTo(plan, id, { lean }))} />

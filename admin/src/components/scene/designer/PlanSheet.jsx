@@ -18,7 +18,8 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { BoxSelect, Maximize, Minus, Plus } from 'lucide-react'
 import { Btn, IconBtn, pickedCls } from '@/components/kit'
-import { footprintOf, frameOf, leanOf, tableOf } from '@shared/scene/frame.js'
+import { coldOf } from '@shared/scene/cold.js'
+import { coldRoomOf, footprintOf, frameOf, leanOf, solidsOf, tableOf } from '@shared/scene/frame.js'
 import { boxOf, find, moveTo } from '@shared/scene/edit.js'
 import { boxed, moveAll, withGroup } from '@shared/scene/several.js'
 import { onLevel, wallPieces } from '@shared/scene/floor.js'
@@ -76,6 +77,21 @@ function wallShapes(w, things) {
 const metres = mm => (mm / 1000).toFixed(2) + ' m'
 
 /** What stairs, lifts and food lifts look like from above, over their outline. */
+/** A cold room as a drawing has it: its walls, and its door open with the way it swings. */
+function ColdMarks({ item, px }) {
+  const f = frameOf(item)
+  const { door, at } = coldRoomOf(item)
+  const put = (a, b) => [0, 1].map(k => ((f.mid[k] + f.right[k] * a + f.n[k] * b) * 1000).toFixed(1)).join(' ')
+  const [hinge, out] = [at - door / 2, f.size[1] / 2]
+  const r = door * 1000
+  return (
+    <g data-testid="cold-marks">
+      {solidsOf(item).map((p, k) => <polygon key={k} points={pointsOf(cornersOf(p))} fill={coldOf(item).freezer ? '#2f6f9f' : '#5f97b0'} />)}
+      <path d={`M${put(at + door / 2, out)}A${r} ${r} 0 0 1 ${put(hinge, out + door)}`} fill="none" stroke="#1b2026" strokeOpacity="0.6" strokeWidth={px} strokeDasharray={`${4 * px} ${3 * px}`} />
+      <path d={`M${put(hinge, out)}L${put(hinge, out + door)}`} stroke="#1b2026" strokeWidth={3 * px} strokeLinecap="round" />
+    </g>
+  )
+}
 function WayMarks({ item, px }) {
   const s = shapeOf(item, item.rise)
   const put = placer(item)
@@ -320,17 +336,22 @@ export default function PlanSheet({ plan, level, picked, several = false, onSeve
               const upright = tall > wide * 1.6 && wide / px < name.length * 7
               const room = (upright ? tall : wide) / px
               const over = item.solid === false && standsOn(item) !== 'top'
+              const named = on || (room > name.length * 7 + 6 && (upright ? wide : tall) / px > 15)
+              const cold = item.kind === 'coldRoom' && coldOf(item)
+              const drawn = cold && !item.outline && !leanOf(item) && coldRoomOf(item).open
               return (
                 <g key={item.id} data-item={item.id}>
-                  <polygon points={pointsOf(pts)} fill={COLOURS[thingOf(item)?.group] || '#dedbd4'} fillOpacity={tableOf(item) ? 0.15 : over ? 0.45 : 1}
+                  <polygon points={pointsOf(pts)} fill={cold?.freezer ? '#a9cdea' : COLOURS[thingOf(item)?.group] || '#dedbd4'} fillOpacity={tableOf(item) ? 0.15 : over ? 0.45 : 1}
                     stroke={wrong.has(item.id) ? '#b3261e' : '#1b2026'} strokeOpacity={wrong.has(item.id) ? 1 : 0.55} strokeWidth={(wrong.has(item.id) ? 2.5 : 1) * px} strokeDasharray={over ? `${5 * px} ${4 * px}` : undefined} />
                   {tableOf(item) && (({ seats, table }) => [...seats, table].map((c, k) => <polygon key={'s' + k} points={pointsOf(c.map(p => p.map(v => v * 1000)))} fill={COLOURS[k < seats.length ? 'Seating' : 'Tables']} stroke="#1b2026" strokeOpacity="0.55" strokeWidth={px} />))(tableOf(item))}
                   {spans(item) && <WayMarks item={item} px={px} />}
-                  {front && !isWay(item) && item.kind !== 'void' && <line x1={front[0][0]} y1={front[0][1]} x2={front[1][0]} y2={front[1][1]} stroke="#1b2026" strokeWidth={3 * px} strokeLinecap="round" />}
-                  {(on || (room > name.length * 7 + 6 && (upright ? wide : tall) / px > 15)) && (
+                  {drawn && <ColdMarks item={item} px={px} />}
+                  {front && !drawn && !isWay(item) && item.kind !== 'void' && <line x1={front[0][0]} y1={front[0][1]} x2={front[1][0]} y2={front[1][1]} stroke="#1b2026" strokeWidth={3 * px} strokeLinecap="round" />}
+                  {named && (
                     <text x={mid[0]} y={mid[1]} fontSize={13 * px} fontWeight={on ? 700 : 500} fill="#1b2026" textAnchor="middle" dominantBaseline="central"
                       transform={upright && !on ? `rotate(-90 ${mid[0]} ${mid[1]})` : undefined} stroke="#ffffff" strokeOpacity="0.75" strokeWidth={3 * px} paintOrder="stroke">{name}</text>
                   )}
+                  {cold && Math.min(wide, tall) / px > 34 && <text x={mid[0]} y={mid[1] + (named ? (upright && !on ? 0 : 17 * px) : 0)} dx={named && upright && !on ? 17 * px : 0} fontSize={13 * px} fontWeight={500} fill="#1b2026" textAnchor="middle" dominantBaseline="central" stroke="#ffffff" strokeOpacity="0.75" strokeWidth={3 * px} paintOrder="stroke" data-testid="cold-temp">{cold.temp} °C</text>}
                 </g>
               )
             })}</g>

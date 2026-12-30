@@ -218,3 +218,9 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - What is picked together is on one level, but for a group that holds things of two.
 - A box is drawn on the plan only, not in the 3D room, and there is no round handle to turn several: buttons turn them.
 - Not tried on a real tablet: fingers were tried in the browser alone.
+
+**835. Cold rooms: what isn't there** *(30 Dec 2026)*
+- The temperature is what someone typed: it isn't read from the food safety checks or a sensor, and no staff member logs it.
+- One door each, always open, hinged on the left as you face it. Two whose fronts face each other don't open into one another.
+- A freezer that is added takes the side where it stands better, not always the one meant: move the two as a group.
+- The room behind a door of the building (Cold room door in a plan's own walls) has no temperature: only the thing Cold room has.

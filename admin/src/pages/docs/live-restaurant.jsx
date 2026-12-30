@@ -101,6 +101,10 @@ export function Section() {
         <Mono>shared/scene/hand.js</Mono> has the arithmetic of arrows and the turn handle. The marks over the picture are an SVG drawn with it.
       </P>
       <P>
+        A cold room&apos;s walls and the gaps in them are <Mono>coldRoomOf()</Mono> (<Mono>shared/scene/frame.js</Mono>): people, the plan and the 3D room read them there. <Mono>coldWays()</Mono>
+        (<Mono>shared/scene/cold.js</Mono>) opens one where another&apos;s door comes out in it, and keeps that in its <Mono>options.ways</Mono>. A thing whose drawing fails is drawn as a plain box (<Mono>three/room.js</Mono>).
+      </P>
+      <P>
         Several things at once are <Mono>shared/scene/several.js</Mono>: what a tap or a box picks, <Mono>moveAll()</Mono>, <Mono>turnAll()</Mono>, <Mono>copyAll()</Mono>,
         and groups. A group is the word <Mono>group</Mono> its items share, saved in the plan; <Mono>freshGroups()</Mono> gives copies groups of their own.
       </P>

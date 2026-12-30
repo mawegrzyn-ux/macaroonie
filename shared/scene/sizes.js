@@ -9,3 +9,6 @@ export const MAX_PARTS = 8 // of one thing, each in a colour of its own
 
 /** A plan that holds no more than may be saved. */
 export const holds = plan => plan.rooms.length <= MAX_ROOMS && plan.walls.length <= MAX_WALLS && plan.items.length <= MAX_THINGS && plan.rooms.every(r => r.outline.length <= MAX_CORNERS)
+export const COLDEST = -40 // what a cold room can be set to, in degrees
+export const WARMEST = 15
+export const MAX_COLD_WAYS = 8 // doors of other cold rooms that come out in one

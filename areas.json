@@ -1860,6 +1860,7 @@
     "shared/test/scene-hand.test.mjs",
     "shared/test/scene-lean.test.mjs",
     "shared/test/scene-several.test.mjs",
+    "shared/test/scene-cold.test.mjs",
     "shared/test/scene-photo.test.mjs",
     "shared/test/scene-made.test.mjs",
     "shared/test/scene-dxf.test.mjs",

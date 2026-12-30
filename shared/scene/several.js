@@ -14,9 +14,8 @@
 //   copyAll(plan, ids)            { plan, ids }: ids null when the plan can't hold them
 //   withoutAll(plan, ids)
 
-import { againAt, boxOf, degrees, edgesOf, find, over, settled, shifted, stuck, turnTo, without } from './edit.js'
+import { againAt, boxOf, degrees, edgesOf, find, inTheWay, settled, shifted, stuck, turnTo, without } from './edit.js'
 import { CUTS, onLevel } from './floor.js'
-import { inside } from './shape.js'
 import { MAX_THINGS } from './sizes.js'
 import { spans } from './ways.js'
 
@@ -135,13 +134,7 @@ export function copyAll(plan, ids) {
   if (!items.length || plan.items.length + items.length > MAX_THINGS) return { plan, ids: null }
   const [x1, y1, x2, y2] = edgesRound(items)
   const levels = new Map(items.map(i => [i.level, onLevel(plan, i.level)]))
-  const wrong = by => items.filter(i => i.solid !== false).reduce((n, i) => {
-    const { rooms, items: others } = levels.get(i.level)
-    const there = shifted(i, ...by)
-    const [a, b, c, d] = edgesOf(there)
-    const out = ![[a + 1, b + 1], [c - 1, b + 1], [c - 1, d - 1], [a + 1, d - 1]].every(p => rooms.some(r => inside(r.outline, p)))
-    return n + (out ? 2 : others.some(o => o.solid !== false && over(there, o)) ? 1 : 0)
-  }, 0)
+  const wrong = by => items.filter(i => i.solid !== false).reduce((n, i) => n + inTheWay(levels.get(i.level), shifted(i, ...by)), 0)
   const ways = [[x2 - x1, 0], [x1 - x2, 0], [0, y2 - y1], [0, y1 - y2]].map(by => ({ by, wrong: wrong(by) }))
   const { by } = ways.reduce((a, b) => (b.wrong < a.wrong ? b : a))
   let next = plan

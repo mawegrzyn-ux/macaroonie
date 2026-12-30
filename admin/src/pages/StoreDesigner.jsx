@@ -30,7 +30,7 @@ import { DrawingCard, FromDrawing } from '@/components/scene/designer/drawing'
 import { AddRooms, Levels, PickedPart, ROOM_FULL } from '@/components/scene/designer/rooms'
 import { LevelButtons } from '@/components/scene/View'
 import { useOwnModels } from '@/components/scene/ownModels'
-import { addThing, barePlan, copyOf, find, moveTo, boxOf, peopleOn, problemsOf, without } from '@shared/scene/edit.js'
+import { addFreezer, addThing, barePlan, copyOf, find, moveTo, boxOf, peopleOn, problemsOf, without } from '@shared/scene/edit.js'
 import { copyAll, groupOf, groupThem, moveAll, tapped, toggled, ungroup, withGroup, withoutAll } from '@shared/scene/several.js'
 import { groundOf } from '@shared/scene/levels.js'
 import { lostPlaces } from '@shared/scene/places.js'
@@ -230,6 +230,14 @@ function Designer({ venueId, venue, live, saved, drawn }) {
     setPicked(ids)
   }
   function remove() { put(item ? without(plan, item.id) : withoutAll(plan, picked)); setPicked(NONE); setSeveral(false) }
+  /** A freezer that is reached through the cold room that is picked, kept together with it. */
+  function freezer() {
+    if (plan.items.length >= MAX_THINGS) return setSays(FULL)
+    const { plan: next, id } = addFreezer(plan, item.id)
+    const ids = withGroup(next, [item.id, id])
+    put(groupThem(next, ids))
+    setPicked(ids)
+  }
   function makeGroup() { put(groupThem(plan, picked)); setSeveral(false) }
 
   const keys = useRef(null)
@@ -324,7 +332,7 @@ function Designer({ venueId, venue, live, saved, drawn }) {
             {seen === 'both' && room(false)}
             {says && !locked && <Note testid="designer-says">{says}</Note>}
             {!locked && (several || picked.length > 1) && <Several plan={plan} picked={picked} picking={several} onPlan={put} onPick={setPicked} onOne={id => { setSeveral(false); setPicked([id]) }} onGroup={makeGroup} onUngroup={() => put(ungroup(plan, picked))} onCopy={copy} onRemove={remove} onDone={letGo} />}
-            {item && !locked && !several && <Picked key={item.id} plan={plan} item={item} group={groupOf(plan, item.id)?.length || 0} onPlan={put} onCopy={copy} onRemove={remove} onDone={letGo} onMore={() => setSeveral(true)} onWhole={() => setPicked(withGroup(plan, picked))} onLeave={() => put(ungroup(plan, picked))} />}
+            {item && !locked && !several && <Picked key={item.id} plan={plan} item={item} group={groupOf(plan, item.id)?.length || 0} onPlan={put} onCopy={copy} onRemove={remove} onDone={letGo} onMore={() => setSeveral(true)} onWhole={() => setPicked(withGroup(plan, picked))} onLeave={() => put(ungroup(plan, picked))} onFreezer={freezer} />}
             {mine && !locked && <PickedPart key={[mine.kind, mine.room, mine.i, mine.wall].join()} plan={plan} part={mine} onPlan={tryPut} onPart={setPart} onDone={letGo} />}
             {(!(picked.length || several || mine) && !drawing) || locked ? <>
               {under && <DrawingCard shown={underlay} onShown={v => { setUnderlay(v); setMoving(false) }} moving={moving} onMoving={v => { setMoving(v); if (v && seen === '3d') see('both') }} onRead={() => setReading({ kept: under })} onAnother={() => setReading({})} onRemove={() => { setMoving(false); lay(level, null) }} />}

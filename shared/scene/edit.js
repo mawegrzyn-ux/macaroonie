@@ -18,7 +18,8 @@
 // levelEdit.js. What is asked of a level (what is near, what is free) is asked
 // of onLevel(), never of the whole plan.
 
-import { degreesOf, footprintOf, frameOf, leanOf, reachesOf, solidsOf } from './frame.js'
+import { coldWays } from './cold.js'
+import { coldRoomOf, degreesOf, footprintOf, frameOf, leanOf, reachesOf, solidsOf } from './frame.js'
 import { CUTS, PASSES, onLevel } from './floor.js'
 import { GROUND, groundOf, levelOf, nextTo } from './levels.js'
 import { MAX_IN_A_ROW } from './plan.js'
@@ -26,7 +27,7 @@ import { addRoom, outlineOf, roomProblems } from './rooms.js'
 import { inside, linesCross as sidesCross, sidesOf as cornersSides, toLine } from './shape.js'
 import { gatesOf, isHoist, isWay, settleWays, spans, trouble } from './ways.js'
 import { cookAt, standAt } from './people.js'
-import { FLEX, hangFrom, standsOn, thingOf } from './things.js'
+import { FLEX, GROUPS, hangFrom, standsOn, thingOf } from './things.js'
 import { makeWalk } from './walk.js'
 
 export const GRID = 50
@@ -302,8 +303,16 @@ const nearFirst = mid => (a, b) => Math.hypot(a.mid[0] - mid[0], a.mid[1] - mid[
 const firstFit = (places, mid, fits) => places.sort(nearFirst(mid)).find(fits)
 /** Two things in each other, not only touching. */
 export const over = (a, b) => beside(reachesOf(a), reachesOf(b)) && solidsOf(a).some(p => solidsOf(b).some(q => onTop(drawnIn(p, TOUCH), drawnIn(q, TOUCH))))
+/** How badly a thing would stand there on its level (onLevel()): 2 outside the rooms, 1 on another thing, 0 well. */
+export function inTheWay({ rooms, items }, item) {
+  const [a, b, c, d] = edgesOf(item)
+  if (![[a + 1, b + 1], [c - 1, b + 1], [c - 1, d - 1], [a + 1, d - 1]].every(p => rooms.some(r => inside(r.outline, p)))) return 2
+  return items.some(o => o.solid !== false && o.id !== item.id && over(item, o)) ? 1 : 0
+}
 /** As high as one another somewhere: neither is over the other. */
 const beside = ([lo, hi], [l, h]) => lo < h - 20 && l < hi - 20
+/** Before a cold room's door, that far from it. */
+const doorOf = (item, reach) => { const f = frameOf(item); const { at } = standAt(item, 1, reach); const by = coldRoomOf(item).at; return { at: [at[0] + f.right[0] * by, at[1] + f.right[1] * by, at[2]] } }
 /** Someone can stand on this side of it (1 its front, -1 its back). */
 const roomBy = (walk, item, side, reach) => { const { at } = standAt(item, side, reach); const p = walk.near(at); return Math.hypot(p[0] - at[0], p[1] - at[1]) < 0.45 }
 
@@ -458,6 +467,25 @@ export function copyOf(plan, id) {
   return againAt(plan, item, ...frameOf(item).right.slice(0, 2).map(v => v * wide))
 }
 
+/**
+ * A walk in freezer against a cold room, its door in there: behind it, else on the side where it
+ * stands better.
+ */
+export function addFreezer(plan, id) {
+  const thing = GROUPS.flatMap(g => g.things).find(t => t.key === 'walk-in-freezer')
+  const room = find(plan, id)
+  const { mid, wide, deep } = boxOf(room)
+  const f = frameOf(room)
+  const own = thing.size[1]
+  const at = (way, far, faces, along) => ({ faces: turnOf(faces), spot: mid.map((v, k) => round(v + way[k] * (far + own) / 2)), size: [Math.max(1500, Math.min(along, 4000)), own] })
+  const back = f.n.map(v => -v)
+  const places = [at(back, deep, degrees(room), wide), at(f.right, wide, degrees(room) - 90, deep), at(f.right.map(v => -v), wide, degrees(room) + 90, deep)]
+  const here = onLevel(plan, room.level)
+  const item = { ...newItem(plan, thing, room.level, mid), z: [...(room.z || thing.z)] }
+  const made = places.map(p => ({ ...item, ...p })).map(i => ({ i, wrong: inTheWay(here, i) })).reduce((a, b) => (b.wrong < a.wrong ? b : a)).i
+  return { plan: { ...plan, items: [...plan.items, made] }, id: made.id }
+}
+
 export function without(plan, id) {
   const cooks = plan.spots?.cooks?.map(r => r.filter(x => x !== id)).filter(r => r.length)
   return { ...plan, items: plan.items.filter(i => i.id !== id), ...(cooks ? { spots: { ...plan.spots, cooks } } : {}) }
@@ -475,7 +503,9 @@ export function emptyRoom({ wide, deep, name = 'My restaurant', shape = 'rect', 
 const COOKING = ['wokCooker', 'gasHob', 'fryer', 'fryBin', 'sauceTable', 'drawerBench', 'drawerWarmer', 'chargrill', 'noodleBoiler', 'pizzaOven', 'domeOven', 'pizzaCounter', 'saladCounter', 'butcherBlock', 'teppanTable', 'griddle', 'kebabGrill', 'contactGrill', 'salamander', 'inductionHob', 'convectionOven', 'coldRoom']
 const MUST_REACH = new Set(['teppanTable', 'griddle', 'kebabGrill', 'contactGrill', 'salamander', 'inductionHob', 'convectionOven', 'coldRoom'])
 /** With `spots.auto`, the door, the queue, the collection point and the cooks follow what is on the plan. */
-export function peopleOn(plan) {
+export function peopleOn(before) {
+  // Where one cold room opens into another first: people go through there.
+  const plan = coldWays(before)
   if (!plan.spots?.auto) return plan
   const walk = makeWalk(plan)
   const mm = ([x, y, level]) => [round(x * MM), round(y * MM), level]
@@ -607,6 +637,7 @@ function problemsOn(plan, walk) {
       if (topUnder(plan, i.id, boxOf(i).mid) == null) say(i, called(i) + ' has nothing to stand on: put it on a counter.')
       else if (!canStand(standAt(i, 1, 0.3))) say(i, 'Nobody can stand at ' + called(i) + ': there is no room behind it.')
     }
+    if (i.kind === 'coldRoom' && coldRoomOf(i).open && !i.lean && !i.tip && !canStand(doorOf(i, 0.45))) say(i, 'Nobody can get to the door of ' + called(i) + ': something is in front of it.')
     if (i.kind === 'kiosk') {
       const sides = i.options?.sides === 2 ? [1, -1] : [1]
       if (sides.some(s => !canStand(standAt(i, s, 0.5)))) say(i, 'Nobody can stand at ' + called(i) + ': something is in front of its screen.')

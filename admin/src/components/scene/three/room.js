@@ -408,10 +408,10 @@ export function buildRoom(plan, mats, skip = null) {
     if (lies) { base.applyMatrix4(laid); fixed.add(base) }
     const wall = (ON_WALLS.has(item.kind) || (['made', 'model'].includes(item.kind) && standsOn(item) === 'wall')) && item.solid === false ? walls.find(w => w.hangs(f)) : null
     ;(wall ? wall.things : fixed).add(own)
-    const t = toolsFor(own, mats, item, f, [z1, Math.min(z2, item.kind === 'staircase' ? plan.high || 3 : z2)], accent)
-    t.level = plan.level
+    const tools = () => Object.assign(toolsFor(own, mats, item, f, [z1, Math.min(z2, item.kind === 'staircase' ? plan.high || 3 : z2)], accent), { level: plan.level })
+    let t = tools()
     const pts = footprintOf(lies ? { ...item, lean: 0, tip: 0 } : item)
-    builderOf(item.kind)(t, {
+    const more = {
       flat: (finish, tint, top, bottom = 0, grow = 0) => { mesh(base, block(pts, bottom, top, grow), mats.finish(finish), tint).userData.way = wayOf(pts) },
       // Boards along every side of an outline, on both faces of the line: only the outer ones show.
       panels: ([finish, tint]) => pts.forEach((a, i) => {
@@ -427,7 +427,9 @@ export function buildRoom(plan, mats, skip = null) {
         for (let k = 0; k < n; k += 1) put(long / n - 0.1, (z2 - z1) * 0.62, 0.045, -long / 2 + (k + 0.5) * long / n, z1 + (z2 - z1) * 0.5, finish, tint)
         put(long + 0.05, 0.1, 0.06, 0, z1 + 0.05, 'darkWood')
       }),
-    })
+    }
+    // One thing that can't be drawn is a plain box: it never takes the page with it.
+    try { builderOf(item.kind)(t, more) } catch (e) { console.warn('Drawn as a box: ' + item.kind, e); own.clear(); t = tools(); builderOf(null)(t, more) }
     // What moves, or is seen only at times, is apart from what is joined.
     for (const { holder, own: made, name } of t.parts) {
       const place = new THREE.Group()
