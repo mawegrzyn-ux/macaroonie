@@ -153,3 +153,4 @@ Key files and mistakes to avoid for this area: read it before changing code here
 - **A frame or a tray counts as its boards** (`solidsOf()`), and its `wall` goes through `walledBy()` whenever its size changes: one thicker than half of it leaves nothing open, and `isMade()` then refuses the whole thing.
 - **A shape's number is its place in `made.shapes`** as `asSaid()` sent it: `amended()` changes what was asked about, never what the page has by then.
 - **A tap on a thing's body says only which thing**: its box for tapping stands in front of its own screens. With screens on two sides ask `w.sideOf(item)` (`sideSeen()` in `frame.js`): a bare item id is always the front's place.
+- **With All walls on, anything that finds things in the picture asks whether a wall hides them** (`found()` and `covered()` in `three/world.js`): the walls themselves are not among the shapes a tap looks at, so without it a tap on a wall opens what stands behind it.
