@@ -17,6 +17,7 @@ import { frameOf } from '@shared/scene/frame.js'
 import { COLDEST, WARMEST } from '@shared/scene/sizes.js'
 import { levelOf } from '@shared/scene/levels.js'
 import { chairOf, chairsFor, mostSeats, takesSeats } from '@shared/scene/seats.js'
+import { NEON_KIND } from '@shared/scene/neon.js'
 import { cabinOf, escalatorOf, hoistOf, isHoist, isWay, riseOf, shapeOf, sillOf, spans, stairsOf } from '@shared/scene/ways.js'
 import { isGroup, moveAll, turnAll } from '@shared/scene/several.js'
 import { sortOf, sortsOf, standsOn, thingOf } from '@shared/scene/things.js'
@@ -229,6 +230,7 @@ export function Picked({ plan, item, group = 0, onPlan, onCopy, onRemove, onDone
       {sorts.length > 0 && <Field label={SORTS[item.kind]} group hint={item.kind === 'wokCooker' ? '2+1 is two woks with one small burner behind them.' : null}>
         <Segmented label={SORTS[item.kind]} value={sortOf(item)?.sort} onChange={v => onPlan(sortTo(plan, id, sorts.find(s => s.sort === v)))} options={sorts.map(s => ({ value: s.sort, label: s.sort }))} /></Field>}
       {item.kind === 'picture' && <Field label="Which picture" group><div className="flex items-center gap-3"><PicturePick url={item.options?.image || null} onChange={image => { opt({ image }); if (image) pictureShape(image).then(shape => shape && fits.current?.(image, shape)) }} label="picture" testId="designer-picture" /><p className="text-sm">{item.options?.image ? 'What doesn\'t fit its frame is cut off.' : 'Pick one from your Media, or drop one here.'}</p></div></Field>}
+      {item.kind === NEON_KIND && <Check label="It is on" checked={!item.options?.off} onChange={v => opt({ off: v ? null : true })} testid="neon-on" />}
       {item.kind === 'logo' && <>
         {logo ? <Check label="Lit from inside" checked={!!item.options?.lit} onChange={v => opt({ lit: v || null })} /> : <p className="text-sm">You have no logo yet. Add it in Brand &amp; theme and it shows here.</p>}
       </>}

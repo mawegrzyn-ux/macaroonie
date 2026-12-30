@@ -6,7 +6,7 @@
 
 import { useContext, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Box, Camera } from 'lucide-react'
+import { Box, Camera, Lightbulb } from 'lucide-react'
 import { Btn, Field, Pick, Segmented, inputCls } from '@/components/kit'
 import { usePermission } from '@/hooks/usePermission'
 import { useApi } from '@/lib/api'
@@ -22,6 +22,7 @@ import pictures from '../things/pictures.json'
 import { Brand, Colour, Surfaces } from './finishes'
 import { ThingFromModel } from './ownModel'
 import { TidyOwn } from './ownThings'
+import { NeonSign } from './neonSign'
 import { ThingFrom } from './thingFrom'
 import { STUFFS, stuffsFor } from '@shared/scene/stuffs.js'
 
@@ -72,6 +73,7 @@ export function AddThings({ plan, onAdd, alone, first = GROUPS[0].name, onLevels
               <div className="flex flex-wrap gap-2">
                 {pepper && <Btn onClick={() => setMaking('photo')} data-testid="things-photo"><Camera className="h-4 w-4" />From pictures or a PDF</Btn>}
                 <Btn onClick={() => setMaking('model')} data-testid="things-model"><Box className="h-4 w-4" />A 3D model</Btn>
+                <Btn onClick={() => setMaking('neon')} data-testid="things-neon"><Lightbulb className="h-4 w-4" />A neon sign</Btn>
               </div>
               {!pepper && <p className="text-sm">Your role can&apos;t use {ASSISTANT_NAME}, who builds things from pictures. Ask the person who sets up roles.</p>}
             </>}
@@ -91,6 +93,7 @@ export function AddThings({ plan, onAdd, alone, first = GROUPS[0].name, onLevels
       </div>
       {making === 'photo' && <ThingFrom brand={brand} limited={limited} onAdd={t => { setGroup(YOURS); onAdd(t) }} onClose={() => setMaking(null)} />}
       {making === 'model' && <ThingFromModel brand={brand} limited={limited} onAdd={t => { setGroup(YOURS); onAdd(t) }} onClose={() => setMaking(null)} />}
+      {making === 'neon' && <NeonSign brand={brand} limited={limited} onAdd={t => { setGroup(YOURS); onAdd(t) }} onClose={() => setMaking(null)} />}
       {making === 'tidy' && <TidyOwn rows={data?.things || []} onDone={() => setMaking(null)} />}
     </div>
   )

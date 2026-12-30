@@ -19,6 +19,16 @@ export const SIGNS = {
     const shape = w / h
     t.plane(p.plain, w, h, 0, mid, 0.002, shape > p.shape ? [1, p.shape / shape] : [shape / p.shape, 1])
   },
+  /** Tubes from a picture (shared/scene/neon.js): on, with their light on the wall behind them, or off. */
+  neonPicture(t) {
+    const mid = (t.z1 + t.z2) / 2
+    const dyed = t.o.look?.all
+    const p = t.neon(t.o.image, dyed == null ? null : dyed, !!t.o.off)
+    if (!p) { t.box(t.W, t.H, 0.012, ['satin', 0x3a3a40], 0, mid, 0, 0); return }
+    if (p.halo) t.plane(p.halo, t.W + p.round * Math.max(t.W, t.H) * 2, t.H + p.round * Math.max(t.W, t.H) * 2, 0, mid, -t.D / 2 + 0.008)
+    t.plane(p.tubes, t.W, t.H, 0, mid, t.D * 0.2)
+    if (p.halo) t.light(0, mid, 0.35, p.colour, Math.min(0.8, 0.3 + t.W * 0.2), 2.4)
+  },
   /** The logo as large as fits, with nothing behind it; a plain board until there is one. */
   logo(t) {
     const mid = (t.z1 + t.z2) / 2

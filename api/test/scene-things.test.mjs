@@ -89,3 +89,15 @@ test('another group\'s are not there, by list or by id', async () => {
   await refused(other.patch(URL + '/' + row.id, { name: 'mine' }), 404)
   await refused(other.delete(URL + '/' + row.id), 404)
 })
+
+test('a neon sign is kept with a picture from the group\'s own Media only', async () => {
+  const { neonThing } = await import('../../shared/scene/neon.js')
+  const sign = url => { const { key, name, ...rest } = neonThing('Late bar', url, 1200, 2); return { name: 'Late bar', thing: rest } }
+  await refused(owner.post(URL, sign('/uploads/nobody/late.png')), 422, 'no such picture')
+  await sql`INSERT INTO media_items (tenant_id, url, storage_key, filename, mimetype, bytes) VALUES (${ids.b}, '/uploads/other/late.png', 'other/late.png', 'late.png', 'image/png', 1), (${ids.a}, '/uploads/ours/late.png', 'ours/late.png', 'late.png', 'image/png', 1)`
+  await refused(owner.post(URL, sign('/uploads/other/late.png')), 422, 'another group\'s picture')
+  await sql`DELETE FROM scene_things WHERE tenant_id = ${ids.a}` // full, from the tests before
+  const row = await ok(owner.post(URL, sign('/uploads/ours/late.png')))
+  assert.equal(row.thing.options.image, '/uploads/ours/late.png')
+  await ok(owner.delete(URL + '/' + row.id))
+})

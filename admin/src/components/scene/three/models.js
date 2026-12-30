@@ -81,6 +81,9 @@ export const ownModels = how => { fetchOwn = how }
 /** One made on this page, by an id of its own until it is kept. */
 export async function putModel(id, bytes) { here.set('own:' + id, await read(bytes.buffer)) }
 export const dropModel = id => here.delete('own:' + id)
+/** A picture made on this page, by an address of its own until it is kept. */
+export function putPicture(url, canvas) { here.set('picture:' + url, { canvas, shape: canvas.width / canvas.height, clear: true }) }
+export const dropPicture = url => here.delete('picture:' + url)
 const load = name => {
   if (name.startsWith('own:')) return fetchOwn ? fetchOwn(name.slice(4)).then(read) : Promise.reject(new Error('nobody to ask'))
   if (name.startsWith('stuff:')) return surface(name.slice(6))
