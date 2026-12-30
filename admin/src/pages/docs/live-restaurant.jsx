@@ -73,7 +73,8 @@ export function Section() {
           ['PUT /api/scene/venues/:venueId/crew', 'pos_setup manage, a practice group', '{ running, pace: quiet, steady or busy }: staff and customers that run by themselves. Answers what the venue read has under crew: { running, pace, tills, kiosks, stations, works, yours, asking, why }.'],
           ['POST /api/scene/venues/:venueId/crew/beat', 'pos_setup manage, a practice group', 'Their next step: { did }, the events made. The page asks every 3 seconds while they run.'],
           ['POST /api/ai/scene/finish', 'pos_setup manage and ai_assistant view, Pepper on', '{ on: floor or wall, wide, tall (mm), colours: [{ colour, share }], picture (base64, 3 MB) }: { look, what, differs, fits: good, near or poor }. look is a finish or null when none is like it. 10 a minute; nothing is saved (routes/sceneReadAi.js).'],
-          ['POST /api/ai/scene/thing', 'pos_setup manage and ai_assistant view, Pepper on', '{ what, on: floor, counter, wall or ceiling, wide, deep, high (mm, one of them at least), picture (base64, 3 MB), again: { made, drawn, change } }: { name, made, differs, closest }. closest is a thing of the list with its size and colours, or null. 6 a minute; nothing is saved.'],
+          ['POST /api/ai/scene/thing/look', 'pos_setup manage and ai_assistant view, Pepper on', '{ pictures: [{ picture (base64, 1.6 MB), page (of a PDF), words (its own text) }] (12 at most), what }: { found: [{ name, pictures (from 0), wide, deep, high (mm where they are written, else null), says }] }. 6 a minute; nothing is saved.'],
+          ['POST /api/ai/scene/thing', 'pos_setup manage and ai_assistant view, Pepper on', '{ pictures (6 at most, as above), what, on: floor, top, wall or ceiling, wide, deep, high (mm, one of them at least), asked (changes asked for before), and one of again: { made, drawn, change } or check: { now: { made, drawn }, before (or null), last } }: { name, thing (null when a look changes nothing), closest, differs, better: now or before, done, wrong }. closest is a thing of the list with its size and colours, or null. 12 a minute; nothing is saved.'],
           ['POST /api/ai/scene/plan', 'pos_setup manage and ai_assistant view, Pepper on', '{ picture, grid (the same with numbered lines; base64, 3 MB each), width, height (points), mm (one point\'s millimetres), says, again: { draft, change, drawn } }: { draft, wide, missing }. draft is rooms, walls, doors and things in millimetres from the left top. 422 when it finds no room. 4 a minute.'],
           ['GET, PUT /api/scene/venues/:venueId/drawings', 'pos_setup manage', '{ drawings: [{ level, x, y, wide, deep, picture }] }, all of a venue\'s: those left out go, and one sent without its picture keeps the one it has (422 when it has none).'],
           ['GET /api/scene/things', 'pos_setup view', 'The group\'s own things: { things: [{ id, name, thing, picture }] }.'],
@@ -134,6 +135,13 @@ export function Section() {
         It is uploaded to Media only when it is taken, as a finish of the sort <Mono>picture</Mono>, on floors too now, with a <Mono>shine</Mono> and a <Mono>relief</Mono> (light parts stand out).
         For a match the model gets the flat piece, its size and its colours by letter; it counts and names, and <Mono>finishFrom()</Mono> in <Mono>shared/scene/match.js</Mono> makes the
         numbers, so sizes come from the person and colours from the photo. The use is <Mono>store_designer</Mono>.
+      </P>
+      <P>
+        A thing from pictures and a PDF (30 Dec 2026): <Mono>designer/thingFrom.jsx</Mono> opens the files with <Mono>openDrawing()</Mono>, sends the pages chosen as pictures with their own words, and offers the
+        sizes read. After the first answer <Mono>improve()</Mono> in <Mono>shared/scene/making.js</Mono> goes round: <Mono>sheetOf()</Mono> (<Mono>three/portrait.js</Mono>) draws the thing from the front, its right side and above,
+        with numbered millimetre lines, and at an angle; the model compares it with the pictures and answers only what changes, by shape number, which <Mono>amended()</Mono> in{' '}
+        <Mono>shared/scene/made.js</Mono> does. Two rounds at most, then one more question that picks the better of the last two. The pictures are the same to the letter in each question, so the model
+        reads them from its cache. A thing is data (<Mono>isMade()</Mono>): box, round, ball, turned, cut, pipe, frame, tray, bent and label, each in rows if wanted.
       </P>
       <P>
         A plan from a drawing (29 Dec 2026): <Mono>designer/drawing.jsx</Mono> opens the file (<Mono>drawingFile.js</Mono>; a PDF through <Mono>pdfjs-dist</Mono>, fetched only then and

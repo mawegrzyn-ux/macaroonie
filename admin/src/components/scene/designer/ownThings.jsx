@@ -1,38 +1,24 @@
 // A group's own things in the store designer (docs/RESTAURANT_SCENE.md 21): the
-// list of them, and the window that makes one from a photo. Pepper builds it from
-// simple shapes (POST /api/ai/scene/thing) and says which of the designer's own things is
-// closest; either is turned round and looked at here before it goes on the plan.
-// One from a 3D file is ownModel.jsx.
+// list of them, and what the windows that make one share: the thing to turn round, its
+// sizes, keeping it. One from pictures or a PDF is thingFrom.jsx, one from a 3D file ownModel.jsx.
 
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Camera } from 'lucide-react'
-import { FileDropArea } from '@/components/FileDropArea'
-import { failWords } from '@/components/ai/PepperAssist'
-import { Ask, Btn, ErrorNote, Field, Modal, Note, NumberBox, Segmented, inputCls } from '@/components/kit'
+import { Ask, Btn, ErrorNote, Field, Modal, Note, NumberBox, inputCls } from '@/components/kit'
 import { usePermission } from '@/hooks/usePermission'
 import { useApi } from '@/lib/api'
-import { ASSISTANT_NAME } from '@shared/assistant.js'
 import { addThing, emptyRoom, find } from '@shared/scene/edit.js'
-import { OWN_NAME, ownThing } from '@shared/scene/own.js'
-import { GROUPS } from '@shared/scene/things.js'
+import { OWN_NAME } from '@shared/scene/own.js'
 import { makePortrait } from '../three/portrait.js'
-import { base64Of, jpegOf, readPhoto } from './photoFile'
 
 export const PLACES = [{ value: 'floor', label: 'On the floor' }, { value: 'top', label: 'On a counter' }, { value: 'wall', label: 'On a wall' }, { value: 'ceiling', label: 'From the ceiling' }]
 const [SMALL_W, SMALL_H] = [264, 208] // as the pictures of the list are
 
 /** A thing of the list as it stands on a plan, for its picture. */
-function alone(thing) {
+export function alone(thing) {
   const { plan, id } = addThing(emptyRoom({ wide: 24000, deep: 24000 }), thing, [12000, 12000])
   return { ...find(plan, id), faces: 'south' }
 }
-/** What Pepper found closest, in the size and colours of the one in the photo. */
-function closestThing(c) {
-  const t = c && GROUPS.flatMap(g => g.things).find(x => x.key === c.key)
-  return t ? { ...t, size: c.size, z: c.z, options: { ...t.options, ...(c.look ? { look: c.look } : {}) } } : null
-}
-
 /** One thing in 3D, to drag round. `hold`: gets its picture() for whoever keeps it. */
 export function Turning({ thing, brand, hold }) {
   const at = useRef(null)
@@ -74,107 +60,6 @@ export async function keepOnList({ api, qc, name, thing, portrait }) {
   qc.setQueryData(['scene-things'], old => (old ? { things: [row, ...old.things] } : old))
   qc.invalidateQueries({ queryKey: ['scene-things'] })
   return row
-}
-
-/** From a photo: onAdd(thing) puts it on the plan. `brand`: the group's colours. `limited`: this
- *  person has certain venues only, so it goes on the plan and not on the group's list. */
-export function ThingFromPhoto({ brand, limited, onAdd, onClose }) {
-  const api = useApi()
-  const qc = useQueryClient()
-  const input = useRef(null)
-  const portrait = useRef(null)
-  const [photo, setPhoto] = useState(null) // { url, picture (as sent) }
-  const [refused, setRefused] = useState(null)
-  const [what, setWhat] = useState('')
-  const [on, setOn] = useState('floor')
-  const [size, setSize] = useState({ wide: null, deep: null, high: null })
-  const [builds, setBuilds] = useState([]) // each answer, the last one last: a change can be taken back
-  const [show, setShow] = useState('built')
-  const [name, setName] = useState(null)
-  const [change, setChange] = useState('')
-  const now = builds.at(-1)
-  const closest = closestThing(now?.closest)
-  const which = now && (!now.thing || (show === 'closest' && closest)) ? 'closest' : 'built'
-  const thing = !now ? null : which === 'closest' ? closest : now.thing
-
-  const ask = useMutation({
-    mutationFn: ({ again } = {}) => api.post('/ai/scene/thing', { picture: photo.picture, what: what.trim(), on, ...size, ...(again ? { again } : {}) }),
-    onSuccess: said => { setBuilds(all => [...all, said].slice(-6)); setShow('built'); setChange(''); setName(n => n ?? said.name) },
-  })
-  const add = useMutation({
-    mutationFn: async () => {
-      if (which === 'closest') return thing
-      const called = (name || now.name).trim().slice(0, OWN_NAME)
-      if (limited) return { ...thing, name: called }
-      return ownThing(await keepOnList({ api, qc, name: called, thing, portrait: portrait.current }))
-    },
-    onSuccess: t => { onAdd(t); onClose() },
-  })
-  const busy = ask.isPending || add.isPending
-  const again = () => {
-    const url = portrait.current?.picture(640, 640, 'image/jpeg', 0.85)
-    ask.mutate({ again: { made: now.thing.options.made, change: change.trim(), drawn: url ? url.split(',')[1] : null } })
-  }
-  async function onFiles([file]) {
-    if (!file) return
-    setRefused(null)
-    try {
-      const { canvas } = await readPhoto(file)
-      if (Math.min(canvas.width, canvas.height) < 64) { setRefused('That photo is too small. Take one closer to the thing.'); return }
-      setPhoto({ url: canvas.toDataURL('image/jpeg', 0.85), picture: await base64Of(await jpegOf(canvas, 0.85)) })
-      setBuilds([]); setName(null); ask.reset()
-    } catch { setRefused('This browser can\'t open that file. Save it as a JPG or PNG and try again.') }
-  }
-  const sized = size.wide || size.deep || size.high
-  return (
-    <Modal wide title="A thing from a photo" onClose={onClose} dirty={!!photo} saving={add.isPending} testid="own-window">
-      <FileDropArea onFiles={onFiles} onRefused={setRefused} disabled={busy} className="space-y-4">
-        {!photo && <p className="text-sm">Photograph the thing alone, all of it in the picture, from a little to one side and a little above, in even light. Measure it too: a photo doesn&apos;t say how large things are.</p>}
-        <div className={photo ? 'grid gap-4 sm:grid-cols-2' : ''}>
-          {photo && <img src={photo.url} alt="Your photo" className="h-72 w-full rounded-lg border bg-muted object-contain" />}
-          {thing && <Turning thing={thing} brand={brand} hold={portrait} />}
-          {photo && !now && (
-            <div className="space-y-3">
-              <Field label="What is it?" hint="Such as cake stand or menu holder. You can leave it empty."><input value={what} maxLength={120} disabled={busy} onChange={e => setWhat(e.target.value)} className={inputCls} data-testid="own-what" /></Field>
-              <div className="grid grid-cols-3 gap-2">
-                {[['wide', 'Width, cm'], ['deep', 'Depth, cm'], ['high', 'Height, cm']].map(([k, label]) => <Cm key={k} label={label} value={size[k]} onChange={v => setSize(s => ({ ...s, [k]: v }))} testid={'own-' + k} />)}
-              </div>
-              <p className="text-sm">{sized ? 'What you leave out is judged from the photo.' : 'Type at least one of them.'}</p>
-              <Field label="Where it goes" group><Segmented label="Where it goes" value={on} onChange={setOn} options={PLACES} disabled={busy} testid="own-on" /></Field>
-            </div>
-          )}
-        </div>
-        {refused && <Note>{refused}</Note>}
-        <div className="flex flex-wrap gap-2">
-          {photo && !now && <Btn kind="main" disabled={busy || !sized} busy={ask.isPending} onClick={() => ask.mutate({})} data-testid="own-build">Build it</Btn>}
-          <Btn disabled={busy} onClick={() => input.current.click()} data-testid="own-choose"><Camera className="h-4 w-4" />{photo ? 'Another photo' : 'Take or choose a photo'}</Btn>
-          {now && <Btn disabled={busy} onClick={() => { setBuilds([]); setName(null) }}>Change its size</Btn>}
-        </div>
-        <input ref={input} type="file" accept="image/*" className="hidden" onChange={e => { onFiles([...e.target.files]); e.target.value = '' }} data-testid="own-file" />
-      </FileDropArea>
-      {ask.isPending && <p className="text-sm" role="status">{ASSISTANT_NAME} is {now ? 'changing' : 'building'} it. That can take two minutes.</p>}
-      {ask.error && !ask.isPending && <Note>{failWords(ask.error)}</Note>}
-      {now && thing && (
-        <div className="space-y-4" data-testid="own-result">
-          {now.thing && closest && <Segmented label="Which one" value={which} onChange={setShow} disabled={busy} testid="own-which" options={[{ value: 'built', label: 'Built from your photo' }, { value: 'closest', label: 'Closest in the list' }]} />}
-          {which === 'closest' ? <p className="text-sm">{!now.thing && 'It couldn\'t be built from the photo. '}{closest.name} from the list, in the size{now.closest.look ? ' and colours' : ''} of yours{closest.file ? ', as near as its shape allows' : ''}.</p> : <>
-            {now.differs && <p className="text-sm">Different from your photo: {now.differs}</p>}
-            <Field label="Name"><input value={name ?? ''} maxLength={OWN_NAME} disabled={busy} onChange={e => setName(e.target.value)} className={inputCls} data-testid="own-name" /></Field>
-            <Field label="What should be different?" hint={'Say what is wrong and ' + ASSISTANT_NAME + ' builds it again. Colours are easier to change once it is on the plan.'}>
-              <textarea value={change} maxLength={400} rows={2} disabled={busy} onChange={e => setChange(e.target.value)} placeholder="The legs are thinner, and there are three shelves" className={inputCls + ' h-auto py-2'} data-testid="own-change" />
-            </Field>
-            <div className="flex flex-wrap gap-2">
-              <Btn disabled={busy || !change.trim()} busy={ask.isPending} onClick={again} data-testid="own-again">Build it again</Btn>
-              {builds.length > 1 && <Btn disabled={busy} onClick={() => setBuilds(all => all.slice(0, -1))} data-testid="own-before">Back to the one before</Btn>}
-            </div>
-          </>}
-          <Btn kind="main" disabled={busy || (which === 'built' && !(name ?? now.name).trim())} busy={add.isPending} onClick={() => add.mutate()} data-testid="own-add">Add it to the plan</Btn>
-          {which === 'built' && <p className="text-sm">{limited ? 'It goes on this plan.' : 'It goes on this plan and on your list, for every venue.'}</p>}
-          <ErrorNote error={add.error} />
-        </div>
-      )}
-    </Modal>
-  )
 }
 
 /** Taking things off the group's list, one at a time, or giving one another name. */

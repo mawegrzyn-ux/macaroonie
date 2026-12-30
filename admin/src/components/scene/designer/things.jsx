@@ -21,7 +21,8 @@ import sheet from '../things/pictures.webp'
 import pictures from '../things/pictures.json'
 import { Brand, Colour, Surfaces } from './finishes'
 import { ThingFromModel } from './ownModel'
-import { ThingFromPhoto, TidyOwn } from './ownThings'
+import { TidyOwn } from './ownThings'
+import { ThingFrom } from './thingFrom'
 import { STUFFS, stuffsFor } from '@shared/scene/stuffs.js'
 
 const HERE = 'here'
@@ -66,13 +67,13 @@ export function AddThings({ plan, onAdd, alone, first = GROUPS[0].name, onLevels
         {looking && !list.length && <p className="text-sm" data-testid="things-none">Nothing is called that. Try another word, such as chair or oven.</p>}
         {((!looking && at === YOURS) || (looking && !list.length)) && (
           <div className="space-y-2" data-testid="things-yours">
-            {!looking && (error ? <p className="text-sm">Your own things didn&apos;t load. Reload the page to try again.</p> : <p className="text-sm">{yours.length ? 'Yours, for every venue.' : `Missing something you have? ${ASSISTANT_NAME} builds it from a photo, or add its 3D model.`}</p>)}
+            {!looking && (error ? <p className="text-sm">Your own things didn&apos;t load. Reload the page to try again.</p> : <p className="text-sm">{yours.length ? 'Yours, for every venue.' : `Missing something you have? ${ASSISTANT_NAME} builds it from photos or its maker\'s PDF, or add its 3D model.`}</p>)}
             {!limited && yours.length >= MAX_OWN ? <p className="text-sm">Your list is full: {MAX_OWN} things. Take some off it to add another.</p> : <>
               <div className="flex flex-wrap gap-2">
-                {pepper && <Btn onClick={() => setMaking('photo')} data-testid="things-photo"><Camera className="h-4 w-4" />From a photo</Btn>}
+                {pepper && <Btn onClick={() => setMaking('photo')} data-testid="things-photo"><Camera className="h-4 w-4" />From pictures or a PDF</Btn>}
                 <Btn onClick={() => setMaking('model')} data-testid="things-model"><Box className="h-4 w-4" />A 3D model</Btn>
               </div>
-              {!pepper && <p className="text-sm">Your role can&apos;t use {ASSISTANT_NAME}, who builds things from photos. Ask the person who sets up roles.</p>}
+              {!pepper && <p className="text-sm">Your role can&apos;t use {ASSISTANT_NAME}, who builds things from pictures. Ask the person who sets up roles.</p>}
             </>}
             {!looking && !limited && yours.length > 0 && <Btn onClick={() => setMaking('tidy')} data-testid="things-tidy">Rename or remove</Btn>}
           </div>
@@ -88,7 +89,7 @@ export function AddThings({ plan, onAdd, alone, first = GROUPS[0].name, onLevels
           ))}
         </div>
       </div>
-      {making === 'photo' && <ThingFromPhoto brand={brand} limited={limited} onAdd={t => { setGroup(YOURS); onAdd(t) }} onClose={() => setMaking(null)} />}
+      {making === 'photo' && <ThingFrom brand={brand} limited={limited} onAdd={t => { setGroup(YOURS); onAdd(t) }} onClose={() => setMaking(null)} />}
       {making === 'model' && <ThingFromModel brand={brand} limited={limited} onAdd={t => { setGroup(YOURS); onAdd(t) }} onClose={() => setMaking(null)} />}
       {making === 'tidy' && <TidyOwn rows={data?.things || []} onDone={() => setMaking(null)} />}
     </div>
