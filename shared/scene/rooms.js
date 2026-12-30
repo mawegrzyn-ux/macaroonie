@@ -332,7 +332,8 @@ export function wallsOf(plan, room) {
     if (w.level !== room.level) return false
     const side = sides.map(s => liesOn(w.line, s)).find(Boolean)
     if (side) return side[0] < side[1] || !others.some(r => sidesOf(r.outline).some(s => liesOn(w.line, s)))
-    return inside(room.outline, along(...w.line, 0.5))
+    // The middle of a longer wall of the room beside it is on this one's edge, and that is not standing in it.
+    return inside(room.outline, along(...w.line, 0.5)) && !others.some(r => sidesOf(r.outline).some(s => liesOn(w.line, s)))
   })
 }
 /** The things in a room: `within` it, and what hangs on its walls. Stairs and lifts stay where they are. */

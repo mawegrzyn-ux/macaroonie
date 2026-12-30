@@ -9,7 +9,7 @@ import { GROUPS } from '../scene/things.js'
 import { areaOf, crossesItself, cutOut, inside, sidesOf, triangles, turned } from '../scene/shape.js'
 import { ROOM_SHAPES, addCorner, addRoom, addWall, bowSide, insideAngle, longSide, moveCorner, moveRoom, moveSide, moveWallEnd, outlineOf, removeCorner, removeRoom, roundCorner, splitWall, stickTo, turnSide, wallsAlong, wallsOf } from '../scene/rooms.js'
 import { addLevel, changeLevel, copyLevel, growLevel, orderLevels, removeLevel } from '../scene/levelEdit.js'
-import { gatesOf, lanesOf, shapeOf, SHAPES } from '../scene/ways.js'
+import { gatesOf, lanesOf, settleWays, shapeOf, SHAPES } from '../scene/ways.js'
 import { holesOf, onLevel, wallPieces } from '../scene/floor.js'
 import { makeWalk } from '../scene/walk.js'
 import { makeCast } from '../scene/people.js'
@@ -118,6 +118,21 @@ test('a rounded corner and a bowed side are short straight walls with the finish
   const dent = bowSide(plan, 'room-1', 0, -1500)
   assert.equal(dent.rooms[0].outline.some(p => p[0] === 6000 && p[1] === 1500), true)
   closed(dent)
+})
+
+test('a small room against a long wall leaves that wall where it is: a balcony moves, goes and is painted on its own', () => {
+  const start = room()
+  const [wide, deep] = [Math.max(...start.rooms[0].outline.map(p => p[0])), Math.max(...start.rooms[0].outline.map(p => p[1]))]
+  const { plan, id } = addRoom(start, 'ground', outlineOf('rect', { wide: 3000, deep: deep - 1000 }))
+  const own = p => p.walls.filter(w => start.walls.some(v => v.id === w.id))
+  assert.ok(plan.rooms[1].outline.some(p => p[0] === wide), 'it lands against the building')
+  assert.equal(wallsOf(plan, plan.rooms[1]).length, 4)
+  assert.equal(wallsOf(plan, plan.rooms[0]).length, start.walls.length)
+  assert.deepEqual(own(moveRoom(plan, id, [500, 200])), start.walls)
+  assert.deepEqual(removeRoom(plan, id).walls, start.walls)
+  // A wall that stands in it, and one longer than its own side with nobody else's floor there, are still its own.
+  const inside = addWall(plan, 'ground', [[wide + 1000, 1000], [wide + 2000, 1000]])
+  assert.ok(wallsOf(inside.plan, inside.plan.rooms[1]).some(w => w.id === inside.id))
 })
 
 test('rooms side by side move and go on their own, and it says when shapes make no sense', () => {
@@ -365,6 +380,16 @@ test('what a review found: corners in one spot, a mezzanine under the street, no
   assert.ok(many.walls.length > 380 && many.walls.length <= 400)
   assert.deepEqual([addLevel(many, 'over').id, copyLevel(many, 'ground').id], [null, null])
   assert.equal(bowSide(many, 'room-1', 0, 3000), many)
+})
+
+test('the Arena has its guests\' floor upstairs, by stairs and two food lifts, and none of its staff rooms', () => {
+  const arena = READY_PLANS.find(p => p.name === 'Arena')
+  assert.equal(settleWays(arena), arena, 'the sizes written down are those worked out')
+  assert.deepEqual(arena.items.filter(i => i.joins).map(i => i.kind), ['stairs', 'foodLift', 'foodLift'])
+  const walk = makeWalk(arena)
+  const door = [...arena.spots.door.slice(0, 2).map(v => v / 1000), 'ground']
+  for (const [x, y] of [[13.5, 12], [15, 5.6], [17.5, 16.8]]) assert.ok(walk.isFree(x, y, 'upstairs') && walk.reaches(door, [x, y, 'upstairs']), x + ', ' + y)
+  assert.ok(!arena.items.some(i => i.level === 'upstairs' && /staff|office|changing|prep|back stairs/i.test(i.name)))
 })
 
 test('the ready made plans have nothing wrong with their levels, and the plan before a change is left alone', () => {

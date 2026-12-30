@@ -16,7 +16,7 @@ import { CUTS, holesOf, onLevel } from '@shared/scene/floor.js'
 import { frameOf } from '@shared/scene/frame.js'
 import { groundOf } from '@shared/scene/levels.js'
 import { makeGround } from '@shared/scene/ground.js'
-import { gatesOf, isWay, riseOf } from '@shared/scene/ways.js'
+import { gatesOf, isWay, riseOf, spans } from '@shared/scene/ways.js'
 import { cabin } from './climbing.js'
 import { toolsFor } from './kinds.js'
 import { bake, buildRoom, standing } from './room.js'
@@ -25,11 +25,11 @@ const APART = 0.66 // how far apart lifted levels are, for each metre across the
 const [EASE, NEARLY] = [6, 0.002]
 
 /** What a thing changes of the room round it: its opening in a wall or a floor. */
-const shapesRoom = item => CUTS.has(item.kind) || isWay(item) || item.kind === 'void'
+const shapesRoom = item => CUTS.has(item.kind) || spans(item) || item.kind === 'void'
 
 /** Two views of a level that would be drawn the same: things are never changed in place (edit.js). `loose` is drawn apart. */
 function alike(a, b, loose) {
-  const list = (x, y) => x.length === y.length && x.every((v, i) => v === y[i] || (isWay(v) && JSON.stringify(v) === JSON.stringify(y[i])))
+  const list = (x, y) => x.length === y.length && x.every((v, i) => v === y[i] || (spans(v) && JSON.stringify(v) === JSON.stringify(y[i])))
   return a.high === b.high && a.accent === b.accent && a.view.join() === b.view.join() && JSON.stringify(a.above) === JSON.stringify(b.above) && list(a.rooms, b.rooms) && list(a.walls, b.walls) && list(...[a, b].map(v => v.items.filter(i => i.id !== loose || shapesRoom(i))))
 }
 
@@ -110,7 +110,7 @@ export function makeHouse(first, mats) {
     }
   }
   function build(apart = null) {
-    const held = apart && plan.items.find(i => i.id === apart && !isWay(i) && i.kind !== 'void')
+    const held = apart && plan.items.find(i => i.id === apart && !spans(i) && i.kind !== 'void')
     const was = new Map(floors)
     floors.clear()
     for (const l of plan.levels) {

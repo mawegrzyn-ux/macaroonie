@@ -481,6 +481,20 @@ const KINDS = {
 }
 Object.assign(KINDS, COOKING, CLIMBING)
 KINDS.sinkBench = KINDS.sinkTable
+/** A few steps up to a door, with a rail along one side: `run` is how far they come forward (mm), the rest is the landing. */
+KINDS.backSteps = t => {
+  const [n, run, front] = [t.o.steps || 6, (t.o.run || 1050) / 1000, t.D / 2]
+  const deep = run / (n - 1)
+  for (let i = 0; i < n; i += 1) {
+    const [h, near] = [t.H * (i + 1) / n, front - i * deep]
+    const far = i === n - 1 ? -t.D / 2 : near - deep
+    t.box(t.W, h, near - far, ['matte', 0x8b8f8e], 0, t.z1 + h / 2, (near + far) / 2, 0)
+    t.box(t.W, 0.006, 0.04, BLACK, 0, t.z1 + h, near - 0.02, 0)
+  }
+  const rail = [[0.95, front - 0.05], [t.H + 0.95, front - run], [t.H + 0.95, front - run - 0.5]].map(([y, z]) => [t.W / 2 - 0.06, t.z1 + y, z])
+  t.pipe(rail, 0.02, METAL)
+  for (const [x, y, z] of rail) t.pipe([[x, y - 0.95, z], [x, y, z]], 0.012, METAL)
+}
 KINDS.slidingDoors = t => {
   const mid = (t.z1 + t.z2) / 2
   const n = Math.max(2, Math.round(t.W / 1))
