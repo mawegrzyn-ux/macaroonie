@@ -1858,6 +1858,7 @@
     "admin/src/components/layout/AskBar.jsx",
     "admin/src/components/layout/leaveGuard.jsx",
     "admin/src/components/layout/venue.jsx",
+    "admin/src/components/layout/PracticeSwitch.jsx",
     "admin/src/lib/deepLink.js",
     "admin/src/lib/fileDrop.js",
     "admin/src/lib/hosts.js",
@@ -1889,6 +1890,8 @@
     "api/src/routes/sceneModels.js",
     "api/src/services/sceneModels.js",
     "api/test/scene-models.test.mjs",
+    "api/test/scene-practice-layout.test.mjs",
+    "api/src/ai/tools/scene.js",
     "shared/test/scene-model.test.mjs",
     "api/test/scene-things.test.mjs",
     "api/src/routes/sceneDrawings.js",
@@ -1925,6 +1928,7 @@
    ],
    "public": [
     "api/src/services/sceneModels.js",
+    "api/src/ai/tools/scene.js",
     "api/src/services/sceneSvc.js",
     "shared/scene/asking.js",
     "shared/nav/scene.js"

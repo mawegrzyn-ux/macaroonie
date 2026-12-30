@@ -97,7 +97,7 @@ const rows = await sql\`SELECT * FROM venues WHERE id = \${venueId}\``}</Code>
       <P>
         Each venue can have one practice copy, a venue row of its own (<Mono>practice_venues</Mono>, <Mono>copied_from</Mono>). Its rows aren&apos;t
         there for anything that hasn&apos;t asked for them: a second restrictive policy, <Mono>practice_limit</Mono>, on every table that
-        holds a venue&apos;s rows, in system mode too. The office sends <Mono>X-Practice-Venue</Mono> while it is at it
+        holds a venue&apos;s rows, in system mode too. The office sends <Mono>X-Practice-Venue</Mono> in the practice view of the Live restaurant page
         (<Mono>lib/api.js</Mono>); <Mono>practiceNow()</Mono> in <Mono>config/venueLimit.js</Mono> puts it on each transaction, and only the
         practice location&apos;s rows and what the whole group shares are seen then. Code outside a request says so with{' '}
         <Mono>atPractice(where, reason, fn)</Mono>; the migration runner sets <Mono>app.practice_venue</Mono> to <Mono>both</Mono>, so a
@@ -121,11 +121,23 @@ const rows = await sql\`SELECT * FROM venues WHERE id = \${venueId}\``}</Code>
         Its staff keep their PINs (the copy has the venue&apos;s PIN salt), without their pay. <Mono>scene_links.taken_by</Mono> says who has a device in
         its live restaurant, where View on Store tech may play.
       </P>
+      <P>
+        The office sees a copy only as the practice view of its venue, on <Mono>/live-restaurant</Mono> and its store designer:{' '}
+        <Mono>PracticeSwitch.jsx</Mono> in the bar has the switch, Update practice and the PIN. No list of venues has it, and{' '}
+        <Mono>PracticeEnds</Mono> (<Mono>components/layout/venue.jsx</Mono>), around the pages of the office and the phone app, goes back to the real
+        venues on any other page. Copying goes from the live venue to its copy; the way back is{' '}
+        <Mono>useLayout()</Mono> in <Mono>services/sceneSvc.js</Mono>, for the floor plan only and only when someone asks for it: it keeps the plan before it (<Mono>keepPlan()</Mono>), puts each
+        real device where its copy stands, and <Mono>undoLayout()</Mono> takes it back. <Mono>comparePlans()</Mono> and <Mono>compareLines()</Mono>{' '}
+        (<Mono>shared/scene/compare.js</Mono>) say what is different.
+      </P>
       <DataTable
         head={['Route', 'Who', 'What']}
         rows={[
           ['GET /api/practice-location', 'signed in', '{ practices: [{ id, name, copied_from, copied, copied_at }], pin, venues }: the copies, their PIN and the real venues, whichever the office is at. A limited login gets its venues and their copies.'],
           ['POST /api/practice-location', 'owner, admin', '{ copy: venue id }: makes the venue\'s copy or brings it up to date. { id, made, copied, devices, screens, tables, plan, staff, pin }.'],
+          ['GET /api/practice-location/:practiceId/layout', 'pos_setup view', 'What using its floor plan at the live venue would change: { live, practice, live_version, practice_version, same, lines, places, unlinked }.'],
+          ['POST /api/practice-location/:practiceId/layout', 'pos_setup manage', '{ live_version, practice_version }, as the GET gave them: uses it at the live venue. { version, kept, unlinked, before }. 409 plan_changed when either was saved since.'],
+          ['POST /api/practice-location/:practiceId/layout/undo', 'pos_setup manage', '{ version, kept, links }: the plan and the places from before, unless the live plan was saved again since (409).'],
           ['DELETE /api/practice-location/:practiceId', 'owner, admin', 'Takes a copy away with everything done there.'],
         ]}
       />
