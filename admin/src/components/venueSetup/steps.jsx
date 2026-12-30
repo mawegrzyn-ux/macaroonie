@@ -713,7 +713,7 @@ export function CreatedAreas({ areas }) {
 }
 
 // [key, label, the most the server takes]
-const DEVICE_FIELDS = [['tills', 'Tills', 30], ['kitchen_screens', 'Kitchen screens', 30], ['kiosks', 'Kiosks', 30], ['menu_screens', 'Menu screens', 40]]
+const DEVICE_FIELDS = [['tills', 'Tills', 30], ['kitchen_screens', 'Kitchen screens', 30], ['kiosks', 'Kiosks', 30], ['menu_screens', 'Signage screens', 40]]
 
 export function RestStep({ o, readOnly, patch, guard, onNext, onBack, onDeepDive }) {
   const { f, base, set, dirty: touched } = useStepDraft(o, x => ({ devices: x.plan.devices, orderingOn: !!x.plan.ordering.enabled }))

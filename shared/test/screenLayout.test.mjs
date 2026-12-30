@@ -541,7 +541,7 @@ test('store status: a block placed without Store tech access shows the menu scre
     const real = renderBlockInner(lay.blocks[0], boardContext(lay, { tech: { tiles, light: 'up' }, now }))
     assert.ok(/data-kind="screen"/.test(real) && !/data-kind="till"/.test(real), 'the menu screens only')
     assert.ok(real.includes('Tills and other kit hidden: someone with Store tech access must save this board'), 'the block says what it leaves out')
-    assert.ok(real.includes('data-group="health"') && real.includes('Menu screens only'), 'the health hexagon says what it sums up')
+    assert.ok(real.includes('data-group="health"') && real.includes('Signage screens only'), 'the health hexagon says what it sums up')
     // The example kit follows the stamp too.
     const sample = renderBlockInner(lay.blocks[0], boardContext(lay, { now }))
     assert.ok(/data-kind="screen"/.test(sample))

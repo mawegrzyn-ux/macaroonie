@@ -39,7 +39,7 @@ export function mediaSentence({ items, folders, more }) {
 // again. Any of them can be used anywhere.
 
 const FOR = {
-  shared: 'Anywhere', kiosk: 'Kiosks', screens: 'Menu screens', emails: 'Guest emails', recipes: 'Recipes', loyalty: 'Loyalty',
+  shared: 'Anywhere', kiosk: 'Kiosks', screens: 'Signage screens', emails: 'Guest emails', recipes: 'Recipes', loyalty: 'Loyalty',
   promotions: 'Promotions', 'order-flows': 'Order prompts', 'print-designs': 'Receipts and tickets', hs_action_log: 'Health and safety',
   'menu:item': 'Dishes', 'menu:section': 'Menu sections', 'menu:option': 'Dish options', 'brand:og': 'Sharing pictures',
 }

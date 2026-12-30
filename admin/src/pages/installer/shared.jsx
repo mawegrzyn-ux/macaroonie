@@ -14,12 +14,12 @@ import { cn } from '@/lib/utils'
 
 export const VENUE_KEY = 'maca_installer_venue'
 
-// A device's kind, in the words the pages use. 'screen' is a menu screen.
+// A device's kind, in the words the pages use. 'screen' is a signage screen.
 export const KINDS = {
   terminal: { label: 'Till', plural: 'Tills', a: 'a till', icon: MonitorSmartphone, address: 'terminal', area: 'devices' },
   kds:      { label: 'Kitchen screen', plural: 'Kitchen screens', a: 'a kitchen screen', icon: ChefHat, address: 'kds', area: 'devices' },
   kiosk:    { label: 'Kiosk', plural: 'Kiosks', a: 'a self-order kiosk', icon: Tablet, address: 'kiosk', area: 'devices' },
-  screen:   { label: 'Menu screen', plural: 'Menu screens', a: 'a menu screen', icon: Tv, address: 'screen', area: 'screens' },
+  screen:   { label: 'Signage screen', plural: 'Signage screens', a: 'a signage screen', icon: Tv, address: 'screen', area: 'screens' },
   // A mini PC by the printers (hub/, migration 195): installed by a command, not an address.
   hub:      { label: 'Venue hub', plural: 'Venue hubs', a: 'a venue hub', icon: Server, address: null, area: 'devices' },
 }
@@ -271,14 +271,14 @@ export function KindSettings({ kind, settings, onChange, overview, disabled }) {
     const playlists = overview?.playlists || []
     const value = settings.playlist_id ? 'p:' + settings.playlist_id : settings.design_id ? 'd:' + settings.design_id : ''
     return (
-      <Field label="Shows" hint="A board, or a playlist of boards. Made in Store tech, on Screen board designer and Screen playlists.">
+      <Field label="Shows" hint="A board, or a playlist of boards. Made in Store tech, on Signage boards and Signage playlists.">
         <select className={inputClass} disabled={disabled} value={value}
           onChange={e => {
             const v = e.target.value
             onChange({ ...settings, design_id: v.startsWith('d:') ? v.slice(2) : null, playlist_id: v.startsWith('p:') ? v.slice(2) : null })
           }}>
           <option value="">Nothing yet</option>
-          {designs.length > 0 && <optgroup label="Boards">{designs.map(d => <option key={d.id} value={'d:' + d.id}>{d.name}</option>)}</optgroup>}
+          {designs.length > 0 && <optgroup label="Boards, pictures and videos">{designs.map(d => <option key={d.id} value={'d:' + d.id}>{d.name}</option>)}</optgroup>}
           {playlists.length > 0 && <optgroup label="Playlists">{playlists.map(p => <option key={p.id} value={'p:' + p.id}>{p.name}</option>)}</optgroup>}
         </select>
       </Field>

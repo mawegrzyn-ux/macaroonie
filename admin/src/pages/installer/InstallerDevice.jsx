@@ -3,7 +3,7 @@
 // One device's page in the installer (/install/device/:kind/:id): its state,
 // name and settings (explicit Save: PATCH /api/pos/devices/:id, which takes
 // the whole settings, or PATCH /api/screens/screens/:id), Identify and
-// Reload for a menu screen, moving it to a new device (link one showing a
+// Reload for a signage screen, moving it to a new device (link one showing a
 // code) and removing it (asks twice).
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
@@ -121,7 +121,7 @@ function Edit({ kind, device, overview, venueId }) {
             onChange={e => setDraft(d => ({ ...d, name: e.target.value }))} data-testid="device-name" />
         </Field>
         {kind === 'screen' && device.wall
-          ? <p className="text-sm text-muted-foreground">It is part of the wall {device.wall.name}: the wall decides what it shows (Store tech, Screen walls).</p>
+          ? <p className="text-sm text-muted-foreground">It is part of the wall {device.wall.name}: the wall decides what it shows (Store tech, Signage walls).</p>
           : <KindSettings kind={kind} settings={draft.settings} overview={overview}
               onChange={settings => setDraft(d => ({ ...d, settings }))} />}
         {kind === 'screen' && (

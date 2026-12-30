@@ -4,7 +4,7 @@
 // one set of rules for the Tech board, the installer app, the Screens page
 // and the Printers section (printerState() says how a printer reads). Kit says it
 // is alive by calling the API: tills, kitchen screens, kiosks and the venue
-// hub at most once a minute (their last_seen_at), menu screens with a
+// hub at most once a minute (their last_seen_at), signage screens with a
 // heartbeat every minute (written at most every 50 s). The cut-offs leave
 // room for a missed call or two.
 //
@@ -23,13 +23,13 @@
 // offline 5 minutes after it last called in, a printer on a venue hub says
 // Hub down once its hub does. techTiles() works each tile out at its own
 // moment and puts on it when that runs out and what it becomes (until,
-// then); a menu screen, which reads the kit every 45 seconds and keeps the
+// then); a signage screen, which reads the kit every 45 seconds and keeps the
 // last answer when its internet is down, judges the tiles on its own clock
 // with ageTiles(), so it flips when the Tech board does.
 
 /** A till, kitchen screen, kiosk or venue hub is online when it called this recently. */
 export const DEVICE_ONLINE_MS = 5 * 60_000
-/** A menu screen is online when its heartbeat came this recently. */
+/** A signage screen is online when its heartbeat came this recently. */
 export const SCREEN_ONLINE_MS = 150_000
 /** The venue hub's copy for trading offline counts as current this long after it last followed the cloud. */
 export const HUB_COPY_FRESH_MS = 15 * 60_000
@@ -80,7 +80,7 @@ function hubGone(hubs, now) {
 
 /**
  * What we know about a printer: [text, tone, word]. The text in a few words;
- * the word is what its hexagon and a menu screen show, and names the fix: a
+ * the word is what its hexagon and a signage screen show, and names the fix: a
  * printer whose venue hub is down says Hub down (never Ready, Set up, or the
  * Paper low the hub last reported), one with no hub to print through No hub.
  * It is Ready only while something that can print it is online: plugged into a
@@ -133,7 +133,7 @@ export const TECH_KINDS = [
   { key: 'kiosk', label: 'Kiosks', one: 'Kiosk', icon: 'kiosk', link: '/pos/kiosks', line: 'dot', colour: '#0891b2' },
   { key: 'printer', label: 'Printers', one: 'Printer', icon: 'printer', link: '/pos/printers', line: 'dashdot', colour: '#7c3aed' },
   { key: 'card', label: 'Card machines', one: 'Card machine', icon: 'card', link: '/pos/cards', line: 'short', colour: '#a16207' },
-  { key: 'screen', label: 'Menu screens', one: 'Menu screen', icon: 'screen', link: '/screens', line: 'thick', colour: '#64748b' },
+  { key: 'screen', label: 'Signage screens', one: 'Signage screen', icon: 'screen', link: '/screens', line: 'thick', colour: '#64748b' },
 ]
 export const TECH_KIND = Object.fromEntries(TECH_KINDS.map(k => [k.key, k]))
 /** pos_devices.kind -> the board's kind. */
@@ -202,7 +202,7 @@ export function copyFresh(at, now = Date.now()) {
 
 const fact = (label, value) => (value == null || value === '' ? null : { label, value: String(value) })
 
-/** A menu screen: [text, tone, word], judged at `now` from when its heartbeat last came. */
+/** A signage screen: [text, tone, word], judged at `now` from when its heartbeat last came. */
 export function screenState(s, now = Date.now()) {
   const state = seenState(s.last_seen_at, SCREEN_ONLINE_MS, { linked: !!s.paired, now })
   const tone = state === 'online' ? (s.error ? 'warn' : 'ok') : state === 'offline' ? 'bad' : 'muted'
@@ -383,9 +383,9 @@ export function techHealth(tiles = [], light = null) {
  * per kind of kit that has any, in TECH_KINDS order, its tiles worst first
  * (the honeycomb puts the first in the middle), with counts and a badge
  * ("3 of 4 up"); attention: what is down or needs a look, worst first.
- * Tiles without a key (a menu screen's payload) get one by place. scope:
+ * Tiles without a key (a signage screen's payload) get one by place. scope:
  * the kinds the tiles are, in words, when they are only some of the kit (a
- * menu screen block showing tills and printers): health.scope, which the
+ * signage screen block showing tills and printers): health.scope, which the
  * health hexagon names so it doesn't read as the whole venue's.
  */
 export function techModel(tiles = [], { light = null, scope = null } = {}) {
@@ -419,7 +419,7 @@ export function seenText(tile, now = Date.now(), { short = false } = {}) {
 }
 
 /**
- * What a menu screen may know about the kit (GET /screen-api/tech): the
+ * What a signage screen may know about the kit (GET /screen-api/tech): the
  * words the Store status block draws and when they run out, nothing else
  * (no ids, addresses, serials, errors or versions).
  */
@@ -432,7 +432,7 @@ export function screenTiles(tiles = []) {
 }
 
 /**
- * Tiles read earlier, judged at `now` (a menu screen's clock): a tile past
+ * Tiles read earlier, judged at `now` (a signage screen's clock): a tile past
  * its until takes its then (an online till Offline, a hub's printer Hub
  * down), and the hub's inner ring empties as its copy gets older. What the
  * Tech board, working the tiles out again at `now`, says about the same kit.

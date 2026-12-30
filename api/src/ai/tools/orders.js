@@ -17,7 +17,7 @@
 //
 // Reads and writes go through /api/orders and /api/pos (callApi); sold out
 // goes through the same route as the orders board, which tells tills, the
-// ordering page and the menu screens. The dish list for sold out is the
+// ordering page and the signage screens. The dish list for sold out is the
 // venue's live published menus (loadMenuVersions, like the till).
 
 import { z } from 'zod'
@@ -215,13 +215,13 @@ export const sections = {
 // The file's line(s) in the list of what Pepper can do.
 export const promptLines = [
   'Online orders and the till: online_orders, update_online_order, refund_online_order, pause_online_orders, ' +
-    'online_orders_report, sold_out / set_sold_out (till, online and menu screens), till_day (X / Z figures), ' +
+    'online_orders_report, sold_out / set_sold_out (till, online and signage screens), till_day (X / Z figures), ' +
     'till_checks, kitchen_report.',
 ]
 // How to use them: a paragraph each, after the list.
 export const promptNotes = [
   'Online orders and sold out: an order is its number that day ("order 12"). Turning down or cancelling a paid ' +
-    'order refunds the guest. set_sold_out marks a dish sold out on the tills, online ordering and menu screens at ' +
+    'order refunds the guest. set_sold_out marks a dish sold out on the tills, online ordering and signage screens at ' +
     'once.',
 ]
 
@@ -437,7 +437,7 @@ export const orderTools = [
     activity: 'Looked at what is sold out',
     section: 'orders',
     title: 'Sold out dishes',
-    description: 'Which dishes are sold out at a venue right now (on the till, online ordering and menu screens), and until when.',
+    description: 'Which dishes are sold out at a venue right now (on the till, online ordering and signage screens), and until when.',
     input: z.object({ venue: VenueText }),
     readOnly: true,
     async run(ctx, input) {
@@ -463,7 +463,7 @@ export const orderTools = [
     title: 'Mark dishes sold out',
     description:
       'Marks dishes sold out at a venue (today: back on at midnight; until_back: until someone puts it back) or back on. ' +
-      'Tills, online ordering, the orders board and menu screens all show it straight away. Dishes are named as on the menu.',
+      'Tills, online ordering, the orders board and signage screens all show it straight away. Dishes are named as on the menu.',
     input: z.object({
       venue: VenueText,
       dishes: z.array(z.string().trim().min(1).max(200)).min(1).max(50),

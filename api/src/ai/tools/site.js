@@ -1,6 +1,6 @@
 // src/ai/tools/site.js
 //
-// Website, promotions, reviews, menu screens, booking emails and support
+// Website, promotions, reviews, signage screens, booking emails and support
 // for Pepper (staff assistant and staff MCP). Permissions are the pages':
 //
 //   website_status       site address, live or not, publish status and
@@ -15,7 +15,7 @@
 //   latest_reviews       newest review held per site + the To check inbox    website, view
 //   record_reviews       record reviews read off a review site's page        website, manage
 //   moderate_review      approve, hide, feature, unfeature, reply            website, manage
-//   screens_status       menu screens: online, what they show, last seen     screens, view
+//   screens_status       signage screens: online, what they show, last seen     screens, view
 //   reload_screen        make a screen load again                            screens, manage
 //   email_log            booking emails sent, failed or waiting              email_templates, view
 //   report_issue         log a problem with the app (Report a problem)       issue_log, manage
@@ -114,7 +114,7 @@ function checkLine(issue) {
 export { siteTools as tools }
 export const order = 120
 export const sections = {
-  website: { label: 'Website, promotions, reviews, menu screens and booking emails', modules: ['website', 'promotions', 'screens', 'email_templates'] },
+  website: { label: 'Website, promotions, reviews, signage screens and booking emails', modules: ['website', 'promotions', 'screens', 'email_templates'] },
   support: { label: 'Reporting problems and asking for features', modules: ['issue_log', 'feature_requests'] },
 }
 // The file's line(s) in the list of what Pepper can do.
@@ -509,10 +509,10 @@ export const siteTools = [
 
   {
     name: 'screens_status',
-    activity: 'Looked at the menu screens',
+    activity: 'Looked at the signage screens',
     section: 'website',
-    title: 'Menu screens',
-    description: 'The menu screens: venue, online or not, what each shows (board or playlist, or its wall), when it was last seen.',
+    title: 'Signage screens',
+    description: 'The signage screens: venue, online or not, what each shows (a board, a picture, a playlist, or its wall), where it hangs, when it was last seen.',
     input: z.object({ venue: VenueText }),
     readOnly: true,
     async run(ctx, input) {
@@ -523,7 +523,7 @@ export const siteTools = [
       const list = res.screens.filter(s => !venue || s.venue_id === venue.id)
       return {
         screens: list.map(s => ({
-          screen: s.name + ' (' + s.short_code + ')', venue: s.venue_name,
+          screen: s.name + ' (' + s.short_code + ')', venue: s.venue_name, ...(s.place ? { hangs: s.place } : {}),
           status: !s.paired ? 'not paired yet' : s.online ? 'online' : 'offline',
           shows: s.wall ? 'wall ' + s.wall.name + (s.shows ? ': ' + s.shows.kind + ' ' + (s.shows.name || '') : '') : s.shows ? s.shows.kind + ' ' + (s.shows.name || '') : 'nothing picked',
           ...(s.last_seen_at ? { last_seen: when(s.last_seen_at, tz) } : {}),
@@ -537,8 +537,8 @@ export const siteTools = [
     name: 'reload_screen',
     class: 'reversible',
     section: 'website',
-    title: 'Reload a menu screen',
-    description: 'Makes a menu screen load its page again (when it looks stuck). It must be online to hear it.',
+    title: 'Reload a signage screen',
+    description: 'Makes a signage screen load its page again (when it looks stuck). It must be online to hear it.',
     input: z.object({ screen: z.string().trim().min(1).max(100).describe('Screen name or its code (S1)') }),
     confirm: true,
     async describe(ctx, input) {
@@ -683,5 +683,5 @@ async function screenPick(ctx, text) {
   const res = await callApi(ctx, 'GET', '/api/screens/screens')
   const raw = String(text).trim()
   const byCode = res.screens.find(s => s.short_code.toLowerCase() === raw.toLowerCase())
-  return byCode || pickByName(res.screens, raw, s => s.name, 'screen', 'There are no menu screens yet.')
+  return byCode || pickByName(res.screens, raw, s => s.name, 'screen', 'There are no signage screens yet.')
 }

@@ -28,7 +28,7 @@ export function Section() {
 
       <H3>Setting up (Store tech)</H3>
       <P>
-        Everything the till, kitchen screens, kiosks and menu screens need is in the <strong>Store tech</strong>{' '}
+        Everything the till, kitchen screens, kiosks and signage screens need is in the <strong>Store tech</strong>{' '}
         section of the main menu, one page per part. Pick the venue in the bar at the top when you have
         more than one; order types, courses, till roles and designs are shared by every venue.
       </P>
@@ -44,7 +44,7 @@ export function Section() {
       </P>
       <P>
         <strong>Every device</strong> shows the venue hub, tills, kitchen screens, kiosks, printers, card machines
-        and menu screens as a <strong>honeycomb</strong>: one hexagon for each, grouped by kind, each group named with
+        and signage screens as a <strong>honeycomb</strong>: one hexagon for each, grouped by kind, each group named with
         how many are up (Tills 2 of 3 up). The hexagon&apos;s fill says how it is (green working, amber needs a
         look, red down, grey not linked or nothing to judge yet) and it carries a mark for that too (a tick,
         an exclamation mark, a cross, a dash), so it reads without the colours. The ring round it says what
@@ -68,14 +68,14 @@ export function Section() {
         <strong>Full screen</strong> puts the honeycomb on the whole screen, dark, for a TV or tablet in the back
         office: the venue&apos;s name, the time, whether Macaroonie is up, the honeycomb as big as it fits and
         what needs a look. It checks every 30 seconds by itself. Press Escape or <strong>Close</strong> to
-        leave. To keep it on a screen all day, put the menu
-        screen <strong>Store status</strong> part on a board (see Menu Screens): it shows the same hexagons
+        leave. To keep it on a screen all day, put the signage
+        screen <strong>Store status</strong> part on a board (see Digital signage): it shows the same hexagons
         for its venue, turning a till Offline at the same moment.
       </P>
       <P>
         The page checks again every minute, or press <strong>Check now</strong>; in between it still turns a
         till Offline the moment its five minutes are up. A till or kiosk counts as working when it was heard
-        from in the last five minutes, a menu screen in the last two and a half. A printer the venue
+        from in the last five minutes, a signage screen in the last two and a half. A printer the venue
         hub prints on is judged by the hub&apos;s last check, and says Hub down once the hub itself is off; one plugged into a
         till that hasn&apos;t been heard from isn&apos;t called ready. If a check can&apos;t get through, the page keeps what it had and says how
         old it is. Card machines don&apos;t say whether they&apos;re on, so their last payment is shown instead.
@@ -228,7 +228,7 @@ export function Section() {
         head={['What', 'How']}
         rows={[
           ['Switch it on or off', 'Store tech → Venue hub, When the internet is down: tick Send orders through the hub, so the venue keeps trading (Hub first), then Save. It is on as standard once there is a hub. Off, every device uses Macaroonie directly and the hub only prints.'],
-          ['What devices need', 'Macaroonie Player, the Android app (version 1.3 or later), on each till, kiosk, kitchen screen and menu screen. A device in a web browser can\'t reach the hub (browsers block it from a secure page) and simply keeps using Macaroonie.'],
+          ['What devices need', 'Macaroonie Player, the Android app (version 1.3 or later), on each till, kiosk, kitchen screen and signage screen. A device in a web browser can\'t reach the hub (browsers block it from a secure page) and simply keeps using Macaroonie.'],
           ['How to tell it is working', 'The till\'s dot at the top says Live · venue hub, or Venue hub · internet down (still green). The kitchen screen\'s bar says the same. On the till, Settings shows the hub\'s address. The Venue hub page says how many devices use it and whether everything has gone to Macaroonie.'],
           ['What needs the internet', 'Card machine payments and refunds, loyalty rewards, gift vouchers (selling one, paying with one, a dish voucher, and refunding an order that sold one), receipts by email or QR code, online and GloriaFood orders, and changes made in the admin (a new price, a new PIN) until the hub picks them up (within half a minute).'],
           ['Switching the kitchen flow', 'Works through the hub with the internet down: a kitchen screen in the app switches at once for the whole kitchen on the venue network, and the hub sends the switch up later (Kitchen screens → Switching the kitchen flow). A switch made in Store tech reaches the hub within a few seconds once it can reach Macaroonie.'],
@@ -327,7 +327,7 @@ export function Section() {
         Each kind of device has its own address, so each installs as its own app and keeps its own
         link: tills at <strong>pos.macaroonie.com</strong>, kitchen screens at{' '}
         <strong>kitchen.macaroonie.com</strong> (kds.macaroonie.com goes there too), self-order kiosks at{' '}
-        <strong>kiosk.macaroonie.com</strong> and menu screens at <strong>screens.macaroonie.com</strong>.
+        <strong>kiosk.macaroonie.com</strong> and signage screens at <strong>screens.macaroonie.com</strong>.
         The Add window of each page shows the right one. The code a device shows can
         only become that kind of device: a kitchen screen's code typed in Add a kiosk is refused and says
         so.
@@ -338,7 +338,7 @@ export function Section() {
           ['Till', 'Till tab → Disconnect this till (a manager confirms)', 'The tablet goes back to showing a code. Not while sales are still waiting to be sent: get it online first.'],
           ['Kitchen screen', 'The settings button (bottom right) → Disconnect this screen', 'Back to showing a code. Taps not sent yet are lost, and the screen says how many first.'],
           ['Kiosk', 'Five quick taps in the top-left corner of the start screen → Disconnect this kiosk', 'Back to showing a code. Paid orders still waiting to reach the till are sent first; without the internet it waits.'],
-          ['Menu screen', 'Five quick taps on the screen (or five presses of OK on a remote) → Disconnect this screen', 'It shows a new code. On Menu screens, Add a menu screen offers it under One already here, so it keeps its boards.'],
+          ['Signage screen', 'Five quick taps on the screen (or five presses of OK on a remote) → Disconnect this screen', 'It shows a new code. On Digital signage, Add a screen offers it under One already here, so it keeps its boards.'],
         ]}
       />
       <P>
@@ -362,13 +362,13 @@ export function Section() {
         <strong>One already here</strong>.
       </P>
 
-      <H3>Reusing a till, kitchen screen, kiosk or menu screen</H3>
+      <H3>Reusing a till, kitchen screen, kiosk or signage screen</H3>
       <P>
         A device showing a new code (after Disconnect, a reset or a new tablet) doesn&apos;t need a new till
-        (kitchen screen, kiosk, hub, menu screen). Wherever you type or scan the code (the Add window in
-        Store tech, Add a menu screen on the Menu screens page, or the installer), choose{' '}
+        (kitchen screen, kiosk, hub, signage screen). Wherever you type or scan the code (the Add window in
+        Store tech, Add a screen on the Digital signage page, or the installer), choose{' '}
         <strong>One already here</strong> and pick it: it keeps its name,
-        short code and settings (a menu screen keeps its boards and wall place), so reports and kitchen
+        short code and settings (a signage screen keeps its boards and wall place), so reports and kitchen
         flows that name it carry on. When exactly one of that kind isn&apos;t linked, it is already picked
         and the button says <strong>Link it as</strong> its name; pick <strong>A new till</strong> (and so on)
         for a new one. Picking one that is still linked moves it to the new device and the old one stops.
@@ -773,7 +773,7 @@ export function Section() {
       <P>
         A dish has run out: <strong>hold it down</strong> on the menu and pick <strong>Sold out for
         today</strong> or <strong>until I put it back</strong>. It shows as sold out on every till,
-        online ordering and the menu screens. Tap it to put it back on, or to add it anyway. On a till
+        online ordering and the signage screens. Tap it to put it back on, or to add it anyway. On a till
         that takes one off from the dish&apos;s button, holding down a dish that is on the order takes one off
         instead; hold it down once it is off the order, or, when the dishes are a list, hold its row (a list&apos;s
         rows take one off by a swipe).
@@ -1213,7 +1213,7 @@ export function Section() {
       <H3>Device updates</H3>
       <P>
         Store tech, <strong>Device updates</strong> sets how often this venue&apos;s tills, kiosks, kitchen
-        screens and menu screens ask Macaroonie for changes. They are told about a change the moment you
+        screens and signage screens ask Macaroonie for changes. They are told about a change the moment you
         save it (a menu published, a dish sold out, a setting); asking now and then is only a safety net for
         a device that missed being told. Asking less often eases the load on the server and on a weak
         connection; a change a device missed then takes longer to show.
@@ -1223,8 +1223,8 @@ export function Section() {
         rows={[
           ['Menus, pictures and settings', 'Tills, kiosks and kitchen screens', 'Every 3 minutes'],
           ['Prices and sold out', 'Tills and kiosks (Off: only when they are told, and with the menu)', 'Every 30 seconds'],
-          ['Menu screen boards', 'Menu screens', 'Every minute'],
-          ['Order ready board numbers', 'Menu screens showing order numbers', 'Every 15 seconds'],
+          ['Signage screen boards', 'Signage screens', 'Every minute'],
+          ['Order ready board numbers', 'Signage screens showing order numbers', 'Every 15 seconds'],
         ]}
       />
       <P>

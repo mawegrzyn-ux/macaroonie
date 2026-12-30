@@ -33,7 +33,7 @@ export const KIND_DOES = {
   prep: 'Cooks make dishes here: Grill, Fryer, Bar.',
   expo: 'Someone checks the whole order here before it goes out.',
   runner: 'Someone takes the order out to the table or the counter.',
-  board: 'Shows guests their order numbers, on a menu screen.',
+  board: 'Shows guests their order numbers, on a signage screen.',
   balance: 'Shares tickets between stations that make the same dishes.',
   printer: 'Prints a paper ticket for the dishes that reach it.',
   sleeper: 'Holds dishes, then sends them on by itself.',
@@ -117,7 +117,7 @@ export function stationLine(st, setup = {}, { printer, design } = {}) {
   } else if (st.kind === 'printer') {
     out.push(printer ? 'Prints on ' + printer + '.' : 'No printer picked, so nothing prints yet.')
     if (design) out.push('Its own ticket design, ' + design.name + ': ' + design.prints + '.')
-  } else if (st.kind === 'board') out.push('Shows the order numbers wherever a menu screen has an Order status part for ' + st.name + '.')
+  } else if (st.kind === 'board') out.push('Shows the order numbers wherever a signage screen has an Order status part for ' + st.name + '.')
   return out.join(' ')
 }
 const LOOK_WORDS = { text: 'words', flag: 'a flag', border: 'a coloured border', light: 'a traffic light', square: 'a square', circle: 'a dot' }

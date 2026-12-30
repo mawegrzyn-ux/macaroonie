@@ -1,6 +1,6 @@
 // src/reports/catalogue/screens.js
 //
-// Menu screens (docs/REPORTS.md 20, phase 3d): the screens on the Menu
+// Signage screens (docs/REPORTS.md 20, phase 3d): the screens on the Menu
 // screens page, the boards, playlists and walls they show. As those pages
 // show them: what a screen shows is its wall's board or playlist when it is
 // in a wall, else its own, a playlist before a board (routes/screens.js
@@ -11,7 +11,7 @@
 // device's key, which reports never read. "Last linked" is when a code last
 // linked one.
 
-import { subject, text, number, yesno, choice, moment, count, one, many } from './define.js'
+import { subject, text, number, yesno, choice, moment, duration, count, sum, one, many } from './define.js'
 
 const ROTATIONS = { 0: 'Upright', 90: 'Turned right', 180: 'Upside down', 270: 'Turned left' }
 const FITS = { contain: 'Fit (bars if the shape differs)', cover: 'Fill (crop the edges)', stretch: 'Stretch' }
@@ -43,28 +43,30 @@ export const decisions = {
   out: {
     'Tokens, codes and sessions': ['screen_pairings'],
     'Layouts and designs with nothing to count': ['screen_playlist_items'],
+    'Notices that came and went': ['screen_messages'],
   },
 }
 
 export const subjects = [
   subject({
     key: 'screens.screens',
-    label: 'Menu screens',
-    one: 'menu screen',
+    label: 'Signage screens',
+    one: 'signage screen',
     area: 'tech',
     module: 'screens',
-    about: 'The menu screens on the Menu screens page (menu boards and order ready boards): what each shows and when it last talked to us. A screen in a wall shows the wall\'s board or playlist.',
+    about: 'The signage screens on the Digital signage page (menu boards and order ready boards): what each shows and when it last talked to us. A screen in a wall shows the wall\'s board or playlist.',
     from: 'screens',
     name: 'name',
     venue: 'venue_id',
     fields: {
       name: text('name'),
-      code: text('short_code', { label: 'ID', about: 'The short code the Menu screens page shows (S1).' }),
+      place: text('place', { label: 'Where it hangs', empty: 'Not said' }),
+      code: text('short_code', { label: 'ID', about: 'The short code the Digital signage page shows (S1).' }),
       shows_kind: choice({ sql: showsKind(effective('playlist_id'), effective('design_id')) }, SHOWS, { label: 'Shows a', empty: 'Nothing' }),
       shows: text({ sql: showsName(effective('playlist_id'), effective('design_id')) }, { label: 'Shows', empty: 'Nothing', about: 'The board or playlist on it now: its wall\'s when it is in a wall.' }),
       in_wall: yesno({ sql: inWall }, { label: 'In a wall' }),
       wall_place: text({ sql: "(CASE WHEN {t}.wall_id IS NOT NULL THEN 'Column ' || ({t}.wall_col + 1) || ', row ' || ({t}.wall_row + 1) END)" }, { label: 'Place in the wall' }),
-      online: yesno({ sql: ONLINE }, { label: 'Online now', about: 'It talked to us in the last two and a half minutes, as on the Menu screens page.' }),
+      online: yesno({ sql: ONLINE }, { label: 'Online now', about: 'It talked to us in the last two and a half minutes, as on the Digital signage page.' }),
       last_seen_at: moment('last_seen_at', { label: 'Last seen' }),
       linked_at: moment('paired_at', { label: 'Last linked', about: 'When a code last linked a device to it. A screen disconnected since keeps the time.' }),
       app_version: text('app_version', { label: 'Player version' }),
@@ -75,7 +77,7 @@ export const subjects = [
       added_at: moment('created_at', { label: 'Added' }),
     },
     measures: {
-      screens: count({ label: 'Menu screens' }),
+      screens: count({ label: 'Signage screens' }),
       online_now: count({ label: 'Online now', where: ONLINE, about: 'Screens that talked to us in the last two and a half minutes.' }),
       in_walls: count({ label: 'In a wall', where: inWall }),
       showing_nothing: count({ label: 'Showing nothing', where: `(${showsKind(effective('playlist_id'), effective('design_id'))} IS NULL)`, about: 'Screens with no board or playlist (their wall\'s, when in a wall).' }),
@@ -94,16 +96,18 @@ export const subjects = [
 
   subject({
     key: 'screens.boards',
-    label: 'Screen boards',
+    label: 'Signage boards',
     one: 'board',
     area: 'tech',
     module: 'screens',
-    about: 'The boards made in the Screen board designer, shared by every location.',
+    about: 'The boards on the Signage boards page, and the pictures and videos put straight on a screen: shared by every location, or one location\'s own.',
     from: 'screen_designs',
     name: 'name',
     open: { page: '/screens/boards/:id', module: 'screens' },
     fields: {
       name: text('name'),
+      kind: choice('kind', { board: 'A board', media: 'A picture or a video' }, { label: 'What it is' }),
+      whose: text({ sql: "COALESCE((SELECT v.name FROM venues v WHERE v.id = {t}.venue_id AND v.tenant_id = {t}.tenant_id), 'Every location')" }, { label: 'Whose', about: 'Every location shares it, or it is one location\'s own.' }),
       width: number('width', { label: 'Width (px)', decimals: 0 }),
       height: number('height', { label: 'Height (px)', decimals: 0 }),
       blocks: number({ sql: "(CASE WHEN jsonb_typeof({t}.layout->'blocks') = 'array' THEN jsonb_array_length({t}.layout->'blocks') ELSE 0 END)" }, { label: 'Blocks', decimals: 0 }),
@@ -119,21 +123,23 @@ export const subjects = [
       screens: many('screens.screens', 'design_id', { label: 'Screens with it as their own' }),
       walls: many('screens.walls', 'design_id', { label: 'Walls showing it' }),
     },
-    list: ['name', 'width', 'height', 'changed_at', 'changed_by'],
+    list: ['name', 'whose', 'width', 'height', 'changed_at', 'changed_by'],
     sort: [{ by: 'name', dir: 'asc' }],
   }),
 
   subject({
     key: 'screens.playlists',
-    label: 'Screen playlists',
+    label: 'Signage playlists',
     one: 'playlist',
     area: 'tech',
     module: 'screens',
-    about: 'The playlists on the Screen playlists page: boards that take turns, each for some seconds.',
+    about: 'The playlists on the Signage playlists page: boards that take turns, each for some seconds.',
     from: 'screen_playlists',
     name: 'name',
     fields: {
       name: text('name'),
+      whose: text({ sql: "COALESCE((SELECT v.name FROM venues v WHERE v.id = {t}.venue_id AND v.tenant_id = {t}.tenant_id), 'Every location')" }, { label: 'Whose', about: 'Every location shares it, or it is one location\'s own.' }),
+      in_turn: yesno('in_turn', { label: 'Takes its turn', about: 'A location\'s own playlist that shows in the ones every location shares.' }),
       boards: number({ sql: '(SELECT count(*) FROM screen_playlist_items i WHERE i.playlist_id = {t}.id AND i.tenant_id = {t}.tenant_id)' }, { label: 'Boards in it', decimals: 0 }),
       seconds: number({ sql: '(SELECT COALESCE(sum(i.duration_secs), 0) FROM screen_playlist_items i WHERE i.playlist_id = {t}.id AND i.tenant_id = {t}.tenant_id)' }, { label: 'Seconds round', decimals: 0, about: 'How long it takes to show every board once, times of day aside.' }),
       made_at: moment('created_at', { label: 'Made' }),
@@ -146,17 +152,48 @@ export const subjects = [
       screens: many('screens.screens', 'playlist_id', { label: 'Screens with it as their own' }),
       walls: many('screens.walls', 'playlist_id', { label: 'Walls showing it' }),
     },
-    list: ['name', 'boards', 'seconds', 'changed_at'],
+    list: ['name', 'whose', 'boards', 'seconds', 'changed_at'],
     sort: [{ by: 'name', dir: 'asc' }],
+    skip: ['fallback_design_id'],
+  }),
+
+  subject({
+    key: 'screens.plays',
+    label: 'What the screens showed',
+    one: 'thing shown on a day',
+    area: 'tech',
+    module: 'screens',
+    about: 'How long each signage screen showed each board, picture or video each day, as the screen counted it itself, also while it had no internet. It can\'t tell whether the TV was switched on. Counted since 30 Dec 2026.',
+    from: 'screen_plays',
+    name: 'name',
+    venue: 'venue_id',
+    date: { sql: '{t}.day', label: 'Day' },
+    fields: {
+      name: text('name', { label: 'Shown' }),
+      shown_for: duration('seconds', { label: 'Shown for' }),
+      times: number('times', { label: 'Times it came on', decimals: 0 }),
+    },
+    measures: {
+      time_shown: sum('seconds', { type: 'duration', label: 'Time shown' }),
+      came_on: sum('times', { type: 'number', label: 'Times it came on' }),
+      days: count({ label: 'Days and screens it was on' }),
+    },
+    links: {
+      screen: one('screens.screens', 'screen_id', { label: 'Screen' }),
+      board: one('screens.boards', 'design_id', { label: 'Board', about: 'Empty for one deleted since; its name is kept.' }),
+    },
+    list: ['date', 'screen.name', 'name', 'shown_for', 'times'],
+    sort: [{ by: 'date', dir: 'desc' }],
+    skip: ['run', 'updated_at'],
   }),
 
   subject({
     key: 'screens.walls',
-    label: 'Screen walls',
+    label: 'Signage walls',
     one: 'wall',
     area: 'tech',
     module: 'screens',
-    about: 'The walls on the Screen walls page: screens side by side showing one board or playlist across them.',
+    about: 'The walls on the Signage walls page: screens side by side showing one board or playlist across them.',
     from: 'screen_walls',
     name: 'name',
     venue: 'venue_id',

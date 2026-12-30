@@ -1,6 +1,6 @@
 // shared/screenLayout.js
 //
-// Menu screens (migration 166). A board is a fixed-size canvas in pixels
+// Signage screens (migration 166). A board is a fixed-size canvas in pixels
 // (screen_designs.width x height) holding positioned blocks; its layout is
 // screen_designs.layout. ONE renderer used by:
 //   - the player (screen/player.js, served by api/src/routes/screenSite.js
@@ -40,6 +40,8 @@ import { allergenKey, isRemovable, menuTags } from './menuTags.js'
 import { itemChoices, variantRules, fromPrice, priceVaries, comboMenuPrice, basePrice } from './orderPricing.js'
 import { comboGuide, menuCtx } from './combos.js'
 import { orderInfo } from './orderInfo.js'
+import { qrSvg } from './qr.js'
+import { blockLive, hoursRows, offerNow, openNow, qrAddress, reviewNow } from './signage.js'
 import { techModel, techTiles, screenTiles, ageTiles, TECH_KINDS, TECH_KIND, TONE_LABELS } from './techBoard.js'
 import { honeycomb, fitSize, honeycombHtml, legendHtml, attentionHtml, sampleTechTiles, TECH_HEX_CSS, HUB_COPY_KEY } from './techHex.js'
 
@@ -58,11 +60,12 @@ export const MIN_SIZE = 240
 export const MAX_SIZE = 8192
 export const MAX_BLOCKS = 300
 
-export const BLOCK_TYPES = ['heading', 'text', 'menu', 'dish', 'price', 'image', 'video', 'ticker', 'box', 'clock', 'allergen_key', 'order_status', 'tech_status']
+export const BLOCK_TYPES = ['heading', 'text', 'menu', 'dish', 'price', 'image', 'video', 'ticker', 'box', 'clock', 'qr', 'opening_times', 'venue_details', 'review', 'offer', 'allergen_key', 'order_status', 'tech_status']
 
 export const BLOCK_LABELS = {
   heading: 'Heading', text: 'Text', menu: 'Menu list', dish: 'Featured dish', price: 'Price',
   image: 'Image', video: 'Video', ticker: 'Scrolling text', box: 'Box or line', clock: 'Clock', allergen_key: 'Allergen key',
+  qr: 'QR code', opening_times: 'Opening times', venue_details: 'Venue details', review: 'Review', offer: 'Offer',
   order_status: 'Order status', tech_status: 'Store status',
 }
 
@@ -77,6 +80,11 @@ export const BLOCK_HINTS = {
   ticker: 'A line of text moving across the board.',
   box: 'A coloured panel or a line.',
   clock: 'The time (and date) at the venue.',
+  qr: 'A code guests scan: the website, online ordering, booking, a review or any address.',
+  opening_times: 'The venue\'s own opening times, with days that differ, such as Christmas.',
+  venue_details: 'The venue\'s name, address and phone, so one board fits every venue.',
+  review: 'What guests wrote: reviews you approved, taking turns.',
+  offer: 'A promotion that runs now. It leaves the board when it ends.',
   allergen_key: 'What the tags on this board\'s dishes mean.',
   order_status: 'Order numbers being prepared and ready to collect, from the kitchen screens.',
   tech_status: 'The venue\'s tills, kitchen screens, printers and other kit, up or down, as a honeycomb. For staff screens.',
@@ -180,6 +188,11 @@ export const BLOCK_DEFAULTS = {
   },
   box: { w: 0.3, h: 0.3, opts: { color: '#000000', alpha: 50, radius: 12, border_width: 0, border_color: '#ffffff' } },
   clock: { w: 0.18, h: 0.08, opts: { format: '24', show_date: false, size: 48, font: 'body', weight: 600, align: 'right', valign: 'middle' } },
+  qr: { w: 0.16, h: 0.34, opts: { to: 'website', url: '', label: '', size: 32, font: 'body', weight: 600, dark: '#000000', light: '#ffffff' } },
+  opening_times: { w: 0.34, h: 0.5, opts: { show: 'week', now: true, size: 36, font: 'body', weight: 500 } },
+  venue_details: { w: 0.4, h: 0.25, opts: { name: true, address: true, phone: true, website: true, size: 36, font: 'body', weight: 400, align: 'left', valign: 'top' } },
+  review: { w: 0.5, h: 0.4, opts: { min_rating: 5, secs: 20, stars: true, who: true, size: 48, font: 'heading', weight: 500, align: 'center', valign: 'middle' } },
+  offer: { w: 0.4, h: 0.35, opts: { offer_id: null, text: true, terms: true, size: 88, font: 'heading', weight: 700, align: 'left', valign: 'middle' } },
   allergen_key: { w: 0.5, h: 0.08, opts: { size: 22, show_notice: false, align: 'left' } },
   order_status: {
     w: 0.6, h: 0.8,
@@ -282,6 +295,7 @@ export const WORD_LIMITS = {
   ticker: { text: 500 },
   menu: { title: 120 },
   price: { from_text: 20 },
+  qr: { label: 80 },
   order_status: { preparing_title: 40, ready_title: 40 },
 }
 
@@ -347,7 +361,7 @@ export function normalizeBoard(layout, width = 1920, height = 1080) {
 /**
  * The Store status block may show the venue's tills, kitchen screens,
  * kiosks, printers, card machines and hub only when whoever placed it can see
- * them (Store tech view, as on the Tech board); the menu screens always (a
+ * them (Store tech view, as on the Tech board); the signage screens always (a
  * board's editor has Screens access). The API stamps opts.kit on each
  * tech_status block as it saves a board: true when the person saving has
  * Store tech access, else what the same block (by id) had before, else
@@ -483,6 +497,9 @@ export function boardContext(layout, data = {}) {
     // null, or { example: 'why' }, where there is no venue's kit to show
     // (marked example kit).
     tech: data.tech || null,
+    // The parts that fill themselves in (shared/signage.js): a screen's board comes with
+    // them filled in (opts.live); the designer and the previews give the venue's here.
+    info: data.info || null,
     board: normalizeBoard(layout, data.width, data.height),
   }
   ctx.shownItems = shownItems(ctx.board, ctx)
@@ -615,19 +632,30 @@ const endMins = t => (String(t || '').slice(0, 5) === '23:59' ? 1440 : toMins(t)
  * Is a playlist board on at these local parts? Same schedule shape as
  * online-ordering menu times (shared/menuSchedule.js), but a time window's
  * end is NOT included, so Lunch 11:00-15:00 hands over to Dinner 15:00-22:00
- * at 15:00 without both showing. No schedule = always on.
+ * at 15:00 without both showing. A time that ends before it starts (22:00 to
+ * 02:00) goes on past midnight: the small hours are the evening before's, its
+ * weekday and its date. No schedule = always on.
  */
 export function boardOnAt(s, { date, dow, minutes }) {
   if (!s || (!s.from && !s.until && !(Array.isArray(s.times) && s.times.length))) return true
-  if (s.from && date < s.from) return false
-  if (s.until && date > s.until) return false
-  if (!s.times?.length) return true
-  return s.times.some(t => (t.days || []).includes(dow) && minutes >= toMins(t.start) && minutes < endMins(t.end))
+  const inDates = d => !(s.from && d < s.from) && !(s.until && d > s.until)
+  if (!s.times?.length) return inDates(date)
+  const eve = new Date(Date.parse(date + 'T12:00:00Z') - 86400000).toISOString().slice(0, 10)
+  return s.times.some(t => {
+    const [start, end, days] = [toMins(t.start), endMins(t.end), t.days || []]
+    if (end > start) return inDates(date) && days.includes(dow) && minutes >= start && minutes < end
+    return (inDates(date) && days.includes(dow) && minutes >= start) || (inDates(eve) && days.includes((dow + 6) % 7) && minutes < end)
+  })
 }
 
-/** The playlist items on now, in order. */
+/**
+ * The playlist items on now, in order. `within`: the times of the venue's turn an
+ * item came in with (services/screenSvc.js), both must be on. With none on, the one
+ * marked `fallback`: what the playlist shows while nothing else is.
+ */
 export function itemsOnAt(items, parts) {
-  return (items || []).filter(i => boardOnAt(i.schedule, parts))
+  const on = (items || []).filter(i => !i.fallback && boardOnAt(i.schedule, parts) && boardOnAt(i.within, parts))
+  return on.length ? on : (items || []).filter(i => i.fallback)
 }
 
 const itemMs = i => Math.max(3, Number(i?.duration_secs) || 15) * 1000
@@ -703,9 +731,15 @@ export function wallBoardSize(screenW, screenH, cols, rows, gap = 0) {
 export function venuesShowing(match, { screens = [], walls = [], playlists = [], venues = [] } = {}) {
   const designId = match?.designId || null
   const playlistId = match?.playlistId || null
-  const inPlaylist = id => !!id && (playlistId ? id === playlistId
-    : !!designId && playlists.some(p => p.id === id && (p.items || []).some(i => i.design_id === designId)))
-  const shows = x => (!!designId && x.design_id === designId) || inPlaylist(x.playlist_id)
+  const holds = p => (p?.items || []).some(i => i.design_id === designId) || p?.fallback_design_id === designId
+  // A venue's turn in the playlist: the venue's own playlists show too.
+  const inPlaylist = (id, venueId) => {
+    const p = id && playlists.find(x => x.id === id)
+    const own = (p?.items || []).some(i => i.venue_turn) ? playlists.filter(x => x.venue_id === venueId && x.in_turn) : []
+    if (playlistId) return id === playlistId || own.some(x => x.id === playlistId)
+    return !!designId && !!p && [p, ...own].some(holds)
+  }
+  const shows = x => (!!designId && x.design_id === designId) || inPlaylist(x.playlist_id, x.venue_id)
   const ids = new Set([...screens.filter(x => !x.wall && !x.wall_id && shows(x)).map(x => x.venue_id), ...walls.filter(shows).map(w => w.venue_id)])
   return venues.filter(v => ids.has(v.id)).sort((a, b) => String(a.name).localeCompare(String(b.name)))
 }
@@ -934,12 +968,100 @@ export function renderBlockInner(block, ctx) {
       if (k.removable) h += '<span class="sl-pair">* ' + esc(k.removable_note) + '</span>'
       return h + '</div>'
     }
+    case 'qr':
+    case 'opening_times':
+    case 'venue_details':
+    case 'review':
+    case 'offer':
+      return liveBlockHtml(block, ctx)
     case 'order_status':
       return orderStatusHtml(o, ctx, block)
     case 'tech_status':
       return techStatusHtml(block, ctx)
     default:
       return ''
+  }
+}
+
+// What the parts that fill themselves in show where there is no venue to fill them from.
+const SAMPLE_INFO = {
+  venue: { name: 'Your venue', address: ['12 High Street', 'Town AB1 2CD'], phone: '01234 567890', website: 'your-site.com' },
+  links: { website: 'https://example.com', order: 'https://example.com/order', book: 'https://example.com/book', review: 'https://example.com/review' },
+  hours: [0, 1, 2, 3, 4, 5, 6].map(d => ({ day_of_week: d, opens_at: '12:00', closes_at: d === 5 || d === 6 ? '23:00' : '22:00' })),
+  special: [],
+  reviews: [{ rating: 5, text: 'The best supper we have had in months. We are coming back on Friday.', name: 'A guest' }],
+  offers: [{ id: null, name: 'Two for one on Tuesdays', text: 'On every main dish', terms: '', schedule: {} }],
+}
+const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 1.8l3.1 6.5 7.1.9-5.2 4.9 1.3 7L12 17.7 5.7 21.1l1.3-7L1.8 9.2l7.1-.9z"/></svg>'
+
+/**
+ * A part that fills itself in from the venue (shared/signage.js): a screen's board
+ * has it in opts.live; the designer and the previews have ctx.info, or none and
+ * then an example, marked as one. '' where the venue has nothing to show.
+ */
+function liveBlockHtml(block, ctx) {
+  const o = block.opts || {}
+  const own = block.type === 'qr' && (!o.to || o.to === 'address')
+  const live = o.live || (ctx.info ? blockLive(block, ctx.info) : null)
+  const html = liveHtml(block, live || blockLive(block, SAMPLE_INFO), ctx)
+  if (live || own || !html) return html
+  const tag = Math.max(12, Math.min(28, block.w * 0.05))
+  return '<div class="sl-lsample">' + sampleMarkHtml(block, 'Example: each screen shows its own venue\'s', tag) + '<div class="sl-lsample-in">' + html + '</div></div>'
+}
+
+function liveHtml(block, live, ctx) {
+  const o = block.opts || {}
+  const at = ctx.now instanceof Date ? ctx.now : new Date(ctx.now || Date.now())
+  const size = num(o.size, 6, 1200, BLOCK_DEFAULTS[block.type].opts.size)
+  switch (block.type) {
+    case 'qr': {
+      const url = qrAddress(o, live)
+      if (!url) return ''
+      let svg
+      // Longer than a code can hold.
+      try { svg = qrSvg(url, { margin: 3, dark: colour(o.dark, '#000000'), light: colour(o.light, '#ffffff') }) } catch { return '' }
+      return '<div class="sl-qr"><div class="sl-qr-code">' + svg + '</div>' +
+        (o.label ? '<div class="sl-qr-label" style="' + textStyle(o, { font: 'body', size: 32, weight: 600 }) + '">' + textHtml(o.label) + '</div>' : '') + '</div>'
+    }
+    case 'opening_times': {
+      if (!live.hours.length && !live.special.length) return ''
+      const parts = localParts(at, ctx.tz)
+      const rows = hoursRows(live, parts).filter(r => o.show !== 'today' || r.today)
+      // Smaller letters rather than a day cut off, by about how tall and wide its lines are.
+      const wide = Math.max(...rows.map(r => ((o.show === 'today' ? 'Today' : r.day).length + r.note.length * 0.7 + (r.closed ? 6 : r.times.length)) * 0.6 + 1))
+      const fits = Math.min(size, block.h / (rows.length * 1.66 + (o.now !== false ? 2.1 : 0)), block.w / wide)
+      return '<div class="sl-hours" style="' + textStyle({ ...o, size: Math.max(6, Math.floor(fits)) }, { font: 'body', size: 36, weight: 500 }) + '">' +
+        (o.now !== false ? '<div class="sl-hnow">' + esc(openNow(live, parts)) + '</div>' : '') +
+        rows.map(r => '<div class="sl-hrow' + (r.today ? ' is-today' : '') + '"><span>' + esc(o.show === 'today' ? 'Today' : r.day) + (r.note ? ' <small>' + esc(r.note) + '</small>' : '') + '</span><span>' +
+          esc(r.closed ? 'Closed' : r.times) + '</span></div>').join('') + '</div>'
+    }
+    case 'venue_details': {
+      const v = live.venue || {}
+      const rows = [
+        o.name !== false && v.name ? '<strong>' + esc(v.name) + '</strong>' : '',
+        ...(o.address !== false ? (v.address || []).map(esc) : []),
+        o.phone !== false ? esc(v.phone || '') : '', o.website !== false ? esc(v.website || '') : '',
+      ].filter(Boolean)
+      return rows.length ? '<div class="sl-text sl-details" style="' + textStyle(o, { font: 'body', size: 36, weight: 400 }) + '">' + rows.join('<br>') + '</div>' : ''
+    }
+    case 'review': {
+      const r = reviewNow(live, at.getTime(), num(o.secs, 5, 3600, 20))
+      if (!r) return ''
+      // Long words in a small space: smaller letters rather than words cut off.
+      const room = block.w * block.h * 0.62
+      const fits = Math.min(size, Math.max(14, Math.sqrt(room / (Math.max(1, r.text.length) * 0.62))))
+      return '<div class="sl-review" style="' + textStyle({ ...o, size: Math.round(fits) }, { font: 'heading', size: 48, weight: 500 }) + '">' +
+        (o.stars !== false ? '<div class="sl-stars" aria-label="' + r.rating + ' out of 5">' + STAR.repeat(r.rating) + '</div>' : '') +
+        '<div class="sl-rtext">' + textHtml(r.text) + '</div>' + (o.who !== false && r.name ? '<div class="sl-rwho">' + esc(r.name) + '</div>' : '') + '</div>'
+    }
+    case 'offer': {
+      const p = offerNow(live, localParts(at, ctx.tz))
+      if (!p) return ''
+      return '<div class="sl-offer" style="' + textStyle(o, { font: 'heading', size: 88, weight: 700 }) + '"><div>' + esc(p.name) + '</div>' +
+        (o.text !== false && p.text ? '<div class="sl-ptext">' + textHtml(p.text) + '</div>' : '') +
+        (o.terms !== false && p.terms ? '<div class="sl-pterms">' + esc(p.terms) + '</div>' : '') + '</div>'
+    }
+    default: return ''
   }
 }
 
@@ -1275,7 +1397,7 @@ function sampleMarkHtml(block, words, tagPx, apart = false) {
 
 // ── Store status block (28 Nov 2026) ───────────────────────
 
-/** How often a menu screen reads the kit (screen/player.js). */
+/** How often a signage screen reads the kit (screen/player.js). */
 export const TECH_EVERY_MS = 45_000
 /** How old a screen's last answer may be before the block says it hasn't been updated: two reads missed. */
 export const TECH_STALE_MS = 2 * TECH_EVERY_MS + 10_000
@@ -1283,10 +1405,10 @@ export const TECH_STALE_MS = 2 * TECH_EVERY_MS + 10_000
 /**
  * The block's data for one venue: the Tech board's data (GET
  * /api/tech-board/venues/:venueId, services/techBoardSvc.js loadTechBoard())
- * as the tiles a menu screen may know (shared/techBoard.js techTiles() and
+ * as the tiles a signage screen may know (shared/techBoard.js techTiles() and
  * screenTiles(), worked out at `now`), the platform's light (lightStatus():
  * { state } or the state) and kit: false when whoever read the board may not
- * see the tills and other kit (no Store tech view: only the menu screens
+ * see the tills and other kit (no Store tech view: only the signage screens
  * came). GET /screen-api/tech sends it to the player and the admin's
  * previews draw it, so a preview and a screen never work the kit out
  * differently.
@@ -1343,7 +1465,7 @@ function linesFor(texts, extraEm, font, w) {
  * What a Store status block draws with this kit (ctx.tech): the one rule
  * techStatusHtml() draws by and the designer's words follow, so they never
  * disagree. wanted: the kinds its groups ask for (all when none); shows: the
- * ones it may show, the menu screens only unless o.kit is true (stamped on
+ * ones it may show, the signage screens only unless o.kit is true (stamped on
  * save: someone with Store tech access placed or saved it; not stamped is
  * the same as not allowed, as GET /screen-api/tech has it); hidden: whether
  * that leaves some out. example: null when it draws the venue's own kit,
@@ -1373,7 +1495,7 @@ export function techBlockShows(o, tech) {
  * (ageTiles(): a till whose time is up shows Offline, as the Tech board
  * does, even when the screen's last read was a while ago); a screen whose
  * last answer is older than TECH_STALE_MS says since when. Only the kinds of
- * kit in o.groups (all when empty), and only the menu screens unless o.kit
+ * kit in o.groups (all when empty), and only the signage screens unless o.kit
  * is true (the API stamps it on save: whoever placed the block had Store
  * tech access; GET /screen-api/tech sends the tills and other kit only
  * then), saying so on the block. The health hexagon names the kinds when it
@@ -1667,6 +1789,26 @@ export const SCREEN_LAYOUT_CSS = `
 .sl-oval { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sl-onum[data-main="name"] .sl-oval { font-size: 0.7em; }
 .sl-oline { font-size: 0.32em; font-weight: 600; line-height: 1.25; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sl-qr { width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; gap: 4%; }
+.sl-qr-code { flex: 1 1 0; min-height: 0; width: 100%; display: flex; justify-content: center; }
+.sl-qr-code svg { display: block; width: 100%; height: 100%; }
+.sl-qr-label { flex: none; max-width: 100%; text-align: center; overflow-wrap: break-word; }
+.sl-hnow { font-family: var(--sl-heading); font-size: 1.35em; font-weight: 700; color: var(--sl-accent); line-height: 1.15; margin-bottom: 0.5em; }
+.sl-hrow { display: flex; justify-content: space-between; gap: 1em; padding: 0.22em 0; font-variant-numeric: tabular-nums; }
+.sl-hrow > span:last-child { text-align: right; }
+.sl-hrow small { font-size: 0.7em; color: var(--sl-muted); }
+.sl-hrow.is-today { font-weight: 700; color: var(--sl-accent); }
+.sl-details { line-height: 1.35; }
+.sl-stars { display: inline-flex; gap: 0.12em; color: var(--sl-accent); font-size: 0.8em; margin-bottom: 0.4em; }
+.sl-stars svg { width: 1em; height: 1em; }
+.sl-rtext { line-height: 1.25; }
+.sl-rwho { font-family: var(--sl-body); font-size: 0.55em; color: var(--sl-muted); margin-top: 0.7em; }
+.sl-offer { line-height: 1.05; }
+.sl-ptext { font-family: var(--sl-body); font-size: 0.42em; font-weight: 400; line-height: 1.3; margin-top: 0.6em; }
+.sl-pterms { font-family: var(--sl-body); font-size: 0.28em; font-weight: 400; line-height: 1.3; color: var(--sl-muted); margin-top: 0.8em; }
+.sl-lsample { position: relative; width: 100%; height: 100%; display: flex; flex-direction: column; justify-content: inherit; }
+.sl-lsample-in { min-height: 0; flex: 0 1 auto; }
+.sl-t-qr .sl-lsample-in { flex: 1 1 0; }
 .sl-t-video { display: block; }
 .sl-video { display: block; width: 100%; height: 100%; max-width: none; background: transparent; }
 .sl-ticker { width: 100%; height: 100%; overflow: hidden; display: flex; align-items: center; white-space: nowrap; }

@@ -1,28 +1,29 @@
 // src/pages/Screens.jsx
 //
-// Menu screens (module `screens`, migrations 166-167). Four pages, each with
+// Digital signage (module `screens`, migrations 166, 167 and 441, docs/SIGNAGE.md). Four pages, each with
 // its own address and main menu entry since migration 241 (they were tabs of
 // one page; /screens?tab=<key> still opens the right one):
-//   /screens            Menu screens: this venue's screens, what each shows now
+//   /screens            Digital signage: this venue's screens, what each shows now
 //                       and whether it is working: link one by the code it
 //                       shows or add it now and link it later, its settings (a board or a playlist, size,
-//                       how it hangs), its name on it, load it again, take it off
-//   /screens/boards     Screen board designer: the boards (each opened in the
+//                       how it hangs, in which place), its name on it, load it again, take it
+//                       off; a message over them, one thing on several of them at once
+//   /screens/boards     Signage boards: the boards (each opened in the
 //                       designer, /screens/boards/:id)
-//   /screens/playlists  Screen playlists: boards taking turns, each for some
+//   /screens/playlists  Signage playlists: boards taking turns, each for some
 //                       seconds at the times of day it is set for, coming on
 //                       with a transition
-//   /screens/walls      Screen walls: several screens showing one board (or
+//   /screens/walls      Signage walls: several screens showing one board (or
 //                       playlist) between them
 // Tabs under the page's name go between the four. Boards and playlists are
-// the group's, shared by every venue; screens and walls belong to a venue, the
+// the group's, shared by every venue, or one venue's own; screens and walls belong to a venue, the
 // one in the bar above the page. What the pages say: components/screens/screenWords.js.
 // The player runs on screens.<domain> (screen/ + routes/screenSite.js).
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Copy, Film, Grid2x2, Link2, ListVideo, Loader2, Monitor, Plus, Presentation, Smartphone, X } from 'lucide-react'
+import { Copy, Film, Grid2x2, LayoutGrid, MessageSquare, Link2, ListVideo, Loader2, Monitor, Plus, Presentation, Smartphone, X } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { installerHref } from '@/lib/hosts'
@@ -30,7 +31,7 @@ import { usePermission } from '@/hooks/usePermission'
 import { inRole } from '@/components/InRole'
 import { ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import {
-  Ask, Btn, Chip, ConfirmDelete, Drawer, EmptyPage, ErrorNote, Field, IconBtn, Modal, Note, PageHeader, Pick, SaveRow, Section, Segmented,
+  Ask, Btn, Check, Chip, ConfirmDelete, Drawer, EmptyPage, ErrorNote, Field, IconBtn, Modal, Note, PageHeader, Pick, SaveRow, Section, Segmented,
   SortableRows, Tabs, ViewOnly, btnCls, inputCls,
 } from '@/components/kit'
 import { useLeaveQuestion, useShellLeave, useUnsavedWork } from '@/components/layout/leaveGuard'
@@ -43,19 +44,23 @@ import { ScheduleEditor } from '@/components/orders/ScheduleEditor'
 import {
   BoardPreview, useScreenData, ROTATIONS, FITS, PxBox, usePreviewTech, hasTechBlock, useSeenAt, SCREENS_PLACE_KEY, previewTechWords,
 } from '@/components/screens/shared'
+import { BoardOptions, ContentPicker, MediaButtons, PlacePick, ShowWindow, WhosePick, forVenue, isMedia, useLimited } from '@/components/screens/content'
+import { MessageWindow, MessagesOn, useMessages } from '@/components/screens/messages'
+import { NewBoard } from '@/components/screens/NewBoard'
 import {
-  boardToDraw, boardsSentence, goesFrom, mergeOrder, placeName, playlistSays, playlistsSentence, screenNow, screenShows, screenWall, screensSentence, sizeForContent, usedOn, wallSays, wallsSentence,
+  boardToDraw, boardsSentence, firstBoard, goesFrom, mergeOrder, placeName, playlistSays, placesUsed, playlistsSentence, screenNow, screenShows, screenWall, screensSentence, sizeForContent, usedOn, wallSays, wallsSentence, withTurns,
 } from '@/components/screens/screenWords'
 import { BOARD_SIZES, TRANSITIONS, DEFAULT_TRANSITION_MS, itemsOnAt, localParts, wallBoardSize, wallRegion, venuesShowing } from '@shared/screenLayout.js'
 import { PlaylistPreview, WallPreview, useFullDesigns } from '@/components/screens/previews'
 import { isScheduled } from '@shared/menuSchedule.js'
+import { samePlace } from '@shared/signage.js'
 
 // The key is the page (admin/src/routes/screens.jsx passes it as `page`) and the old ?tab= value.
 export const SCREEN_PAGES = [
-  { key: 'screens', path: '/screens', label: 'Screens', title: 'Menu screens', icon: Monitor },
-  { key: 'boards', path: '/screens/boards', label: 'Boards', title: 'Screen board designer', icon: Presentation },
-  { key: 'playlists', path: '/screens/playlists', label: 'Playlists', title: 'Screen playlists', icon: ListVideo },
-  { key: 'walls', path: '/screens/walls', label: 'Walls', title: 'Screen walls', icon: Grid2x2 },
+  { key: 'screens', path: '/screens', label: 'Screens', title: 'Digital signage', icon: Monitor },
+  { key: 'boards', path: '/screens/boards', label: 'Boards', title: 'Signage boards', icon: Presentation },
+  { key: 'playlists', path: '/screens/playlists', label: 'Playlists', title: 'Signage playlists', icon: ListVideo },
+  { key: 'walls', path: '/screens/walls', label: 'Walls', title: 'Signage walls', icon: Grid2x2 },
 ]
 
 function useVenues() {
@@ -64,7 +69,7 @@ function useVenues() {
 }
 function useDesigns() {
   const api = useApi()
-  return useQuery({ queryKey: ['screen-designs'], queryFn: () => api.get('/screens/designs') })
+  return useQuery({ queryKey: ['screen-designs', 'all'], queryFn: () => api.get('/screens/designs?media=true') })
 }
 function usePlaylists() {
   const api = useApi()
@@ -96,10 +101,10 @@ function Shell({ page, says, tool, perm, wide, children }) {
   const at = SCREEN_PAGES.find(p => p.key === page)
   return (
     <div className="flex flex-col h-full overflow-hidden">
-      <PageHeader title={at.title} says={says}><ViewOnly perm={perm} />{tool}</PageHeader>
+      <PageHeader title={at.title} says={says}>{!(page === 'screens' ? perm.canUse : perm.canManage) && <ViewOnly perm={perm} />}{tool}</PageHeader>
       <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10">
         <div className={cn('space-y-5', wide ? 'max-w-6xl' : 'max-w-4xl')}>
-          <Tabs value={page} label="Menu screens pages" testid="screens-pages" tabs={SCREEN_PAGES}
+          <Tabs value={page} label="Digital signage pages" testid="screens-pages" tabs={SCREEN_PAGES}
             onChange={key => { if (key !== page) leave(() => navigate(SCREEN_PAGES.find(p => p.key === key).path)) }} />
           {children}
         </div>
@@ -137,7 +142,7 @@ function useForm(row, formOf, bodyOf) {
   }
 }
 
-// ── Menu screens ────────────────────────────────────────────────────
+// ── The screens ────────────────────────────────────────────────────
 
 /** What a screen shows, drawn small, its part of the board when it is in a wall; a dark box when nothing is picked. */
 function ScreenPicture({ design, wall, data, tech }) {
@@ -151,18 +156,24 @@ function ScreenPicture({ design, wall, data, tech }) {
 }
 
 function ScreensPage({ perm, canManage }) {
+  const { canUse } = perm
   const api = useApi()
   const qc = useQueryClient()
   const now = useNow()
   const venues = useVenues()
   const [venueId] = usePageVenue(venues, { storageKey: SCREENS_PLACE_KEY })
-  const { data, isLoading, error } = useScreens(30_000)
+  const { data: messages = [], error: messagesError } = useMessages()
+  // While a message is on, sooner: the screens say within seconds that they have it.
+  const { data, isLoading, error } = useScreens(messages.some(m => m.venue_id === venueId) ? 5_000 : 30_000)
   const all = useMemo(() => data?.screens || [], [data])
   const screens = useMemo(() => all.filter(s => s.venue_id === venueId), [all, venueId])
+  const places = placesUsed(screens)
+  const [place, setPlace] = useState('')
+  const seen = useMemo(() => screens.filter(s => !place || !places.includes(place) || samePlace(s.place, place)), [screens, place, places.join()]) // eslint-disable-line react-hooks/exhaustive-deps
   const { data: designs = [] } = useDesigns()
   const { data: playlists = [] } = usePlaylists()
-  const [open, setOpen] = useState(null) // { add } | { settings: id } | { replace: id }
-  useEffect(() => { setOpen(null) }, [venueId])
+  const [open, setOpen] = useState(null) // { add } | { settings: id } | { replace: id } | { message } | { show: id or 'several' }
+  useEffect(() => { setOpen(null); setPlace('') }, [venueId])
   const at = id => screens.find(s => s.id === id)
   const close = () => setOpen(null)
   const refresh = () => qc.invalidateQueries({ queryKey: ['screens'] })
@@ -180,16 +191,28 @@ function ScreensPage({ perm, canManage }) {
   const { data: menuData } = useScreenData({ venueId })
   const tech = usePreviewTech(hasTechBlock(...Object.values(drawn).map(d => d.layout)) ? venueId : '')
   const venueName = venues.find(v => v.id === venueId)?.name
-  const add = canManage && venueId && <Btn kind="main" onClick={() => setOpen({ add: true })} data-testid="screen-add"><Plus className="w-4 h-4" /> Add a menu screen</Btn>
+  const add = canManage && venueId && <Btn kind="main" onClick={() => setOpen({ add: true })} data-testid="screen-add"><Plus className="w-4 h-4" /> Add a screen</Btn>
+  const tools = !!screens.length && (
+    <>
+      {canUse && <Btn onClick={() => setOpen({ message: true })} data-testid="message-open"><MessageSquare className="w-4 h-4" /> Show a message</Btn>}
+      {canUse && screens.length > 1 && <Btn onClick={() => setOpen({ show: 'several' })} data-testid="show-open"><LayoutGrid className="w-4 h-4" /> Show on several</Btn>}
+      {add}
+    </>
+  )
 
   return (
-    <Shell page="screens" perm={perm} says={data ? screensSentence(screens, now) : ' '} tool={!!screens.length && add}>
-      <ErrorNote error={error || reorder.error} />
+    <Shell page="screens" perm={perm} says={data ? screensSentence(screens, now) : ' '} tool={tools}>
+      <ErrorNote error={error || reorder.error || messagesError} />
+      <MessagesOn messages={messages} venueId={venueId} screens={screens} now={now} canUse={canUse} />
+      {places.length > 0 && screens.length > 2 && (
+        <div><Segmented value={places.includes(place) ? place : ''} onChange={setPlace} label="Where they hang" testid="place-filter" className="flex-wrap"
+          options={[{ value: '', label: 'All ' + screens.length }, ...places.map(p => ({ value: p, label: p }))]} /></div>
+      )}
       {isLoading ? <Loading /> : data && !screens.length ? (
-        <EmptyPage icon={Monitor} title="No menu screens here yet"
-          text="A menu screen is a TV, a tablet or a TV box that shows your menu, or the orders that are ready. Any with Chrome will do.">{add}</EmptyPage>
+        <EmptyPage icon={Monitor} title="No screens here yet"
+          text="A screen is a TV, a tablet or a TV box that shows what you choose: your menu, an offer, a notice, or the orders that are ready. Any with Chrome will do.">{add}</EmptyPage>
       ) : (
-        <SortableRows items={screens} locked={!canManage} onReorder={ids => reorder.mutate(ids)}
+        <SortableRows items={seen} locked={!canManage} onReorder={ids => reorder.mutate(ids)}
           renderItem={s => {
             const st = screenNow(s, now)
             const asked = identify.variables === s.id
@@ -197,13 +220,14 @@ function ScreensPage({ perm, canManage }) {
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2 py-2" data-testid="screen-row">
                 <ScreenPicture design={drawn[boardOf(s)]} wall={s.wall} data={menuData} tech={tech} />
                 <div className="flex-1 min-w-[14rem]">
-                  <p className="flex flex-wrap items-center gap-x-2 gap-y-1"><span className="text-base font-semibold break-words min-w-0">{s.name}</span> <Chip tone={st.tone}>{st.word}</Chip>{s.wall && <Chip tone="info" className="block truncate max-w-full" testid="screen-wall">{screenWall(s)}</Chip>}</p>
+                  <p className="flex flex-wrap items-center gap-x-2 gap-y-1"><span className="text-base font-semibold break-words min-w-0">{s.name}</span> <Chip tone={st.tone}>{st.word}</Chip>{s.wall && <Chip tone="info" className="block truncate max-w-full" testid="screen-wall">{screenWall(s)}</Chip>}{s.place && <Chip testid="screen-place">{s.place}</Chip>}</p>
                   <Quiet>{screenShows(s, now)}</Quiet>
                   {st.todo && <p className="text-sm mt-1">{st.todo}</p>}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {st.tone === 'done' && <Btn onClick={() => identify.mutate(s.id)} busy={identify.isPending && asked} title={'Show the name ' + s.name + ' on the screen for 20 seconds'}>Which one is it?</Btn>}
                   {st.tone !== 'done' && canManage && <ReplaceButton screen={s} onClick={() => setOpen({ replace: s.id })} />}
+                  {canUse && !canManage && !s.wall && <Btn onClick={() => setOpen({ show: s.id })} data-testid="screen-show">Change what it shows</Btn>}
                   <Btn onClick={() => setOpen({ settings: s.id })} title={'Settings for ' + s.name} data-testid="screen-settings">Settings</Btn>
                 </div>
                 {asked && identify.isSuccess && <p className="basis-full text-sm text-emerald-700" role="status">Look for the screen that says {s.name}. It shows its name for 20 seconds.</p>}
@@ -213,9 +237,13 @@ function ScreensPage({ perm, canManage }) {
           }} />
       )}
       {!!screens.length && <InstallerLine />}
+      {open?.message && <MessageWindow venueId={venueId} venues={venues} screens={screens} onClose={close} />}
+      {open?.show && (open.show === 'several' || at(open.show)) && (
+        <ShowWindow venueId={venueId} venueName={venues.length > 1 ? venueName : null} screens={screens} designs={designs} playlists={playlists} only={at(open.show) || null} onClose={close} />
+      )}
       {open?.add && <AddScreen venueId={venueId} venueName={venues.length > 1 ? venueName : null} playerUrl={data?.player_url} screens={screens} designs={designs} playlists={playlists} now={now}
         onSettings={id => setOpen({ settings: id })} onClose={close} />}
-      {at(open?.settings) && <ScreenSettings key={open.settings} screen={at(open.settings)} playerUrl={data?.player_url} venues={venues} designs={designs} playlists={playlists} canManage={canManage} now={now}
+      {at(open?.settings) && <ScreenSettings key={open.settings} screen={at(open.settings)} screens={screens} playerUrl={data?.player_url} venues={venues} designs={designs} playlists={playlists} canManage={canManage} now={now}
         onReplace={() => setOpen({ replace: open.settings })} onClose={close} />}
       {at(open?.replace) && <ReplaceScreen screen={at(open.replace)} playerUrl={data?.player_url} onClose={close} />}
     </Shell>
@@ -267,42 +295,20 @@ function CodeSteps({ playerUrl, value, onChange, onEnter }) {
   )
 }
 
-// What a screen shows: a board, a playlist or nothing yet.
-function ContentPicker({ designs, playlists, value, onChange }) {
-  const kind = value.playlist_id ? 'playlist' : value.design_id ? 'board' : 'none'
-  const [asked, setAsked] = useState(null) // a kind tapped that has nothing to pick
-  const none = { board: !designs.length, playlist: !playlists.length }
-  return (
-    <div className="space-y-3">
-      <Segmented value={kind} label="What it shows" options={[{ value: 'board', label: 'One board' }, { value: 'playlist', label: 'A playlist' }, { value: 'none', label: 'Nothing yet' }]}
-        onChange={k => {
-          setAsked(none[k] ? k : null)
-          if (k === 'board') onChange({ design_id: designs[0]?.id || null, playlist_id: null })
-          else if (k === 'playlist') onChange({ design_id: null, playlist_id: playlists[0]?.id || null })
-          else onChange({ design_id: null, playlist_id: null })
-        }} />
-      {asked && <Quiet>{asked === 'board' ? 'There are no boards yet. Make one on Boards first.' : 'There are no playlists yet. Make one on Playlists first.'}</Quiet>}
-      {kind === 'board' && <Pick className="w-full" label="Board" value={value.design_id || ''} onChange={v => onChange({ design_id: v, playlist_id: null })}
-        options={designs.map(d => ({ value: d.id, label: `${d.name} (${d.width} x ${d.height})` }))} />}
-      {kind === 'playlist' && <Pick className="w-full" label="Playlist" value={value.playlist_id || ''} onChange={v => onChange({ design_id: null, playlist_id: v })}
-        options={playlists.map(p => ({ value: p.id, label: `${p.name} (${p.items.length} board${p.items.length === 1 ? '' : 's'})` }))} />}
-    </div>
-  )
-}
-
 // Not linked first (disconnected, or its device was swapped), then the rest.
 const unlinkedFirst = list => [...list].sort((a, b) => (a.paired ? 1 : 0) - (b.paired ? 1 : 0))
 const keeps = s => 'It keeps the name ' + s.name + ', what it shows' + (s.wall ? ', its place in the wall ' + s.wall.name : '') + ' and its size.'
   + (s.paired ? ' The device ' + s.name + ' is on now goes back to showing a code.' : '')
 
-/** Add a menu screen: the code, a name and what it shows, linked. Or no code: it is added now and linked later. */
+/** Add a screen: the code, a name and what it shows, linked. Or no code: it is added now and linked later. */
 function AddScreen({ venueId, venueName, playerUrl, screens, designs, playlists, now, onSettings, onClose }) {
   const api = useApi()
   const qc = useQueryClient()
   const [step, setStep] = useState('code') // code | name | done, or later | added
   const [code, setCode] = useState('')
   const [name, setName] = useState('')
-  const [content, setContent] = useState({ design_id: designs[0]?.id || null, playlist_id: null })
+  const [content, setContent] = useState({ design_id: forVenue(designs, venueId).find(d => !isMedia(d))?.id || null, playlist_id: null })
+  const [place, setPlace] = useState(null)
   const [size, setSize] = useState(null) // picked here, else its board's
   const choices = useMemo(() => unlinkedFirst(screens), [screens])
   // A code can go on a screen already here instead (it keeps its boards and
@@ -317,18 +323,18 @@ function AddScreen({ venueId, venueName, playerUrl, screens, designs, playlists,
       const found = await api.post('/installer/lookup', { code })
       if (found.status === 'linked') throw new Error('That code has been used already. Type the one the screen shows now.')
       if (found.status === 'expired') throw new Error('That code has run out. Type the new one the screen shows.')
-      if (found.kind && found.kind !== 'screen') throw new Error('That code is on another kind of device, not a menu screen. Add it on its own page in Store tech.')
+      if (found.kind && found.kind !== 'screen') throw new Error('That code is on another kind of device, not a signage screen. Add it on its own page in Store tech.')
     },
     onSuccess: () => setStep('name'),
   })
   const link = useMutation({
-    mutationFn: () => api.post('/screens/screens/claim', reuseId ? { code, screen_id: reuseId } : { code, name: name.trim(), venue_id: venueId, ...content }),
+    mutationFn: () => api.post('/screens/screens/claim', reuseId ? { code, screen_id: reuseId } : { code, name: name.trim(), venue_id: venueId, place, ...content }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['screens'] }); setStep('done') },
   })
   // With no device yet: nothing says how big it is, so it starts at its board's size.
   const madeSize = size || sizeForContent(content, designs, playlists)
   const later = useMutation({
-    mutationFn: () => api.post('/screens/screens', { name: name.trim(), venue_id: venueId, ...content, ...madeSize }),
+    mutationFn: () => api.post('/screens/screens', { name: name.trim(), venue_id: venueId, place, ...content, ...madeSize }),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ['screens'] }); setStep('added') },
   })
   const next = () => { if (codeReady(code) && !check.isPending) check.mutate() }
@@ -336,7 +342,7 @@ function AddScreen({ venueId, venueName, playerUrl, screens, designs, playlists,
     const s = later.data
     return (
       <Modal title={s.name + ' is added'} onClose={onClose} dirty={false} testid="screen-added"
-        footer={<WindowFoot label="Done" onSave={onClose}><Btn onClick={() => { later.reset(); setName(''); setStep('later') }} data-testid="add-screen-another">Add another</Btn></WindowFoot>}>
+        footer={<WindowFoot label="Done" onSave={onClose}><Btn onClick={() => { later.reset(); setName(''); setPlace(null); setStep('later') }} data-testid="add-screen-another">Add another</Btn></WindowFoot>}>
         <p className="flex flex-wrap items-center gap-2 text-sm"><Chip tone="due">Not linked</Chip> {s.shows ? 'It is set to show ' + s.shows.name + '.' : 'Pick what it shows in its settings.'}</p>
         <p className="text-sm">When the screen is up, tap Link a device beside {s.name} and type the code the screen shows.</p>
       </Modal>
@@ -353,19 +359,21 @@ function AddScreen({ venueId, venueName, playerUrl, screens, designs, playlists,
     )
   }
   const nameField = autoFocus => (
-    <Field label="Name" hint="Say where it hangs.">
+    <Field label="Name" hint="So you can tell which one it is.">
       <input className={inputCls} value={name} onChange={e => setName(e.target.value)} maxLength={80} placeholder="e.g. Counter left" autoFocus={autoFocus} data-testid="add-screen-name" />
     </Field>
   )
-  const contentField = <Field group label="What it shows" hint="You can change it any time."><ContentPicker designs={designs} playlists={playlists} value={content} onChange={setContent} /></Field>
+  const contentField = <Field group label="What it shows" hint="You can change it any time."><ContentPicker designs={designs} playlists={playlists} venueId={venueId} size={size || { width: 1920, height: 1080 }} value={content} onChange={setContent} /></Field>
+  const placeField = <Field label="Where it hangs" hint="Then you can show something in the window, or at the counter, only."><PlacePick value={place} onChange={setPlace} screens={screens} /></Field>
   if (step === 'later') {
     return (
-      <Modal title={'Add a menu screen' + (venueName ? ' at ' + venueName : '')} onClose={onClose} testid="screen-later-window"
+      <Modal title={'Add a screen' + (venueName ? ' at ' + venueName : '')} onClose={onClose} testid="screen-later-window"
         footer={<WindowFoot label="Add the screen" busy={later.isPending} disabled={!name.trim() || !madeSize.width || !madeSize.height} onSave={() => later.mutate()} error={later.error}
           onCancel={() => { later.reset(); setStep('code') }} cancel="Back" testid="add-screen-later-save" />}>
         <p className="text-sm">It waits here until you link the real one.</p>
         <ReadOnlyFieldset disabled={later.isPending} className="space-y-4">
           {nameField(true)}
+          {placeField}
           {contentField}
           <SizePick key={content.design_id || content.playlist_id || 'none'} value={madeSize} onChange={v => setSize({ ...madeSize, ...v })} hint="The size and shape of the TV or tablet. You can change it later." />
         </ReadOnlyFieldset>
@@ -374,7 +382,7 @@ function AddScreen({ venueId, venueName, playerUrl, screens, designs, playlists,
   }
   const naming = step === 'name'
   return (
-    <Modal title={'Add a menu screen' + (venueName ? ' at ' + venueName : '')} onClose={onClose} testid="screen-add-window"
+    <Modal title={'Add a screen' + (venueName ? ' at ' + venueName : '')} onClose={onClose} testid="screen-add-window"
       footer={(
         <WindowFoot testid={naming ? 'add-screen-save' : 'screen-code-next'} label={!naming ? 'Next: name it' : reused ? 'Link it as ' + reused.name : 'Link the screen'}
           busy={check.isPending || link.isPending} disabled={naming ? !reuseId && !name.trim() : !codeReady(code)}
@@ -394,7 +402,7 @@ function AddScreen({ venueId, venueName, playerUrl, screens, designs, playlists,
           <>
             {!!choices.length && (
               <div className="space-y-3" data-testid="reuse-pick">
-                <Field group label="Is it a new menu screen?">
+                <Field group label="Is it a new screen?">
                   <Segmented value={reuseId ? 'reuse' : 'new'} onChange={v => setReuseId(v === 'new' ? null : choices[0].id)}
                     options={[{ value: 'new', label: 'A new one' }, { value: 'reuse', label: 'One already here' }]} />
                 </Field>
@@ -420,6 +428,7 @@ function AddScreen({ venueId, venueName, playerUrl, screens, designs, playlists,
             {!reuseId && (
               <>
                 {nameField(!choices.length)}
+                {placeField}
                 {contentField}
               </>
             )}
@@ -473,10 +482,10 @@ function SizePick({ value, onChange, hint, label = 'Size' }) {
 }
 
 const screenForm = s => ({
-  name: s.name, venue_id: s.venue_id, width: s.width, height: s.height, rotation: s.rotation, fit: s.fit, design_id: s.design_id, playlist_id: s.playlist_id,
+  name: s.name, venue_id: s.venue_id, place: s.place, width: s.width, height: s.height, rotation: s.rotation, fit: s.fit, design_id: s.design_id, playlist_id: s.playlist_id,
 })
 
-function ScreenSettings({ screen, playerUrl, venues, designs, playlists, canManage, now, onReplace, onClose }) {
+function ScreenSettings({ screen, screens, playerUrl, venues, designs, playlists, canManage, now, onReplace, onClose }) {
   const api = useApi()
   const qc = useQueryClient()
   const [start] = useState(() => screenForm(screen))
@@ -508,17 +517,18 @@ function ScreenSettings({ screen, playerUrl, venues, designs, playlists, canMana
           {screen.wall ? (
             <>
               <p className="text-sm">It is part of the wall <span className="font-semibold">{screen.wall.name}</span> ({placeName(screen.wall)}), so it shows its part of what the wall shows.</p>
-              <Link to="/screens/walls" onClick={leave.link('/screens/walls')} className={btnCls('plain')}>Open Screen walls</Link>
+              <Link to="/screens/walls" onClick={leave.link('/screens/walls')} className={btnCls('plain')}>Open Signage walls</Link>
             </>
-          ) : <ContentPicker designs={designs} playlists={playlists} value={f} onChange={set} />}
+          ) : <ContentPicker designs={designs} playlists={playlists} venueId={f.venue_id} size={f} value={f} onChange={set} />}
         </Section>
         <Section title="The screen">
           <Field label="Name"><input className={inputCls} value={f.name} onChange={e => set({ name: e.target.value })} maxLength={80} /></Field>
           {venues.length > 1 && (
             <Field label="Venue" hint="It shows this venue's sold out dishes and orders.">
-              <Pick className="w-full" label="Venue" value={f.venue_id} onChange={v => set({ venue_id: v })} options={venues.map(v => ({ value: v.id, label: v.name }))} />
+              <Pick className="w-full" label="Venue" value={f.venue_id} onChange={v => { const keep = (list, id) => (list.some(x => x.id === id && x.venue_id && x.venue_id !== v) ? null : id); set({ venue_id: v, design_id: keep(designs, f.design_id), playlist_id: keep(playlists, f.playlist_id) }) }} options={venues.map(v => ({ value: v.id, label: v.name }))} />
             </Field>
           )}
+          <Field label="Where it hangs" hint="For showing something in one place only, or a message there."><PlacePick value={f.place} onChange={v => set({ place: v })} screens={screens} /></Field>
           <Field label="How it hangs" hint="Turn the board here when the TV hangs on its side and can't turn the picture itself.">
             <Pick className="w-full" label="How it hangs" value={String(f.rotation)} onChange={v => set({ rotation: Number(v) })} options={ROTATIONS.map(r => ({ value: String(r.value), label: r.label }))} />
           </Field>
@@ -545,6 +555,7 @@ function ScreenSettings({ screen, playerUrl, venues, designs, playlists, canMana
           {reload.isSuccess && <p className="text-sm text-emerald-700" role="status">It is loading again. It is back in a few seconds.</p>}
           <ErrorNote error={reload.error} />
           {canManage && dirty && <Quiet>Save your changes first to load it again, replace the device or take it off.</Quiet>}
+          <Fold id="screen-plays" title="What it showed" says="The last seven days"><Plays screenId={screen.id} /></Fold>
           <Fold id="screen-details" title="Technical details">
             <Facts rows={[
               ['Short name', screen.short_code], ['Address', playerUrl], ['Last seen', agoWords(screen.last_seen_at, now)],
@@ -558,16 +569,44 @@ function ScreenSettings({ screen, playerUrl, venues, designs, playlists, canMana
   )
 }
 
+const howLong = secs => (secs < 60 ? 'under a minute' : secs < 3600 ? Math.round(secs / 60) + ' min' : Math.floor(secs / 3600) + ' h ' + Math.round((secs % 3600) / 60) + ' min')
+/** How long it showed each thing each day, as it counted it itself. */
+function Plays({ screenId }) {
+  const api = useApi()
+  const { data, error, isLoading } = useQuery({ queryKey: ['screen-plays', screenId], queryFn: () => api.get(`/screens/screens/${screenId}/plays?days=7`) })
+  if (isLoading) return <Loading />
+  if (error) return <ErrorNote error={error} />
+  if (!data.length) return <Quiet>Nothing counted yet. A screen counts what it shows and says so every ten minutes.</Quiet>
+  const days = [...new Set(data.map(r => r.day))]
+  return (
+    <div className="space-y-3" data-testid="screen-plays">
+      {days.map(d => (
+        <div key={d}>
+          <p className="text-sm font-semibold">{new Date(d + 'T12:00:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+          <Facts rows={data.filter(r => r.day === d).map(r => [r.name, howLong(r.seconds) + (r.times > 1 ? ', ' + r.times + ' times' : '')])} />
+        </div>
+      ))}
+      <Quiet>The screen can&apos;t tell whether the TV itself was switched on. For every screen together, make a report on what the screens showed.</Quiet>
+    </div>
+  )
+}
+
 // ── Boards ──────────────────────────────────────────────────────────
 
 function BoardsPage({ perm, canManage }) {
   const api = useApi()
   const qc = useQueryClient()
   const navigate = useNavigate()
-  const { data: list = [], isLoading, error, isSuccess } = useDesigns()
+  const { data: all = [], isLoading, error, isSuccess } = useDesigns()
+  const venues = useVenues()
+  const limited = useLimited()
+  const [venueId] = usePageVenue(venues, { storageKey: SCREENS_PLACE_KEY })
+  const list = useMemo(() => forVenue(all, venueId).filter(d => !isMedia(d)), [all, venueId])
+  const venueOf = d => venues.find(v => v.id === d.venue_id)?.name
+  const mine = d => canManage && (!limited || !!d.venue_id)
   // Boards are the group's: the pictures show them as at the venue the office
   // works at; with none, Store status parts draw example kit, marked as such.
-  const seenAt = useSeenAt(useVenues())
+  const seenAt = useSeenAt(venues)
   const { data: screenData } = useScreenData({ venueId: seenAt?.id || '' })
   const [creating, setCreating] = useState(false)
   const full = useQuery({
@@ -579,7 +618,7 @@ function BoardsPage({ perm, canManage }) {
   const withTech = hasTechBlock(...(full.data || []).map(d => d.layout))
   const tech = usePreviewTech(withTech ? seenAt?.id || '' : '')
   const refresh = () => ['screen-designs', 'screens', 'screen-playlists'].forEach(k => qc.invalidateQueries({ queryKey: [k] }))
-  const copy = useMutation({ mutationFn: d => api.post('/screens/designs', { name: `${d.name} copy`, copy_from: d.id }), onSuccess: refresh })
+  const copy = useMutation({ mutationFn: d => api.post('/screens/designs', { name: `${d.name} copy`, copy_from: d.id, venue_id: limited ? venueId : d.venue_id }), onSuccess: refresh })
   const remove = useMutation({ mutationFn: id => api.delete(`/screens/designs/${id}`), onSettled: refresh })
   const make = canManage && <Btn kind="main" onClick={() => setCreating(true)}><Plus className="w-4 h-4" /> New board</Btn>
 
@@ -588,13 +627,13 @@ function BoardsPage({ perm, canManage }) {
       <ErrorNote error={error || copy.error} />
       {isLoading ? <Loading /> : isSuccess && !list.length ? (
         <EmptyPage icon={Presentation} title="No boards yet"
-          text="A board fills one screen: dishes with their prices, pictures, video, words, or the orders that are ready. Prices follow your published menus.">{make}</EmptyPage>
+          text="A board fills one screen: your menu with its prices, an offer, opening times, a notice for staff, or the orders that are ready. New board gives you a starting point for each.">{make}</EmptyPage>
       ) : (
         <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(300px, 100%), 1fr))' }}>
           {list.map(d => {
             return (
               <div key={d.id} className="rounded-xl border bg-background overflow-hidden flex flex-col" data-testid="board-card">
-                <Link to={`/screens/boards/${d.id}`} className="block bg-black/90 p-3 touch-manipulation" aria-label={(canManage ? 'Design ' : 'Open ') + d.name}>
+                <Link to={`/screens/boards/${d.id}`} className="block bg-black/90 p-3 touch-manipulation" aria-label={(mine(d) ? 'Design ' : 'Open ') + d.name}>
                   <div className="flex justify-center items-center min-h-[150px]">
                     {byId[d.id] ? <BoardPreview design={byId[d.id]} data={screenData} tech={tech} width={d.width >= d.height ? 270 : 120} />
                       : <Loader2 className="w-4 h-4 animate-spin text-white/50" />}
@@ -602,13 +641,13 @@ function BoardsPage({ perm, canManage }) {
                 </Link>
                 <div className="p-4 flex-1 flex flex-col gap-3">
                   <div className="min-w-0">
-                    <p className="text-base font-semibold break-words">{d.name}</p>
+                    <p className="text-base font-semibold break-words">{d.name}{d.venue_id && venues.length > 1 && <Chip tone="info" className="ml-2" testid="board-own">Only {venueOf(d)}</Chip>}</p>
                     <Quiet>{usedOn(d)} {d.width} x {d.height}{d.video_secs ? `, with a video of ${d.video_secs} seconds` : ''}.</Quiet>
                   </div>
                   <div className="flex flex-wrap items-center gap-1 mt-auto">
-                    <Link to={`/screens/boards/${d.id}`} className={btnCls('plain', 'mr-auto')}>{canManage ? 'Design it' : 'Open'}</Link>
+                    <Link to={`/screens/boards/${d.id}`} className={btnCls('plain', 'mr-auto')}>{mine(d) ? 'Design it' : 'Open'}</Link>
                     {canManage && <IconBtn icon={Copy} label={'Copy ' + d.name} onClick={() => copy.mutate(d)} disabled={copy.isPending} />}
-                    {canManage && <ConfirmDelete onConfirm={() => remove.mutate(d.id)} label={'Delete ' + d.name} confirmLabel="Yes, delete" message={goesFrom(d, 'stops showing it', 'stop showing it')} disabled={remove.isPending} />}
+                    {mine(d) && <ConfirmDelete onConfirm={() => remove.mutate(d.id)} label={'Delete ' + d.name} confirmLabel="Yes, delete" message={goesFrom(d, 'stops showing it', 'stop showing it')} disabled={remove.isPending} />}
                   </div>
                   {remove.error && remove.variables === d.id && <ErrorNote error={remove.error} />}
                 </div>
@@ -620,27 +659,12 @@ function BoardsPage({ perm, canManage }) {
       {list.length > 0 && (seenAt || withTech) && (
         <Quiet data-testid="boards-as-at">
           {seenAt
-            ? 'Every venue shares these boards. The pictures show them as at ' + seenAt.name + ', with its sold out dishes' + (withTech ? ' and, ' + previewTechWords(tech) + '.' : '.')
+            ? (venues.length < 2 || list.every(d => d.venue_id) ? '' : 'Every venue shares these boards' + (list.some(d => d.venue_id) ? ', but for the ones marked Only' : '') + '. ') + 'The pictures show them as at ' + seenAt.name + ', with its sold out dishes' + (withTech ? ' and, ' + previewTechWords(tech) + '.' : '.')
             : 'Store status parts show example kit here, marked as such. Open a board and pick a venue to see its own.'}
         </Quiet>
       )}
-      {creating && <NewBoardModal onClose={() => setCreating(false)} onMade={d => { refresh(); navigate(`/screens/boards/${d.id}`) }} />}
+      {creating && <NewBoard venues={venues} venueId={venueId} onClose={() => setCreating(false)} onMade={d => { refresh(); navigate(`/screens/boards/${d.id}`) }} sizePick={SizePick} />}
     </Shell>
-  )
-}
-
-function NewBoardModal({ onClose, onMade }) {
-  const api = useApi()
-  const [name, setName] = useState('')
-  const [size, setSize] = useState({ width: 1920, height: 1080 })
-  const make = useMutation({ mutationFn: () => api.post('/screens/designs', { name: name.trim(), ...size }), onSuccess: onMade })
-  const go = () => { if (name.trim() && !make.isPending) make.mutate() }
-  return (
-    <Modal title="New board" onClose={onClose}
-      footer={<WindowFoot label="Make the board" onSave={go} busy={make.isPending} disabled={!name.trim()} onCancel={onClose} error={make.error} />}>
-      <Field label="Name"><input className={inputCls} value={name} onChange={e => setName(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') go() }} autoFocus maxLength={120} placeholder="e.g. Lunch, left screen" /></Field>
-      <SizePick value={size} onChange={p => setSize(s => ({ ...s, ...p }))} hint="As the screen it is for. Portrait is for a screen that hangs on its side." />
-    </Modal>
   )
 }
 
@@ -687,8 +711,13 @@ function speedOptions(current) {
 
 function PlaylistsPage({ perm, canManage }) {
   const leave = useLeaveQuestion()
-  const { data: playlists = [], isLoading, error, isSuccess } = usePlaylists()
+  const { data: all = [], isLoading, error, isSuccess } = usePlaylists()
   const { data: designs = [] } = useDesigns()
+  const venues = useVenues()
+  const limited = useLimited()
+  const [venueId] = usePageVenue(venues, { storageKey: SCREENS_PLACE_KEY })
+  const playlists = useMemo(() => forVenue(all, venueId), [all, venueId])
+  const venueOf = p => venues.find(v => v.id === p.venue_id)?.name
   const [openId, setOpenId] = useState(null)
   const [naming, setNaming] = useState(false)
   const open = playlists.find(p => p.id === openId) || (playlists.length === 1 ? playlists[0] : null)
@@ -696,55 +725,59 @@ function PlaylistsPage({ perm, canManage }) {
   const make = canManage && <Btn kind={open ? 'plain' : 'main'} onClick={() => leave(() => setNaming(true))}><Plus className="w-4 h-4" /> New playlist</Btn>
 
   return (
-    <Shell page="playlists" perm={perm} wide says={isSuccess ? playlistsSentence(playlists) : ' '} tool={!!playlists.length && make}>
+    <Shell page="playlists" perm={perm} wide says={isSuccess ? playlistsSentence(playlists.map(p => withTurns(p, all))) : ' '} tool={!!playlists.length && make}>
       <ErrorNote error={error} />
       {isLoading ? <Loading /> : isSuccess && !playlists.length ? (
         <EmptyPage icon={ListVideo} title="No playlists yet"
-          text="A playlist is a list of boards that take turns, or that change with the time of day, such as a lunch board until 15:00 and then a dinner board. Every venue can use it.">{make}</EmptyPage>
+          text="A playlist is a list of boards that take turns, or that change with the time of day, such as a lunch board until 15:00 and then a dinner board. It can hold pictures and videos too.">{make}</EmptyPage>
       ) : (
         <div className="grid gap-5 min-[1000px]:grid-cols-[240px_minmax(0,1fr)] xl:grid-cols-[300px_minmax(0,1fr)] items-start">
           <PickList label="Playlists" testid="playlist-pick" openId={open?.id} onPick={id => { if (id !== open?.id) leave(() => setOpenId(id)) }}
-            rows={playlists.map(p => ({ id: p.id, name: p.name, says: playlistSays(p.items, nameOf) }))} />
-          {open ? <Opened key={open.id} picked={open.id === openId}><PlaylistEditor playlist={open} designs={designs} canManage={canManage} onDeleted={() => setOpenId(null)} /></Opened>
+            rows={playlists.map(p => ({ id: p.id, name: p.name, says: (p.venue_id && venues.length > 1 ? 'Only ' + venueOf(p) + '. ' : '') + playlistSays(p.items, nameOf) }))} />
+          {open ? <Opened key={open.id} picked={open.id === openId}><PlaylistEditor playlist={open} all={all} own={playlists.filter(p => p.in_turn)} venueName={venueOf(open)} venueId={venueId} designs={forVenue(designs, open.venue_id)} shared={limited && !open.venue_id} canManage={canManage && (!limited || !!open.venue_id)} onDeleted={() => setOpenId(null)} /></Opened>
             : <Quiet>Pick a playlist to see it.</Quiet>}
         </div>
       )}
-      {naming && <NewPlaylist onClose={() => setNaming(false)} onMade={p => { setNaming(false); setOpenId(p.id) }} />}
+      {naming && <NewPlaylist venues={venues} venueId={venueId} onClose={() => setNaming(false)} onMade={p => { setNaming(false); setOpenId(p.id) }} />}
     </Shell>
   )
 }
 
-function NewPlaylist({ onClose, onMade }) {
+function NewPlaylist({ venues, venueId, onClose, onMade }) {
   const api = useApi()
   const qc = useQueryClient()
   const [name, setName] = useState('')
+  const limited = useLimited()
+  const [whose, setWhose] = useState(null)
   const make = useMutation({
-    mutationFn: () => api.post('/screens/playlists', { name: name.trim() }),
+    mutationFn: () => api.post('/screens/playlists', { name: name.trim(), venue_id: limited ? venueId : whose }),
     onSuccess: async p => { await qc.invalidateQueries({ queryKey: ['screen-playlists'] }); onMade(p) },
   })
   const go = () => { if (name.trim() && !make.isPending) make.mutate() }
   return (
     <Modal title="New playlist" onClose={onClose} footer={<WindowFoot label="Make the playlist" onSave={go} busy={make.isPending} disabled={!name.trim()} onCancel={onClose} error={make.error} />}>
       <Field label="Name"><input className={inputCls} value={name} onChange={e => setName(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') go() }} placeholder="e.g. Weekday menus" autoFocus maxLength={120} /></Field>
+      <WhosePick venues={venues} venueId={venueId} value={whose} onChange={setWhose} what="playlist" />
     </Modal>
   )
 }
 
-const playlistForm = p => ({ name: p.name, items: p.items.map(i => ({ ...i, key: i.id })) })
+const playlistForm = p => ({ name: p.name, in_turn: !!p.in_turn, fallback_design_id: p.fallback_design_id || null, items: p.items.map(i => ({ ...i, key: i.id })) })
 // What PUT /screens/playlists/:id takes for a board of the list: the whole list is replaced.
-const sentItem = ({ design_id, duration_secs, schedule, transition, transition_ms }) =>
-  ({ design_id, duration_secs, schedule: isScheduled(schedule) ? schedule : null, transition: transition || 'fade', transition_ms: transition_ms ?? DEFAULT_TRANSITION_MS })
-const playlistBody = f => ({ name: f.name.trim(), items: f.items.map(sentItem) })
+const sentItem = ({ design_id, venue_turn, duration_secs, schedule, transition, transition_ms }) =>
+  ({ design_id: design_id || null, venue_turn: !!venue_turn, duration_secs, schedule: isScheduled(schedule) ? schedule : null, transition: transition || 'fade', transition_ms: transition_ms ?? DEFAULT_TRANSITION_MS })
+const playlistBody = f => ({ name: f.name.trim(), in_turn: f.in_turn, fallback_design_id: f.fallback_design_id, items: f.items.map(sentItem) })
 
-function PlaylistEditor({ playlist, designs, canManage, onDeleted }) {
+function PlaylistEditor({ playlist, all, own, venueName, venueId, designs, shared, canManage, onDeleted }) {
   const api = useApi()
   const qc = useQueryClient()
   // Where this playlist is on, for its preview's sold out dishes and kit.
   const venues = useVenues()
   const { data: screenList } = useScreens()
   const { data: walls = [] } = useWalls()
-  const shownAt = useMemo(() => venuesShowing({ playlistId: playlist.id }, { screens: screenList?.screens || [], walls, venues }),
-    [playlist.id, screenList, walls, venues])
+  const shownAt = useMemo(() => venuesShowing({ playlistId: playlist.id }, { screens: screenList?.screens || [], walls, playlists: all, venues }),
+    [playlist.id, screenList, walls, all, venues])
+  const used = withTurns(playlist, all)
   const { form, set, dirty, others, kept, reset } = useForm(playlist, playlistForm, playlistBody)
   const { name, items } = form
   const setItems = fn => set(f => ({ items: fn(f.items) }))
@@ -752,20 +785,28 @@ function PlaylistEditor({ playlist, designs, canManage, onDeleted }) {
   const save = useMutation({ mutationFn: sent => api.put(`/screens/playlists/${playlist.id}`, playlistBody(sent)), onSuccess: (out, sent) => { kept(out, sent); return refresh() } })
   const remove = useMutation({ mutationFn: () => api.delete(`/screens/playlists/${playlist.id}`), onSuccess: () => { refresh(); onDeleted() } })
   const setItem = (key, patch) => setItems(list => list.map(i => (i.key === key ? { ...i, ...patch } : i)))
-  const designName = id => designs.find(d => d.id === id)?.name || 'A deleted board'
+  const designName = id => (id ? designs.find(d => d.id === id)?.name || 'A deleted board' : 'the venue\'s own')
+  const addLine = more => setItems(list => [...list, { key: newKey(), design_id: null, venue_turn: false, duration_secs: 15, schedule: null, transition: 'fade', transition_ms: DEFAULT_TRANSITION_MS, ...more }])
+  // Pictures and videos picked here are made for the size the playlist's boards have.
+  const size = designs.find(d => d.id === (items.find(i => i.design_id)?.design_id)) || { width: 1920, height: 1080 }
+  const ownWords = playlist.venue_id ? '' : own.length ? 'Here that is ' + own.map(p => p.name).join(' and ') + '.' : 'This venue has none yet, so here it is left out. A venue\'s own playlist takes its turn when that is ticked on it.'
   const videoSecs = id => designs.find(d => d.id === id)?.video_secs || 0
-  const onNow = itemsOnAt(items, localParts(new Date(), Intl.DateTimeFormat().resolvedOptions().timeZone))
+  // The venue's turn is its own playlists' boards, as services/screenSvc.js playlistItems() has it.
+  const shownItems = items.flatMap(i => (i.venue_turn ? own.flatMap(p => p.items.filter(o => o.design_id).map(o => ({ ...o, within: i.schedule }))) : [i]))
+  const onNow = itemsOnAt(form.fallback_design_id ? [...shownItems, { design_id: form.fallback_design_id, fallback: true }] : shownItems, localParts(new Date(), Intl.DateTimeFormat().resolvedOptions().timeZone))
   // SortableRows keeps its own order from `items`: give it a stable array.
   const sortable = useMemo(() => items.map(i => ({ ...i, id: i.key })), [items])
 
   return (
-    <Section title={playlist.name} hint={usedOn(playlist)}
-      actions={canManage && <ConfirmDelete onConfirm={() => remove.mutate()} label="Delete the playlist" confirmLabel="Yes, delete" message={goesFrom(playlist, 'goes dark', 'go dark')} disabled={remove.isPending} />}>
+    <Section title={playlist.name} hint={(venueName ? venueName + '\'s own. ' : '') + usedOn(used)}
+      actions={canManage && <ConfirmDelete onConfirm={() => remove.mutate()} label="Delete the playlist" confirmLabel="Yes, delete" message={goesFrom(used, 'goes dark', 'go dark')} disabled={remove.isPending} />}>
       <ReadOnlyFieldset disabled={!canManage} className="space-y-4">
+        {shared && <Note tone="info" testid="playlist-shared">Every venue shares this playlist, so you can look but not change it.</Note>}
         <Field label="Name"><input className={inputCls} value={name} onChange={e => set({ name: e.target.value })} maxLength={120} /></Field>
-        <Field group label="Its boards, in order" hint={items.length > 1 ? 'With no times set they take turns. With times, a board shows only then.' : null}>
+        {playlist.venue_id && <Check label="Takes its turn in the group's playlists" hint="Where a playlist every venue shares has The venue's own in it, these show there." checked={form.in_turn} onChange={v => set({ in_turn: v })} testid="playlist-in-turn" />}
+        <Field group label="What it shows, in order" hint={items.length > 1 ? 'With no times set they take turns. With times, one shows only then.' : null}>
           <div className="space-y-3">
-            {!items.length && <Quiet>No boards yet. A screen with this playlist shows nothing.</Quiet>}
+            {!items.length && <Quiet>Nothing in it yet. A screen with this playlist shows nothing.</Quiet>}
             {items.length > 0 && (
               <SortableRows items={sortable} locked={!canManage}
                 onReorder={keys => setItems(list => keys.map(k => list.find(i => i.key === k)))}
@@ -773,33 +814,45 @@ function PlaylistEditor({ playlist, designs, canManage, onDeleted }) {
                   <div className="py-2 space-y-3" data-testid="playlist-item">
                     <div className="flex flex-wrap items-center gap-2 text-sm">
                       <span>Show</span>
-                      <Pick value={it.design_id} onChange={v => setItem(it.key, { design_id: v })} label="Board" className="flex-1 min-w-[160px]">
-                        {!designs.some(d => d.id === it.design_id) && <option value={it.design_id}>{designName(it.design_id)}</option>}
-                        {designs.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
-                      </Pick>
-                      <span className="inline-flex items-center gap-2">for <PxBox value={it.duration_secs} min={3} max={3600} suffix="seconds" onChange={v => setItem(it.key, { duration_secs: v })} className="w-36" /></span>
+                      {it.venue_turn ? <span className="flex-1 min-w-[160px] font-semibold" data-testid="venue-turn">The venue&apos;s own</span> : (
+                        <Pick value={it.design_id} onChange={v => setItem(it.key, { design_id: v })} label="Board, picture or video" className="flex-1 min-w-[160px]">
+                          {!designs.some(d => d.id === it.design_id) && <option value={it.design_id}>{designName(it.design_id)}</option>}
+                          <BoardOptions designs={designs} />
+                        </Pick>
+                      )}
+                      {!it.venue_turn && <span className="inline-flex items-center gap-2">for <PxBox value={it.duration_secs} min={3} max={3600} suffix="seconds" onChange={v => setItem(it.key, { duration_secs: v })} className="w-36" /></span>}
                       {canManage && <IconBtn icon={X} label={'Take ' + designName(it.design_id) + ' out'} onClick={() => setItems(list => list.filter(i => i.key !== it.key))} />}
                     </div>
+                    {it.venue_turn && <Quiet>Each venue&apos;s own playlists show here, for the times set on them. {ownWords}</Quiet>}
                     {videoSecs(it.design_id) > 0 && videoSecs(it.design_id) !== it.duration_secs && (
                       <Btn onClick={() => setItem(it.key, { duration_secs: Math.max(3, videoSecs(it.design_id)) })}><Film className="w-4 h-4" /> As long as its video, {videoSecs(it.design_id)} seconds</Btn>
                     )}
                     <ScheduleEditor value={it.schedule} onChange={sc => setItem(it.key, { schedule: sc })} alwaysLabel="All the time" />
-                    <div className="flex flex-wrap items-center gap-2 text-sm">
+                    {!it.venue_turn && <div className="flex flex-wrap items-center gap-2 text-sm">
                       <span>It comes on with</span>
                       <Pick value={it.transition || 'fade'} onChange={v => setItem(it.key, { transition: v })} label="Transition" options={TRANSITIONS.map(t => ({ value: t.key, label: t.label }))} />
                       {(it.transition || 'fade') !== 'none' && (
                         <Pick value={String(it.transition_ms ?? DEFAULT_TRANSITION_MS)} onChange={v => setItem(it.key, { transition_ms: Number(v) })} label="Transition speed" options={speedOptions(it.transition_ms)} />
                       )}
-                    </div>
+                    </div>}
                   </div>
                 )} />
             )}
-            {canManage && (designs.length ? (
-              <Btn onClick={() => setItems(list => [...list, { key: newKey(), design_id: designs[0].id, duration_secs: 15, schedule: null, transition: 'fade', transition_ms: DEFAULT_TRANSITION_MS }])}>
-                <Plus className="w-4 h-4" /> Add a board
-              </Btn>
-            ) : <Quiet>There are no boards yet. Make one on Boards first.</Quiet>)}
+            {canManage && (
+              <div className="flex flex-wrap gap-2">
+                {designs.some(d => !isMedia(d)) && <Btn onClick={() => addLine({ design_id: designs.find(d => !isMedia(d)).id })}><Plus className="w-4 h-4" /> Add a board</Btn>}
+                <MediaButtons size={size} venueId={playlist.venue_id} words={['Add a picture', 'Add a video']} onMade={d => addLine({ design_id: d.id, duration_secs: Math.max(3, d.video_secs || 15) })} />
+                {!playlist.venue_id && venues.length > 1 && !items.some(i => i.venue_turn) && <Btn onClick={() => addLine({ venue_turn: true })} data-testid="add-turn"><Plus className="w-4 h-4" /> Add the venue&apos;s own</Btn>}
+              </div>
+            )}
           </div>
+        </Field>
+        <Field label="When nothing is on" hint="With times on every line there can be gaps between them.">
+          <Pick className="w-full" label="When nothing is on" value={form.fallback_design_id || ''} onChange={v => set({ fallback_design_id: v || null })} data-testid="playlist-fallback">
+            <option value="">Nothing, the screen is dark</option>
+            {form.fallback_design_id && !designs.some(d => d.id === form.fallback_design_id) && <option value={form.fallback_design_id}>A deleted board</option>}
+            <BoardOptions designs={designs} />
+          </Pick>
         </Field>
       </ReadOnlyFieldset>
       {canManage && others && <Note testid="playlist-others">{othersSaved('this playlist')}</Note>}
@@ -810,10 +863,10 @@ function PlaylistEditor({ playlist, designs, canManage, onDeleted }) {
       )}
       <ErrorNote error={remove.error} />
       {/* Outside the locked form: someone who can only view can still play the preview. */}
-      {items.length > 0 && <PlaylistPreview items={items} shownAt={shownAt} onlyVenue={venues.length === 1 ? venues[0] : null} />}
+      {items.some(i => i.design_id) && <PlaylistPreview items={items} shownAt={shownAt} onlyVenue={venues.length === 1 ? venues[0] : null} />}
       <Quiet data-testid="playlist-on-now">
         {onNow.length ? 'On now: ' + onNow.map(i => designName(i.design_id)).join(', ') + '.' : 'Nothing is on now, so the screen is dark.'}{' '}
-        Times are the venue&apos;s own. A time ends just before its end, so 11:00 to 15:00 hands over to 15:00 to 22:00.
+        Times are the venue&apos;s own. A time ends just before its end, so 11:00 to 15:00 hands over to 15:00 to 22:00. One from 22:00 to 02:00 goes on past midnight.
       </Quiet>
     </Section>
   )
@@ -903,6 +956,7 @@ const wallBody = ({ places, ...f }) => ({
 })
 
 function WallEditor({ wall, walls, screens, designs, playlists, venues, canManage, onDeleted }) {
+  const limited = useLimited()
   const api = useApi()
   const qc = useQueryClient()
   const leave = useLeaveQuestion()
@@ -922,7 +976,7 @@ function WallEditor({ wall, walls, screens, designs, playlists, venues, canManag
   const firstScreen = byId[placeList[0]?.screen_id]
   const sw = firstScreen?.width || 1920, sh = firstScreen?.height || 1080
   const best = wallBoardSize(sw, sh, f.cols, f.rows, f.gap)
-  const shown = f.design_id || playlists.find(p => p.id === f.playlist_id)?.items?.[0]?.design_id || null
+  const shown = f.design_id || firstBoard(playlists.find(p => p.id === f.playlist_id))
   const { data: full } = useQuery({
     queryKey: ['screen-design', shown], queryFn: () => api.get(`/screens/designs/${shown}`), enabled: !!shown,
   })
@@ -932,7 +986,7 @@ function WallEditor({ wall, walls, screens, designs, playlists, venues, canManag
   const makeBoard = useMutation({
     mutationFn: () => api.post('/screens/designs', {
       name: `${f.name.trim() || 'Wall'} board`, width: best.width, height: best.height,
-      layout: { guide_cols: f.cols, guide_rows: f.rows, guide_gap: f.gap },
+      layout: { guide_cols: f.cols, guide_rows: f.rows, guide_gap: f.gap }, venue_id: limited ? f.venue_id : null,
     }),
     onSuccess: d => { set({ design_id: d.id, playlist_id: null }); setMade(d); qc.invalidateQueries({ queryKey: ['screen-designs'] }) },
   })
@@ -967,10 +1021,10 @@ function WallEditor({ wall, walls, screens, designs, playlists, venues, canManag
               )
             }))}
           </div>
-          {!venueScreens.length && <span className="block text-sm text-muted-foreground mt-2">No menu screens at this venue yet. Add them on Screens.</span>}
+          {!venueScreens.length && <span className="block text-sm text-muted-foreground mt-2">No screens at this venue yet. Add them on Screens.</span>}
         </Field>
         <Field group label="What it shows">
-          <ContentPicker designs={designs} playlists={playlists} value={f} onChange={set} />
+          <ContentPicker designs={designs} playlists={playlists} venueId={f.venue_id} size={best} value={f} onChange={set} />
           {sizeOff && <Note className="mt-3">{boardOf.name} is {boardOf.width} x {boardOf.height}. This wall is {best.width} x {best.height}, so each screen would show black bars.</Note>}
           {canManage && (!boardOf || sizeOff) && <Btn className="mt-3" onClick={() => makeBoard.mutate()} busy={makeBoard.isPending}><Plus className="w-4 h-4" /> Make a board {best.width} x {best.height}, the size of the wall</Btn>}
           {made && made.id === f.design_id && (
@@ -986,7 +1040,7 @@ function WallEditor({ wall, walls, screens, designs, playlists, venues, canManag
           <Quiet>So that lines and words run straight across the frames. 0 for screens with no frame.</Quiet>
           {venues.length > 1 && (
             <Field label="Venue" hint="Only this venue's screens can be in the wall. Another one empties its places.">
-              <Pick className="w-full" label="Venue" value={f.venue_id} onChange={v => set({ venue_id: v, places: {} })} options={venues.map(v => ({ value: v.id, label: v.name }))} />
+              <Pick className="w-full" label="Venue" value={f.venue_id} onChange={v => set({ venue_id: v, places: {}, ...(designs.some(d => d.id === f.design_id && d.venue_id) ? { design_id: null } : {}), ...(playlists.some(p => p.id === f.playlist_id && p.venue_id) ? { playlist_id: null } : {}) })} options={venues.map(v => ({ value: v.id, label: v.name }))} />
             </Field>
           )}
         </Fold>
@@ -1003,4 +1057,4 @@ function WallEditor({ wall, walls, screens, designs, playlists, venues, canManag
   )
 }
 
-export default inRole('screens', 'Menu screens', Screens)
+export default inRole('screens', 'Digital signage', Screens)

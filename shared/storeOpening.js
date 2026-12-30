@@ -65,7 +65,7 @@ export const OPENING_AREAS = [
   { key: 'kitchen',       label: 'Kitchen screens',          icon: 'ChefHat',           modules: ['pos_setup'],          modes: ['copy', 'skip'],
     about: 'Kitchen stations and kitchen flows.' },
   { key: 'devices',       label: 'Devices to link',          icon: 'Tablet',            modules: ['pos_setup'],          modes: ['copy', 'new', 'skip'],
-    about: 'Tills, kitchen screens, kiosks and menu screens, made ready for someone to link on the day.' },
+    about: 'Tills, kitchen screens, kiosks and signage screens, made ready for someone to link on the day.' },
   { key: 'cash',          label: 'Cash-up',      icon: 'Wallet',            modules: ['cash_recon'], admin: true, modes: ['copy', 'new', 'skip'],
     about: 'Income sources, payment channels, service charge and tips sources, expense categories.' },
   { key: 'food_safety',   label: 'Food safety',              icon: 'Thermometer',       modules: ['food_safety'],        modes: ['copy', 'new', 'skip'],
@@ -433,7 +433,7 @@ const deviceWords = d => [
   d.tills && plural(d.tills, 'till'),
   d.kitchen_screens && plural(d.kitchen_screens, 'kitchen screen'),
   d.kiosks && plural(d.kiosks, 'kiosk'),
-  d.menu_screens && plural(d.menu_screens, 'menu screen'),
+  d.menu_screens && plural(d.menu_screens, 'signage screen'),
 ].filter(Boolean).join(', ')
 
 /**
@@ -515,7 +515,7 @@ export function buildFollowups({ plan, results, template, brief, venueName }) {
   const done = k => results?.[k]?.status === 'done'
   const name = venueName || plan.venue.name
   if (done('devices')) {
-    add('link_devices', 'On site, link each till, kitchen screen, kiosk and menu screen at ' + name + ': open the installer on a phone and type or scan the code each device shows.', '/pos/tills')
+    add('link_devices', 'On site, link each till, kitchen screen, kiosk and signage screen at ' + name + ': open the installer on a phone and type or scan the code each device shows.', '/pos/tills')
   }
   if (done('devices') && (template?.links?.card_machines || (plan.devices?.kiosks || 0) > 0)) {
     add('card_machines', 'Add the card machines at ' + name + ' (Store tech, Card machines) and pick one for each till and kiosk that takes cards (card machines aren\'t copied).', '/pos/cards')

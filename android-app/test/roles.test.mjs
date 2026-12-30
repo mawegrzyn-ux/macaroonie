@@ -12,7 +12,7 @@ test('a till, kitchen screen, kiosk and menu screen, each on its address', () =>
   assert.equal(urlFor('kds', ROOT), 'https://kitchen.macaroonie.com/')
   assert.equal(urlFor('kiosk', ROOT), 'https://kiosk.macaroonie.com/')
   assert.equal(urlFor('screen', ROOT), 'https://screens.macaroonie.com/')
-  assert.equal(roleOf('screen').title, 'Menu screen')
+  assert.equal(roleOf('screen').title, 'Signage screen')
   assert.equal(roleOf('nope'), null)
   for (const r of ROLES) assert.equal(KIND_OF_SUB[r.sub], r.kind, r.sub + ' maps back to ' + r.kind)
 })

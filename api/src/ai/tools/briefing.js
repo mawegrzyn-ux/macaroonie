@@ -14,7 +14,7 @@
 //   orders       online_orders still open today
 //   sold_out     sold_out
 //   emails       booking emails that failed (email_log)
-//   screens      menu screens that are offline (screens_status)
+//   screens      signage screens that are offline (screens_status)
 //   tasks        the Today list (my_tasks): how many late, now, next, later,
 //                the late ones by name, and what is off the list (step 5e)
 
@@ -145,7 +145,7 @@ export const briefingTools = [
     description:
       'A venue\'s day in one go (default today): bookings and big parties, who is working, health & safety due and out-of-range ' +
       'readings, supplier deliveries due, supplier orders waiting for approval, yesterday\'s cash-up, open online orders, sold out dishes, the day\'s local info ' +
-      '(weather, traffic, events), failed booking emails, offline menu screens, and the Today task list (late tasks by name, what was skipped and why). Parts the person can\'t see are left out and listed. Use it for "what\'s on today?", "brief me" or ' +
+      '(weather, traffic, events), failed booking emails, offline signage screens, and the Today task list (late tasks by name, what was skipped and why). Parts the person can\'t see are left out and listed. Use it for "what\'s on today?", "brief me" or ' +
       'the start of a shift, then summarise: the things to act on first, then the rest in a few lines.',
     input: z.object({
       venue: z.string().trim().max(100).optional().describe('Venue name; can be left out when there is one venue'),

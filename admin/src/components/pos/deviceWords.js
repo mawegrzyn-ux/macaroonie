@@ -117,7 +117,7 @@ export function codeProblem(found, kind) {
   if (found.status === 'linked') return 'That code has been used already. Type the one the device shows now.'
   if (found.status === 'expired') return 'That code has run out. Type the new one the device shows.'
   if (!found.kind || found.kind === kind) return null
-  const [what, page] = { terminal: ['a till', 'Tills'], kds: ['a kitchen screen', 'Kitchen screens'], kiosk: ['a kiosk', 'Kiosks'], hub: ['a venue hub', 'Venue hub'], screen: ['a menu screen', 'Menu screens'] }[found.kind] || ['another kind of device', 'its own']
+  const [what, page] = { terminal: ['a till', 'Tills'], kds: ['a kitchen screen', 'Kitchen screens'], kiosk: ['a kiosk', 'Kiosks'], hub: ['a venue hub', 'Venue hub'], screen: ['a signage screen', 'Digital signage'] }[found.kind] || ['another kind of device', 'its own']
   return 'That code is on ' + what + ', not a ' + DEVICE_WORDS[kind].one + '. Add it on the ' + page + ' page.'
 }
 
@@ -381,7 +381,7 @@ export function tileNeeds(t, now = Date.now()) {
   }
   if (t.kind === 'screen' && t.tone === 'warn') {
     const problem = t.facts.find(f => f.label === 'Problem')?.value
-    return { does: 'has a problem' + (problem ? ': ' + problem : ''), todo: 'Reload it on Menu screens. If it stays, switch it off and on.' }
+    return { does: 'has a problem' + (problem ? ': ' + problem : ''), todo: 'Reload it on Digital signage. If it stays, switch it off and on.' }
   }
   if (t.tone === 'warn') return { does: 'hasn\'t been heard from since it was linked', todo: 'Open the ' + (DEVICE_WORDS[TILE_KIND[t.kind]]?.one || 'screen') + ' on it, or link it again.' }
   return { does: 'hasn\'t been seen ' + forWords(t.seen_at, now), todo: CHECK[TILE_KIND[t.kind]] || CHECK.kds }

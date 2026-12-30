@@ -538,7 +538,7 @@ const SOURCES = {
     }))
   },
 
-  // Menu screens that stopped answering while the venue trades (the Tech
+  // Signage screens that stopped answering while the venue trades (the Tech
   // board's own rule for online, shared/techBoard.js). Done by hand, or gone
   // once it answers again.
   async screens(ctx, v, s) {
@@ -548,7 +548,7 @@ const SOURCES = {
       if (!x.paired || x.state !== 'offline' || !(await offlineMatters(ctx, v, s, x.last_seen_at))) continue
       out.push({
         key: 'screen_offline:' + x.id, area: 'screens', kind: 'screen_offline', compliance: false,
-        title: 'Menu screen offline: ' + x.name,
+        title: 'Signage screen offline: ' + x.name,
         detail: lastSeenText(x.last_seen_at, v.timezone) + ' · it keeps showing what it had; check its power and Wi-Fi',
         due: null, group: 'now',
         action: { path: '/pos/board', label: 'Look at it' },
@@ -576,7 +576,7 @@ const SOURCES = {
     return out
   },
 
-  // Dishes sold out (on the till, online and menu screens), one task each:
+  // Dishes sold out (on the till, online and signage screens), one task each:
   // put back on when there is more. Later, unless sold out since an earlier day.
   async sold_out(ctx, v, s) {
     const av = await callApi(ctx, 'GET', `/api/orders/availability/${v.id}`)

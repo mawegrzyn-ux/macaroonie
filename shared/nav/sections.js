@@ -15,7 +15,7 @@ export const SECTIONS = [
   { label: 'Brand & web', icon: 'Globe', order: 80, description: 'Your brand, the website, media, reviews and emails.' },
   { label: 'Venues', icon: 'Store', order: 90, description: 'Your locations and how each one takes bookings and orders.' },
   // Migration 202 holds this section as JSON (the nav test checks they match).
-  { label: 'Store tech', icon: 'MonitorSmartphone', order: 100, description: 'Tills, kiosks, kitchen screens, menu screens, printers and their designers.' },
+  { label: 'Store tech', icon: 'MonitorSmartphone', order: 100, description: 'Tills, kiosks, kitchen screens, signage screens, printers and their designers.' },
   { label: 'Admin', icon: 'SlidersHorizontal', order: 110, description: 'Logins, access, settings and this menu.' },
   { label: 'Help', icon: 'LifeBuoy', order: 120, description: 'Guides, what is new and support.' },
 ]
