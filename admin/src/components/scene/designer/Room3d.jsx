@@ -250,7 +250,18 @@ export default function Room3d({ plan, level, picked, several = false, onSeveral
       const under = Math.max(top?.[1] ?? 0, ...ys) + 28
       const to = above >= 8 || under + bh > r.height - 72 ? above : under
       bar.current.style.visibility = show ? 'visible' : 'hidden'
-      if (show) bar.current.style.transform = `translate(${Math.max(8, Math.min(r.width - bw - 8, top[0] - bw / 2)).toFixed(0)}px, ${Math.max(8, Math.min(r.height - bh - 72, to)).toFixed(0)}px)`
+      if (show) {
+        const x = Math.max(8, Math.min(r.width - bw - 8, top[0] - bw / 2))
+        let y = Math.max(8, Math.min(r.height - bh - 8, to))
+        // Clear of what stands in the corners: over the view's buttons, under the levels and the small map.
+        const corners = [...host.current.parentElement.querySelectorAll('[data-corner]')].map(e => e.getBoundingClientRect()).filter(c => c.width)
+          .map(c => ({ x1: c.left - r.left, x2: c.right - r.left, y1: c.top - r.top, y2: c.bottom - r.top }))
+        for (const high of [false, true]) for (const c of corners) {
+          if ((c.y1 + c.y2 < r.height) !== high || x + bw < c.x1 || x > c.x2) continue
+          y = high ? Math.max(y, c.y2 + 8) : Math.min(y, c.y1 - bh - 8)
+        }
+        bar.current.style.transform = `translate(${x.toFixed(0)}px, ${y.toFixed(0)}px)`
+      }
     }
     if (big) {
       const [cw, ch] = [host.current.clientWidth, host.current.clientHeight]
@@ -423,7 +434,7 @@ function SmallMap({ plan, level, picked, spot, onGo }) {
     onGo([p.x, p.y])
   }
   return (
-    <div className="absolute right-3 top-3 z-[5] w-[170px] h-[144px] rounded-xl border bg-background shadow-lg p-2 max-[1100px]:hidden" data-testid="designer-map">
+    <div className="absolute right-3 top-3 z-[5] w-[170px] h-[144px] rounded-xl border bg-background shadow-lg p-2 max-[1100px]:hidden" data-corner data-testid="designer-map">
       <svg viewBox={`${x1 - 4 * px} ${y1 - 4 * px} ${x2 - x1 + 8 * px} ${y2 - y1 + 8 * px}`} className="w-full h-full cursor-pointer touch-manipulation" role="img" aria-label="The plan from above: tap it to look there" onClick={go}>
         {plan.rooms.filter(r => r.level === level).map(r => <polygon key={r.id} points={pts(r.outline)} fill="#f1ece2" stroke="#1b2026" strokeWidth={2 * px} />)}
         {plan.items.filter(i => i.solid !== false && (i.level === level || i.joins?.includes(level))).map(i => <polygon key={i.id} points={pts(footprintOf(i).map(p => p.map(v => v * 1000)))} fill={picked.includes(i.id) ? '#0b6bcb' : '#c3b9a6'} />)}

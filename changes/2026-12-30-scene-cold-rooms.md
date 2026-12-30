@@ -6,3 +6,4 @@
 - **Add a walk in freezer** puts a freezer behind a cold room, reached through it. Any two cold rooms open into each other when one stands against the other with its door to it.
 - A cold room whose door is blocked is on the list of what is worth a look.
 - No migration.
+- **Fixed:** in 3D the buttons over a picked thing could sit under the list of levels on a small tablet, where Turn could not be tapped.

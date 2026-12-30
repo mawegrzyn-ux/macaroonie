@@ -169,7 +169,7 @@ function Lift({ cam, by }) {
 /** The buttons on the picture. onFull: full screen on and off; children: the page's own, after them. */
 export function ViewButtons({ view: { inside, walk, reset, cam, walls, allWalls }, full, onFull, children }) {
   return (
-    <div className="absolute left-3 bottom-3 z-[5] flex flex-wrap gap-1 rounded-xl border bg-background shadow-lg p-1" style={{ maxWidth: inside ? 'calc(100% - 10.5rem)' : 'calc(100% - 1.5rem)' }} role="group" aria-label="Move the view" data-testid="scene-view">
+    <div className="absolute left-3 bottom-3 z-[5] flex flex-wrap gap-1 rounded-xl border bg-background shadow-lg p-1" style={{ maxWidth: inside ? 'calc(100% - 10.5rem)' : 'calc(100% - 1.5rem)' }} role="group" aria-label="Move the view" data-corner data-testid="scene-view">
       <IconBtn icon={RotateCw} label="Turn left" onClick={() => cam(c => c.turnBy(c.inside ? -EIGHTH / 2 : -EIGHTH))} />
       <IconBtn icon={RotateCcw} label="Turn right" onClick={() => cam(c => c.turnBy(c.inside ? EIGHTH / 2 : EIGHTH))} />
       <IconBtn icon={Plus} label={inside ? 'Forward' : 'Closer'} onClick={() => cam(c => c.closer(ZOOM))} />
@@ -191,7 +191,7 @@ export function ViewButtons({ view: { inside, walk, reset, cam, walls, allWalls 
 export function LevelButtons({ levels, value, inside, single = false, onPick }) {
   const options = [...levels].reverse().map(l => ({ value: l.id, label: l.name }))
   return (
-    <div className="absolute left-3 top-3 z-[5] max-w-[45%] rounded-xl border shadow-lg bg-background" data-testid="scene-levels">
+    <div className="absolute left-3 top-3 z-[5] max-w-[45%] rounded-xl border shadow-lg bg-background" data-corner data-testid="scene-levels">
       <Segmented label={inside ? 'Go to a level' : 'Which level'} value={value} onChange={onPick} className="flex-col items-stretch flex-nowrap max-h-[60vh] overflow-y-auto"
         options={inside || single ? options : [{ value: 'all', label: 'All levels' }, ...options]} />
     </div>
