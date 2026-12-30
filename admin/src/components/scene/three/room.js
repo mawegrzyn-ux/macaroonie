@@ -375,7 +375,7 @@ export function standing(item) {
  * `slots` are the real screens' faces by place, `devices` the tills' (each its list of faces) by item id;
  * `picks` are plain shapes for finding what was tapped, never drawn, in `found`. `moves` are told how the lifts
  * and escalators are; `peeks` is what is seen through a hole while this level is shown alone, `roofs` what only someone inside sees.
- * `skip` is a thing left out of it, as it is drawn on its own (house.js, `loose`): a hole it makes in a wall stays.
+ * `skip` (a Set of ids) is left out of it, as it is drawn on its own (house.js, `loose`): a hole it makes in a wall stays.
  */
 export function buildRoom(plan, mats, skip = null) {
   const group = new THREE.Group()
@@ -395,7 +395,7 @@ export function buildRoom(plan, mats, skip = null) {
   const outlines = plan.rooms.map(r => metres(r.outline))
   const walls = (plan.walls || []).map(w => wallOf(w, mats, outlines, foot, plan.items)).filter(Boolean)
 
-  const things = skip ? { ...plan, items: plan.items.filter(i => i.id !== skip) } : plan
+  const things = skip ? { ...plan, items: plan.items.filter(i => !skip.has(i.id)) } : plan
   for (const item of things.items || []) {
     const f = frameOf(item)
     const [z1, z2] = heightsOf(item)

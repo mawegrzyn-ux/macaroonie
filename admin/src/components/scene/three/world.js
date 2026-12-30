@@ -194,8 +194,8 @@ export function makeWorld(canvas, first, brand = null) {
     onLevel: null,
     /** This device couldn't keep up. */
     get slow() { return level > 0 },
-    /** Another plan in the same picture, seen from where it was (the store designer). `apart`: a thing to draw on its own, so that moving it is quick (house.js). */
-    setPlan(next, apart = null) {
+    /** Another plan in the same picture, seen from where it was (the store designer). `apart`: the ids of what to draw on its own, so that moving it is quick (house.js). */
+    setPlan(next, apart = []) {
       plan = next
       house.setPlan(plan, apart)
       callThings()
@@ -325,8 +325,8 @@ export function makeWorld(canvas, first, brand = null) {
       }
       return best
     },
-    /** The thing drawn apart as it would be: false when none is, or another. */
-    try(item, off) { const did = house.try(item, off); if (did) stale = 2; return did },
+    /** What is drawn apart as it would be: false when nothing is, or something else. */
+    try(items, off) { const did = house.try(items, off); if (did) stale = 2; return did },
     dispose() {
       gone = true
       crowd?.all.pictures.dispose()

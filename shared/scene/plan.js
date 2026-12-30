@@ -78,6 +78,7 @@ export function checkPlan(plan) {
     if (!i || !named(i.id, 80) || ids.has(i.id)) return what + ' needs an id of its own.'
     ids.add(i.id)
     if (!levels.has(i.level)) return what + ' is on no level.'
+    if (i.group != null && !named(i.group, 40)) return what + ' is in a group that can\'t be read.'
     if (['stairs', 'escalator', 'lift', 'foodLift'].includes(i.kind)) {
       const j = i.joins
       const food = i.kind === 'foodLift'

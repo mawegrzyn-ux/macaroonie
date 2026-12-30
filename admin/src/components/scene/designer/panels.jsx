@@ -6,7 +6,7 @@
 import { useContext, useRef, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { format } from 'date-fns'
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Copy, RotateCcw, RotateCw, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Copy, Group, RotateCcw, RotateCw, Trash2, Ungroup, X } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { Btn, Check, ErrorNote, Field, IconBtn, Modal, NumberBox, Pick, Section, Segmented, Tabs, inputCls } from '@/components/kit'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
@@ -16,6 +16,7 @@ import { frameOf } from '@shared/scene/frame.js'
 import { levelOf } from '@shared/scene/levels.js'
 import { chairOf, chairsFor, mostSeats, takesSeats } from '@shared/scene/seats.js'
 import { cabinOf, escalatorOf, hoistOf, isHoist, isWay, riseOf, shapeOf, sillOf, spans, stairsOf } from '@shared/scene/ways.js'
+import { isGroup, moveAll, turnAll } from '@shared/scene/several.js'
 import { sortOf, sortsOf, standsOn, thingOf } from '@shared/scene/things.js'
 import { READY_PLANS } from '@shared/scene/plans/index.js'
 import { SAMPLE_PLAN } from '@shared/scene/plans/sample.js'
@@ -128,7 +129,56 @@ function Hoist({ plan, item, onPlan }) {
   )
 }
 
-export function Picked({ plan, item, onPlan, onCopy, onRemove, onDone }) {
+/** 5 cm at a time with the arrow buttons: onBy(dx, dy). */
+const Nudge = ({ onBy }) => (
+  <Field label="Move it 5 cm" group>
+    <div className="flex">
+      <IconBtn icon={ArrowLeft} label="Left" onClick={() => onBy(-50, 0)} /><IconBtn icon={ArrowUp} label="Up" onClick={() => onBy(0, -50)} />
+      <IconBtn icon={ArrowDown} label="Down" onClick={() => onBy(0, 50)} /><IconBtn icon={ArrowRight} label="Right" onClick={() => onBy(50, 0)} />
+    </div>
+  </Field>
+)
+
+/** Several things: what is done to all of them, and each by its name. `picking`: a tap adds one more. */
+export function Several({ plan, picked, picking, onPlan, onPick, onOne, onGroup, onUngroup, onCopy, onRemove, onDone }) {
+  const items = plan.items.filter(i => picked.includes(i.id))
+  const group = isGroup(plan, picked)
+  const many = items.length > 1
+  return (
+    <Section title={group ? 'A group of ' + items.length : many ? items.length + ' things' : 'Pick several'} testid="designer-several" actions={<Btn onClick={onDone}>Done</Btn>}>
+      {picking && <p className="text-sm">Tap each thing you want, and again to take it out. On the plan you can also drag a box round them.</p>}
+      {many && <>
+        <div className="flex flex-wrap gap-2">
+          {group ? <Btn onClick={onUngroup}><Ungroup className="w-4 h-4" /> Ungroup</Btn> : <Btn onClick={onGroup}><Group className="w-4 h-4" /> Group them</Btn>}
+          <Btn onClick={onCopy}><Copy className="w-4 h-4" /> Copy</Btn><Btn onClick={onRemove}><Trash2 className="w-4 h-4" /> Remove</Btn>
+        </div>
+        <Field label="Turn them together" group>
+          <div className="flex flex-wrap items-center gap-1">
+            <IconBtn icon={RotateCcw} label="Turn them left" onClick={() => onPlan(turnAll(plan, picked, 15))} />
+            <IconBtn icon={RotateCw} label="Turn them right" onClick={() => onPlan(turnAll(plan, picked, -15))} />
+            <Btn className="!px-2" onClick={() => onPlan(turnAll(plan, picked, 90))}>A quarter</Btn>
+          </div>
+        </Field>
+        <Nudge onBy={(dx, dy) => onPlan(moveAll(plan, picked, [dx, dy]).plan)} />
+      </>}
+      {items.length > 0 && (
+        <Field label={group ? 'What is in it' : 'What is picked'} group hint={group ? 'Tap one to change that one alone. The group stays.' : null}>
+          <ul className="max-h-72 overflow-y-auto rounded-lg border divide-y" data-testid="several-list">
+            {items.map(i => (
+              <li key={i.id} className="flex items-center">
+                <Btn kind="quiet" className="flex-1 min-w-0 !justify-start !shrink" onClick={() => onOne(i.id)}><span className="truncate">{i.name || thingOf(i)?.name || 'Thing'}</span></Btn>
+                {!group && <IconBtn icon={X} label={'Leave out ' + (i.name || 'this')} onClick={() => onPick(picked.filter(id => id !== i.id))} />}
+              </li>
+            ))}
+          </ul>
+        </Field>
+      )}
+    </Section>
+  )
+}
+
+/** `group`: how many are in a group with it (0 for none). */
+export function Picked({ plan, item, group = 0, onPlan, onCopy, onRemove, onDone, onMore, onWhole, onLeave }) {
   const { id } = item
   const { mid, wide, deep } = boxOf(item)
   const [z1, z2] = item.z || [0, 900]
@@ -144,7 +194,8 @@ export function Picked({ plan, item, onPlan, onCopy, onRemove, onDone }) {
   const opt = options => onPlan(change(plan, id, { options }))
   return (
     <Section title={thingOf(item)?.called || thingOf(item)?.name || item.name || 'Thing'} testid="designer-picked-panel" actions={<Btn onClick={onDone}>Done</Btn>}>
-      <div className="flex flex-wrap gap-2"><Btn onClick={onCopy}><Copy className="w-4 h-4" /> Copy</Btn><Btn onClick={onRemove}><Trash2 className="w-4 h-4" /> Remove</Btn></div>
+      <div className="flex flex-wrap gap-2"><Btn onClick={onCopy}><Copy className="w-4 h-4" /> Copy</Btn><Btn onClick={onRemove}><Trash2 className="w-4 h-4" /> Remove</Btn><Btn onClick={onMore} data-testid="designer-more">Pick more</Btn></div>
+      {group > 0 && <div className="space-y-2" data-testid="designer-in-group"><p className="text-sm">It is in a group of {group}. What you change here changes it alone.</p><div className="flex flex-wrap gap-2"><Btn onClick={onWhole}>Pick the group</Btn><Btn onClick={onLeave}>Take it out</Btn></div></div>}
       <Field label="Name"><input value={item.name || ''} maxLength={120} onChange={e => onPlan(change(plan, id, { name: e.target.value }))} className={inputCls} /></Field>
       {isHoist(item) && <Hoist plan={plan} item={item} onPlan={onPlan} />}
       {item.kind === 'till' && <Field label="Its stand" group><Segmented label="Its stand" value={item.options?.stand || 'low'} onChange={v => opt({ stand: v === 'low' ? null : v })} options={[{ value: 'low', label: 'Low' }, { value: 'tall', label: 'Tall' }]} /></Field>}
@@ -183,12 +234,7 @@ export function Picked({ plan, item, onPlan, onCopy, onRemove, onDone }) {
         {hangs && <Cm label="Off the floor, cm" value={z1} min={0} max={1000} onChange={v => onPlan(sizeTo(plan, id, { z: [v, v + z2 - z1] }))} />}
       </div>}
       {thingOf(item)?.file && <p className="text-sm">Its size can go a fifth either way.</p>}
-      <Field label="Move it 5 cm" group>
-        <div className="flex">
-          <IconBtn icon={ArrowLeft} label="Left" onClick={() => nudge(-50, 0)} /><IconBtn icon={ArrowUp} label="Up" onClick={() => nudge(0, -50)} />
-          <IconBtn icon={ArrowDown} label="Down" onClick={() => nudge(0, 50)} /><IconBtn icon={ArrowRight} label="Right" onClick={() => nudge(50, 0)} />
-        </div>
-      </Field>
+      <Nudge onBy={nudge} />
     </Section>
   )
 }

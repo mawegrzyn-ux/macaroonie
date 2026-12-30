@@ -55,7 +55,8 @@ export function edgesOf(item) {
 }
 
 const stairs = (item, to) => (item.options?.base ? { options: { ...item.options, base: { ...item.options.base, spot: to(item.options.base.spot) } } } : {})
-function shifted(item, dx, dy) {
+/** The thing as it is, that far to the right and down. */
+export function shifted(item, dx, dy) {
   const by = ([x, y]) => [round(x + dx), round(y + dy)]
   const more = stairs(item, by)
   if (item.at) return { ...item, at: [round(item.at[0] + dx), round(item.at[1] + dy), round(item.at[2] + dx), round(item.at[3] + dy)], ...more }
@@ -142,7 +143,8 @@ function topUnder(plan, id, mid) {
   }
   return best
 }
-function settled(plan, item) {
+/** What stands on a top, as high as the one that is under it now. */
+export function settled(plan, item) {
   if (standsOn(item) !== 'top') return item
   const at = topUnder(plan, item.id, boxOf(item).mid)
   if (at == null || at === item.z?.[0]) return item
@@ -152,14 +154,14 @@ function settled(plan, item) {
 
 // ── Changes ──────────────────────────────────────────────────────
 
-/** Straight lines it may stick to, across (x) and down (y): rooms' and walls' own, and its neighbours' sides. */
-function linesNear(plan, item) {
+/** Straight lines a thing (or several, by `ids`) may stick to, across (x) and down (y): rooms' and walls' own, and its neighbours' sides. */
+function linesNear(plan, ids) {
   const [xs, ys] = [new Set(), new Set()]
   const line = ([ax, ay], [bx, by]) => { if (Math.abs(ax - bx) < 2) xs.add(ax); if (Math.abs(ay - by) < 2) ys.add(ay) }
   for (const r of plan.rooms) r.outline.forEach((p, i) => line(p, r.outline[(i + 1) % r.outline.length]))
   for (const w of plan.walls || []) w.line.forEach((p, i) => i && line(w.line[i - 1], p))
   for (const i of plan.items) {
-    if (i.id === item.id || standsOn(i) === 'top') continue
+    if (ids.has(i.id) || standsOn(i) === 'top') continue
     const [x1, y1, x2, y2] = edgesOf(i)
     xs.add(x1).add(x2); ys.add(y1).add(y2)
   }
@@ -179,19 +181,23 @@ export function moveTo(plan, id, mid, reach = 120) {
   }
   const was = boxOf(item).mid
   const there = shifted(item, mid[0] - was[0], mid[1] - was[1])
-  const edges = edgesOf(there)
-  const [xs, ys] = linesNear(here, item)
+  const { by, lines } = stuck(here, new Set([id]), edgesOf(there), reach)
+  return { plan: swap(plan, id, () => settled(here, shifted(there, ...by))), lines }
+}
+/**
+ * How much further what has these edges goes to stick to what is near on its level ('here', onLevel()), and the lines it
+ * stuck to: its left or right side (top or bottom) to the nearest line, else its left (top) side to the grid.
+ */
+export function stuck(here, ids, edges, reach) {
   const lines = []
-  // Its left or right side (top or bottom) to the nearest line, else its left (top) side to the grid.
-  const stick = (lo, hi, to, axis) => {
+  const by = linesNear(here, ids).map((to, k) => {
     let best = null
-    for (const v of to) for (const e of [lo, hi]) if (Math.abs(v - e) <= reach && (!best || Math.abs(v - e) < Math.abs(best.by))) best = { by: v - e, v }
-    if (!best) return grid(lo) - lo
-    lines.push({ [axis]: best.v })
+    for (const v of to) for (const e of [edges[k], edges[k + 2]]) if (Math.abs(v - e) <= reach && (!best || Math.abs(v - e) < Math.abs(best.by))) best = { by: v - e, v }
+    if (!best) return grid(edges[k]) - edges[k]
+    lines.push({ [k ? 'y' : 'x']: best.v })
     return best.by
-  }
-  const [dx, dy] = [stick(edges[0], edges[2], xs, 'x'), stick(edges[1], edges[3], ys, 'y')]
-  return { plan: swap(plan, id, () => settled(here, shifted(there, dx, dy))), lines }
+  })
+  return { by, lines }
 }
 
 export function turnTo(plan, id, to) {
@@ -294,7 +300,8 @@ const COUNTERS = ['counter', 'barCounter', 'cabinet', 'drawerBench', 'sinkTable'
 const nearFirst = mid => (a, b) => Math.hypot(a.mid[0] - mid[0], a.mid[1] - mid[1]) - Math.hypot(b.mid[0] - mid[0], b.mid[1] - mid[1])
 /** The first of these ({ mid, faces }) that `fits`, the nearest first. */
 const firstFit = (places, mid, fits) => places.sort(nearFirst(mid)).find(fits)
-const over = (a, b) => beside(reachesOf(a), reachesOf(b)) && solidsOf(a).some(p => solidsOf(b).some(q => onTop(drawnIn(p, TOUCH), drawnIn(q, TOUCH))))
+/** Two things in each other, not only touching. */
+export const over = (a, b) => beside(reachesOf(a), reachesOf(b)) && solidsOf(a).some(p => solidsOf(b).some(q => onTop(drawnIn(p, TOUCH), drawnIn(q, TOUCH))))
 /** As high as one another somewhere: neither is over the other. */
 const beside = ([lo, hi], [l, h]) => lo < h - 20 && l < hi - 20
 /** Someone can stand on this side of it (1 its front, -1 its back). */
@@ -436,17 +443,19 @@ export function addThing(whole, thing, at, level = groundOf(whole)) {
   return { plan: { ...whole, items: [...whole.items, settled(plan, put)] }, id }
 }
 
+/** The same again, that far from it, with an id and a name of its own and in no group. */
+export function againAt(plan, item, dx, dy) {
+  const { group: _, ...rest } = item
+  const id = newId(plan, item.id.replace(/-\d+$/, ''))
+  const name = newName(plan, (item.name || thingOf(item)?.called || thingOf(item)?.name || 'Thing').replace(/ \d+$/, ''))
+  return { plan: { ...plan, items: [...plan.items, shifted({ ...rest, id, name }, dx, dy)] }, id }
+}
 /** The same again, beside it. */
 export function copyOf(plan, id) {
   const item = find(plan, id)
   if (!item) return { plan, id }
-  const stem = item.id.replace(/-\d+$/, '')
-  const next = newId(plan, stem)
   const { wide } = boxOf(item)
-  const { right } = frameOf(item)
-  const name = newName(plan, (item.name || thingOf(item)?.called || thingOf(item)?.name || 'Thing').replace(/ \d+$/, ''))
-  const copy = shifted({ ...item, id: next, name }, right[0] * wide, right[1] * wide)
-  return { plan: { ...plan, items: [...plan.items, copy] }, id: next }
+  return againAt(plan, item, ...frameOf(item).right.slice(0, 2).map(v => v * wide))
 }
 
 export function without(plan, id) {
