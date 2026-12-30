@@ -2,6 +2,7 @@
 // cold, stores and washing.
 
 import * as THREE from 'three'
+import { coldOf } from '@shared/scene/cold.js'
 import { coldRoomOf } from '@shared/scene/frame.js'
 import { bar, legs, shell } from './hot.js'
 import { BLACK, C, DARK, FOOD, GREY, METAL, STEEL, WHITE, glow, luck } from './palette.js'
@@ -237,48 +238,53 @@ export const BACK = {
     t.box(0.18, 0.06, 0.004, glow(0x59b8ff), 0, t.z2 - 0.1, t.D / 2 - 0.008, 0)
     for (let i = 0; i < 3; i += 1) t.can(0.014, 0.014, 0.006, GREY, 0.14 + i * 0.045, t.z2 - 0.1, t.D / 2 - 0.008, 14).rotation.x = Math.PI / 2
   },
-  /** A room of white panels, its heavy door open. From above its walls are cut low and its roof is off, as a room's. */
+  /** A room of white panels, its heavy door open. From above its walls are cut low and its roof is off, as a room's. A freezer is bluer, with strips in its door. */
   coldRoom(t) {
     const cut = Math.min(t.H, 1.1)
-    const { door, wall } = coldRoomOf(t.item)
-    const [f, side] = [t.D / 2, (t.W - door) / 2]
+    const { door, wall, at, walls: pieces, gaps } = coldRoomOf(t.item)
+    const { freezer, temp } = coldOf(t.item)
+    const f = t.D / 2
+    const panel = freezer ? ['satin', 0xd3e3ee] : WHITE
+    const hinge = at - door / 2
     const high = Math.min(2, t.H - 0.12)
     const walls = (y1, y2) => {
       const [h, y] = [y2 - y1, (y1 + y2) / 2]
       if (h < 0.02) return
-      t.box(t.W, h, wall, WHITE, 0, y, -f + wall / 2, 0)
-      for (const s of [-1, 1]) {
-        t.box(wall, h, t.D, WHITE, s * (t.W - wall) / 2, y, 0, 0)
-        t.box(side, h, wall, WHITE, s * (t.W - side) / 2, y, f - wall / 2, 0)
-      }
-      // Where its panels meet.
+      for (const p of pieces) t.box(p.size[0], h, p.size[1], panel, p.mid[0], y, p.mid[1], 0)
+      // Where its panels meet, but in no opening.
+      const whole = (side, v) => !gaps.some(g => { const k = side === 'back' ? 0 : 1; return g.side === side && Math.abs(v - g.mid[k]) < g.size[k] / 2 })
       const [n, k] = [Math.max(2, Math.round(t.W / 1.2)), Math.max(2, Math.round(t.D / 1.2))]
-      for (let i = 1; i < n; i += 1) t.box(0.008, h, 0.004, GREY, (i / n - 0.5) * t.W, y, -f - 0.001, 0)
-      for (let i = 1; i < k; i += 1) for (const s of [-1, 1]) t.box(0.004, h, 0.008, GREY, s * (t.W / 2 + 0.001), y, (i / k - 0.5) * t.D, 0)
+      for (let i = 1; i < n; i += 1) if (whole('back', (i / n - 0.5) * t.W)) t.box(0.008, h, 0.004, GREY, (i / n - 0.5) * t.W, y, -f - 0.001, 0)
+      for (let i = 1; i < k; i += 1) for (const s of [-1, 1]) if (whole(s < 0 ? 'left' : 'right', (i / k - 0.5) * t.D)) t.box(0.004, h, 0.008, GREY, s * (t.W / 2 + 0.001), y, (i / k - 0.5) * t.D, 0)
     }
     const leaf = (y1, y2) => {
-      const m = t.box(door, y2 - y1, 0.07, WHITE, -door / 2 - Math.sin(0.25) * door / 2, (y1 + y2) / 2, f + 0.03 + Math.cos(0.25) * door / 2, 0)
+      const m = t.box(door, y2 - y1, 0.07, panel, hinge - Math.sin(0.25) * door / 2, (y1 + y2) / 2, f + 0.03 + Math.cos(0.25) * door / 2, 0)
       m.rotation.y = -Math.PI / 2 - 0.25
     }
     walls(t.z1, t.z1 + cut)
-    const posts = (y1, y2) => { if (y2 > y1) for (const s of [-1, 1]) t.box(0.04, y2 - y1, wall + 0.03, METAL, s * (door / 2 + 0.01), (y1 + y2) / 2, f - wall / 2, 0) }
+    const posts = (y1, y2) => { if (y2 > y1) for (const s of [-1, 1]) t.box(0.04, y2 - y1, wall + 0.03, METAL, at + s * (door / 2 + 0.01), (y1 + y2) / 2, f - wall / 2, 0) }
     posts(t.z1, t.z1 + Math.min(cut, high))
     leaf(t.z1 + 0.02, t.z1 + Math.min(cut, high))
-    t.box(0.035, 0.05, 0.16, METAL, -door / 2 - Math.sin(0.25) * door * 0.86 + 0.06, t.z1 + 1, f + Math.cos(0.25) * door * 0.86, 0.01)
-    t.box(t.W - wall * 2, 0.012, t.D - wall, ['steel', 0xcfd4d8], 0, t.z1 + 0.014, 0, 0)
+    t.box(0.035, 0.05, 0.16, METAL, hinge - Math.sin(0.25) * door * 0.86 + 0.06, t.z1 + 1, f + Math.cos(0.25) * door * 0.86, 0.01)
+    t.box(t.W - wall * 2, 0.012, t.D - wall, freezer ? ['steel', 0xb4cbdc] : ['steel', 0xcfd4d8], 0, t.z1 + 0.014, 0, 0)
     t.within('roof', () => {
       walls(t.z1 + cut, t.z2)
       posts(t.z1 + cut, t.z1 + high)
       if (high > cut) leaf(t.z1 + cut, t.z1 + high)
-      t.box(door, t.z2 - t.z1 - high, wall, WHITE, 0, (t.z2 + t.z1 + high) / 2, f - wall / 2, 0)
-      t.box(t.W, 0.08, t.D, WHITE, 0, t.z2 - 0.04, 0, 0)
+      for (const g of gaps) t.box(g.size[0], t.z2 - t.z1 - high, g.size[1], panel, g.mid[0], (t.z2 + t.z1 + high) / 2, g.mid[1], 0)
+      t.box(t.W, 0.08, t.D, panel, 0, t.z2 - 0.04, 0, 0)
+      // Strips that keep the cold in, pushed aside for whoever walks through.
+      if (freezer) for (let i = 0; i < 4; i += 1) t.box(0.1, high - 0.06, 0.004, ['jar', 0x9fd0e2], at + door / 2 - 0.06 - i * 0.055, t.z1 + (high + 0.06) / 2, f - wall - 0.012 - (i % 2) * 0.008, 0).rotation.y = 0.5
       t.box(t.W * 0.5, 0.02, 0.09, glow(0xf4fbff), 0, t.z2 - 0.09, 0.1, 0)
       // What makes it cold.
       const w = Math.min(0.9, t.W * 0.5)
       t.box(w, 0.26, 0.3, GREY, 0, t.z2 - 0.24, -f + wall + 0.17, 0.02)
       for (const s of [-1, 1]) t.can(0.09, 0.09, 0.01, BLACK, s * w * 0.24, t.z2 - 0.24, -f + wall + 0.325, 24).rotation.x = Math.PI / 2
-      t.box(0.16, 0.09, 0.012, BLACK, door / 2 + 0.2, t.z1 + 1.5, f + 0.006, 0)
-      t.box(0.1, 0.04, 0.004, glow(0x59b8ff), door / 2 + 0.2, t.z1 + 1.51, f + 0.014, 0)
+      // What it is set to, beside the door: on the other side where there is no wall.
+      const x = at + (at + door / 2 + 0.34 < t.W / 2 ? 1 : -1) * (door / 2 + 0.2)
+      t.box(0.24, 0.13, 0.012, BLACK, x, t.z1 + 1.5, f + 0.006, 0)
+      const p = t.words(temp + '°', freezer ? 0x8fd0ff : 0x7ff0b0, 'lit')
+      if (p) { const wide = Math.min(0.2, 0.1 * p.shape); t.plane(p.plain, wide, wide / p.shape, x, t.z1 + 1.5, f + 0.0135) }
     })
   },
   iceMachine(t) {

@@ -95,10 +95,18 @@ export function Section() {
         With <Mono>spots.auto</Mono> on a plan, <Mono>peopleOn()</Mono> works out the door, the queue, the collection point and the cooks after each change.
       </P>
       <P>
-        It is built in from above (<Mono>PlanSheet.jsx</Mono>) and in 3D (<Mono>Room3d.jsx</Mono>), both through the same rules. The thing that is
-        picked is drawn apart from its room (<Mono>setPlan(plan, apart)</Mono> and <Mono>try(item)</Mono> in <Mono>world.js</Mono>, <Mono>loose</Mono> in <Mono>house.js</Mono>),
+        It is built in from above (<Mono>PlanSheet.jsx</Mono>) and in 3D (<Mono>Room3d.jsx</Mono>), both through the same rules. What is
+        picked (a list of ids) is drawn apart from its room as one piece (<Mono>setPlan(plan, apart)</Mono> and <Mono>try(items)</Mono> in <Mono>world.js</Mono>, <Mono>loose</Mono> in <Mono>house.js</Mono>),
         so a drag builds nothing again. <Mono>grab()</Mono>, <Mono>wallAt()</Mono> and <Mono>planeAt()</Mono> say what is under a finger;
         <Mono>shared/scene/hand.js</Mono> has the arithmetic of arrows and the turn handle. The marks over the picture are an SVG drawn with it.
+      </P>
+      <P>
+        A cold room&apos;s walls and the gaps in them are <Mono>coldRoomOf()</Mono> (<Mono>shared/scene/frame.js</Mono>): people, the plan and the 3D room read them there. <Mono>coldWays()</Mono>
+        (<Mono>shared/scene/cold.js</Mono>) opens one where another&apos;s door comes out in it, and keeps that in its <Mono>options.ways</Mono>. A thing whose drawing fails is drawn as a plain box (<Mono>three/room.js</Mono>).
+      </P>
+      <P>
+        Several things at once are <Mono>shared/scene/several.js</Mono>: what a tap or a box picks, <Mono>moveAll()</Mono>, <Mono>turnAll()</Mono>, <Mono>copyAll()</Mono>,
+        and groups. A group is the word <Mono>group</Mono> its items share, saved in the plan; <Mono>freshGroups()</Mono> gives copies groups of their own.
       </P>
       <P>
         A finish (a room&apos;s <Mono>floor</Mono>, a wall&apos;s <Mono>finish</Mono>) is a ready made name, or numbers: a sort (tiles, bricks, boards,
@@ -150,6 +158,11 @@ export function Section() {
         makes a plan that <Mono>checkPlan()</Mono> passes (<Mono>planFrom()</Mono>), saying what found no place. <Mono>scaleOf()</Mono> turns the lengths typed into millimetres a point.
       </P>
       <P>
+        A neon sign from a picture (30 Dec 2026) is a thing of kind <Mono>neonPicture</Mono> with <Mono>{'options: { image, off?, look: { all } }'}</Mono>, the image a PNG in Media. <Mono>designer/neonSign.jsx</Mono> lays a photo flat
+        and <Mono>neonFrom()</Mono> in <Mono>shared/scene/neon.js</Mono> finds the tubes, all in the browser and without the model. <Mono>neon()</Mono> in <Mono>three/materials.js</Mono> makes the tubes and their light on the wall.
+        <Mono>POST /api/scene/things</Mono> answers 422 for a sign whose picture isn&apos;t in the group&apos;s Media.
+      </P>
+      <P>
         A 3D model of the group&apos;s own (29 Dec 2026) is a thing of kind <Mono>model</Mono> with <Mono>{'options.model: { id, faces, on }'}</Mono>. <Mono>designer/glb.js</Mono> reads the
         GLB in the browser with three.js (Draco and meshopt too; nothing it points to elsewhere is fetched), joins what is drawn alike, makes it 16,000 triangles or so with
         meshoptimizer and its pictures 1024 points at most, and <Mono>packModel()</Mono> writes what is sent. <Mono>stood()</Mono> turns it by quarters. <Mono>three/models.js</Mono> draws it under the
@@ -168,14 +181,14 @@ export function Section() {
       </P>
       <P>
         It draws at most 30 times a second and only while something moves. A device that takes over 60 ms a frame loses
-        sharpness, then the shade in corners, then shadows and steam (<Mono>LEVELS</Mono> in <Mono>world.js</Mono>).
+        the mirror in the floor and the glow, then sharpness, then the shade in corners, then shadows and steam (<Mono>LEVELS</Mono> in <Mono>world.js</Mono>).
       </P>
       <P>
         Surfaces are painted into canvases in the browser (<Mono>materials.js</Mono>), so only the people and the things from files have pictures to load. Steel, wood and
         stone are laid at their true size on every thing (<Mono>lay()</Mono> in <Mono>room.js</Mono>), whatever its shape.
       </P>
       <P>
-        <Mono>lens.js</Mono> darkens where things meet, and <Mono>air.js</Mono> draws steam, flames, bubbles, dust and the glow of lamps in one go.
+        <Mono>light.js</Mono> has <Mono>lightWorker.js</Mono> work out how light bounces in the room (<Mono>shared/scene/bounce.js</Mono>) each time the plan, the levels shown or the screens that are on change, and gives every material that light and the room&apos;s own reflections; <Mono>shine.js</Mono> draws the mirror in the floor and the glow round lamps and screens. <Mono>lens.js</Mono> darkens where things meet, and <Mono>air.js</Mono> draws steam, flames, bubbles, dust and the glow of lamps in one go.
         Neither changes how see-through a spot is, so the real screens&apos; holes stay open.
       </P>
       <P>

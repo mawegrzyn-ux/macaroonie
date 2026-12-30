@@ -18,7 +18,7 @@ import { builderOf, toolsFor } from './kinds.js'
 const WHITE = new THREE.Color(1, 1, 1)
 const ON_LEGS = new Set(['roundTable', 'slatStool', 'rack', 'drinksTower', 'paddedChair', 'woodenChair', 'plasticChair', 'armchair', 'highStool', 'roundStool', 'metalChair', 'mouldedChair', 'childChair', 'diningTable', 'highTable', 'windowBar', 'lowTable', 'picnicTable', 'patioHeater', 'wireShelving', 'storeShelves', 'rinseSink', 'hoodWasher', 'butcherBlock', 'barrier', 'bikeRack', 'parkBench', 'pavementSign', 'wetFloor', 'washBasins', 'toiletRails'])
 // Flat things that hang on a wall, and go when it goes.
-const ON_WALLS = new Set(['accentPanel', 'logo', 'picture', 'wallSign', 'wallLamp', 'wineRack', 'potRail', 'soapTowels', 'glassDoor', 'swingDoor', 'stripCurtain', 'shopFront', 'rollerShutter', 'awning', 'radiator', 'airCon', 'urinal', 'babyTable', 'handDryer', 'mirror', 'toiletSign', 'neonSign', 'hangingSign', 'menuBoard', 'wallClock', 'greenWall', 'lightStrip', 'fireExtinguisher', 'fireBlanket', 'alarmButton', 'exitSign', 'firstAid', 'handNotice', 'securityCamera', 'videoWall', 'insectKiller', 'plainDoor', 'electricCupboard', 'doorway', 'window', 'hatch'])
+const ON_WALLS = new Set(['accentPanel', 'logo', 'picture', 'wallSign', 'wallLamp', 'wineRack', 'potRail', 'soapTowels', 'glassDoor', 'swingDoor', 'stripCurtain', 'shopFront', 'rollerShutter', 'awning', 'radiator', 'airCon', 'urinal', 'babyTable', 'handDryer', 'mirror', 'toiletSign', 'neonSign', 'neonPicture', 'hangingSign', 'menuBoard', 'wallClock', 'greenWall', 'lightStrip', 'fireExtinguisher', 'fireBlanket', 'alarmButton', 'exitSign', 'firstAid', 'handNotice', 'securityCamera', 'videoWall', 'insectKiller', 'plainDoor', 'electricCupboard', 'doorway', 'window', 'hatch'])
 const CUT = 1.1 // a wall between two rooms is cut to this height, or it would hide the room behind it
 const POSTS = 2.1 // metres between a window's posts
 const FOOT = 0.55 // metres of floor in a wall's shade
@@ -375,7 +375,7 @@ export function standing(item) {
  * `slots` are the real screens' faces by place, `devices` the tills' (each its list of faces) by item id;
  * `picks` are plain shapes for finding what was tapped, never drawn, in `found`. `moves` are told how the lifts
  * and escalators are; `peeks` is what is seen through a hole while this level is shown alone, `roofs` what only someone inside sees.
- * `skip` is a thing left out of it, as it is drawn on its own (house.js, `loose`): a hole it makes in a wall stays.
+ * `skip` (a Set of ids) is left out of it, as it is drawn on its own (house.js, `loose`): a hole it makes in a wall stays.
  */
 export function buildRoom(plan, mats, skip = null) {
   const group = new THREE.Group()
@@ -395,7 +395,7 @@ export function buildRoom(plan, mats, skip = null) {
   const outlines = plan.rooms.map(r => metres(r.outline))
   const walls = (plan.walls || []).map(w => wallOf(w, mats, outlines, foot, plan.items)).filter(Boolean)
 
-  const things = skip ? { ...plan, items: plan.items.filter(i => i.id !== skip) } : plan
+  const things = skip ? { ...plan, items: plan.items.filter(i => !skip.has(i.id)) } : plan
   for (const item of things.items || []) {
     const f = frameOf(item)
     const [z1, z2] = heightsOf(item)
@@ -408,10 +408,10 @@ export function buildRoom(plan, mats, skip = null) {
     if (lies) { base.applyMatrix4(laid); fixed.add(base) }
     const wall = (ON_WALLS.has(item.kind) || (['made', 'model'].includes(item.kind) && standsOn(item) === 'wall')) && item.solid === false ? walls.find(w => w.hangs(f)) : null
     ;(wall ? wall.things : fixed).add(own)
-    const t = toolsFor(own, mats, item, f, [z1, Math.min(z2, item.kind === 'staircase' ? plan.high || 3 : z2)], accent)
-    t.level = plan.level
+    const tools = () => Object.assign(toolsFor(own, mats, item, f, [z1, Math.min(z2, item.kind === 'staircase' ? plan.high || 3 : z2)], accent), { level: plan.level })
+    let t = tools()
     const pts = footprintOf(lies ? { ...item, lean: 0, tip: 0 } : item)
-    builderOf(item.kind)(t, {
+    const more = {
       flat: (finish, tint, top, bottom = 0, grow = 0) => { mesh(base, block(pts, bottom, top, grow), mats.finish(finish), tint).userData.way = wayOf(pts) },
       // Boards along every side of an outline, on both faces of the line: only the outer ones show.
       panels: ([finish, tint]) => pts.forEach((a, i) => {
@@ -427,7 +427,9 @@ export function buildRoom(plan, mats, skip = null) {
         for (let k = 0; k < n; k += 1) put(long / n - 0.1, (z2 - z1) * 0.62, 0.045, -long / 2 + (k + 0.5) * long / n, z1 + (z2 - z1) * 0.5, finish, tint)
         put(long + 0.05, 0.1, 0.06, 0, z1 + 0.05, 'darkWood')
       }),
-    })
+    }
+    // One thing that can't be drawn is a plain box: it never takes the page with it.
+    try { builderOf(item.kind)(t, more) } catch (e) { console.warn('Drawn as a box: ' + item.kind, e); own.clear(); t = tools(); builderOf(null)(t, more) }
     // What moves, or is seen only at times, is apart from what is joined.
     for (const { holder, own: made, name } of t.parts) {
       const place = new THREE.Group()

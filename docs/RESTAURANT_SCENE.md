@@ -59,9 +59,22 @@ a lit 3D room seen from above at an angle, and chose it from a trial picture.
   over the picture as a mesh that only makes colours darker and never changes how see-through a spot is, so the holes stay holes.
 - **Steam, flames, bubbles, sparks, dust and glow** (`three/air.js`): one draw for all of them, and one more for the light lamps
   throw on what is under them. A builder in `kinds.js` or `cooking.js` says where: `t.steam`, `t.air`, `t.glow`, `t.beam`, `t.pool`.
+- **Light that bounces** (30 Dec 2026, the owner's ask; `shared/scene/bounce.js`, `three/light.js`, `three/lightWorker.js`): worked
+  out once for a plan, in plain numbers, by a worker beside the page. The room as it is built becomes a grid of cubes of 14 cm, each
+  with its colour and the light it gives. From points 40 cm apart 96 lines go out to what they meet; three times over, what meets
+  light gives some back. The result is three small 3D textures (red, green, blue: how much, and from where) that every material
+  looks up instead of an even light from all round. It is worked out again when the plan, the levels shown or the screens that are
+  on change; until then the picture keeps the light it had, and it comes up in 0.7 s the first time. The light of the last 6 rooms is kept.
+- **The room in what reflects** (`three/light.js`, `three/shine.js`): a picture all round from the middle of the room, taken when its
+  light is there, is what steel and glass give back, met where a line from them would meet the room's sides. Walking about and from
+  low down the floor is a mirror too, half as sharp as the picture and as clear as the floor is polished; from steeply above
+  (`FLAT`, `STEEP` in `world.js`) and with several levels shown it isn't drawn, as it would hardly show.
+- **Glow** (`three/shine.js`): what gives light (lamps and screens, in the layer `GLOW`) is drawn once more, blurred at two sizes and
+  added over the picture. It adds light and never changes how see-through a spot is, so real screens stay as they are.
 - **Cost**: at most 30 frames a second, 20 while nobody walks, and nothing at all two minutes after the last thing moved.
   Shadows are drawn again only when something that throws one moved. A frame takes about 1.7 times as long as before the
-  shade and the people of 28 Dec 2026 (measured without a graphics card). A device that can't keep up loses sharpness, then
+  shade and the people of 28 Dec 2026, and about one and a half times that again with the light, the mirror and the glow of 30 Dec
+  (both measured without a graphics card). A device that can't keep up loses the mirror and the glow, then sharpness, then
   the shade, then shadows and steam (`LEVELS` in `world.js`); the last of these costs about what the full picture did before.
   A browser with no 3D says so and keeps the list of screens.
 
@@ -299,6 +312,8 @@ The owner, 27 Dec 2026: "can you give more freedom to camera pls, need zoom, fly
 - **Straight up and down** (the owner, 29 Dec 2026: "i need simple camera vertically up or down"): the Up and Down buttons, held to keep
   going, and E and Q, from above and inside (`lift()`, `want.high`). It looks the same way all the while, and stops while the floor is
   still in the picture, or just over it. Inside, the double arrows look up and down.
+
+- **All walls** (30 Dec 2026, the owner's ask): a switch on both 3D pictures, kept in the browser. Every wall whole from above too (`showWalls()` in `three/world.js`), and what a wall hides isn't found by a tap (`walled()`, `covered()`).
 
 ## 12. Rooms of any shape, and levels
 
@@ -568,3 +583,41 @@ assets based on images", then "extend pepper functionality to be able to generat
 - **Nobody rides it**: it is no way (`isWay()`), so it doesn't make a level one that people can get to. What is only about being on several levels asks `spans()`.
 - **Said when it can't work**: an opening over the ceiling, one that starts over 1.4 m up, no floor or no room to stand in front of it on a level it opens on.
 - **Drawn** as brushed steel in two colours of the person's choice, with a shelf and buttons, open with dishes in it at its lowest floor and shut on the others.
+
+## 25. Several things at once, and groups
+
+30 Dec 2026, no migration. The owner's ask: "i need multiselect and grouping option".
+
+- **What is picked is a list of ids**, in the store designer's page and in both views. One picked has its own settings; two or more have what is done to all: move, turn, copy, remove, group.
+- **Picking several**: the button Pick several (or Pick more on what is picked), then each tap adds one or takes it out; on the plan a drag draws a box, by finger or mouse, and two fingers move
+  the sheet. Shift, Ctrl or Cmd does the same for one tap or one box. A box takes what has its middle in it, and leaves out doors, windows, stairs, lifts and openings unless there is nothing else in it.
+- **A group** is a word its things share: `group` on an item, saved with the plan (`checkPlan()`: 40 letters at most). A tap on one picks them all, a second tap that one alone. A group put in a larger one becomes
+  part of it: there are no groups in groups. One thing left on its own is in none. A copy of a whole group, or of a level, is a group of its own.
+- **Moved together** (`moveAll()`): they keep their places to each other. The box round them sticks to walls and neighbours, and what hangs on a wall stays with the rest and doesn't look for a wall of its own.
+  What stands on a counter that isn't with them sits as high as what is under it then.
+- **Turned together** (`turnAll()`) about the middle of their middles, which a turn doesn't move, so that four quarters bring them back.
+- **Copied together** (`copyAll()`): to the right, left, below or above, where least of it is outside or on other things.
+- **In 3D** all of them are drawn apart from the room as one piece while they are picked (`loose` in `three/house.js`), so a drag of thirty things costs what a drag of one does.
+
+## 26. Cold rooms: fridge or freezer, their doors, and one behind another
+
+30 Dec 2026, no migration. The owner's asks: a temperature setting (fridge or freezer), the door shown on the plan, and "a scenario when cold room leads into walk in freezer".
+
+- **One kind, `coldRoom`**, with options: `cold` ('freezer', else a fridge), `temp` in degrees (none: 3 for a fridge, -18 for a freezer; `COLD` in `shared/scene/cold.js`), `door` ('left' or 'right' as someone facing it sees it, else the middle). The list has a Cold room and a Walk in freezer.
+- **How it is built is one rule**, `coldRoomOf()` in `frame.js`: its walls, and the gaps in them. People walk round those walls (`solidsOf()`), the 3D room and the plan draw them.
+- **On the plan** its walls, its door open with the arc it swings, and what it is set to, also where its name doesn't fit. A freezer is a deeper blue.
+- **In 3D** a freezer is bluer, with strips in its door, and the panel beside the door shows the temperature (walk inside to read it).
+- **One that is reached through another**: a cold room stands against another with its door to it, and the other's wall is open there. `coldWays()` works that out from where they stand and keeps it in the other's options (`ways`), so that whatever draws or walks needs only the thing itself. `peopleOn()` calls it, so it runs at every change in the designer and when a drawing is read. Moved apart, the wall is whole again. The door must fit between the other's corners.
+- **Add a walk in freezer**, on a cold room that is picked, puts one behind it, or beside it where that fits better (`addFreezer()`), and groups the two.
+- **A door nobody can get to** is on the list of what is worth a look.
+
+## 28. A neon sign from a picture
+
+30 Dec 2026, no migration. The owner's ask: "i neon signs from images, can pepper do it, or should i ask you to do these kind of assets?", then "yes, build the neon sign from a picture".
+
+- **No model is asked** (`shared/scene/neon.js`, `neonFrom()`): it is free, takes a moment and keeps the lines, the lettering and a brand's own logo as they are, which Pepper leaves out.
+- **What a picture is** is told by its edge: on nothing (a logo cut out), on something dark (a photo of a sign that is on: what is brighter is tubes), or on something light (a drawing: what differs is). Specks go, and it is cut to
+  what is left. A photo is first laid flat by its four corners, as for a finish (section 20).
+- **Tubes**: a solid shape gets one along its edges, unless all of it is asked for; what is drawn in lines stays so. A lit tube is white in a photo, so its colour comes from the glow round it. Black becomes white.
+- **Kept** as a thing of kind `neonPicture`, `options.image` its PNG in Media, `look.all` one colour for all of it, `off` when it is off. The picture chosen is never sent. A practice copy and the plan's own checks treat it as any other picture.
+- **Drawn** by `three/signs.js` with `neon()` in `three/materials.js`: the tubes, their light on the wall as a picture blurred three times over, laid so that a pale wall is tinted and not washed out, and a lamp in the colour they come to.

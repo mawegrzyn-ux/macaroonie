@@ -20,6 +20,7 @@
 // A kind is never taken away or given another shape: plans have it. One that is
 // no longer offered goes from here and is still drawn.
 
+import { NEON_KIND, neonOf } from './neon.js'
 import { madeOf } from './made.js'
 import { ownModelOf } from './model.js'
 
@@ -109,6 +110,7 @@ export const GROUPS = [
     { key: 'ice-cream', kind: 'iceCreamDisplay', name: 'Ice cream counter', words: 'gelato scoop display', size: [1300, 700], z: [0, 1250], parts: { front: ['Front'] } },
     { key: 'blast-chiller', kind: 'blastChiller', name: 'Blast chiller', words: 'freezer cool fast cold', size: [750, 750], z: [0, 1300] },
     { key: 'cold-room', kind: 'coldRoom', name: 'Cold room', words: 'walk in fridge freezer', size: [2400, 2400], z: [0, 2200] },
+    { key: 'walk-in-freezer', kind: 'coldRoom', name: 'Walk in freezer', words: 'cold room frozen ice', size: [2400, 2000], z: [0, 2200], options: { cold: 'freezer' } },
     { key: 'ice-machine', kind: 'iceMachine', name: 'Ice machine', words: 'cubes maker', size: [500, 600], z: [0, 850] },
     { key: 'rack', kind: 'rack', words: 'trolley shelving racking storage', name: 'Rack on wheels', size: [1360, 460], z: [0, 1800] },
     { key: 'wire-shelving', kind: 'wireShelving', name: 'Wire shelves', words: 'racking storage tubs', size: [1200, 500], z: [0, 1800] },
@@ -288,7 +290,7 @@ export const sortOf = item => sortsOf(item?.kind).find(t => ['burners', 'front',
 const BY_KIND = new Map(GROUPS.flatMap(g => g.things.map(t => [t.kind, { ...t, group: g.name }])).reverse())
 
 /** The catalogue's thing for an item on a plan, or what one of the group's own is (undefined for a kind it doesn't offer). */
-export const thingOf = item => (item?.kind === 'made' ? madeOf(item) : item?.kind === 'model' ? ownModelOf(item) : BY_KIND.get(item?.kind))
+export const thingOf = item => (item?.kind === 'made' ? madeOf(item) : item?.kind === 'model' ? ownModelOf(item) : item?.kind === NEON_KIND ? neonOf() : BY_KIND.get(item?.kind))
 /** From how high to how high one hangs from a ceiling at `top`: right under it as tall as it was, or down to where it hung. */
 export const hangFrom = (thing, z, top) => (thing.flush ? [Math.max(0, top - (z[1] - z[0])), top] : [Math.max(0, Math.min(z[0], top - 600)), top])
 /** 'wall', 'top', 'ceiling' or null: a kitchen screen on an arm or a stand is as its plan says. */

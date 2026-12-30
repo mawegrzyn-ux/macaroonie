@@ -37,7 +37,8 @@ export function toolsFor(group, mats, item, f, [z1, z2], accent) {
   const t = {
     W: f.size[0], D: f.size[1], z1, z2, H: z2 - z1, o: item.options || {}, item, accent, faces: [], lights: [], lamps: [], airs: [], moves: [], parts: [], level: null,
     box(w, h, d, [finish, tint], x = 0, y = 0, z = 0, r = 0.012) {
-      if (!(w > 0.001 && h > 0.001 && d > 0.001)) return null
+      // Too thin to see: nothing is drawn, and what turns it afterwards still has something to turn.
+      if (!(w > 0.001 && h > 0.001 && d > 0.001)) return new THREE.Object3D()
       return add(r && Math.min(w, h, d) > r * 2.2 ? new RoundedBoxGeometry(w, h, d, 1, r) : new THREE.BoxGeometry(w, h, d), finish, tint, x, y, z)
     },
     can: (r1, r2, h, [finish, tint], x, y, z, n = 20) => add(new THREE.CylinderGeometry(r1, r2, h, n), finish, tint, x, y, z),
@@ -134,6 +135,8 @@ export function toolsFor(group, mats, item, f, [z1, z2], accent) {
   }
   /** One of the group's own pictures: mats.picture()'s, or null. */
   t.picture = of => (of ? mats.picture(of) : null)
+  /** One of its pictures as neon: mats.neon()'s, or null. */
+  t.neon = (of, colour, off) => mats.neon(of, colour == null ? null : mats.colour(colour), off)
   t.plane = (material, w, h, x, y, z, uv) => { const g = new THREE.PlaneGeometry(w, h); if (uv) g.attributes.uv.array.forEach((v, i, all) => { all[i] = 0.5 + (v - 0.5) * uv[i % 2] }); const m = new THREE.Mesh(g, material); m.position.set(x, y, z); group.add(m); return m }
   /** Words on a sign (mats.words()), or null with none. */
   t.words = (text, colour, how) => (text?.trim() ? mats.words(text.trim(), colour, how) : null)
