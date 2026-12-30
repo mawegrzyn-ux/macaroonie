@@ -3,7 +3,7 @@
 // can't be drawn is refused, and a plan holds one, copies it and stretches it as any other.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { MADE_OF, MAX_DETAIL, MAX_SHAPES, PLAN_SHAPES, boundsOf, detailOf, isMade, madeFrom, madeThing, onLegs, solidsIn, tooMuchMade } from '../scene/made.js'
+import { MADE_OF, MAX_DETAIL, MAX_LABELS, MAX_SHAPES, MAX_SOLIDS, PLAN_SHAPES, amended, asSaid, boundsOf, detailOf, isMade, madeFrom, madeThing, onLegs, solidsIn, tooMuchMade } from '../scene/made.js'
 import { isOwnPicture, isOwnThing, ownThing } from '../scene/own.js'
 import { addThing, colourPart, copyOf, emptyRoom, find, sizeTo } from '../scene/edit.js'
 import { checkPlan } from '../scene/plan.js'
@@ -122,6 +122,47 @@ test('it stands, hangs or lies where it is said to', () => {
 test('legs lay no dark under all of it; a solid one does', () => {
   assert.equal(onLegs(madeFrom(table, [1400, 760, 800])), true)
   assert.equal(onLegs(madeFrom({ parts: PARTS, shapes: [full({})] }, [600, 900, 600])), false)
+})
+
+test('a frame, a tray, a bent sheet, a label and rows reach as far as they are drawn', () => {
+  const one = (o, size) => { const m = madeFrom({ parts: PARTS, shapes: [full(o)] }, size); assert.ok(isMade(m), JSON.stringify(o)); return m }
+  const frame = one({ kind: 'frame', size: [600, 1800, 40], wall: 50 }, [600, 1800, 40])
+  assert.deepEqual([solidsIn(frame).length, frame.shapes[0].wall], [4, 50])
+  assert.ok(near(boundsOf(frame)[1], [300, 1800, 20]))
+  // Turned a quarter it opens to the front: its floor is at the back.
+  const tray = one({ kind: 'tray', size: [600, 400, 900], wall: 20, turn: [90, 0, 0] }, [600, 900, 400])
+  const floor = solidsIn(tray)[0]
+  assert.ok(near(boundsOf(tray)[0], [-300, 0, -200]) && near(floor.at, [0, 450, -190]), JSON.stringify(floor))
+  const hood = one({ kind: 'bent', size: [1000, 0, 4], points: [[-300, 0], [-300, 300], [300, 0]], edge: 60 }, [1000, 400, 700])
+  assert.ok(near(boundsOf(hood)[1], [500, 400, 350]) && near(boundsOf(hood)[0], [-500, 0, -350]))
+  const knobs = one({ kind: 'round', size: [30, 20, 30], copies: 4, step: [100, 0, 0], rows: 3, apart: [0, 0, 100] }, [330, 20, 230])
+  assert.equal(solidsIn(knobs).length, 12)
+  const sign = one({ kind: 'label', size: [200, 60, 0], text: '  Soup \u00a9<b> of the day, every day ', mirror: true }, [200, 60, 1])
+  assert.deepEqual([sign.shapes[0].text, sign.shapes[0].mirror], ['Soup b of the day, every', undefined], 'plain letters only, and never the wrong way round')
+})
+
+test('walls thicker than the thing, too many labels and too many boards are put right or left out', () => {
+  const m = madeFrom({ parts: PARTS, shapes: [full({ kind: 'tray', size: [100, 30, 100], wall: 90 }), full({ kind: 'frame', wall: 0 }), full({ kind: 'label', text: '<>' }), ...Array.from({ length: 9 }, (_, i) => full({ kind: 'label', at: [0, i * 10, 0], text: 'No ' + i }))] }, [20, 900, 500])
+  assert.ok(isMade(m))
+  assert.deepEqual([m.shapes.length, m.shapes.filter(s => s.kind === 'label').length], [2 + MAX_LABELS, MAX_LABELS])
+  const grid = madeFrom({ parts: PARTS, shapes: [full({}), full({ kind: 'frame', wall: 5, copies: 100, step: [200, 0, 0], rows: 2, apart: [0, 200, 0] })] }, [500, 500, 500])
+  assert.equal(grid.shapes.length, 1, 'more than ' + MAX_SOLIDS + ' boards is left out')
+  const shape = o => ({ ...grid, shapes: [{ kind: 'box', part: 0, at: [0, 0, 0], size: [100, 100, 100], ...o }] })
+  for (const o of [{ text: 'x' }, { wall: 5 }, { kind: 'frame' }, { kind: 'frame', wall: 50 }, { kind: 'label' }, { kind: 'label', text: '<b>' }, { kind: 'label', text: 'x'.repeat(25) }, { kind: 'bent', points: [[0, 0], [0, 0]] }, { rows: 0 }, { apart: [1, 2] }]) assert.equal(isMade(shape(o)), false, JSON.stringify(o))
+})
+
+test('what is changed on one: a shape in the place of another, a new one, one gone; the rest as it was', () => {
+  const was = madeFrom(table, [1400, 760, 800])
+  const said = asSaid(was)
+  assert.deepEqual([said.parts[0].colour, said.shapes.map(s => s.n)], ['#c02020', [0, 1]])
+  const thin = amended(was, { parts: [], shapes: [{ ...full(said.shapes[1]), n: 1, size: [30, 740, 30], top: 1 }] }, was.size)
+  assert.ok(near(thin.shapes[0].size, was.shapes[0].size) && near(thin.shapes[1].size, [30, 740, 30], 3), JSON.stringify(thin.shapes))
+  const more = amended(was, { parts: [...PARTS, { name: 'Knob', of: 'metal', colour: '#111111' }], shapes: [{ ...full({ kind: 'ball', part: 3, at: [0, 700, 380], size: [30, 30, 30] }), n: -1 }], drop: [0] }, was.size)
+  assert.deepEqual([more.parts.length, more.shapes.map(s => s.kind)], [4, ['round', 'ball']])
+  assert.equal(amended(was, { parts: [], shapes: [], drop: [] }, was.size), null, 'nothing changed')
+  assert.equal(amended(was, { shapes: [{ ...full({ kind: 'sphere' }), n: 0 }], drop: [] }, was.size), null, 'one that can\'t be drawn leaves what was there')
+  assert.equal(amended(was, { drop: [0, 1] }, was.size), null, 'nothing left')
+  assert.equal(amended(madeFrom(table, [1400, 760, 800], 'wall'), { drop: [1] }, was.size).on, 'wall')
 })
 
 test('a plan holds only so much of them', () => {

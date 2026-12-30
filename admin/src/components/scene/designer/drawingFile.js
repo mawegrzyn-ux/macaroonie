@@ -74,6 +74,8 @@ async function openPdf(file) {
       await p.render({ canvasContext: g, viewport }).promise
       return c
     },
+    /** The words a page holds as text: none on one that was scanned. */
+    async words(n) { return (await (await doc.getPage(n)).getTextContent()).items.map(i => i.str + (i.hasEOL ? '\n' : ' ')).join('').replace(/[ \t]+/g, ' ').trim() },
     close: () => doc.destroy(),
   }
   return source
@@ -121,7 +123,7 @@ async function openDxf(file) {
 /** A file as a drawing, or an error that says what to do. */
 export async function openDrawing(file) {
   const name = file.name || ''
-  if (file.size > MOST) throw new Error('That file is over 40 MB. Save the floor plan by itself and try again.')
+  if (file.size > MOST) throw new Error('That file is over 40 MB. Save the page you need by itself and try again.')
   if (/\.dwg$/i.test(name)) throw new Error('A DWG file opens only in the program it was made with. Ask whoever drew it to save it as a DXF or a PDF, and add that.')
   if (/\.(rvt|skp|ifc|pln|dwf|dwfx)$/i.test(name)) throw new Error('That file opens only in the program it was made with. Ask for a DXF or a PDF of the floor plan, and add that.')
   if (/\.dxf$/i.test(name)) return openDxf(file)
