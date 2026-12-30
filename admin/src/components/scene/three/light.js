@@ -23,7 +23,9 @@ const LOOK = `
     vec3 p = (at + n * .2 - bounceLow) / bounceSize;
     vec4 r = texture(bounceR, p), g = texture(bounceG, p), b = texture(bounceB, p);
     vec3 even = vec3(r.x, g.x, b.x);
-    return max(even + vec3(dot(r.yzw, n), dot(g.yzw, n), dot(b.yzw, n)), even * .12) * 1.1 + vec3(.24, .235, .23); // never quite dark: the darkest corners are for looking at too
+    vec3 came = max(even + vec3(dot(r.yzw, n), dot(g.yzw, n), dot(b.yzw, n)), even * .12) * 1.1;
+    // Dark corners are lifted, bright places stay as they are: a dining room is for looking at too.
+    return came + vec3(1., .96, .91) * exp(-dot(came, vec3(.3, .59, .11)) / 1.6);
   }`
 const USE = `
   if (bounceOn > 0.) {
@@ -39,7 +41,7 @@ const USE = `
     vec3 to = max((roomHigh - here) / way, (roomLow - here) / way);
     vec3 round = textureCubeUV(envMap, here + way * max(.05, min(to.x, min(to.y, to.z))) - roomAt, rough).rgb * clamp(dot(came, vec3(.3, .59, .11)) / 1.1, .1, 1.);
     // The floor is a mirror as good as it is polished.
-    if (mirrorOn > 0. && n.y > .8 && abs(here.y - mirrorY) < .03) {
+    if (mirrorOn > 0. && n.y > .8 && abs(here.y - mirrorY) < .008) {
       vec4 m = mirrorMatrix * vec4(here, 1.);
       vec2 on = m.xy / m.w + n.xz * .06;
       float blur = 1. + rough * 3.5;
