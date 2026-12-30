@@ -1,0 +1,222 @@
+// Light that bounces in the live restaurant's picture (docs/RESTAURANT_SCENE.md, How
+// it is drawn): what falls on a red seat or a wooden wall colours what is beside it,
+// and it is darker under a table and inside a cold room, as less light finds its way in.
+//
+// Worked out once for a plan, in plain numbers. The room is a grid of small cubes,
+// each with its colour (light.js fills it). Lines go out from points all over the
+// room until they meet a cube or leave through where the roof would be. From what
+// they meet, which is lit by the sun, the lamps and by what bounced before, each
+// point knows how much light comes to it and from where. The graphics chip only
+// looks that up, so a picture costs next to nothing more.
+//
+// x and z lie on the floor, y is up, all in metres.
+
+/** The room as cubes `side` wide, between two corners. */
+export function makeGrid(low, high, side) {
+  const n = low.map((v, i) => Math.max(1, Math.ceil((high[i] - v) / side)))
+  const all = n[0] * n[1] * n[2]
+  const [full, area, colour, glow] = [new Uint8Array(all), new Float32Array(all), new Float32Array(all * 3), new Float32Array(all * 3)]
+  return {
+    low, side, n, full, area, colour, glow,
+    /** Some of a surface: where, how much of it (square metres), its colour, and the light it gives by itself. */
+    put(x, y, z, much, r, g, b, lit = 0) {
+      const [i, j, k] = [Math.floor((x - low[0]) / side), Math.floor((y - low[1]) / side), Math.floor((z - low[2]) / side)]
+      if (i < 0 || j < 0 || k < 0 || i >= n[0] || j >= n[1] || k >= n[2]) return
+      const c = i + n[0] * (j + n[1] * k)
+      full[c] = 1
+      area[c] += much
+      const into = lit ? glow : colour
+      const by = lit ? lit * much : much
+      into[c * 3] += r * by
+      into[c * 3 + 1] += g * by
+      into[c * 3 + 2] += b * by
+    },
+  }
+}
+
+/** `count` directions spread evenly all round. */
+export function allRound(count) {
+  const out = new Float32Array(count * 3)
+  for (let i = 0; i < count; i += 1) {
+    const y = 1 - (i + 0.5) * 2 / count
+    const [r, a] = [Math.sqrt(1 - y * y), i * 2.399963]
+    out.set([Math.cos(a) * r, y, Math.sin(a) * r], i * 3)
+  }
+  return out
+}
+
+const AXIS = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]
+const MOST = 0.82 // of the light that falls on it, the lightest thing gives back this much
+
+/**
+ * The light that comes to points all over the room, `apart` metres from each other (across, up).
+ * `sun`: { to: the way to it, colour }. `lamps`: [{ at, colour, reach, drawn }], `drawn` when the picture
+ * lights things with it anyway. `sky(y)`: what comes in from outside, by how steeply it does.
+ * Gives { n, low, size, light }: three times four numbers a point (red, green, blue), the light on
+ * a surface there facing n being the first plus the other three times n.
+ */
+export function bounce(grid, { sun, lamps = [], sky, apart = [0.4, 0.4], rays = 96, times = 3 }) {
+  const { low, side, n: [nx, ny, nz], full } = grid
+  const cells = nx * ny * nz
+  // The faces of cubes something can see.
+  const faceOf = new Int32Array(cells * 6).fill(-1)
+  const at = []
+  const step = [1, -1, nx, -nx, nx * ny, -nx * ny]
+  for (let c = 0, k = 0; k < nz; k += 1) for (let j = 0; j < ny; j += 1) for (let i = 0; i < nx; i += 1, c += 1) {
+    if (!full[c]) continue
+    const edge = [i === nx - 1, i === 0, j === ny - 1, j === 0, k === nz - 1, k === 0]
+    for (let d = 0; d < 6; d += 1) if (!edge[d] && !full[c + step[d]]) { faceOf[c * 6 + d] = at.length / 5; at.push(c, d, i, j, k) }
+  }
+  const faces = at.length / 5
+  const [back, own, out] = [0, 0, 0].map(() => new Float32Array(faces * 3)) // what it gives back of the light, what it gives by itself, and all it gives now
+
+  // Along a line from cube to cube: the face it meets, or -1 when it leaves the room or has gone `far` metres.
+  function meet(x, y, z, dx, dy, dz, far) {
+    let [i, j, k] = [Math.floor((x - low[0]) / side), Math.floor((y - low[1]) / side), Math.floor((z - low[2]) / side)]
+    const [sx, sy, sz] = [dx > 0 ? 1 : -1, dy > 0 ? 1 : -1, dz > 0 ? 1 : -1]
+    const [ax, ay, az] = [side / Math.max(1e-6, Math.abs(dx)), side / Math.max(1e-6, Math.abs(dy)), side / Math.max(1e-6, Math.abs(dz))]
+    let tx = Math.abs((low[0] + (i + (dx > 0 ? 1 : 0)) * side - x)) / Math.max(1e-6, Math.abs(dx))
+    let ty = Math.abs((low[1] + (j + (dy > 0 ? 1 : 0)) * side - y)) / Math.max(1e-6, Math.abs(dy))
+    let tz = Math.abs((low[2] + (k + (dz > 0 ? 1 : 0)) * side - z)) / Math.max(1e-6, Math.abs(dz))
+    for (;;) {
+      let d
+      let t
+      if (tx < ty && tx < tz) { t = tx; i += sx; tx += ax; d = dx > 0 ? 1 : 0; if (i < 0 || i >= nx) return -1 }
+      else if (ty < tz) { t = ty; j += sy; ty += ay; d = dy > 0 ? 3 : 2; if (j < 0 || j >= ny) return -1 }
+      else { t = tz; k += sz; tz += az; d = dz > 0 ? 5 : 4; if (k < 0 || k >= nz) return -1 }
+      if (t > far) return -1
+      const c = i + nx * (j + ny * k)
+      if (full[c]) return faceOf[c * 6 + d]
+    }
+  }
+  /** Nothing solid within `far` metres that way: a thin wall is a cube too. */
+  function meetsNothing(x, y, z, [dx, dy, dz], far) {
+    for (let t = side; t < far; t += side) if (full[Math.floor((x + dx * t - low[0]) / side) + nx * (Math.floor((y + dy * t - low[1]) / side) + ny * Math.floor((z + dz * t - low[2]) / side))]) return false
+    return true
+  }
+  /** How much of a lamp's light comes `d` metres, as three.js has it. */
+  const comes = (d, reach) => { const w = Math.max(0, 1 - (d / reach) ** 4); return w * w / Math.max(d * d, 0.04) }
+
+  // What the sun and the lamps throw on each face.
+  const first = new Float32Array(faces * 3)
+  for (let f = 0; f < faces; f += 1) {
+    const [c, d, i, j, k] = [at[f * 5], at[f * 5 + 1], at[f * 5 + 2], at[f * 5 + 3], at[f * 5 + 4]]
+    const n = AXIS[d]
+    const much = grid.area[c]
+    for (let v = 0; v < 3; v += 1) {
+      back[f * 3 + v] = Math.min(MOST, much ? grid.colour[c * 3 + v] / much : 0.5)
+      own[f * 3 + v] = grid.glow[c * 3 + v] / Math.max(much, side * side * 4)
+    }
+    const [x, y, z] = [low[0] + (i + 0.5 + n[0] * 0.52) * side, low[1] + (j + 0.5 + n[1] * 0.52) * side, low[2] + (k + 0.5 + n[2] * 0.52) * side]
+    const facing = n[0] * sun.to[0] + n[1] * sun.to[1] + n[2] * sun.to[2]
+    if (facing > 0.02 && meet(x, y, z, ...sun.to, 1e9) < 0) for (let v = 0; v < 3; v += 1) first[f * 3 + v] += sun.colour[v] * facing
+    for (const l of lamps) {
+      const [dx, dy, dz] = [l.at[0] - x, l.at[1] - y, l.at[2] - z]
+      const far = Math.hypot(dx, dy, dz)
+      if (far > l.reach || far < 0.02) continue
+      const cos = (n[0] * dx + n[1] * dy + n[2] * dz) / far
+      if (cos <= 0 || meet(x, y, z, dx / far, dy / far, dz / far, far - side * 1.8) >= 0) continue
+      const by = comes(far, l.reach) * cos
+      for (let v = 0; v < 3; v += 1) first[f * 3 + v] += l.colour[v] * by
+    }
+  }
+  for (let v = 0; v < faces * 3; v += 1) out[v] = own[v] + back[v] / Math.PI * first[v]
+
+  // The points, and what each line from them meets: that stays the same however often light bounces.
+  const wide = [apart[0], apart[1], apart[0]]
+  const size = [nx, ny, nz].map(v => v * side)
+  const n = size.map((v, i) => Math.max(2, Math.round(v / wide[i])))
+  const gap = size.map((v, i) => v / n[i])
+  const points = n[0] * n[1] * n[2]
+  const dirs = allRound(rays)
+  const met = new Int32Array(points * rays)
+  const open = new Uint8Array(points)
+  const place = (i, v) => low[v] + (i + 0.5) * gap[v]
+  for (let p = 0, k = 0; k < n[2]; k += 1) for (let j = 0; j < n[1]; j += 1) for (let i = 0; i < n[0]; i += 1, p += 1) {
+    const [x, y, z] = [place(i, 0), place(j, 1), place(k, 2)]
+    if (full[Math.floor((x - low[0]) / side) + nx * (Math.floor((y - low[1]) / side) + ny * Math.floor((z - low[2]) / side))]) continue
+    open[p] = 1
+    for (let r = 0; r < rays; r += 1) met[p * rays + r] = meet(x, y, z, dirs[r * 3], dirs[r * 3 + 1], dirs[r * 3 + 2], 1e9)
+  }
+  const skies = Array.from({ length: rays }, (_, r) => sky(dirs[r * 3 + 1]))
+  // Lamps the picture has no light for shine on what is near the points themselves.
+  const near = new Float32Array(points * 12)
+  for (const l of lamps) if (!l.drawn) {
+    for (let p = 0, k = 0; k < n[2]; k += 1) for (let j = 0; j < n[1]; j += 1) for (let i = 0; i < n[0]; i += 1, p += 1) {
+      if (!open[p]) continue
+      const [x, y, z] = [place(i, 0), place(j, 1), place(k, 2)]
+      const to = [l.at[0] - x, l.at[1] - y, l.at[2] - z]
+      const far = Math.hypot(...to)
+      if (far > l.reach || (far > side && meet(x, y, z, to[0] / far, to[1] / far, to[2] / far, far - side * 1.8) >= 0)) continue
+      const by = comes(Math.max(far, 0.45), l.reach)
+      for (let v = 0; v < 3; v += 1) { near[p * 12 + v * 4] += l.colour[v] * by / 4; for (let a = 0; a < 3; a += 1) near[p * 12 + v * 4 + 1 + a] += l.colour[v] * by / 2 * to[a] / Math.max(far, 0.05) }
+    }
+  }
+  // Which points see the next one along x, y and z: what comes to them is evened out, never through a wall.
+  const beside = [1, n[0], n[0] * n[1]]
+  const links = new Uint8Array(points * 3)
+  for (let p = 0, k = 0; k < n[2]; k += 1) for (let j = 0; j < n[1]; j += 1) for (let i = 0; i < n[0]; i += 1, p += 1) for (let a = 0; a < 3; a += 1) {
+    if (!open[p] || [i, j, k][a] === n[a] - 1 || !open[p + beside[a]]) continue
+    const way = [0, 0, 0]
+    way[a] = 1
+    links[p * 3 + a] = meetsNothing(place(i, 0), place(j, 1), place(k, 2), way, gap[a]) ? 1 : 0
+  }
+  const light = new Float32Array(points * 12)
+  /** `last`: with what the lamps the picture has none for throw on what is near: on the faces that was counted already. */
+  function gather(last) {
+    if (last) light.set(near)
+    else light.fill(0)
+    const [k0, k1] = [Math.PI / rays, 2 * Math.PI / rays]
+    for (let p = 0; p < points; p += 1) {
+      if (!open[p]) continue
+      const o = p * 12
+      for (let r = 0; r < rays; r += 1) {
+        const f = met[p * rays + r]
+        const [dx, dy, dz] = [dirs[r * 3] * k1, dirs[r * 3 + 1] * k1, dirs[r * 3 + 2] * k1]
+        for (let v = 0; v < 3; v += 1) {
+          const l = f < 0 ? skies[r][v] : out[f * 3 + v]
+          light[o + v * 4] += l * k0
+          light[o + v * 4 + 1] += l * dx
+          light[o + v * 4 + 2] += l * dy
+          light[o + v * 4 + 3] += l * dz
+        }
+      }
+    }
+    for (let round = 0; last && round < 3; round += 1) {
+      const was = light.slice()
+      for (let p = 0; p < points; p += 1) for (let a = 0; a < 3; a += 1) if (links[p * 3 + a]) {
+        const q = p + beside[a]
+        for (let v = 0; v < 12; v += 1) { const d = (was[q * 12 + v] - was[p * 12 + v]) * 0.14; light[p * 12 + v] += d; light[q * 12 + v] -= d }
+      }
+    }
+    // Points inside something take what those round them have, or a wall would be dark along its middle.
+    let known = open
+    for (let round = 0; round < 3; round += 1) {
+      const next = known.slice()
+      for (let p = 0, k = 0; k < n[2]; k += 1) for (let j = 0; j < n[1]; j += 1) for (let i = 0; i < n[0]; i += 1, p += 1) {
+        if (known[p]) continue
+        let count = 0
+        const sum = new Float32Array(12)
+        for (const [q, there] of [[p - 1, i > 0], [p + 1, i < n[0] - 1], [p - n[0], j > 0], [p + n[0], j < n[1] - 1], [p - n[0] * n[1], k > 0], [p + n[0] * n[1], k < n[2] - 1]]) if (there && known[q]) { count += 1; for (let v = 0; v < 12; v += 1) sum[v] += light[q * 12 + v] }
+        if (count) { next[p] = 1; for (let v = 0; v < 12; v += 1) light[p * 12 + v] = sum[v] / count }
+      }
+      known = next
+    }
+  }
+  /** The light on a face from what is gathered: the point nearest to a little before it. */
+  function again() {
+    for (let f = 0; f < faces; f += 1) {
+      const [d, i, j, k] = [at[f * 5 + 1], at[f * 5 + 2], at[f * 5 + 3], at[f * 5 + 4]]
+      const m = AXIS[d]
+      const spot = [i, j, k].map((v, a) => Math.min(n[a] - 1, Math.max(0, Math.floor(((v + 0.5) * side + m[a] * gap[a] * 0.6) / gap[a]))))
+      const o = (spot[0] + n[0] * (spot[1] + n[1] * spot[2])) * 12
+      for (let v = 0; v < 3; v += 1) {
+        const comesIn = Math.max(0, light[o + v * 4] + light[o + v * 4 + 1] * m[0] + light[o + v * 4 + 2] * m[1] + light[o + v * 4 + 3] * m[2])
+        out[f * 3 + v] = own[f * 3 + v] + back[f * 3 + v] / Math.PI * (first[f * 3 + v] + comesIn)
+      }
+    }
+  }
+  gather(times < 2)
+  for (let t = 1; t < times; t += 1) { again(); gather(t === times - 1) }
+  return { n, low, size, light, faces, points }
+}

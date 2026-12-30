@@ -17,11 +17,13 @@ import { fetchModels } from './models.js'
 import { folk } from '../people/folk.js'
 import { makePerson } from './person.js'
 import { SOLID, makeLens } from './lens.js'
+import { makeLight } from './light.js'
+import { GLOW, makeShine } from './shine.js'
 
 const MAX_LIGHTS = 3 // beside the sun: each one costs on every spot of the picture
 // What is left out, step by step, on a device that can't keep up.
 const LEVELS = [
-  { sharp: 2, shadow: 2048, shade: true, air: true },
+  { sharp: 2, shadow: 2048, shade: true, air: true, shine: true },
   { sharp: 1, shadow: 1024, shade: true, air: true },
   { sharp: 1, shadow: 1024, shade: false, air: true },
   { sharp: 1, shadow: 0, shade: false, air: false },
@@ -46,6 +48,8 @@ export function makeWorld(canvas, first, brand = null) {
   const scene = new THREE.Scene()
   scene.background = new THREE.Color(BACK)
   scene.add(house.group)
+  const bounced = makeLight(renderer, house)
+  let dim = true // the light that bounces is to be worked out again
 
   const surroundings = reflected(renderer)
   scene.environment = surroundings.texture
@@ -70,6 +74,7 @@ export function makeWorld(canvas, first, brand = null) {
     Object.assign(sun.shadow.camera, { left: -wide, right: wide, top: wide, bottom: -wide, near: 1, far: wide * 4 + 12 })
     sun.shadow.camera.updateProjectionMatrix()
     lamps.clear()
+    dim = true
     for (const l of [...house.shown.flatMap(f => f.room.lights.map(o => ({ ...o, up: f.y }))), ...(house.loose?.room.lights || []).map(o => ({ ...o, up: 0, at: o.at.clone().applyMatrix4(house.loose.room.group.matrix) }))].sort((a, b) => b.power - a.power).slice(0, MAX_LIGHTS)) {
       const lamp = new THREE.PointLight(l.colour, l.power, l.reach)
       lamp.position.copy(l.at)
@@ -94,6 +99,13 @@ export function makeWorld(canvas, first, brand = null) {
 
   const camera = new THREE.PerspectiveCamera(30, 1, NEAREST, 600) // a 40 m floor in a narrow picture is seen from over 200 m
   const lens = makeLens(renderer, scene, camera)
+  const shine = makeShine(renderer, scene, camera, lens, bounced.uniforms)
+  /** What is in the scene and not of the room. */
+  const extras = () => [...lens.own, shine.over, ...rooms().map(r => r.air.group)]
+  /** How high the floor looked at is. */
+  const floorUp = () => (cam.inside ? house.yOf(here) : house.frame.base) ?? 0
+  /** A picture where a real page shows, for what is mirrored and what glows. */
+  const pages = on => { for (const s of slots()) if (screens[0].has(s.key)) s.face.material = on ? lit : hole }
   // Who is there is drawn once their shapes have come (people/folk.js): the room doesn't wait for them, and a room nobody is in never asks.
   let crowd = null
   let asked = false
@@ -135,11 +147,12 @@ export function makeWorld(canvas, first, brand = null) {
   let stale = 2 // the shadows: 2 now, 1 with the next picture
 
   function apply() {
-    const { sharp, shadow, shade, air } = LEVELS[level]
+    const { sharp, shadow, shade, air, shine: shines = false } = LEVELS[level]
     const ratio = Math.min(window.devicePixelRatio || 1, sharp)
     renderer.setPixelRatio(ratio)
     renderer.setSize(W, H, false)
     lens.fit(W, H, ratio, shade)
+    shine.fit(W, H, ratio, shines)
     for (const room of rooms()) room.air.group.visible = air
     stale = 2
     sun.castShadow = shadow > 0
@@ -261,6 +274,7 @@ export function makeWorld(canvas, first, brand = null) {
         if (!figure) {
           figure = makePerson(p, crowd.all, crowd.finish)
           people.set(p, figure)
+          bounced.takeAll(figure.group)
           figure.group.traverse(m => m.layers.enable(SOLID))
           scene.add(figure.group)
           figure.pose(p, clock, 0)
@@ -278,8 +292,17 @@ export function makeWorld(canvas, first, brand = null) {
      * stop: a device that can't keep up gets less. Shadows of people who walk are drawn every second time.
      */
     draw(gap, clock = 0) {
-      lens.look()
       if (stale > 1) { renderer.shadowMap.needsUpdate = true; stale = 0 }
+      if (dim) {
+        bounced.takeAll(scene)
+        for (const s of slots()) s.face.layers.enable(GLOW)
+        bounced.work(sun, lamps.children)
+        bounced.surround(scene, extras(), pages, floorUp(), surroundings.texture)
+        renderer.shadowMap.needsUpdate = true // the walls out of the way threw shadows in it
+        dim = false
+      }
+      lens.look()
+      shine.look(floorUp(), extras(), pages)
       renderer.getDrawingBufferSize(spots)
       for (const f of house.shown) f.room.air.at(clock, spots, lens)
       house.loose?.room.air.at(clock, spots, lens)
@@ -354,6 +377,8 @@ export function makeWorld(canvas, first, brand = null) {
       mats.dispose()
       surroundings.dispose()
       lens.dispose()
+      shine.dispose()
+      bounced.dispose()
       for (const m of [hole, off, lit]) m.dispose()
       lit.map.dispose()
       sun.shadow.map?.dispose()
