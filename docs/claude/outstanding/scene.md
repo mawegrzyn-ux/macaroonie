@@ -211,3 +211,16 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - A PDF page is looked at whole, 1568 points on its long side: very small print on a large sheet may not be read. Zooming into a part of a page isn't there.
 - Pepper sees the thing from its front, right side, above and at an angle: what is wrong at its back or left only shows in the pictures, not on the sheet.
 - The rounds run in the page: closing the window or losing the connection ends them, and what was built is gone unless it was added.
+
+**824. Several things at once: what can't be done yet** *(30 Dec 2026)*
+- No lining up (left sides, middles) and no even spacing, no colour or size for all of them at once.
+- No groups in groups, and a group has no name.
+- What is picked together is on one level, but for a group that holds things of two.
+- A box is drawn on the plan only, not in the 3D room, and there is no round handle to turn several: buttons turn them.
+- Not tried on a real tablet: fingers were tried in the browser alone.
+
+**835. Cold rooms: what isn't there** *(30 Dec 2026)*
+- The temperature is what someone typed: it isn't read from the food safety checks or a sensor, and no staff member logs it.
+- One door each, always open, hinged on the left as you face it. Two whose fronts face each other don't open into one another.
+- A freezer that is added takes the side where it stands better, not always the one meant: move the two as a group.
+- The room behind a door of the building (Cold room door in a plan's own walls) has no temperature: only the thing Cold room has.

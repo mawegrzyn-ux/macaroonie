@@ -109,6 +109,7 @@ export const GROUPS = [
     { key: 'ice-cream', kind: 'iceCreamDisplay', name: 'Ice cream counter', words: 'gelato scoop display', size: [1300, 700], z: [0, 1250], parts: { front: ['Front'] } },
     { key: 'blast-chiller', kind: 'blastChiller', name: 'Blast chiller', words: 'freezer cool fast cold', size: [750, 750], z: [0, 1300] },
     { key: 'cold-room', kind: 'coldRoom', name: 'Cold room', words: 'walk in fridge freezer', size: [2400, 2400], z: [0, 2200] },
+    { key: 'walk-in-freezer', kind: 'coldRoom', name: 'Walk in freezer', words: 'cold room frozen ice', size: [2400, 2000], z: [0, 2200], options: { cold: 'freezer' } },
     { key: 'ice-machine', kind: 'iceMachine', name: 'Ice machine', words: 'cubes maker', size: [500, 600], z: [0, 850] },
     { key: 'rack', kind: 'rack', words: 'trolley shelving racking storage', name: 'Rack on wheels', size: [1360, 460], z: [0, 1800] },
     { key: 'wire-shelving', kind: 'wireShelving', name: 'Wire shelves', words: 'racking storage tubs', size: [1200, 500], z: [0, 1800] },

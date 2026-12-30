@@ -35,6 +35,7 @@ export function Section() {
         <li><strong>Closer</strong>: click the picture, then roll the mouse wheel over what you want to see. On a tablet, pinch. Tap a spot twice to go straight to it.</li>
         <li><strong>Slide along</strong>: hold the right mouse button and drag, or drag with two fingers.</li>
         <li><strong>Up and down</strong>: tap <strong>Up</strong> or <strong>Down</strong> and the camera goes straight up or down, still looking the same way. Hold the button and it keeps going. On a keyboard, hold E or Q.</li>
+        <li><strong>All walls</strong> shows every wall at its full height. Without it, the walls in the way are left out and those between rooms are cut low, so you can see in. It works here and in the store designer&apos;s 3D room, and this browser remembers it. You can&apos;t tap what stands behind a wall while it is on.</li>
         <li><strong>Walk inside</strong>: tap the footprints. You come in through the door and look round by dragging. Walk with the stick, or with W, A, S and D; hold Shift to go faster. Down and Up, or Q and E, take you lower and higher, so you can fly over the counter. The double arrows then look up and down. Tap the footprints again to see it from above. Walk onto stairs or an escalator and you go up or down with them, or tap a level&apos;s button to go straight there.</li>
         <li><strong>Full screen</strong>: the last button. On a tablet one finger then tilts the picture too; on the page it scrolls.</li>
         <li><strong>Put the view back</strong>: the house.</li>
@@ -69,11 +70,15 @@ export function Section() {
         <li><strong>Kitchen equipment</strong>: <strong>Cooking</strong> has hobs, woks, fryers, grills, a griddle, ovens (pizza ovens on a stand, with a belt or wood fired), a kebab grill, a rotisserie, a noodle boiler and a teppan table with its seats. <strong>Warm</strong> has what keeps food hot, <strong>Prep</strong> counters, mixers and cutters, <strong>Fridges</strong> also a cold room, shelves, bins and lockers, <strong>Drinks</strong> the coffee machine and the bar, and <strong>Washing</strong> sinks, dishwashers and bins. Tap a hob, a wok cooker or a pizza oven on your floor to change how many burners, woks or decks it has. Every size can be changed to match yours; most chairs, stools and plants only a little, or they would look stretched.</li>
         <li><strong>Cooks</strong>: they go to the hobs, woks, fryers, grills, ovens and prep counters by themselves, as long as you leave the people to it. They also stand behind a teppan table, at a griddle or a grill on a counter, and fetch things from a cold room.</li>
         <li><strong>A cold room</strong>: its door is open, so you can walk in when you walk inside. Put shelves in it as in any room. From above its walls are low and its roof is off, so you see what is in it.</li>
+        <li><strong>Fridge or freezer</strong>: tap the cold room and choose, then type the temperature it is set to. The plan shows it. The list also has a <strong>Walk in freezer</strong>.</li>
+        <li><strong>Its door</strong>: the plan shows it open, with the way it swings. Under <strong>Door, as you face it</strong> put it on the left, in the middle or on the right.</li>
+        <li><strong>A freezer behind a cold room</strong>: tap the cold room, then <strong>Add a walk in freezer</strong>. It goes behind it, or beside it if there is no room, and you walk to it through the cold room. The two move as a group. You can also put two cold rooms against each other yourself: where the door of one meets the wall of the other, the wall opens.</li>
         <li><strong>A style in one tap</strong>: on the right when nothing is picked, or in a room&apos;s own panel. A style such as Diner, Coffee house or Garden gives a room a new floor, walls and ceiling, and colours its seats, tables, counters and lamps. It goes where guests are, or on the room you pick. Tick <strong>In your brand&apos;s main colour</strong> to have yours in it. Nothing moves, you can change any of it after, and Undo takes it back.</li>
         <li><strong>Signs with your words</strong>: tap neon words, a hanging sign or a pavement sign, type under <strong>What it says</strong> and press Enter. 24 letters at most.</li>
         <li><strong>Doors, toilets, safety and outdoor things</strong>: each has its own group. People come in through glass doors, kitchen doors, strip curtains and roller shutters. A shop front is glass from floor to top that nobody walks through.</li>
         <li><strong>Look around the plan</strong>: drag the floor to move it, pinch or tap plus and minus to come closer.</li>
         <li><strong>Worth a look</strong> says what is outside the room, on top of something else, or a till or kiosk nobody can stand at. You can save anyway.</li>
+        <li><strong>Several at once</strong>: tap <strong>Pick several</strong>, then each thing you want, or drag a box round them. More under Several things at once.</li>
         <li><strong>Undo</strong> takes back each step. Nobody else sees anything until you tap <strong>Save changes</strong>.</li>
         <li><strong>Start from another plan</strong> is on the right under <strong>The floor</strong>, while nothing is picked. Its <strong>Saved before</strong> has the last ten plans that were replaced or removed.</li>
       </ul>
@@ -214,6 +219,19 @@ export function Section() {
         <li><strong>Change it</strong>: its name, how high its ceiling is, and how far its floor is over the street. Drag the levels to put them in another order.</li>
         <li><strong>Copy this level</strong> makes the same again on top, with its things but not its stairs or lifts. <strong>Remove this level</strong> says what goes with it and asks first.</li>
         <li><strong>Look down from one level to the next</strong>: add an <strong>Opening in the floor</strong>, under <strong>Between levels</strong>. It has a rail round it.</li>
+      </ul>
+
+      <H3>Several things at once</H3>
+      <P>A table with its chairs, or a whole line of the kitchen, can be moved in one go, on the plan and in the 3D room.</P>
+      <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li><strong>Pick them</strong>: tap <strong>Pick several</strong> at the bottom of the plan (in the 3D room it is the dashed square with the view&apos;s buttons), then each thing you want. Tap one again to take it out.</li>
+        <li><strong>A box on the plan</strong>: with <strong>Pick several</strong> on, drag over the plan. It takes what has its middle in the box, but not doors, windows, stairs or lifts: tap those. Two fingers move the plan.</li>
+        <li>With a mouse and keyboard, hold Shift and tap or drag instead.</li>
+        <li><strong>Move them</strong>: drag any of them, or use the arrows. They keep their places to each other. Things on a counter come along only if you pick them too, and a box does that for you.</li>
+        <li><strong>Turn</strong>, <strong>Copy</strong> and <strong>Remove</strong> do it to all of them. Undo takes it back in one step.</li>
+        <li><strong>Group them</strong> keeps them together. From then on a tap on one picks them all, and a second tap picks that one alone, so you can change it.</li>
+        <li><strong>Ungroup</strong> takes the group apart. To take out one thing, pick it alone and tap <strong>Take it out</strong>.</li>
+        <li>A copy of a group is a group of its own.</li>
       </ul>
 
       <H3>Add a balcony or a terrace</H3>

@@ -95,10 +95,18 @@ export function Section() {
         With <Mono>spots.auto</Mono> on a plan, <Mono>peopleOn()</Mono> works out the door, the queue, the collection point and the cooks after each change.
       </P>
       <P>
-        It is built in from above (<Mono>PlanSheet.jsx</Mono>) and in 3D (<Mono>Room3d.jsx</Mono>), both through the same rules. The thing that is
-        picked is drawn apart from its room (<Mono>setPlan(plan, apart)</Mono> and <Mono>try(item)</Mono> in <Mono>world.js</Mono>, <Mono>loose</Mono> in <Mono>house.js</Mono>),
+        It is built in from above (<Mono>PlanSheet.jsx</Mono>) and in 3D (<Mono>Room3d.jsx</Mono>), both through the same rules. What is
+        picked (a list of ids) is drawn apart from its room as one piece (<Mono>setPlan(plan, apart)</Mono> and <Mono>try(items)</Mono> in <Mono>world.js</Mono>, <Mono>loose</Mono> in <Mono>house.js</Mono>),
         so a drag builds nothing again. <Mono>grab()</Mono>, <Mono>wallAt()</Mono> and <Mono>planeAt()</Mono> say what is under a finger;
         <Mono>shared/scene/hand.js</Mono> has the arithmetic of arrows and the turn handle. The marks over the picture are an SVG drawn with it.
+      </P>
+      <P>
+        A cold room&apos;s walls and the gaps in them are <Mono>coldRoomOf()</Mono> (<Mono>shared/scene/frame.js</Mono>): people, the plan and the 3D room read them there. <Mono>coldWays()</Mono>
+        (<Mono>shared/scene/cold.js</Mono>) opens one where another&apos;s door comes out in it, and keeps that in its <Mono>options.ways</Mono>. A thing whose drawing fails is drawn as a plain box (<Mono>three/room.js</Mono>).
+      </P>
+      <P>
+        Several things at once are <Mono>shared/scene/several.js</Mono>: what a tap or a box picks, <Mono>moveAll()</Mono>, <Mono>turnAll()</Mono>, <Mono>copyAll()</Mono>,
+        and groups. A group is the word <Mono>group</Mono> its items share, saved in the plan; <Mono>freshGroups()</Mono> gives copies groups of their own.
       </P>
       <P>
         A finish (a room&apos;s <Mono>floor</Mono>, a wall&apos;s <Mono>finish</Mono>) is a ready made name, or numbers: a sort (tiles, bricks, boards,

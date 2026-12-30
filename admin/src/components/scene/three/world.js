@@ -8,7 +8,7 @@
 
 import * as THREE from 'three'
 import { makeCamera } from '@shared/scene/camera.js'
-import { screenMatrix } from '@shared/scene/frame.js'
+import { screenMatrix, sideSeen } from '@shared/scene/frame.js'
 import { groundOf } from '@shared/scene/levels.js'
 import { inside } from '@shared/scene/shape.js'
 import { BACK, makeMaterials } from './materials.js'
@@ -29,9 +29,11 @@ const LEVELS = [
 const SLOW_MS = 60
 
 const NEAREST = 0.12 // metres from the camera: nothing closer is drawn
+const BEHIND = 0.15 // metres behind a wall's face a thing on it may lie and still be found
 
 /** Throws when this browser can't draw 3D. `brand`: the group's colours by name, for floors and walls made in them. */
 export function makeWorld(canvas, first, brand = null) {
+  let allWalls = false
   let plan = first
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' })
   renderer.toneMapping = THREE.ACESFilmicToneMapping
@@ -161,7 +163,7 @@ export function makeWorld(canvas, first, brand = null) {
     combined.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
     const faces = (n, at) => n[0] * (eye[0] - at[0]) + n[1] * (eye[1] - at[1]) + (n[2] ? n[2] * (eye[2] - at[2]) : 0) > 0
     for (const w of house.walls) {
-      const seen = w.inner || faces(w.n, w.mid)
+      const seen = allWalls || w.inner || faces(w.n, w.mid)
       if (w.group.visible !== seen) { w.group.visible = seen; stale = 2 }
     }
     // A screen partly behind the camera can't be laid as a page: it is dark until all of it is ahead.
@@ -180,10 +182,16 @@ export function makeWorld(canvas, first, brand = null) {
   }
 
   const aimRay = (x, y) => ray.setFromCamera(new THREE.Vector2(x / W * 2 - 1, 1 - y / H * 2), camera)
+  /** How far off the first wall is that hides what is behind it, where the ray looks. */
+  function walled() {
+    const hits = ray.intersectObjects(house.walls.filter(w => w.group.visible).map(w => w.group), true)
+    return hits.find(h => !h.object.material.userData.glass && h.object.visible && h.object.parent.visible)?.distance ?? Infinity
+  }
   function found(x, y) {
     aimRay(x, y)
     const apart = house.loose?.room.group.visible ? house.loose.room.picks : []
-    return ray.intersectObjects([...house.shown.flatMap(f => f.room.picks), ...apart].filter(({ userData: { wall } }) => !wall || (wall.group.visible && wall.whole)), false)[0]
+    const hit = ray.intersectObjects([...house.shown.flatMap(f => f.room.picks), ...apart].filter(({ userData: { wall } }) => !wall || (wall.group.visible && wall.whole)), false)[0]
+    return hit && allWalls && walled() < hit.distance - BEHIND ? undefined : hit
   }
   const onScreen = v => [(v.x + 1) / 2 * W, (1 - v.y) / 2 * H]
   const world = {
@@ -194,8 +202,8 @@ export function makeWorld(canvas, first, brand = null) {
     onLevel: null,
     /** This device couldn't keep up. */
     get slow() { return level > 0 },
-    /** Another plan in the same picture, seen from where it was (the store designer). `apart`: a thing to draw on its own, so that moving it is quick (house.js). */
-    setPlan(next, apart = null) {
+    /** Another plan in the same picture, seen from where it was (the store designer). `apart`: the ids of what to draw on its own, so that moving it is quick (house.js). */
+    setPlan(next, apart = []) {
       plan = next
       house.setPlan(plan, apart)
       callThings()
@@ -301,6 +309,17 @@ export function makeWorld(canvas, first, brand = null) {
     spot: (x, y) => [x / W * 2 - 1, 1 - y / H * 2],
     /** The thing at a spot of the picture: { item, screen } or null. */
     pick(x, y) { return found(x, y)?.object.userData || null },
+    /** Every wall shown whole from above too, or those in the way left out and cut low. */
+    showWalls(on) { if (allWalls === on) return; allWalls = on; house.allWalls = on; stale = 2; aim() },
+    /** Whether a wall stands between here and a spot ([x, y, z] in metres). */
+    covered(at) {
+      if (!allWalls) return false
+      const to = new THREE.Vector3(at[0], at[2], at[1]).sub(camera.position)
+      ray.set(camera.position, to.clone().normalize())
+      return walled() < to.length() - BEHIND
+    },
+    /** The screen on the side of a two sided thing that is seen from here, or null (frame.js). */
+    sideOf: item => sideSeen(house.slots, item, [camera.position.x, camera.position.z, camera.position.y]),
     // For the store designer, in the plan's metres with z as high as it is in the picture:
     /** The thing at a spot of the picture and where it was touched: { item, at: [x, y, z] } or null. */
     grab(x, y) { const hit = found(x, y); return hit ? { item: hit.object.userData.item, at: [hit.point.x, hit.point.z, hit.point.y] } : null },
@@ -325,8 +344,8 @@ export function makeWorld(canvas, first, brand = null) {
       }
       return best
     },
-    /** The thing drawn apart as it would be: false when none is, or another. */
-    try(item, off) { const did = house.try(item, off); if (did) stale = 2; return did },
+    /** What is drawn apart as it would be: false when nothing is, or something else. */
+    try(items, off) { const did = house.try(items, off); if (did) stale = 2; return did },
     dispose() {
       gone = true
       crowd?.all.pictures.dispose()
