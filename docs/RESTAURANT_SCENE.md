@@ -568,3 +568,18 @@ assets based on images", then "extend pepper functionality to be able to generat
 - **Nobody rides it**: it is no way (`isWay()`), so it doesn't make a level one that people can get to. What is only about being on several levels asks `spans()`.
 - **Said when it can't work**: an opening over the ceiling, one that starts over 1.4 m up, no floor or no room to stand in front of it on a level it opens on.
 - **Drawn** as brushed steel in two colours of the person's choice, with a shelf and buttons, open with dishes in it at its lowest floor and shut on the others.
+
+## 25. Several things at once, and groups
+
+30 Dec 2026, no migration. The owner's ask: "i need multiselect and grouping option".
+
+- **What is picked is a list of ids**, in the store designer's page and in both views. One picked has its own settings; two or more have what is done to all: move, turn, copy, remove, group.
+- **Picking several**: the button Pick several (or Pick more on what is picked), then each tap adds one or takes it out; on the plan a drag draws a box, by finger or mouse, and two fingers move
+  the sheet. Shift, Ctrl or Cmd does the same for one tap or one box. A box takes what has its middle in it, and leaves out doors, windows, stairs, lifts and openings unless there is nothing else in it.
+- **A group** is a word its things share: `group` on an item, saved with the plan (`checkPlan()`: 40 letters at most). A tap on one picks them all, a second tap that one alone. A group put in a larger one becomes
+  part of it: there are no groups in groups. One thing left on its own is in none. A copy of a whole group, or of a level, is a group of its own.
+- **Moved together** (`moveAll()`): they keep their places to each other. The box round them sticks to walls and neighbours, and what hangs on a wall stays with the rest and doesn't look for a wall of its own.
+  What stands on a counter that isn't with them sits as high as what is under it then.
+- **Turned together** (`turnAll()`) about the middle of their middles, which a turn doesn't move, so that four quarters bring them back.
+- **Copied together** (`copyAll()`): to the right, left, below or above, where least of it is outside or on other things.
+- **In 3D** all of them are drawn apart from the room as one piece while they are picked (`loose` in `three/house.js`), so a drag of thirty things costs what a drag of one does.

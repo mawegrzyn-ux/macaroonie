@@ -74,6 +74,7 @@ export function Section() {
         <li><strong>Doors, toilets, safety and outdoor things</strong>: each has its own group. People come in through glass doors, kitchen doors, strip curtains and roller shutters. A shop front is glass from floor to top that nobody walks through.</li>
         <li><strong>Look around the plan</strong>: drag the floor to move it, pinch or tap plus and minus to come closer.</li>
         <li><strong>Worth a look</strong> says what is outside the room, on top of something else, or a till or kiosk nobody can stand at. You can save anyway.</li>
+        <li><strong>Several at once</strong>: tap <strong>Pick several</strong>, then each thing you want, or drag a box round them. More under Several things at once.</li>
         <li><strong>Undo</strong> takes back each step. Nobody else sees anything until you tap <strong>Save changes</strong>.</li>
         <li><strong>Start from another plan</strong> is on the right under <strong>The floor</strong>, while nothing is picked. Its <strong>Saved before</strong> has the last ten plans that were replaced or removed.</li>
       </ul>
@@ -214,6 +215,19 @@ export function Section() {
         <li><strong>Change it</strong>: its name, how high its ceiling is, and how far its floor is over the street. Drag the levels to put them in another order.</li>
         <li><strong>Copy this level</strong> makes the same again on top, with its things but not its stairs or lifts. <strong>Remove this level</strong> says what goes with it and asks first.</li>
         <li><strong>Look down from one level to the next</strong>: add an <strong>Opening in the floor</strong>, under <strong>Between levels</strong>. It has a rail round it.</li>
+      </ul>
+
+      <H3>Several things at once</H3>
+      <P>A table with its chairs, or a whole line of the kitchen, can be moved in one go, on the plan and in the 3D room.</P>
+      <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li><strong>Pick them</strong>: tap <strong>Pick several</strong> at the bottom of the plan (in the 3D room it is the dashed square with the view&apos;s buttons), then each thing you want. Tap one again to take it out.</li>
+        <li><strong>A box on the plan</strong>: with <strong>Pick several</strong> on, drag over the plan. It takes what has its middle in the box, but not doors, windows, stairs or lifts: tap those. Two fingers move the plan.</li>
+        <li>With a mouse and keyboard, hold Shift and tap or drag instead.</li>
+        <li><strong>Move them</strong>: drag any of them, or use the arrows. They keep their places to each other. Things on a counter come along only if you pick them too, and a box does that for you.</li>
+        <li><strong>Turn</strong>, <strong>Copy</strong> and <strong>Remove</strong> do it to all of them. Undo takes it back in one step.</li>
+        <li><strong>Group them</strong> keeps them together. From then on a tap on one picks them all, and a second tap picks that one alone, so you can change it.</li>
+        <li><strong>Ungroup</strong> takes the group apart. To take out one thing, pick it alone and tap <strong>Take it out</strong>.</li>
+        <li>A copy of a group is a group of its own.</li>
       </ul>
 
       <H3>Add a balcony or a terrace</H3>
