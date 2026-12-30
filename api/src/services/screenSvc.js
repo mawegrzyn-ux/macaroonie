@@ -35,7 +35,8 @@ import { statusOf } from '../../../shared/pos/kitchen.js'
 import { pullTimes } from '../../../shared/pos/pullTimes.js'
 import { SCREEN_ONLINE_MS } from '../../../shared/techBoard.js'
 import { loadBrandFonts } from './brandFontsSvc.js'
-import { practiceNow } from '../config/venueLimit.js'
+import { withTenant } from '../config/db.js'
+import { atPractice, practiceNow } from '../config/venueLimit.js'
 import { copiedId, withIds } from '../utils/copiedIds.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -157,7 +158,7 @@ export async function screenConfig(tx, tenantId, screenId) {
     wall,
     playlist,
     design_id: playlist ? null : (designs[0]?.id ?? null),
-    designs: Object.fromEntries(designs.map(d => [d.id, { id: d.id, name: d.name, width: d.width, height: d.height, layout: d.layout || {} }])),
+    designs: Object.fromEntries(designs.map(d => [d.id, { id: d.id, name: d.name, kind: d.kind, width: d.width, height: d.height, layout: d.layout || {} }])),
     menus: menus.map(slimMenu),
     tags: slimTags(menus[0]?.dietary_tags),
     allergen_notice: menus[0]?.allergen_notice || null,
@@ -246,7 +247,7 @@ async function screenDesigns(tx, tenantId, s) {
   }
 
   const designs = designIds.length ? await tx`
-    SELECT id, name, width, height, layout FROM screen_designs
+    SELECT id, name, kind, width, height, layout FROM screen_designs
      WHERE tenant_id = ${tenantId} AND id = ANY(${designIds}::uuid[])` : []
   return { wall, playlist, designs: await withCopiedMenus(tx, tenantId, s.venue_id, designs) }
 }
@@ -283,7 +284,7 @@ export async function screenShowsBlock(tx, tenantId, screenId, type) {
  */
 export async function screenBlocks(tx, tenantId, screenId, type) {
   const [s] = await tx`
-    SELECT id, playlist_id, design_id, wall_id, wall_col, wall_row FROM screens
+    SELECT id, venue_id, playlist_id, design_id, wall_id, wall_col, wall_row FROM screens
      WHERE id = ${screenId} AND tenant_id = ${tenantId}`
   if (!s) return []
   const { designs } = await screenDesigns(tx, tenantId, s)
@@ -316,7 +317,10 @@ export async function designerData(tx, tenantId, { version = 'live', venueId = n
     info: venueId ? await venueInfo(tx, tenantId, venueId) : null,
     // The offers an Offer part can be set to: never one with a code.
     offers: await tx`
-      SELECT id, name FROM promotions WHERE tenant_id = ${tenantId} AND is_active AND apply_mode <> 'code' ORDER BY sort_order, created_at, id`,
+      SELECT id, name, NOT ('pos' = ANY(channels)) AS online_only FROM promotions
+       WHERE tenant_id = ${tenantId} AND is_active AND apply_mode <> 'code'
+         AND (${venueId}::uuid IS NULL OR cardinality(COALESCE(venue_ids, '{}')) = 0 OR ${venueId}::uuid = ANY(venue_ids))
+       ORDER BY sort_order, created_at, id`,
     // Order ready boards in the kitchen flows (Order status block: which board).
     order_boards: (await tx`
       SELECT DISTINCT trim(name) AS name FROM kds_stations
@@ -532,20 +536,29 @@ export async function readyBoard(tx, tenantId, { name, width, height, layout, by
 }
 
 /**
+ * Pictures and videos nothing shows any more, a day after they were last picked, go. Asked
+ * in both worlds, in a transaction of its own: a practice copy's screens and the real ones
+ * don't see each other, and each would take what the other shows for unused.
+ */
+export const tidyMedia = tenantId => atPractice('both', 'what no screen shows, real or practice, is cleared', () => withTenant(tenantId, tx => tx`
+  DELETE FROM screen_designs d
+   WHERE d.tenant_id = ${tenantId} AND d.kind = 'media' AND d.updated_at < now() - interval '1 day'
+     AND NOT EXISTS (SELECT 1 FROM screens x WHERE x.design_id = d.id)
+     AND NOT EXISTS (SELECT 1 FROM screen_walls x WHERE x.design_id = d.id)
+     AND NOT EXISTS (SELECT 1 FROM screen_playlist_items x WHERE x.design_id = d.id)
+     AND NOT EXISTS (SELECT 1 FROM screen_playlists x WHERE x.fallback_design_id = d.id)`))
+
+/**
  * A picture or a video as what a screen shows, with no designing: a board that holds just
- * that (kind 'media'). Those nothing shows any more go, a day after they were made.
+ * that (kind 'media'). A screen lays it out at its own size (screen/player.js).
  */
 export async function mediaBoard(tx, tenantId, { name, url, video = false, duration = null, fit = 'cover', width, height, venue_id = null, by = null }) {
-  await tx`
-    DELETE FROM screen_designs d
-     WHERE d.tenant_id = ${tenantId} AND d.kind = 'media' AND d.venue_id IS NOT DISTINCT FROM ${venue_id}::uuid AND d.created_at < now() - interval '1 day'
-       AND NOT EXISTS (SELECT 1 FROM screens x WHERE x.design_id = d.id)
-       AND NOT EXISTS (SELECT 1 FROM screen_walls x WHERE x.design_id = d.id)
-       AND NOT EXISTS (SELECT 1 FROM screen_playlist_items x WHERE x.design_id = d.id)
-       AND NOT EXISTS (SELECT 1 FROM screen_playlists x WHERE x.fallback_design_id = d.id)`
   const opts = { url, fit, radius: 0, ...(video ? { loop: true, sound: false, duration } : {}) }
   const layout = { background: '#000000', blocks: [{ id: 'media', type: video ? 'video' : 'image', x: 0, y: 0, w: width, h: height, opts }] }
-  return readyBoard(tx, tenantId, { name, width, height, layout, by, kind: 'media', venue_id })
+  const id = await readyBoard(tx, tenantId, { name, width, height, layout, by, kind: 'media', venue_id })
+  // One made before and picked again isn't unused (tidyMedia()).
+  await tx`UPDATE screen_designs SET updated_at = now() WHERE id = ${id} AND tenant_id = ${tenantId} AND updated_at < now() - interval '1 hour'`
+  return id
 }
 
 /** Tell a tenant's screens that boards, playlists or screens changed. */

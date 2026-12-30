@@ -3,7 +3,7 @@
 // Also where a screen hangs, whose a new board is, and one thing put on every
 // screen in a place at once.
 
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Film, Image as ImageIcon } from 'lucide-react'
 import { useApi } from '@/lib/api'
@@ -76,6 +76,9 @@ export function ContentPicker({ designs: all, playlists: lists, venueId, size, v
   const [asked, setAsked] = useState(null) // a kind tapped with nothing picked for it yet
   const design = all.find(d => d.id === value.design_id)
   const kind = asked || (value.playlist_id ? 'playlist' : design ? (isMedia(design) ? 'media' : 'board') : value.design_id ? 'board' : 'none')
+  // What each kind had, so looking at another and back changes nothing.
+  const had = useRef({})
+  if (!asked && kind !== 'none') had.current[kind] = kind === 'playlist' ? { playlist_id: value.playlist_id } : { design_id: value.design_id }
   const pick = v => { setAsked(null); onChange({ design_id: null, playlist_id: null, ...v }) }
   const none = { board: !boards.length, playlist: !playlists.length }
   return (
@@ -84,10 +87,12 @@ export function ContentPicker({ designs: all, playlists: lists, venueId, size, v
         { value: 'board', label: 'A board' }, { value: 'media', label: 'A picture or video' }, { value: 'playlist', label: 'A playlist' }, { value: 'none', label: 'Nothing yet' }]}
         onChange={k => {
           if (k === kind) return
-          if (k === 'board' && boards.length) pick({ design_id: boards[0].id })
+          if (had.current[k]) pick(had.current[k])
+          else if (k === 'board' && boards.length) pick({ design_id: boards[0].id })
           else if (k === 'playlist' && playlists.length) pick({ playlist_id: playlists[0].id })
           else if (k === 'none') pick({})
-          else setAsked(k)
+          // Nothing picked yet is nothing: never what the window no longer shows.
+          else { pick({}); setAsked(k) }
         }} />
       {asked && none[asked] && <p className="text-sm text-muted-foreground">{asked === 'board' ? 'There are no boards yet. Make one on Boards first.' : 'There are no playlists yet. Make one on Playlists first.'}</p>}
       {kind === 'board' && !asked && <Pick className="w-full" label="Board" value={value.design_id || ''} onChange={v => pick({ design_id: v })}><BoardOptions designs={boards} sizes /></Pick>}
@@ -145,7 +150,6 @@ export function ShowWindow({ venueId, venueName, screens, designs, playlists, on
   const qc = useQueryClient()
   const places = placesUsed(screens)
   const [place, setPlace] = useState('')
-  const free = screens.filter(s => !s.wall)
   const [content, setContent] = useState(only ? { design_id: only.design_id, playlist_id: only.playlist_id } : { design_id: null, playlist_id: null })
   const asked = only ? [only] : screens.filter(s => !place || samePlace(s.place, place))
   const on = asked.filter(s => !s.wall)
@@ -156,7 +160,9 @@ export function ShowWindow({ venueId, venueName, screens, designs, playlists, on
   const size = on[0] || { width: 1920, height: 1080 }
   const design = designs.find(d => d.id === content.design_id)
   const picked = content.design_id || content.playlist_id
-  const others = free.length && picked && design && on.some(s => (s.width >= s.height) !== (design.width >= design.height))
+  // A turned screen is as wide as its TV is tall. A picture fills any screen.
+  const wide = s => (s.width >= s.height) !== [90, 270].includes(s.rotation)
+  const others = design && !isMedia(design) && on.some(s => wide(s) !== (design.width >= design.height))
   return (
     <Modal title={only ? 'What ' + only.name + ' shows' : 'Show something on several screens' + (venueName ? ' at ' + venueName : '')} onClose={onClose} testid="show-window"
       footer={<WindowFoot label={only ? 'Show it' : 'Show it on ' + on.length + (on.length === 1 ? ' screen' : ' screens')} busy={save.isPending} disabled={!on.length || (!picked && !only)} onSave={() => save.mutate()} onCancel={onClose} error={save.error} testid="show-save" />}>

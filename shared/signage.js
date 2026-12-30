@@ -37,7 +37,7 @@ export const CLOCK_BLOCKS = ['opening_times', 'review', 'offer']
  * What a part needs of its venue, from info (services/signageSvc.js venueInfo()):
  * { venue: { name, address: [line], phone, website }, links: { website, order, book, review },
  *   hours: [{ day_of_week, opens_at, closes_at, is_closed }], special: [{ date, hours }],
- *   reviews: [{ rating, text, name }], offers: [{ id, name, text, terms, schedule }] }
+ *   reviews: [{ rating, text, name }], offers: [{ id, name, text, terms, schedule, online_only }] }
  */
 export function blockLive(block, info) {
   const o = block?.opts || {}
@@ -49,7 +49,8 @@ export function blockLive(block, info) {
       const least = Math.min(5, Math.max(1, Number(o.min_rating) || 4))
       return { reviews: (info.reviews || []).filter(r => r.rating >= least) }
     }
-    case 'offer': return { offers: (info.offers || []).filter(p => !o.offer_id || p.id === o.offer_id) }
+    // Left to pick itself, never one the till in the room won't give.
+    case 'offer': return { offers: (info.offers || []).filter(p => (o.offer_id ? p.id === o.offer_id : !p.online_only)) }
     default: return null
   }
 }
@@ -82,7 +83,7 @@ const addDays = (date, n) => new Date(Date.parse(date + 'T12:00:00Z') + n * 8640
 /** The hours of a date: that day's own when it isn't as usual, else its weekday's. [] is closed. */
 function hoursOn(live, date) {
   const own = (live.special || []).find(s => s.date === date)
-  if (own) return { hours: own.hours || [], special: !own.usual }
+  if (own && !own.usual) return { hours: own.hours || [], special: true }
   const dow = new Date(date + 'T12:00:00Z').getUTCDay()
   return { hours: (live.hours || []).filter(h => h.day_of_week === dow && !h.is_closed && h.opens_at && h.closes_at), special: false }
 }

@@ -34,11 +34,12 @@ export async function venueInfo(tx, tenantId, venueId, now = new Date()) {
      WHERE v.id = ${venueId} AND v.tenant_id = ${tenantId}`
   if (!v) return null
   const today = localParts(now, v.timezone || 'Europe/London').date
+  // Yesterday too: past midnight its evening can still be on.
   const [site, hours, special, promos, reviews] = [
     await siteUrl(tx, tenantId),
     await loadOpeningHours(tx, venueId, { id: v.config_id, opening_hours_source: v.opening_hours_source }),
-    await specialDayHours(tx, tenantId, venueId, Array.from({ length: SPECIAL_DAYS }, (_, i) => addDays(today, i))),
-    await venuePromotions(tx, v, today, 'online'),
+    await specialDayHours(tx, tenantId, venueId, Array.from({ length: SPECIAL_DAYS + 1 }, (_, i) => addDays(today, i - 1))),
+    await signageOffers(tx, v, today),
     await tx`
       SELECT rating, review_text AS text, reviewer_name AS name FROM reviews
        WHERE tenant_id = ${tenantId} AND (venue_id = ${venueId} OR venue_id IS NULL) AND is_approved AND length(trim(review_text)) BETWEEN 1 AND 600
@@ -56,11 +57,18 @@ export async function venueInfo(tx, tenantId, venueId, now = new Date()) {
     hours: hours.map(h => ({ day_of_week: h.day_of_week, opens_at: h.opens_at, closes_at: h.closes_at, is_closed: h.is_closed })),
     special,
     reviews: reviews.map(r => ({ rating: r.rating || 0, text: r.text.trim(), name: r.name || '' })),
-    // An offer with a code is for whoever was given the code: never on a screen.
-    offers: promos.filter(p => p.apply_mode !== 'code').map(p => ({
-      id: p.id, name: p.name, text: p.description || promoSummary(p), terms: promoTerms(p), schedule: p.schedule || {},
+    offers: promos.map(p => ({
+      id: p.id, name: p.name, text: p.description || promoSummary(p), schedule: p.schedule || {}, online_only: onlineOnly(p),
+      terms: [onlineOnly(p) && 'Online orders only', promoTerms(p)].filter(Boolean).join(' · '),
     })),
   }
+}
+
+const onlineOnly = p => !(p.channels || ['online']).includes('pos')
+/** The offers a venue's screens can show, the till's and the online ones. One with a code is for whoever was given it: never. */
+async function signageOffers(tx, venue, today) {
+  const all = [...await venuePromotions(tx, venue, today, 'pos'), ...await venuePromotions(tx, venue, today, 'online')]
+  return [...new Map(all.map(p => [p.id, p])).values()].filter(p => p.apply_mode !== 'code').sort((a, b) => a.sort_order - b.sort_order)
 }
 
 const running = tx => tx`ended_at IS NULL AND (ends_at IS NULL OR ends_at > now())`
@@ -96,7 +104,13 @@ export async function endOfDay(tx, tenantId, venueId, now = new Date()) {
  * What a screen counted: rows [{ day, design_id, name, seconds, times }] of its run, each
  * the whole count of that day so far. Sent twice, it is still that count.
  */
-export async function savePlays(tx, screen, run, rows) {
+export async function savePlays(tx, screen, run, all) {
+  // A day nowhere near today is a screen whose clock was wrong, or one put away for months:
+  // left out, never a reason to refuse the rest.
+  const rows = all.filter(r => {
+    const t = Date.parse(r.day + 'T00:00:00Z')
+    return Math.abs(t - Date.now()) < 33 * 86400000 && new Date(t).toISOString().slice(0, 10) === r.day
+  })
   if (!rows.length) return
   const names = new Map((await tx`
     SELECT id, name FROM screen_designs WHERE tenant_id = ${screen.tenant_id} AND id = ANY(${[...new Set(rows.map(r => r.design_id))]}::uuid[])`).map(d => [d.id, d.name]))

@@ -126,15 +126,21 @@ export function mergeOrder(all, shownIds) {
 
 // ── Boards ────────────────────────────────────────────
 
+/** A venue's own playlist with the group's playlists it takes its turn in counted as its use (turn_count). */
+export const withTurns = (p, playlists) => (p.venue_id && p.in_turn
+  ? { ...p, turn_count: playlists.filter(x => (x.items || []).some(i => i.venue_turn) && (x.screen_count || x.wall_count)).length } : p)
+
 /** Where a board or a playlist is used: "On 2 screens, 1 playlist and 1 wall." */
-export function usedOn({ screen_count = 0, playlist_count = 0, wall_count = 0 }) {
+export function usedOn({ screen_count = 0, playlist_count = 0, wall_count = 0, turn_count = 0 }) {
   const parts = [screen_count && unit(screen_count, 'screen'), playlist_count && unit(playlist_count, 'playlist'), wall_count && unit(wall_count, 'wall')].filter(Boolean)
-  return parts.length ? 'On ' + list(parts) + '.' : 'Not used yet.'
+  const turn = turn_count ? 'its turn in ' + unit(turn_count, 'playlist') : ''
+  if (!parts.length) return turn ? 'Takes ' + turn + '.' : 'Not used yet.'
+  return 'On ' + list(parts) + (turn ? ', and takes ' + turn : '') + '.'
 }
 
 /** What deleting a board or a playlist does where it is used: "On 1 screen, which goes dark." ('' when it isn't). */
 export function goesFrom(used, one, many) {
-  const n = (used.screen_count || 0) + (used.playlist_count || 0) + (used.wall_count || 0)
+  const n = (used.screen_count || 0) + (used.playlist_count || 0) + (used.wall_count || 0) + (used.turn_count || 0)
   return n ? usedOn(used).replace(/\.$/, '') + ', which ' + (n === 1 ? one : many) + '.' : ''
 }
 
@@ -177,7 +183,7 @@ export function playlistSays(items, name, today = null) {
 
 export function playlistsSentence(playlists) {
   if (!playlists.length) return 'Boards that take turns on a screen, or change with the time of day.'
-  const idle = playlists.filter(p => !(p.screen_count + (p.wall_count || 0)))
+  const idle = playlists.filter(p => !(p.screen_count + (p.wall_count || 0) + (p.turn_count || 0)))
   return unit(playlists.length, 'playlist') + '. ' + (!idle.length ? (playlists.length === 1 ? 'It is on a screen.' : 'Every one is on a screen.')
     : idle.length === playlists.length ? (playlists.length === 1 ? 'It isn\'t on a screen yet.' : 'None is on a screen yet.')
       : (idle.length > 3 ? idle.length : list(idle.map(p => p.name))) + (idle.length === 1 ? ' isn\'t' : ' aren\'t') + ' on a screen yet.')

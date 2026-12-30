@@ -45,6 +45,8 @@ export function ApplyBrandCard({ className, unsaved = false }) {
   const screens = usePermission('screens')
   const menus = usePermission('menus')
 
+  // Someone with only some venues can't change the boards every venue shares.
+  const limited = !!useQuery({ queryKey: ['me'], queryFn: () => api.get('/me'), staleTime: 60_000 }).data?.venues_limited
   const kioskList = useQuery({ queryKey: ['kiosk-designs'], queryFn: () => api.get('/pos/kiosk-designs'), enabled: kiosk.canManage })
   const boardList = useQuery({ queryKey: ['screen-designs'], queryFn: () => api.get('/screens/designs'), enabled: screens.canManage })
   const printList = useQuery({ queryKey: ['menu-print-designs'], queryFn: () => api.get('/menus/print-designs'), enabled: menus.canManage })
@@ -54,9 +56,9 @@ export function ApplyBrandCard({ className, unsaved = false }) {
 
   const rows = useMemo(() => [
     ...(kiosk.canManage ? (kioskList.data || NONE).map(d => ({ key: 'kiosk:' + d.id, kind: 'kiosk', id: d.id, name: d.name, data: d })) : []),
-    ...(screens.canManage ? (boardList.data || NONE).map(d => ({ key: 'board:' + d.id, kind: 'board', id: d.id, name: d.name, data: d })) : []),
+    ...(screens.canManage ? (boardList.data || NONE).filter(d => d.venue_id || !limited).map(d => ({ key: 'board:' + d.id, kind: 'board', id: d.id, name: d.name, data: d })) : []),
     ...(menus.canManage ? (printList.data || NONE).map(d => ({ key: 'print:' + d.id, kind: 'print', id: d.id, name: d.name, sub: d.menu_name, data: d })) : []),
-  ], [kiosk.canManage, screens.canManage, menus.canManage, kioskList.data, boardList.data, printList.data])
+  ], [limited, kiosk.canManage, screens.canManage, menus.canManage, kioskList.data, boardList.data, printList.data])
 
   const [picked, setPicked] = useState(() => new Set())
   const [asking, setAsking] = useState(false)

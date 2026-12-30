@@ -1220,15 +1220,15 @@ function LivePanel({ block, data, venueName, onOpts }) {
       <Group>
         <Hint>{at}</Hint>
         <Sel label="Offer" value={o.offer_id || ''} onChange={v => onOpts({ offer_id: v || null })}>
-          <option value="">Whichever is on</option>
+          <option value="">Whichever is on at the till</option>
           {o.offer_id && !offers.some(p => p.id === o.offer_id) && <option value={o.offer_id}>One that has gone</option>}
-          {offers.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+          {offers.map(p => <option key={p.id} value={p.id}>{p.name}{p.online_only ? ' (online orders only)' : ''}</option>)}
         </Sel>
         <div>
           <Check label="What it is" checked={o.text !== false} onChange={v => onOpts({ text: v })} />
           <Check label="When, and from how much" checked={o.terms !== false} onChange={v => onOpts({ terms: v })} />
         </div>
-        <Hint>From Promotions, for online orders. It shows only while the offer is on. One with a code is never shown.</Hint>
+        <Hint>From Promotions, for the till or for online orders. It shows only while the offer is on. One with a code is never shown.</Hint>
       </Group>
       {styled({ font: 'heading', size: 88, weight: 700 })}
     </>

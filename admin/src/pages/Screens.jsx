@@ -48,7 +48,7 @@ import { BoardOptions, ContentPicker, MediaButtons, PlacePick, ShowWindow, Whose
 import { MessageWindow, MessagesOn, useMessages } from '@/components/screens/messages'
 import { NewBoard } from '@/components/screens/NewBoard'
 import {
-  boardToDraw, boardsSentence, firstBoard, goesFrom, mergeOrder, placeName, playlistSays, placesUsed, playlistsSentence, screenNow, screenShows, screenWall, screensSentence, sizeForContent, usedOn, wallSays, wallsSentence,
+  boardToDraw, boardsSentence, firstBoard, goesFrom, mergeOrder, placeName, playlistSays, placesUsed, playlistsSentence, screenNow, screenShows, screenWall, screensSentence, sizeForContent, usedOn, wallSays, wallsSentence, withTurns,
 } from '@/components/screens/screenWords'
 import { BOARD_SIZES, TRANSITIONS, DEFAULT_TRANSITION_MS, itemsOnAt, localParts, wallBoardSize, wallRegion, venuesShowing } from '@shared/screenLayout.js'
 import { PlaylistPreview, WallPreview, useFullDesigns } from '@/components/screens/previews'
@@ -101,7 +101,7 @@ function Shell({ page, says, tool, perm, wide, children }) {
   const at = SCREEN_PAGES.find(p => p.key === page)
   return (
     <div className="flex flex-col h-full overflow-hidden">
-      <PageHeader title={at.title} says={says}>{!perm.canUse && <ViewOnly perm={perm} />}{tool}</PageHeader>
+      <PageHeader title={at.title} says={says}>{!(page === 'screens' ? perm.canUse : perm.canManage) && <ViewOnly perm={perm} />}{tool}</PageHeader>
       <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10">
         <div className={cn('space-y-5', wide ? 'max-w-6xl' : 'max-w-4xl')}>
           <Tabs value={page} label="Digital signage pages" testid="screens-pages" tabs={SCREEN_PAGES}
@@ -627,7 +627,7 @@ function BoardsPage({ perm, canManage }) {
       <ErrorNote error={error || copy.error} />
       {isLoading ? <Loading /> : isSuccess && !list.length ? (
         <EmptyPage icon={Presentation} title="No boards yet"
-          text="A board fills one screen: your menu with its prices, an offer, opening times, a notice for staff, or the orders that are ready. Start from one of these and change it.">{make}</EmptyPage>
+          text="A board fills one screen: your menu with its prices, an offer, opening times, a notice for staff, or the orders that are ready. New board gives you a starting point for each.">{make}</EmptyPage>
       ) : (
         <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(min(300px, 100%), 1fr))' }}>
           {list.map(d => {
@@ -659,7 +659,7 @@ function BoardsPage({ perm, canManage }) {
       {list.length > 0 && (seenAt || withTech) && (
         <Quiet data-testid="boards-as-at">
           {seenAt
-            ? 'Every venue shares these boards' + (list.some(d => d.venue_id) ? ', but for the ones marked Only' : '') + '. The pictures show them as at ' + seenAt.name + ', with its sold out dishes' + (withTech ? ' and, ' + previewTechWords(tech) + '.' : '.')
+            ? (venues.length < 2 || list.every(d => d.venue_id) ? '' : 'Every venue shares these boards' + (list.some(d => d.venue_id) ? ', but for the ones marked Only' : '') + '. ') + 'The pictures show them as at ' + seenAt.name + ', with its sold out dishes' + (withTech ? ' and, ' + previewTechWords(tech) + '.' : '.')
             : 'Store status parts show example kit here, marked as such. Open a board and pick a venue to see its own.'}
         </Quiet>
       )}
@@ -725,7 +725,7 @@ function PlaylistsPage({ perm, canManage }) {
   const make = canManage && <Btn kind={open ? 'plain' : 'main'} onClick={() => leave(() => setNaming(true))}><Plus className="w-4 h-4" /> New playlist</Btn>
 
   return (
-    <Shell page="playlists" perm={perm} wide says={isSuccess ? playlistsSentence(playlists) : ' '} tool={!!playlists.length && make}>
+    <Shell page="playlists" perm={perm} wide says={isSuccess ? playlistsSentence(playlists.map(p => withTurns(p, all))) : ' '} tool={!!playlists.length && make}>
       <ErrorNote error={error} />
       {isLoading ? <Loading /> : isSuccess && !playlists.length ? (
         <EmptyPage icon={ListVideo} title="No playlists yet"
@@ -734,7 +734,7 @@ function PlaylistsPage({ perm, canManage }) {
         <div className="grid gap-5 min-[1000px]:grid-cols-[240px_minmax(0,1fr)] xl:grid-cols-[300px_minmax(0,1fr)] items-start">
           <PickList label="Playlists" testid="playlist-pick" openId={open?.id} onPick={id => { if (id !== open?.id) leave(() => setOpenId(id)) }}
             rows={playlists.map(p => ({ id: p.id, name: p.name, says: (p.venue_id && venues.length > 1 ? 'Only ' + venueOf(p) + '. ' : '') + playlistSays(p.items, nameOf) }))} />
-          {open ? <Opened key={open.id} picked={open.id === openId}><PlaylistEditor playlist={open} own={playlists.filter(p => p.in_turn)} venueName={venueOf(open)} venueId={venueId} designs={forVenue(designs, open.venue_id)} shared={limited && !open.venue_id} canManage={canManage && (!limited || !!open.venue_id)} onDeleted={() => setOpenId(null)} /></Opened>
+          {open ? <Opened key={open.id} picked={open.id === openId}><PlaylistEditor playlist={open} all={all} own={playlists.filter(p => p.in_turn)} venueName={venueOf(open)} venueId={venueId} designs={forVenue(designs, open.venue_id)} shared={limited && !open.venue_id} canManage={canManage && (!limited || !!open.venue_id)} onDeleted={() => setOpenId(null)} /></Opened>
             : <Quiet>Pick a playlist to see it.</Quiet>}
         </div>
       )}
@@ -768,15 +768,16 @@ const sentItem = ({ design_id, venue_turn, duration_secs, schedule, transition, 
   ({ design_id: design_id || null, venue_turn: !!venue_turn, duration_secs, schedule: isScheduled(schedule) ? schedule : null, transition: transition || 'fade', transition_ms: transition_ms ?? DEFAULT_TRANSITION_MS })
 const playlistBody = f => ({ name: f.name.trim(), in_turn: f.in_turn, fallback_design_id: f.fallback_design_id, items: f.items.map(sentItem) })
 
-function PlaylistEditor({ playlist, own, venueName, venueId, designs, shared, canManage, onDeleted }) {
+function PlaylistEditor({ playlist, all, own, venueName, venueId, designs, shared, canManage, onDeleted }) {
   const api = useApi()
   const qc = useQueryClient()
   // Where this playlist is on, for its preview's sold out dishes and kit.
   const venues = useVenues()
   const { data: screenList } = useScreens()
   const { data: walls = [] } = useWalls()
-  const shownAt = useMemo(() => venuesShowing({ playlistId: playlist.id }, { screens: screenList?.screens || [], walls, venues }),
-    [playlist.id, screenList, walls, venues])
+  const shownAt = useMemo(() => venuesShowing({ playlistId: playlist.id }, { screens: screenList?.screens || [], walls, playlists: all, venues }),
+    [playlist.id, screenList, walls, all, venues])
+  const used = withTurns(playlist, all)
   const { form, set, dirty, others, kept, reset } = useForm(playlist, playlistForm, playlistBody)
   const { name, items } = form
   const setItems = fn => set(f => ({ items: fn(f.items) }))
@@ -790,13 +791,15 @@ function PlaylistEditor({ playlist, own, venueName, venueId, designs, shared, ca
   const size = designs.find(d => d.id === (items.find(i => i.design_id)?.design_id)) || { width: 1920, height: 1080 }
   const ownWords = playlist.venue_id ? '' : own.length ? 'Here that is ' + own.map(p => p.name).join(' and ') + '.' : 'This venue has none yet, so here it is left out. A venue\'s own playlist takes its turn when that is ticked on it.'
   const videoSecs = id => designs.find(d => d.id === id)?.video_secs || 0
-  const onNow = itemsOnAt(form.fallback_design_id ? [...items, { design_id: form.fallback_design_id, fallback: true }] : items, localParts(new Date(), Intl.DateTimeFormat().resolvedOptions().timeZone))
+  // The venue's turn is its own playlists' boards, as services/screenSvc.js playlistItems() has it.
+  const shownItems = items.flatMap(i => (i.venue_turn ? own.flatMap(p => p.items.filter(o => o.design_id).map(o => ({ ...o, within: i.schedule }))) : [i]))
+  const onNow = itemsOnAt(form.fallback_design_id ? [...shownItems, { design_id: form.fallback_design_id, fallback: true }] : shownItems, localParts(new Date(), Intl.DateTimeFormat().resolvedOptions().timeZone))
   // SortableRows keeps its own order from `items`: give it a stable array.
   const sortable = useMemo(() => items.map(i => ({ ...i, id: i.key })), [items])
 
   return (
-    <Section title={playlist.name} hint={(venueName ? venueName + '\'s own. ' : '') + usedOn(playlist)}
-      actions={canManage && <ConfirmDelete onConfirm={() => remove.mutate()} label="Delete the playlist" confirmLabel="Yes, delete" message={goesFrom(playlist, 'goes dark', 'go dark')} disabled={remove.isPending} />}>
+    <Section title={playlist.name} hint={(venueName ? venueName + '\'s own. ' : '') + usedOn(used)}
+      actions={canManage && <ConfirmDelete onConfirm={() => remove.mutate()} label="Delete the playlist" confirmLabel="Yes, delete" message={goesFrom(used, 'goes dark', 'go dark')} disabled={remove.isPending} />}>
       <ReadOnlyFieldset disabled={!canManage} className="space-y-4">
         {shared && <Note tone="info" testid="playlist-shared">Every venue shares this playlist, so you can look but not change it.</Note>}
         <Field label="Name"><input className={inputCls} value={name} onChange={e => set({ name: e.target.value })} maxLength={120} /></Field>
@@ -860,7 +863,7 @@ function PlaylistEditor({ playlist, own, venueName, venueId, designs, shared, ca
       )}
       <ErrorNote error={remove.error} />
       {/* Outside the locked form: someone who can only view can still play the preview. */}
-      {items.length > 0 && <PlaylistPreview items={items} shownAt={shownAt} onlyVenue={venues.length === 1 ? venues[0] : null} />}
+      {items.some(i => i.design_id) && <PlaylistPreview items={items} shownAt={shownAt} onlyVenue={venues.length === 1 ? venues[0] : null} />}
       <Quiet data-testid="playlist-on-now">
         {onNow.length ? 'On now: ' + onNow.map(i => designName(i.design_id)).join(', ') + '.' : 'Nothing is on now, so the screen is dark.'}{' '}
         Times are the venue&apos;s own. A time ends just before its end, so 11:00 to 15:00 hands over to 15:00 to 22:00. One from 22:00 to 02:00 goes on past midnight.

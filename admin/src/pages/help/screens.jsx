@@ -103,7 +103,8 @@ export function Section() {
         <strong>Pick a picture</strong> or <strong>Pick a video</strong>. It comes from Media, where you can add a new one too. It
         fills the screen. A picture of another shape loses its edges: use one of the screen&apos;s shape (16 to 9 for
         most TVs). A playlist takes them too, with <strong>Add a picture</strong> and <strong>Add a video</strong>; a
-        video starts with its own length. They aren&apos;t listed on Signage boards, and one that no screen shows any more goes by itself.
+        video starts with its own length. They aren&apos;t listed on Signage boards. One that no screen or playlist shows any more is cleared away after a day, the
+        next time someone picks one.
       </P>
 
       <H3>Where a screen hangs, and showing something on several</H3>
@@ -129,6 +130,13 @@ export function Section() {
       <InfoBox type="warn">
         A screen with no internet doesn&apos;t get a message, so don&apos;t count on it for a fire or an accident.
       </InfoBox>
+
+      <H3>Who can do what</H3>
+      <P>
+        On Roles and access, Digital signage has three levels that open it. <strong>View</strong> looks. <strong>Use</strong> also
+        shows messages, takes them off and changes which board, picture or playlist a screen shows. <strong>Manage</strong> also adds
+        and sets up screens, and changes boards, playlists and walls.
+      </P>
 
       <H3>Designing a board</H3>
       <P>
@@ -192,7 +200,7 @@ export function Section() {
           ['Opening times', 'The venue\'s own, the week or today only, with Open until 22:00 or Opens at 17:00. Closed days and special hours, such as Christmas, show with their date.'],
           ['Venue details', 'The venue\'s name, address, phone and website, so one board fits every venue.'],
           ['Review', 'Reviews you approved on Reviews, with at least the stars you pick, taking turns. A long one is written smaller.'],
-          ['Offer', 'A promotion that is on now, by its name and words. It leaves the board when the offer ends. One with a code never shows.'],
+          ['Offer', 'A promotion that is on now, by its name and words. It leaves the board when the offer ends. One only for online orders shows when you pick it, and says so. One with a code never shows.'],
           ['Allergen key', 'What the tags on this board\'s dishes mean, from your allergen notice.'],
           ['Store status', 'The venue\'s tills, kitchen screens, kiosks, printers, card machines, signage screens and venue hub as a honeycomb, the same as Store tech → Device status: each a hexagon coloured and marked by whether it is working, with what needs attention and a key under it. For staff screens only (see below).'],
         ]}
@@ -228,7 +236,7 @@ export function Section() {
         top of Digital signage. Where there is no venue to show (or its kit couldn&apos;t be read just then), or
         the part shows the tills and other kit and your role can&apos;t see them, it shows{' '}
         <strong>example kit</strong> (Counter 1, Drive thru...) with a yellow <strong>Example kit</strong> tag
-        and a large EXAMPLE across it, so it never passes for the real thing; a part that shows only the menu
+        and a large EXAMPLE across it, so it never passes for the real thing; a part that shows only the signage
         screens shows the venue&apos;s real ones. The words under a preview, and the part&apos;s settings in the
         designer, say which it is. The Order status part&apos;s example numbers are marked the same way, the
         tag above the Preparing and Ready titles. A screen never shows either.

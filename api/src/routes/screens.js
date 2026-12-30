@@ -45,7 +45,7 @@ import { permissionAtLeast } from '../config/modules.js'
 import { httpError } from '../middleware/error.js'
 import { broadcast } from '../config/ws.js'
 import { sha256, normaliseScreenCode, forgetScreen } from '../services/screenAuth.js'
-import { addScreen, checkContent, designerData, mediaBoard, tenantRoom, screenRoom } from '../services/screenSvc.js'
+import { addScreen, checkContent, designerData, mediaBoard, tidyMedia, tenantRoom, screenRoom } from '../services/screenSvc.js'
 import { endOfDay, messagesNow, playsOf } from '../services/signageSvc.js'
 import { screensOrigin } from '../services/platformHost.js'
 import { normalizeBoard, stampTechBlocks, MIN_SIZE, MAX_SIZE, TRANSITION_KEYS, DEFAULT_TRANSITION_MS } from '../../../shared/screenLayout.js'
@@ -523,12 +523,14 @@ export default async function screensRoutes(app) {
       width: SIZE, height: SIZE,
       venue_id: UUID.nullable().default(null),
     }).parse(req.body)
-    return withTenant(req.tenantId, async tx => {
+    const made = await withTenant(req.tenantId, async tx => {
       const venue_id = await ownerVenue(tx, req.tenantId, b.venue_id)
       const id = await mediaBoard(tx, req.tenantId, { ...b, venue_id, by: req.user?.email ?? null })
       const [row] = await tx`SELECT id, name, width, height, kind, venue_id, updated_at FROM screen_designs WHERE id = ${id} AND tenant_id = ${req.tenantId}`
       return { ...row, video_secs: b.video && b.duration ? Math.ceil(b.duration) : null }
     })
+    tidyMedia(req.tenantId).catch(err => req.log.warn({ err }, 'unused signage pictures not cleared'))
+    return made
   })
 
   app.get('/designs/:id', { preHandler: PERM.view }, async req => {

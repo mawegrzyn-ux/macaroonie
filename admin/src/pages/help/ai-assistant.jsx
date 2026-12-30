@@ -97,7 +97,7 @@ export function Section() {
           ['Reports and figures', '"What were net sales by server last week?", "Which dishes sold most on Fridays?", "Run Sales by day for October", "Save that as a report", "Share it with the managers"', 'Reports, and the area a report is about'],
           ['Menus', '"Which dishes are free from peanuts?", "Pad Thai is £11.75 now", "Publish the menu on Monday at 9am"', 'Menus'],
           ['Supplier orders', '"Order 3 boxes of tomatoes and fill in the usual amounts of the rest", "Which deliveries are due today?"', 'Supplier orders, Supplier orders setup'],
-          ['Website and marketing', '"Is the website up to date?", "Publish the website", "Put a banner up: closed today", "Switch off the lunch deal", "Any new reviews?", "Make our main colour a darker red", "Which signage screens are offline?"', 'Website, Promotions, Signage screens, Guest emails'],
+          ['Website and marketing', '"Is the website up to date?", "Publish the website", "Put a banner up: closed today", "Switch off the lunch deal", "Any new reviews?", "Make our main colour a darker red", "Which signage screens are offline?"', 'Website, Promotions, Digital signage, Guest emails'],
           ['Support', '"Log an issue: the card machine keeps disconnecting", "Ask for a feature: split bills by seat"', 'Reported problems, Feature requests'],
           ['Finding a page', '"Where do I change the opening times?"', 'The pages you can open'],
           ['How the app works', '"How do I set up tip pots?", "Where do I add a fridge?", "What does variance mean?"', 'Everyone who can use Pepper'],

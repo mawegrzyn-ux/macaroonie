@@ -46,12 +46,17 @@ test('opening times: the week from today on, with the days that differ', () => {
   assert.equal(now('2026-12-31', 4, '00:30'), 'Open until 01:00', 'still Wednesday\'s evening')
   assert.equal(now('2026-12-31', 4, '17:00'), 'Closed now')
   assert.equal(now('2027-01-01', 5, '12:30'), 'Closed today')
+  // Past midnight after an evening that was closed, and a day with only its covers changed.
+  assert.equal(now('2027-01-02', 6, '00:30'), 'Closed today')
+  assert.equal(openNow({ hours: HOURS, special: [{ date: WED, hours: [{ opens_at: '12:00', closes_at: '13:00' }], usual: true }] }, at(WED, 3, '14:00')), 'Open until 15:00')
 })
 
 test('the offer that is on, and the review whose turn it is', () => {
   const offers = [{ id: 'p', name: 'Lunch', schedule: { times: [{ days: [3], start: '12:00', end: '15:00' }] } }, { id: 'q', name: 'Gone', schedule: { until: '2026-01-01' } }]
   assert.equal(offerNow({ offers }, at(WED, 3, '13:00')).id, 'p')
   assert.equal(offerNow({ offers }, at(WED, 3, '16:00')), null)
+  const both = { offers: [{ id: 'o', online_only: true }, { id: 't' }] }
+  assert.deepEqual([null, 'o'].map(offer_id => blockLive({ type: 'offer', opts: { offer_id } }, both).offers.map(p => p.id)), [['t'], ['o']])
   const reviews = [{ text: 'a' }, { text: 'b' }]
   assert.deepEqual([0, 19_999, 20_000, 40_000].map(t => reviewNow({ reviews }, t, 20).text), ['a', 'a', 'b', 'a'])
   assert.equal(reviewNow({ reviews: [] }, 0), null)

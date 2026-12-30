@@ -253,12 +253,12 @@ export default async function screenApiRoutes(app) {
     })
 
     // How long it showed each thing each day, as it counted it (also while offline).
-    scoped.post('/plays', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async req => {
+    scoped.post('/plays', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async req => {
       const s = req.screen
       const b = z.object({
         run: z.string().regex(/^[A-Za-z0-9-]{8,40}$/),
         rows: z.array(z.object({
-          day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine(d => Math.abs(Date.parse(d) - Date.now()) < 32 * 86400000, 'Not a day near today'),
+          day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
           design_id: UUID,
           name: z.string().max(120).nullable().optional(),
           seconds: z.number().int().min(0).max(90000),

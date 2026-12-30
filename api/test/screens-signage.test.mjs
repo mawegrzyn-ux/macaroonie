@@ -5,6 +5,7 @@ import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { as, getApp, sql, ok, closeApp } from './support/app.mjs'
 import { resetAndSeed, A, B } from './support/seed.mjs'
+import { tidyMedia } from '../src/services/screenSvc.js'
 import { itemsOnAt } from '../../shared/screenLayout.js'
 
 let ids, owner, other, V, V2, VB
@@ -13,6 +14,12 @@ const call = async (method, url, body, headers = {}) => {
   const res = await (await getApp()).inject({ method, url, headers: { 'content-type': 'application/json', ...headers }, payload: body === undefined ? undefined : JSON.stringify(body) })
   return { status: res.statusCode, json: res.json() }
 }
+const inBoth = fn => sql.begin(async tx => { await tx`SELECT set_config('app.practice_venue', 'both', true)`; return fn(tx) })
+const longAgo = (...of) => inBoth(async tx => {
+  await tx`ALTER TABLE screen_designs DISABLE TRIGGER USER`
+  await tx`UPDATE screen_designs SET updated_at = now() - interval '2 days' WHERE id = ANY(${of}::uuid[])`
+  await tx`ALTER TABLE screen_designs ENABLE TRIGGER USER`
+})
 async function pair(name, venue_id, more = {}) {
   const p = (await call('POST', '/screen-api/pairings', { device: { width: 1920, height: 1080 } })).json
   const s = await ok(owner.post('/api/screens/screens/claim', { code: p.code, name, venue_id, ...more }))
@@ -58,9 +65,25 @@ test('a picture goes on a screen with no board to design, and stays out of the b
 
   // One nothing shows goes, a day on; one on a screen stays.
   const loose = await ok(owner.post('/api/screens/designs/media', { ...pic, name: 'Loose' }))
-  await sql`UPDATE screen_designs SET created_at = now() - interval '2 days' WHERE id IN (${m.id}, ${loose.id})`
+  const names = async () => (await inBoth(tx => tx`SELECT name FROM screen_designs WHERE kind = 'media' ORDER BY name`)).map(r => r.name)
+  await longAgo(m.id, loose.id)
   await ok(owner.post('/api/screens/designs/media', { ...pic, name: 'Next' }))
-  assert.deepEqual((await sql`SELECT name FROM screen_designs WHERE kind = 'media' ORDER BY name`).map(r => r.name), ['Next', 'Poster'])
+  await tidyMedia(ids.a)
+  assert.deepEqual(await names(), ['Next', 'Poster'])
+
+  // Neither the practice copy nor the real venues take what only the other shows for unused.
+  const { id: P } = await ok(owner.post('/api/practice-location', { copy: V2 }))
+  const at = { 'x-practice-venue': P }
+  const [ps] = (await ok(owner.get('/api/screens/screens', undefined, at))).screens
+  const drill = await ok(owner.post('/api/screens/designs/media', { ...pic, name: 'Drill' }))
+  await ok(owner.patch('/api/screens/screens/' + ps.id, { design_id: drill.id }, at))
+  await longAgo(m.id, drill.id)
+  await ok(owner.post('/api/screens/designs/media', { ...pic, name: 'From practice' }, at))
+  await ok(owner.post('/api/screens/designs/media', { ...pic, name: 'From the office' }))
+  await tidyMedia(ids.a)
+  assert.deepEqual(await names(), ['Drill', 'From practice', 'From the office', 'Next', 'Poster'])
+  assert.equal((await config(S.window)).design_id, m.id)
+  await ok(owner.delete('/api/practice-location/' + P))
 })
 
 test('the parts that fill themselves in come filled in for the screen\'s own venue', async () => {
@@ -71,7 +94,7 @@ test('the parts that fill themselves in come filled in for the screen\'s own ven
   const review = (text, approved, venue = V) => sql`INSERT INTO reviews (tenant_id, venue_id, rating, review_text, reviewer_name, is_approved) VALUES (${ids.a}, ${venue}, 5, ${text}, 'Jo', ${approved})`
   await review('Lovely', true); await review('Not looked at', false); await review('The other one', true, V2)
   const offer = (name, more = {}) => sql`INSERT INTO promotions ${sql({ tenant_id: ids.a, name, discount_value: 10, channels: ['online'], ...more })}`
-  await offer('Ten off'); await offer('Friends', { apply_mode: 'code', code: 'SECRET1' }); await offer('Hertford only', { venue_ids: [V2] })
+  await offer('Ten off', { channels: ['pos'] }); await offer('Web only'); await offer('Friends', { apply_mode: 'code', code: 'SECRET1' }); await offer('Hertford only', { venue_ids: [V2] })
 
   const live = { hours: 'typed by a client' }
   const d = await board('All of them', [block('venue_details', {}), block('review', { min_rating: 4 }), block('offer', {}), block('qr', { to: 'review', live }), block('opening_times', { live })])
@@ -86,7 +109,8 @@ test('the parts that fill themselves in come filled in for the screen\'s own ven
   assert.ok(!JSON.stringify(c).includes('SECRET1'))
   const data = await ok(owner.get('/api/screens/menu-data?venue_id=' + V))
   assert.equal(data.info.venue.name, 'Ware')
-  assert.deepEqual(data.offers.map(o => o.name).sort(), ['Hertford only', 'Ten off'])
+  assert.deepEqual(data.offers.map(o => [o.name, o.online_only]).sort(), [['Ten off', false], ['Web only', true]])
+  assert.deepEqual(data.info.offers.map(o => [o.name, o.terms]).sort(), [['Ten off', ''], ['Web only', 'Online orders only']])
   assert.equal((await ok(owner.get('/api/screens/menu-data'))).info, null)
 })
 
@@ -132,7 +156,7 @@ test('every screen in a place shows something at once, but not one in a wall', a
 })
 
 test('a group\'s playlist holds the venue\'s turn, and something for when nothing is on', async () => {
-  const [all, quiet, mine] = [await board('Everywhere'), await board('Quiet'), await board('Ware quiz', [], { venue_id: V })]
+  const [all, quiet, mine] = [await board('Everywhere'), await board('Quiet'), await board('Ware quiz', [block('tech_status', {})], { venue_id: V })]
   const group = await ok(owner.post('/api/screens/playlists', { name: 'Group' }))
   const own = await ok(owner.post('/api/screens/playlists', { name: 'Ware\'s', venue_id: V }))
   const evening = { times: [{ days: [0, 1, 2, 3, 4, 5, 6], start: '18:00', end: '02:00' }] }
@@ -144,6 +168,7 @@ test('a group\'s playlist holds the venue\'s turn, and something for when nothin
   const lunch = { times: [{ days: [0, 1, 2, 3, 4, 5, 6], start: '12:00', end: '15:00' }] }
   await ok(listOf(group.id, 'Group', [{ design_id: all.id, schedule: lunch }, { venue_turn: true, schedule: evening }], { fallback_design_id: quiet.id }))
   for (const s of [S.window, S.far]) await ok(owner.patch('/api/screens/screens/' + s.id, { playlist_id: group.id }))
+  assert.equal((await call('GET', '/screen-api/tech', undefined, S.window.auth)).status, 200, 'the turn\'s boards are read here too')
   const at = async (s, minutes) => {
     const c = await config(s)
     return itemsOnAt(c.playlist.items, { date: '2026-12-30', dow: 3, minutes }).map(i => c.designs[i.design_id].name)
@@ -165,7 +190,11 @@ test('what a screen showed is its own count, not added twice', async () => {
   for (const [sec, times] of [[60, 1], [600, 3], [600, 3], [60, 1]]) assert.equal((await send(sec, times)).status, 200)
   await send(30, 1, 'run-00002')
   assert.deepEqual(await ok(owner.get(`/api/screens/screens/${S.window.id}/plays?days=2`)), [{ day: today, name: d.name, seconds: 630, times: 4 }])
-  assert.equal((await call('POST', '/screen-api/plays', { run: 'run-00001', rows: [{ day: '2020-01-01', design_id: d.id, seconds: 1, times: 1 }] }, S.window.auth)).status, 400)
+  // A day from a wrong clock is left out, and the rest is kept.
+  const row = (day, seconds) => ({ day, design_id: d.id, seconds, times: 1 })
+  const past = new Date(Date.now() - 86400000).toISOString().slice(0, 10)
+  assert.equal((await call('POST', '/screen-api/plays', { run: 'run-00001', rows: [row('2015-01-01', 5), row('2026-02-31', 5), row('2026-13-45', 5), row(past, 90)] }, S.window.auth)).status, 200)
+  assert.deepEqual((await sql`SELECT day::text AS day, seconds FROM screen_plays WHERE run = 'run-00001' ORDER BY day`).map(r => [r.day, r.seconds]), [[past, 90], [today, 600]])
   assert.equal((await other.get(`/api/screens/screens/${S.window.id}/plays`)).status, 404)
 })
 

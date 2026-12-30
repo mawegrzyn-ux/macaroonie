@@ -109,7 +109,7 @@ export function Section() {
       <H3>Use: the checks without the setup</H3>
       <P>
         Checklists, Food safety, the Action log, Cash-up, the Sales forecast, Reports, Supplier orders, Stock,
-        Gift vouchers and Remote access have a fourth level between View and Manage: <strong>Use</strong>. It is for people who do
+        Gift vouchers, Digital signage and Remote access have a fourth level between View and Manage: <strong>Use</strong>. It is for people who do
         the everyday work but shouldn&apos;t change how it is set up, such as a supervisor who completes the
         checklists, logs the temperature checks and fills in the supplier order for a manager to place, or a
         manager who does the cash-up. Those pages show{' '}
@@ -122,6 +122,7 @@ export function Section() {
           ['Food safety', 'Log and correct temperature, hold, cooking and delivery checks, and write corrective actions', 'Everything in H&S settings (the units, check times, hold stations, cooking sessions and dishes), and deleting a cooking reading'],
           ['Action log', 'Log actions, change them and tick them off', 'Deleting an action and changing the categories'],
           ['Cash-up', 'Fill in days and send them in, add, change and delete expenses and receipts, fill a day from the till, Loyverse or GloriaFood, and change the week\'s wage list and what was paid, wherever they show: Cash-up, the Cash dashboard, Home and the phone. This is what each person was paid: someone who shouldn\'t see that needs None', 'Cash-up settings (sources, channels, categories, staff), Set as default on a wage list, opening a day again once it is sent in (also owner or admin) and linking Loyverse or GloriaFood'],
+          ['Digital signage', 'Show a message on the screens, take it off, and change which board, picture or playlist a screen shows', 'Adding and setting up screens, and changing boards, playlists and walls'],
           ['Supplier orders', 'Start an order, fill it in and send it for approval, and take your own request back to change it (the Order tab, the phone, or Pepper); return goods to the supplier from a delivery that was booked in, and cancel a return not sent yet', 'Sending orders to suppliers and booking deliveries in. Placing an order, sending a return and recording its credit note need Order approval'],
         ]}
       />

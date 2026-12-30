@@ -87,6 +87,7 @@ const messageEl = document.getElementById('message')
 let device = LIVE ? null : load(KEYS.device)       // { id, secret }
 let config = LIVE ? null : load(KEYS.config)
 let clockOffset = 0                   // server time - this device's time, ms
+let clockKnown = false                // whether the server has set the clock at all
 let clockRtt = null                   // round trip of the best time sample (null: not set from /time yet)
 let offlineSince = null
 let lastError = null
@@ -109,7 +110,7 @@ const now = () => new Date(nowMs())
 function setServerTime(iso) {
   if (clockRtt != null) return
   const t = Date.parse(iso)
-  if (Number.isFinite(t)) clockOffset = t - Date.now()
+  if (Number.isFinite(t)) { clockOffset = t - Date.now(); clockKnown = true }
 }
 
 // The server's clock to a few milliseconds: five round trips, keep the
@@ -130,6 +131,7 @@ async function syncClock() {
   const moved = Math.abs(best.offset - clockOffset)
   clockOffset = best.offset
   clockRtt = best.rtt
+  clockKnown = true
   if (moved > 250 && config) schedule()
 }
 
@@ -685,8 +687,18 @@ function schedule({ fresh = false } = {}) {
 
 // A board drawn into a layer, not yet on screen. Its videos wait for
 // syncVideos() to start them at the right moment.
+// A picture or a video put straight on the screen fills it, whatever size it was picked
+// for; on a wall it is the wall's size already.
+function sized(design) {
+  if (design?.kind !== 'media' || config.wall) return design
+  const turned = [90, 270].includes(Number(config.screen?.rotation) || 0) && !LIVE
+  const [width, height] = turned ? [window.innerHeight, window.innerWidth] : [window.innerWidth, window.innerHeight]
+  if (!(width >= 240 && height >= 240)) return design
+  return { ...design, width, height, layout: { ...design.layout, blocks: (design.layout.blocks || []).map(b => ({ ...b, x: 0, y: 0, w: width, h: height })) } }
+}
+
 function buildLayer(item, { hidden = false } = {}) {
-  const design = config.designs[item.design_id]
+  const design = sized(config.designs[item.design_id])
   const ctx = boardContext(design.layout, {
     menus: config.menus, sold_out: config.sold_out, tags: config.tags, allergen_notice: config.allergen_notice,
     now: now(), tz: config.venue?.timezone, width: design.width, height: design.height,
@@ -980,13 +992,21 @@ function showMessage() {
 // ── What was shown, and how long ─────────────────────────────────
 
 const PLAYS_EVERY_MS = 10 * 60_000
+const PLAYS_ROWS = 400    // in one request
 const PLAYS_DAYS = 31     // kept for a screen that is offline that long
-let plays = null          // { run, days: { [day]: { [design id]: { name, seconds, times } } }, sent: { [day]: what was sent } }
+let plays = null          // { run, venue, days: { [day]: { [design id]: { name, seconds, times } } }, sent: { [day]: what was sent } }
 let playAt = null         // when the count last ran, and of which showing
-let playsSentAt = 0
+// Not all together after a deploy: many screens share one internet connection.
+let playsSentAt = Date.now() - Math.random() * PLAYS_EVERY_MS
+const daysApart = (a, b) => Math.abs(Date.parse(a) - Date.parse(b)) / 86400000
+const newRun = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + '-' + String(Math.random()).slice(2, 12))
 function countPlays() {
   if (!device || LIVE) return
-  plays = plays || load(KEYS.plays) || { run: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + '-' + String(Math.random()).slice(2, 12), days: {}, sent: {} }
+  plays = plays || load(KEYS.plays) || { run: newRun(), days: {}, sent: {} }
+  // Moved to another venue, it starts afresh: a count is one venue's.
+  const at = config?.venue?.id
+  if (at && (plays.venue || at) !== at) { plays = { run: newRun(), days: {}, sent: {} }; playAt = null }
+  if (at) plays.venue = at
   const t = nowMs()
   const day = localParts(new Date(t), config?.venue?.timezone).date
   const on = current?.layer?.isConnected && document.visibilityState !== 'hidden' ? current : null
@@ -994,30 +1014,41 @@ function countPlays() {
   const gone = playAt && on && playAt.id === on.design_id ? Math.min(60, (t - playAt.at) / 1000) : 0
   if (on) {
     const list = (plays.days[day] = plays.days[day] || {})
+    const first = !list[on.design_id]   // a day's first is once, though it was on since yesterday
     const row = (list[on.design_id] = list[on.design_id] || { name: '', seconds: 0, times: 0 })
     row.name = config.designs[on.design_id]?.name || row.name
     row.seconds += Math.max(0, gone)
-    if (!playAt || playAt.id !== on.design_id || playAt.start !== on.startMs) row.times += 1
+    if (first || !playAt || playAt.id !== on.design_id || playAt.start !== on.startMs) row.times += 1
   }
   playAt = on ? { id: on.design_id, start: on.startMs, at: t } : null
-  for (const d of Object.keys(plays.days).sort().slice(0, -PLAYS_DAYS)) { delete plays.days[d]; delete plays.sent[d] }
+  // Only by a clock the server has set: one that is wrong would throw the good days away.
+  for (const d of clockKnown ? Object.keys(plays.days) : []) if (daysApart(d, day) > PLAYS_DAYS) { delete plays.days[d]; delete plays.sent[d] }
   save(KEYS.plays, plays)
-  if (Date.now() - playsSentAt > PLAYS_EVERY_MS) sendPlays(day)
+  if (clockKnown && Math.abs(Date.now() - playsSentAt) > PLAYS_EVERY_MS) sendPlays(day)
 }
-/** Each day's whole count so far: one that is sent twice is still that count. */
+/** Each day's whole count so far: one that is sent twice is still that count. Whole days at a time, as many as one request takes. */
 async function sendPlays(today) {
   playsSentAt = Date.now()
-  const due = Object.keys(plays.days).filter(d => JSON.stringify(plays.days[d]) !== plays.sent[d])
-  const rows = due.flatMap(day => Object.entries(plays.days[day]).map(([design_id, p]) => ({ day, design_id, name: p.name, seconds: Math.min(90000, Math.round(p.seconds)), times: p.times }))).slice(0, 400)
-  if (!rows.length) return
-  const was = Object.fromEntries(due.map(d => [d, JSON.stringify(plays.days[d])]))
+  const { run } = plays
+  const due = Object.keys(plays.days).sort().filter(d => JSON.stringify(plays.days[d]) !== plays.sent[d])
   try {
-    await api('/screen-api/plays', { method: 'POST', auth: screenAuth(), body: { run: plays.run, rows } })
-    for (const d of due) {
-      // A day that is over and sent whole is done with.
-      if (d < today && JSON.stringify(plays.days[d]) === was[d]) { delete plays.days[d]; delete plays.sent[d] } else plays.sent[d] = was[d]
+    while (due.length) {
+      const was = {}
+      const rows = []
+      while (due.length && (!rows.length || rows.length + Object.keys(plays.days[due[0]] || {}).length <= PLAYS_ROWS)) {
+        const day = due.shift()
+        was[day] = JSON.stringify(plays.days[day])
+        for (const [design_id, p] of Object.entries(plays.days[day] || {})) rows.push({ day, design_id, name: p.name, seconds: Math.min(90000, Math.round(p.seconds)), times: p.times })
+      }
+      if (!rows.length) continue
+      await api('/screen-api/plays', { method: 'POST', auth: screenAuth(), body: { run, rows: rows.slice(0, PLAYS_ROWS) } })
+      if (plays?.run !== run) return   // unlinked or moved meanwhile
+      for (const d of Object.keys(was)) {
+        // A day that is over and sent whole is done with.
+        if (d < today && JSON.stringify(plays.days[d]) === was[d]) { delete plays.days[d]; delete plays.sent[d] } else plays.sent[d] = was[d]
+      }
+      save(KEYS.plays, plays)
     }
-    save(KEYS.plays, plays)
   } catch { /* offline: with the next */ }
 }
 
@@ -1171,7 +1202,7 @@ function wake() {
 document.addEventListener('mousemove', wake)
 wake()
 
-window.addEventListener('resize', () => { for (const l of stage.children) fit(l); showMessage() })
+window.addEventListener('resize', () => { for (const l of stage.children) fit(l); showMessage(); if (config && current) redraw() })
 // Fonts arriving change text widths: measure the scrolling text again.
 document.fonts?.addEventListener?.('loadingdone', () => { if (current?.layer) startMotion() })
 window.addEventListener('online', () => { if (device || LIVE) { fetchConfig(); if (!ws) connect() } })

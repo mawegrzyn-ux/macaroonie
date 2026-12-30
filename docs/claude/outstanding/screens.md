@@ -54,13 +54,14 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 
 **832. Parts that fill themselves in: limits** *(30 Dec 2026)*
 - Opening times know the special days of the next 14 days: a screen offline longer shows the usual week. They come from the saved website settings, not only the published ones.
-- An offer is one for online orders. One for the till only, or with a code, isn't there. A used up offer leaves with the screen's next check for changes.
+- Left to pick itself, an offer is one the till gives. One for online orders only has to be picked, and says so. One with a code is never there. A used up offer leaves with the screen's next check for changes.
 - No part for the hygiene rating (`docs/SIGNAGE.md` 8), an event calendar, the weather or social media.
 - Order online and Book a table lead to the group's website address also when the site isn't published yet.
 
 **833. What the screens showed: limits** *(30 Dec 2026)*
 - It is the screen's own count: a TV that is off, or on another input, still counts. A message isn't counted. Taking a screen off deletes its counts with it.
 - Nothing older is deleted: a row for each screen, thing and day.
+- A screen started with no internet and a wrong clock counts under that wrong day, and the count is dropped once it is online. Moved to another venue, it starts afresh: what it hadn't sent (up to 10 minutes) is lost.
 
 **834. A venue's own: limits** *(30 Dec 2026)*
 - Whose a board or playlist is, is chosen as it is made; to change it, copy it. Pepper can't write the words of a venue's own board for someone limited to certain venues.
