@@ -1,6 +1,6 @@
 ---
 name: frontend-design
-description: "Distinctive, intentional visual design and plain interface wording. In Macaroonie, use it when building or reshaping a guest-facing design: website templates, page builder blocks and starter themes, kiosk designs, menu screen boards, email looks, voucher and loyalty cards, receipts and ticket designs, and any new visual direction the owner asks for. Use its writing section for the words on any screen. Not for restyling admin, phone, till or kitchen screens: those follow CLAUDE.md's Standard Design Rules."
+description: "Distinctive, intentional visual design and plain interface wording. In Macaroonie, use it when building or reshaping a guest-facing design: anything a guest sees (website templates, page builder blocks and starter themes, kiosks, customer displays, signage boards, emails, voucher and loyalty cards, receipts), after macaroonie-guest-design, which holds the brand rules, and for any new visual direction the owner asks for. Use its writing section for the words on any screen. Not for restyling admin, phone, till or kitchen screens: those follow CLAUDE.md's Standard Design Rules."
 license: Complete terms in LICENSE.txt
 ---
 
@@ -14,15 +14,11 @@ license: Complete terms in LICENSE.txt
 
 Macaroonie has two kinds of screen, and this skill fits only one of them fully.
 
-**Guest-facing designs: use the whole skill.** These are what a restaurant's guests see, and the
-brief is the restaurant's brand:
-- website templates and page builder blocks;
-- starter themes;
-- kiosk designs;
-- menu screen boards;
-- email looks;
-- voucher and loyalty cards;
-- receipt and ticket designs.
+**Guest-facing designs: read `macaroonie-guest-design` first, then use the whole skill.** That guide
+says how a design starts from the group's brand and how it is checked; this one is the craft. It holds
+for anything a restaurant's guest sees, a kind of screen that is new included: website templates,
+page builder blocks and starter themes, kiosks, customer displays, signage boards, emails, voucher
+and loyalty cards, receipts.
 
 The subject is food and hospitality, so the materials, menus and dishes of that world are where
 the distinctive choices come from. Some rules hold here too:

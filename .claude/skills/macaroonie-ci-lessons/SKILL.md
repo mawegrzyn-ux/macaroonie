@@ -229,6 +229,8 @@ then add a line here.
   and a new crossing pass before the commit and fail in CI (PR #743, 25 Dec 2026). An area's first
   `shared/nav/<area>.js` goes in its `public` list, and `api/src/reports/**` is already the reports area's.
 - [ ] `node scripts/check-kit.mjs`: no more hand-drawn controls in an office file than before.
+- [ ] `node scripts/check-brand.mjs`: no more fixed colours in a guest screen's file than before. A new file with a
+  colour in `shared/`, `api/src/services` or `pos/src` counts as a guest's until it is named as staff's.
 - [ ] `node scripts/testing/catalogue.mjs check`: a check listed in `scripts/testing/suites.json` is
   found by words in its file, so a renamed button fails here (23 Dec 2026, Send test).
 - [ ] **Words changed on a guest page are not in another area's test.** Search `api/test` for the old words, not only

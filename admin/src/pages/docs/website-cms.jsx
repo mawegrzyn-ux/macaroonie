@@ -170,6 +170,14 @@ export function Section() {
         whole design, so an old copy would undo what was changed since). In the designers, <Mono>ThemeMakerButton</Mono> shows Use the brand (<Mono>useBrandKit()</Mono>)
         and the theme maker lists Your brand for every target but the website.
       </P>
+      <P>
+        What a guest sees starts from the brand, and CI checks it. <Mono>scripts/check-brand.mjs</Mono> (the Areas job) counts
+        the fixed colours in each file that may draw for a guest against <Mono>scripts/brand-baseline.json</Mono>: a count may
+        fall and never rise. A colour with a meaning says so (<Mono>brand-ok: an error is red</Mono>), and a file only staff see is
+        named under <Mono>STAFF</Mono> with why. <Mono>shared/test/guest-brand.test.mjs</Mono> makes each new design for two
+        brands and fails when both look the same, or when a designer, device app, kind of device or table of designs isn&apos;t
+        named there.
+      </P>
       <H3>Brand & theme — tenant default + per-venue site overrides</H3>
       <P>
         <Mono>website_config.use_brand_override</Mono> (migration 098, boolean, default{' '}
