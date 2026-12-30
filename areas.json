@@ -413,6 +413,44 @@
     "shared/nav/dashboards.js"
    ]
   },
+  "display": {
+   "paths": [
+    "admin/src/components/pos/DisplayStage.jsx",
+    "admin/src/components/pos/DisplaysSection.jsx",
+    "admin/src/components/pos/GuestEntries.jsx",
+    "admin/src/components/pos/displayWords.js",
+    "admin/src/pages/DisplayDesigner.jsx",
+    "admin/src/pages/docs/customer-displays.jsx",
+    "admin/src/pages/help/customer-displays.jsx",
+    "api/src/routes/displayApi.js",
+    "api/src/routes/displays.js",
+    "api/src/services/displaySvc.js",
+    "api/test/display-customer-displays.test.mjs",
+    "api/test/display-office-words.test.mjs",
+    "docs/CUSTOMER_DISPLAY.md",
+    "pos/src/components/AskCustomer.jsx",
+    "pos/src/display/**",
+    "pos/src/lib/emailKeys.js",
+    "pos/src/lib/guestDisplay.js",
+    "shared/customerDisplay.js",
+    "shared/customerDisplayHtml.js",
+    "shared/test/customerDisplay.test.mjs",
+    "shared/test/guestDisplay.test.mjs"
+   ],
+   "public": [
+    "admin/src/components/pos/DisplaysSection.jsx",
+    "admin/src/components/pos/GuestEntries.jsx",
+    "api/src/routes/displayApi.js",
+    "api/src/services/displaySvc.js",
+    "pos/src/components/AskCustomer.jsx",
+    "pos/src/display/DisplayApp.jsx",
+    "pos/src/lib/emailKeys.js",
+    "pos/src/lib/guestDisplay.js",
+    "shared/customerDisplay.js",
+    "shared/customerDisplayHtml.js",
+    "shared/nav/display.js"
+   ]
+  },
   "emails": {
    "paths": [
     "api/test/emails-page-words.test.mjs",
@@ -714,6 +752,7 @@
     "pos/src/kiosk/demo/**",
     "pos/src/kiosk/demoSource.js",
     "pos/src/kiosk/displays.jsx",
+    "pos/src/kiosk/guestDisplay.js",
     "pos/src/kiosk/fit.jsx",
     "pos/src/kiosk/fly.js",
     "pos/src/kiosk/journey.js",
@@ -1834,7 +1873,8 @@
     "shared/nav/shell.js",
     "shared/navSearch.js",
     "shared/todayTasks.js",
-        "admin/src/components/layout/designer.jsx"
+    "admin/src/components/layout/designer.jsx",
+    "admin/src/components/layout/gridDrag.js"
    ]
   },
   "scene": {
@@ -2242,6 +2282,7 @@
     "api/test/till-setup-pages.test.mjs"
    ],
    "public": [
+    "admin/src/components/pos/TillsSection.jsx",
     "api/src/routes/posApi.js",
     "api/src/services/liveOrders.js",
     "api/src/services/deviceSeats.js",

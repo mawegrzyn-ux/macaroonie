@@ -33,6 +33,7 @@ import { checkForUpdate } from './appUpdate.js'
 import { HOST_APP, takePairCode, movedTo, setMovedTo, moveDevice, tellDisconnect } from './appHost.js'
 import { withLive, pricesChanged, keepStorage, createPullTimers } from './livePull.js'
 import { takeNumbers, keepServerNumbers } from './numbers.js'
+import { createGuestDisplay } from './guestDisplay.js'
 
 const OUTBOX_KEY = 'outbox'
 // v170: checks gained order types and revenue streams (migration 170); an older snapshot is dropped and pulled again.
@@ -44,7 +45,7 @@ const PREFS_KEY = 'maca_till_prefs'
 // ── State ────────────────────────────────────────────────────────
 
 let state = {
-  phase: 'loading',        // 'loading' | 'pair' | 'ready' | 'kitchen' (a kitchen screen: src/kitchen) | 'kiosk' (src/kiosk)
+  phase: 'loading',        // 'loading' | 'pair' | 'ready' | 'kitchen' (a kitchen screen: src/kitchen) | 'kiosk' (src/kiosk) | 'display' (src/display)
                            // | 'moved' (this address's device moved to its own address: lib/appHost.js)
   pairCode: null,          // a code handed over by a move (#pair=), typed in by itself
   movedTo: null,
@@ -190,7 +191,7 @@ export async function boot() {
   startSync()
 }
 
-const OTHER_APPS = ['kitchen', 'kiosk', 'update']
+const OTHER_APPS = ['kitchen', 'kiosk', 'display', 'update']
 
 /**
  * A device paired as a kitchen screen runs the kitchen app (src/kitchen), a
@@ -200,6 +201,7 @@ const OTHER_APPS = ['kitchen', 'kiosk', 'update']
 function openOtherApp(device) {
   if (device.kind === 'kds') { setState({ device, phase: 'kitchen' }); return true }
   if (device.kind === 'kiosk') { setState({ device, phase: 'kiosk' }); return true }
+  if (device.kind === 'display') { setState({ device, phase: 'display' }); return true }
   if (device.kind && device.kind !== 'terminal') {
     setState({ device, phase: 'update' })
     checkForUpdate()
@@ -338,7 +340,12 @@ export async function loadConfig() {
       link.ok()
       // Unchanged, but sold out and the prices stamp travel with every reply.
       await applyLive(res, { prices: true })
-      // So does the venue hub's address (hub first).
+      // So do its customer displays, and the venue hub's address (hub first).
+      if ('displays' in res && JSON.stringify(res.displays ?? null) !== JSON.stringify(state.config?.displays ?? null)) {
+        const next = { ...state.config, displays: res.displays ?? null }
+        setState({ config: next })
+        await idb.set(CONFIG_KEY, next)
+      }
       if ('hub' in res && JSON.stringify(res.hub ?? null) !== JSON.stringify(state.config?.hub ?? null)) {
         const next = { ...state.config, hub: res.hub ?? null }
         setState({ config: next })
@@ -932,6 +939,26 @@ function stopSync() {
   pulls?.stop()
   pulls = null
 }
+
+// ── The customer display (docs/CUSTOMER_DISPLAY.md) ──────────────
+
+const guestDisplay = createGuestDisplay({ post: (p, b) => api.post(p, b, { timeoutMs: 8000, via: 'cloud' }), on: () => !!state.config?.displays && state.online })
+/** What the guest sees now (shared/customerDisplay.js displayView()). */
+export const showGuest = view => guestDisplay.show(view)
+/** The till has started: an order it showed before it was closed is over. */
+export const beginGuestDisplay = () => guestDisplay.begin()
+async function displayCall(method, path, body) {
+  try {
+    return { ok: true, ...(await api[method](path, method === 'get' ? { timeoutMs: 8000 } : body)) }
+  } catch (err) {
+    if (err?.offline) { handleError(err); return { ok: false, error: 'The customer display needs a connection' } }
+    return { ok: false, error: err.message || 'The customer display didn\'t answer', code: err.code || null }
+  }
+}
+/** Put something on the display for the guest to do: { kind, check_id, question_id? } -> { ok, ask }. */
+export const askGuest = body => displayCall('post', '/pos-api/display/ask', body)
+export const askedGuest = () => displayCall('get', '/pos-api/display/ask')
+export const stopAsking = () => displayCall('post', '/pos-api/display/ask/end', {})
 
 // ── Presence (who has a check open) ──────────────────────────────
 

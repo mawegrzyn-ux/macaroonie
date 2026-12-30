@@ -32,6 +32,7 @@ export const VENUE_TABLES = Object.fromEntries([
     ai_captures central_kitchen_venues booking_holds booking_rules bookings cash_daily_reports cash_expense_categories cash_income_sources
     cash_payment_channels cash_sc_sources cash_staff cash_venue_settings cash_wage_defaults cash_wage_reports
     checklist_instances checklist_templates cost_alerts cost_target_states deliveroo_item_links deliveroo_settings
+    display_entries display_now
     deposit_requests deposit_rules disallowed_table_pairs dish_cost_days exception_day_templates
     exception_sitting_slot_caps exception_sittings ext_checks floor_areas forecast_day_marks forecast_day_parts
     forecast_venue_settings form_drafts fs_capture_times fs_cooking_checks fs_cooking_items fs_cooking_sessions
@@ -76,7 +77,7 @@ export const VENUE_TABLES = Object.fromEntries([
   ...list('hidden', 'allergen_checks calorie_checks ext_documents recipe_pack_items recipe_pack_links recipe_pack_recipes recipe_pack_taken recipe_pack_versions recipe_packs report_data_links store_openings'),
   // Set up once for every venue: read by all, changed only with every venue.
   ...list('shared', `
-    practice_venues address_lookup_settings ai_image_keys ai_settings brand_fonts central_kitchen_items central_kitchens costing_settings custom_fields dashboard_tiles email_look ext_catalog
+    practice_venues address_lookup_settings ai_image_keys ai_settings brand_fonts central_kitchen_items central_kitchens costing_settings custom_fields dashboard_tiles display_designs email_look ext_catalog
     hs_action_categories inv_categories inv_item_units inv_items inv_quotes inv_substitutes kds_designs
     kiosk_design_versions kiosk_designs loyalty_programmes loyalty_rewards loyalty_stamp_cards loyalty_wallet_devices
     loyalty_wallet_settings media_categories media_items menu_allergen_notice menu_dietary_tags menu_translations

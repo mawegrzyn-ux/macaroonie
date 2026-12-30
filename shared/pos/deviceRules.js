@@ -11,6 +11,8 @@
 //   - a kiosk is its own "staff member" (shared/kiosk.js) and only sends
 //     check events (the kiosk rules in checks.js decide which)
 //   - nobody else acts as a kiosk
+//   - a customer display is its own "staff member" too, and what its guest
+//     entered (check.guest_entry) comes from it alone, made by the server
 
 import { KITCHEN_SERVER_EVENTS } from './kitchen.js'
 import { CHECK_EVENTS } from './checks.js'
@@ -27,6 +29,12 @@ export function deviceEvent(raw, device, venueId, kioskIds = null) {
   const e = { ...raw, venue_id: venueId, device_id: device.id }
   for (const k of STRIP) delete e[k]
   if (KITCHEN_SERVER_EVENTS.includes(e.type)) return { error: 'Not allowed from a device', code: 'invalid' }
+  if (device.kind === 'display') {
+    e.staff_id = device.id
+    if (e.type !== 'check.guest_entry') return { error: 'A customer display can\'t do this', code: 'display' }
+    return { event: e }
+  }
+  if (e.type === 'check.guest_entry') return { error: 'Only a customer display can do this', code: 'display' }
   if (device.kind === 'kiosk') {
     e.staff_id = device.id
     if (!CHECK_EVENTS.includes(e.type)) return { error: 'A kiosk can\'t do this', code: 'kiosk' }

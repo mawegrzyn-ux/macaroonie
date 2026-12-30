@@ -8,6 +8,7 @@ import { hexLayout, cornerWidths, bundleLayout, bundleBox, fitLayout } from '@sh
 import { useClear } from './clear.js'
 import { layoutRect } from './viewport.js'
 import { videoKept, onVideosKept } from './photos.js'
+import { MAIL_ROWS, mailEnds } from '../lib/emailKeys.js'
 
 export const cx = (...p) => p.filter(Boolean).join(' ')
 
@@ -480,8 +481,6 @@ export function CodeKeyboard({ value, onChange, max = 24, labels = {} }) {
   )
 }
 
-const MAIL_ROWS = ['1234567890', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm']
-const MAIL_ENDS = ['@gmail.com', '@hotmail.com', '@outlook.com', '@icloud.com', '.com', '.co.uk']
 
 /** Keys for an email address: lower case letters, digits, @ and the usual endings. */
 export function EmailKeyboard({ value, onChange, max = 120, labels = {} }) {
@@ -498,7 +497,7 @@ export function EmailKeyboard({ value, onChange, max = 120, labels = {} }) {
         <button className="k-key" onClick={() => onChange(value.slice(0, -1))} aria-label={labels.delete || 'Delete'}><Delete className="mx-auto" /></button>
       </div>
       <div className="k-keys-row flex-wrap">
-        {MAIL_ENDS.filter(e => (e.startsWith('@') ? !at : at)).map(e => (
+        {mailEnds(value).map(e => (
           <button key={e} className="k-key k-key-wide" onClick={() => type(e)} data-key={e}>{e}</button>
         ))}
       </div>

@@ -49,12 +49,14 @@ export const DEVICE_WORDS = {
   terminal: { one: 'till', many: 'tills', on: 'tablet or PC' },
   kds: { one: 'kitchen screen', many: 'kitchen screens', on: 'screen' },
   kiosk: { one: 'kiosk', many: 'kiosks', on: 'kiosk' },
+  display: { one: 'customer display', many: 'customer displays', on: 'display' },
   hub: { one: 'venue hub', many: 'venue hubs', on: 'mini PC' },
 }
 const CHECK = {
   terminal: 'Check it is switched on, has the till open and is on the internet. It still takes orders without the internet.',
   kds: 'Check it is switched on and on the internet.',
   kiosk: 'Check it is switched on and on the internet.',
+  display: 'Check it is switched on and on the internet.',
   hub: 'Check the mini PC is switched on and on the network. The printers it prints for wait until it is back.',
 }
 
@@ -117,7 +119,7 @@ export function codeProblem(found, kind) {
   if (found.status === 'linked') return 'That code has been used already. Type the one the device shows now.'
   if (found.status === 'expired') return 'That code has run out. Type the new one the device shows.'
   if (!found.kind || found.kind === kind) return null
-  const [what, page] = { terminal: ['a till', 'Tills'], kds: ['a kitchen screen', 'Kitchen screens'], kiosk: ['a kiosk', 'Kiosks'], hub: ['a venue hub', 'Venue hub'], screen: ['a signage screen', 'Digital signage'] }[found.kind] || ['another kind of device', 'its own']
+  const [what, page] = { terminal: ['a till', 'Tills'], kds: ['a kitchen screen', 'Kitchen screens'], kiosk: ['a kiosk', 'Kiosks'], display: ['a customer display', 'Customer displays'], hub: ['a venue hub', 'Venue hub'], screen: ['a signage screen', 'Digital signage'] }[found.kind] || ['another kind of device', 'its own']
   return 'That code is on ' + what + ', not a ' + DEVICE_WORDS[kind].one + '. Add it on the ' + page + ' page.'
 }
 

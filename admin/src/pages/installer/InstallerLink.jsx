@@ -19,7 +19,7 @@ import {
 } from './shared'
 import { VenueButton } from './InstallerHome'
 
-const POS_KINDS = ['terminal', 'kds', 'kiosk']
+const POS_KINDS = ['terminal', 'kds', 'kiosk', 'display']
 
 // The kind's devices a code can go on instead of a new one: not linked
 // first, then linked, then removed ones (brought back with their settings).
@@ -93,7 +93,7 @@ export default function InstallerLink() {
       {found && found.status === 'linked' && <ErrorNote>That device is already linked. If it still shows a code, it has made a new one: type that.</ErrorNote>}
       {found && found.status === 'expired' && <ErrorNote>That code ran out. The device shows a new one by itself: type that.</ErrorNote>}
       {found && found.status === 'waiting' && !found.can_link && (
-        <ErrorNote>That is {found.kind ? KINDS[found.kind].a : 'a till, kitchen screen or kiosk'}: linking it needs Manage on {found.kind === 'screen' ? 'Digital signage' : 'Store tech'}.</ErrorNote>
+        <ErrorNote>That is {found.kind ? KINDS[found.kind].a : 'a till, kitchen screen, kiosk or customer display'}: linking it needs Manage on {found.kind === 'screen' ? 'Digital signage' : 'Store tech'}.</ErrorNote>
       )}
       {found && found.status === 'waiting' && found.can_link && o && venue && (
         <LinkForm key={code} code={code} found={found} overview={o} venueId={venueId}
@@ -180,7 +180,7 @@ function LinkForm({ code, found, overview, venueId, preset, onLinked }) {
         <div className="flex items-center gap-3">
           <KindIcon kind={kind} />
           <div className="min-w-0">
-            <div className="font-semibold">{fixed ? 'This is ' + KINDS[fixed].a : 'A till, kitchen screen or kiosk'}</div>
+            <div className="font-semibold">{fixed ? 'This is ' + KINDS[fixed].a : 'A till, kitchen screen, kiosk or customer display'}</div>
             <div className="text-xs text-muted-foreground">{[size && 'Screen ' + size, 'code ' + code].filter(Boolean).join(' · ')}</div>
           </div>
         </div>

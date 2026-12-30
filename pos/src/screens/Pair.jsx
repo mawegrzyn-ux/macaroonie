@@ -19,9 +19,9 @@ import { HOST_APP, APP_NAMES, addressFor, shortAddress } from '../lib/appHost.js
 import { SEAT_HAS_DEVICE, tellCode } from '../lib/seat.js'
 import { IN_APP, tellApp } from '../lib/nativeApp.js'
 
-const TITLES = { terminal: 'Set up this till', kds: 'Set up this kitchen screen', kiosk: 'Set up this kiosk' }
-const SECTIONS = { terminal: 'Tills', kds: 'Kitchen screens', kiosk: 'Kiosks' }
-const ADD_BUTTONS = { terminal: 'Add a till', kds: 'Add a kitchen screen', kiosk: 'Add a kiosk' }
+const TITLES = { terminal: 'Set up this till', kds: 'Set up this kitchen screen', kiosk: 'Set up this kiosk', display: 'Set up this customer display' }
+const SECTIONS = { terminal: 'Tills', kds: 'Kitchen screens', kiosk: 'Kiosks', display: 'Customer displays' }
+const ADD_BUTTONS = { terminal: 'Add a till', kds: 'Add a kitchen screen', kiosk: 'Add a kiosk', display: 'Add a customer display' }
 const POLL_MS = 4000
 const RETRY_MS = 10000
 const ON_ANDROID = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent || '')
@@ -171,7 +171,7 @@ export default function Pair() {
       .finally(() => setMoving(false))
   }, [s.pairCode])
 
-  const others = HOST_APP ? ['terminal', 'kds', 'kiosk'].filter(k => k !== HOST_APP) : []
+  const others = HOST_APP ? ['terminal', 'kds', 'kiosk', 'display'].filter(k => k !== HOST_APP) : []
   return (
     <div className="h-full flex items-center justify-center p-4 sm:p-6 overflow-y-auto">
       <div className="card p-6 sm:p-8 w-full max-w-2xl space-y-6 my-auto" data-testid="pair">
@@ -179,7 +179,7 @@ export default function Pair() {
           <img src="/till-icon.svg" alt="" className="w-12 h-12" />
           <div>
             <div className="text-xl font-bold">{TITLES[HOST_APP] || 'Set up this device'}</div>
-            <div className="text-sm text-muted">{HOST_APP ? 'Macaroonie ' + APP_NAMES[HOST_APP] : 'Macaroonie till, kitchen screen or kiosk'}</div>
+            <div className="text-sm text-muted">{HOST_APP ? 'Macaroonie ' + APP_NAMES[HOST_APP] : 'Macaroonie till, kitchen screen, kiosk or customer display'}</div>
           </div>
         </div>
 

@@ -32,6 +32,7 @@
 //   GET  /me                    this till and its venue
 //   GET  /config?version=       everything the till needs offline (unchanged: true when version matches);
 //                               a kitchen screen (kind 'kds') gets the kitchen's config instead, a
+//                               customer display (kind 'display') its design (services/displaySvc.js), a
 //                               self-order kiosk (kind 'kiosk') its menus, design and languages
 //                               (a kiosk may only call /me, /config and /events). A till's or kiosk's
 //                               reply always carries sold_out and prices (an unchanged one too)
@@ -118,6 +119,8 @@ import { settleChangedVoucherChecks } from '../services/tillVouchers.js'
 import { hubFor, hubContext, hubSync, hubTime, HUB_DEVICE_KINDS } from '../services/hubFirstSvc.js'
 import { loyaltyDeviceRoutes } from './loyaltyPos.js'
 import { voucherDeviceRoutes } from './voucherPos.js'
+import { displayDeviceRoutes } from './displayApi.js'
+import { displayConfig, displaysForTill } from '../services/displaySvc.js'
 import { setSoldOut, soldOutItemIds, announceSoldOut } from '../services/soldOut.js'
 import { kdsConfig, kitchenSync, onlineMoves, applyOnlineMoves, switchFlow, readKitchenTestToken, kitchenTestData, readKitchenLiveToken, kitchenLiveData } from '../services/kitchenSvc.js'
 import {
@@ -177,7 +180,7 @@ const lastSeen = new Map()
 const lastPending = new Map()
 
 const KIOSK_ROUTES = new Set(['GET /pos-api/me', 'GET /pos-api/config', 'GET /pos-api/live', 'POST /pos-api/events', 'POST /pos-api/disconnect', 'POST /pos-api/move',
-  'POST /pos-api/kiosk/journeys', 'POST /pos-api/kiosk/receipts',
+  'POST /pos-api/kiosk/journeys', 'POST /pos-api/kiosk/receipts', 'POST /pos-api/display/show',
   'POST /pos-api/loyalty/lookup', 'POST /pos-api/loyalty/redemptions', 'POST /pos-api/loyalty/redemptions/:id/release',
   // Gift vouchers (migration 330): a kiosk looks a code up and holds a money voucher for its order.
   'POST /pos-api/vouchers/lookup', 'POST /pos-api/vouchers/holds', 'POST /pos-api/vouchers/holds/:holdId/release',
@@ -190,7 +193,11 @@ const HUB_ROUTES = new Set(['GET /pos-api/me', 'GET /pos-api/config', 'POST /pos
 // A collected ticket nobody reported on (the device went off) is collected again.
 const CLAIM_STALE = '2 minutes'
 
-const KIND_NAME = { terminal: 'a till', kds: 'a kitchen screen', kiosk: 'a self-order kiosk', hub: 'a venue hub' }
+// A customer display (migration 440) faces the public: its design, what its
+// till shows the guest, and what the guest enters.
+const DISPLAY_ROUTES = new Set(['GET /pos-api/me', 'GET /pos-api/config', 'POST /pos-api/disconnect', 'POST /pos-api/move', 'GET /pos-api/display/now', 'POST /pos-api/display/entries'])
+
+const KIND_NAME = { terminal: 'a till', kds: 'a kitchen screen', kiosk: 'a self-order kiosk', hub: 'a venue hub', display: 'a customer display' }
 
 // What a device says about itself with its link code (shown in the installer).
 const LinkDeviceInfo = z.object({
@@ -200,7 +207,7 @@ const LinkDeviceInfo = z.object({
   ua: z.string().max(300).optional(),
   app_version: z.string().max(40).optional(),
 }).partial()
-const DEVICE_APPS = ['terminal', 'kds', 'kiosk']
+const DEVICE_APPS = ['terminal', 'kds', 'kiosk', 'display']
 
 // A venue hub's report (hub/src/service.js report()): what it says about itself.
 const HubReport = z.object({
@@ -266,6 +273,9 @@ async function requireDevice(req, reply) {
   const route = req.method + ' ' + (req.routeOptions?.url || req.routerPath)
   if (d.kind === 'kiosk' && !KIOSK_ROUTES.has(route)) {
     return reply.code(403).send({ error: 'A kiosk can\'t do this', code: 'kiosk' })
+  }
+  if (d.kind === 'display' && !DISPLAY_ROUTES.has(route)) {
+    return reply.code(403).send({ error: 'A customer display can\'t do this', code: 'display' })
   }
   if (d.kind === 'hub' && !HUB_ROUTES.has(route)) {
     return reply.code(403).send({ error: 'A venue hub can\'t do this', code: 'hub' })
@@ -674,6 +684,11 @@ export default async function posApiRoutes(app) {
     // Gift vouchers (migration 330, routes/voucherPos.js): look a code up, hold
     // a spend, keep or put it back; a till reserves a voucher sale.
     voucherDeviceRoutes(scoped)
+    // Customer displays (migration 440, routes/displayApi.js): a till or kiosk says
+    // what its guest sees; the display shows it and sends what the guest enters.
+    displayDeviceRoutes(scoped, {
+      submit: async (req, device, raw) => (await takeEvents(req, device, [{ raw, device }])).results[0],
+    })
 
     scoped.post('/kiosk/receipts', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async req => {
       const d = req.posDevice
@@ -718,6 +733,8 @@ export default async function posApiRoutes(app) {
           const c = await kdsConfig(tx, d.tenant_id, d.venue_id)
           return { ...c, version: c.version + '.' + sha256(JSON.stringify(device)).slice(0, 8) }
         })
+        : d.kind === 'display'
+        ? await withTenant(d.tenant_id, tx => displayConfig(tx, d.tenant_id, d.venue_id, device))
         : d.kind === 'kiosk'
           ? await withTenant(d.tenant_id, tx => kioskConfig(tx, d.tenant_id, d.venue_id, device))
           : await withTenant(d.tenant_id, async tx => {
@@ -737,10 +754,12 @@ export default async function posApiRoutes(app) {
       const hub = HUB_DEVICE_KINDS.includes(d.kind)
         ? { hub: d.scene_place ? null : await withTenant(d.tenant_id, tx => hubFor(tx, d.tenant_id, d.venue_id, { kind: 'device', id: d.id, secretHash: d.secret_hash })) }
         : {}
+      // The customer displays that show this till's or kiosk's order (null: none), outside the version too.
+      const displays = d.kind === 'terminal' || d.kind === 'kiosk' ? { displays: await withTenant(d.tenant_id, tx => displaysForTill(tx, d.tenant_id, d.venue_id, d.id)) } : {}
       if (req.query.version && req.query.version === config.version) {
-        return { unchanged: true, version: config.version, ...(config.prices ? { sold_out: config.sold_out, prices: config.prices } : {}), ...numbers, ...hub }
+        return { unchanged: true, version: config.version, ...(config.prices ? { sold_out: config.sold_out, prices: config.prices } : {}), ...numbers, ...hub, ...displays }
       }
-      return { ...config, device, ...numbers, ...hub }
+      return { ...config, device, ...numbers, ...hub, ...displays }
     })
 
     // What changes during service (a till or kiosk asks every 30 s): dishes

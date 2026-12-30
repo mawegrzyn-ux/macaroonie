@@ -52,7 +52,7 @@ after(closeApp)
 
 test('Store tech names each kind\'s own address', async () => {
   const setup = await ok(owner.get(`/api/pos/venues/${V}/setup`))
-  assert.deepEqual(setup.device_urls, { terminal: ORIGIN('pos'), kds: ORIGIN('kitchen'), kiosk: ORIGIN('kiosk') })
+  assert.deepEqual(setup.device_urls, { terminal: ORIGIN('pos'), kds: ORIGIN('kitchen'), kiosk: ORIGIN('kiosk'), display: ORIGIN('customerdisplay') })
   const preview = await ok(owner.post(`/api/pos/venues/${V}/kitchen-test`, {}))
   assert.ok(preview.url.startsWith(ORIGIN('kitchen') + '/?kitchen_test='), preview.url)
 })

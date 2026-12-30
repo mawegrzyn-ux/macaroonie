@@ -13,7 +13,7 @@
 import { useEffect, useState } from 'react'
 import {
   Users, Table2, UserRound, Building2, Percent, HandCoins, Gift, Split, Merge, Flame, StickyNote, Printer, Link2,
-  Vault, PenLine, Check, Hourglass, Send, XCircle, Ban, RotateCcw, Plus, ShoppingBag, Flag, Star, ShieldCheck, AlertTriangle, BookOpen, Ticket,
+  Vault, PenLine, Check, Hourglass, Send, XCircle, Ban, RotateCcw, Plus, ShoppingBag, Flag, Star, ShieldCheck, AlertTriangle, BookOpen, Ticket, MonitorCheck,
 } from 'lucide-react'
 import { ulid } from '@shared/pos/ids.js'
 import { checkTotals } from '@shared/pos/pricing.js'
@@ -75,6 +75,8 @@ export function ActionsMenu({ check, config, menus = null, onPick, onClose }) {
     config.loyalty && { key: 'loyalty', label: config.loyalty.name || 'Loyalty', icon: Star, hint: check.loyalty?.name || 'add a member' },
     (config.promotions || []).length > 0 && { key: 'offers', label: 'Offers', icon: Gift, hint: (check.promotions || []).length ? check.promotions.length + ' on' : '' },
     config.vouchers?.on && { key: 'sell_voucher', label: 'Sell a gift voucher', icon: Ticket, hint: (check.vouchers || []).length ? check.vouchers.length + ' on this check' : '' },
+    // A till with a customer display (docs/CUSTOMER_DISPLAY.md 3).
+    config.displays && check.lines.length > 0 && { key: 'ask', label: 'Ask the customer', icon: MonitorCheck, hint: (check.guest_entries || []).some(e => e.kind === 'signature') ? 'signed' : 'email, signature' },
     { key: 'move', label: 'Split / move items', icon: Split },
     { key: 'merge', label: 'Merge checks', icon: Merge },
     { key: 'open_item', label: 'Item not on menu', icon: PenLine },

@@ -59,6 +59,7 @@ import {
   CancelOrderModal, applyDiscountPreset, UnsentModal, LeaveModal,
 } from '../components/CheckActions.jsx'
 import CombineModal from '../components/CombineModal.jsx'
+import AskCustomer, { useGuestDisplay } from '../components/AskCustomer.jsx'
 
 export default function CheckScreen({ checkId, onBack, onOpen, counter = false, then = null }) {
   const { config } = useTill()
@@ -70,6 +71,8 @@ export default function CheckScreen({ checkId, onBack, onOpen, counter = false, 
   const [modal, setModal] = useState(null)   // { kind, ... }
   // A till layout's Dish choices zones: the dish being added ({ item, initial, key }).
   const [choosing, setChoosing] = useState(null)
+  // The order on the till's customer display (docs/CUSTOMER_DISPLAY.md).
+  useGuestDisplay(check, modal?.kind === 'pay')
   const layout = useTillLayout(config)
   const zones = layout ? choiceZones(layout) : null
   const nav = useTillNav()
@@ -642,6 +645,7 @@ export default function CheckScreen({ checkId, onBack, onOpen, counter = false, 
       {modal?.kind === 'offers' && <OffersModal check={check} config={config} onClose={close} />}
       {modal?.kind === 'loyalty' && <LoyaltyModal check={check} config={config} onClose={close} />}
       {modal?.kind === 'sell_voucher' && <SellVoucherModal key={modal.card?.at || 'sell'} check={check} config={config} start={modal.card ? { card: modal.card } : null} onClose={close} />}
+      {modal?.kind === 'ask' && <AskCustomer check={check} config={config} onClose={close} />}
       {modal?.kind === 'allergy' && <AllergyModal check={check} config={config} onClose={close} />}
       {modal?.kind === 'move' && <MoveModal check={check} config={config} preselect={modal.lineIds || []} onClose={close} onOpen={onOpen} />}
       {modal?.kind === 'merge' && <MergeModal check={check} config={config} onClose={close} />}

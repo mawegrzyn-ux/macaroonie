@@ -1,0 +1,27 @@
+/* The customer display's own parts: the screen round the stage and the sheets a guest
+   works on. How the zones look is DISPLAY_CSS in shared/customerDisplayHtml.js. Sizes
+   in a sheet are in em of its own font size, which follows the design's size. */
+.cd-screen { position: fixed; inset: 0; overflow: hidden; }
+.cd-wait { height: 100%; display: flex; align-items: center; justify-content: center; padding: 24px; text-align: center; font-size: 20px; }
+.cd-corner { position: absolute; left: 0; top: 0; width: 64px; height: 64px; background: transparent; border: 0; z-index: 10; }
+.cd button.cd-field { text-align: left; }
+.cd-over { position: absolute; inset: 0; z-index: 5; display: flex; }
+.cd-sheet { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: .6em; padding: 1em; max-width: 46em; margin: 0 auto; justify-content: center; }
+.cd-sheet-said { align-items: center; text-align: center; font-size: 2em; font-weight: 700; }
+.cd-ask-big { font-size: 2em; text-align: center; }
+.cd-answers { font-size: 1.4em; margin: 1em 0; }
+.cd .cd-typed { flex: none; font-weight: 700; color: #111827; white-space: nowrap; overflow-x: auto; scrollbar-width: none; display: flex; align-items: center; }
+.cd-typed > * { flex: none; }
+.cd-hint { color: #6b7280; font-weight: 400; }
+.cd-caret { width: 2px; height: 1.2em; background: var(--cd-accent); margin-left: 2px; animation: cd-blink 1s steps(2) infinite; }
+@keyframes cd-blink { 50% { opacity: 0; } }
+.cd-keys { flex: 0 1 15.5em; min-height: 9em; display: flex; flex-direction: column; gap: .3em; }
+.cd-key-row { flex: 1 1 0; min-height: 0; display: flex; gap: .3em; justify-content: center; }
+.cd-sheet > .cd-ask, .cd-sheet > .cd-buttons, .cd-sheet > .cd-agree, .cd-sheet > .cd-wrong { flex: none; }
+.cd-key { flex: 1 1 0; min-width: 0; min-height: 0; padding: 0; line-height: 1; border: 1px solid color-mix(in srgb, currentColor 30%, transparent); border-radius: .4em; background: #fff; color: #111827; font: inherit; font-weight: 600; touch-action: manipulation; }
+.cd-key:active { background: #e5e7eb; }
+.cd-key:disabled { opacity: .4; }
+.cd-key-wide { flex-grow: 2; }
+.cd-key-end { font-size: .85em; }
+.cd-paper { flex: 1; min-height: 4em; max-height: 14em; width: 100%; background: #fff; border-radius: .5em; border: 2px solid color-mix(in srgb, currentColor 40%, transparent); touch-action: none; cursor: crosshair; }
+@media (prefers-reduced-motion: reduce) { .cd-caret { animation: none; } .cd .cd-picture { transition: none; } }

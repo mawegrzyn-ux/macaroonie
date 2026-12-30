@@ -8,7 +8,7 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { MonitorSmartphone, ChefHat, Tablet, Tv, Server, ChevronRight, AlertTriangle } from 'lucide-react'
+import { MonitorSmartphone, MonitorCheck, ChefHat, Tablet, Tv, Server, ChevronRight, AlertTriangle } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 
@@ -19,11 +19,12 @@ export const KINDS = {
   terminal: { label: 'Till', plural: 'Tills', a: 'a till', icon: MonitorSmartphone, address: 'terminal', area: 'devices' },
   kds:      { label: 'Kitchen screen', plural: 'Kitchen screens', a: 'a kitchen screen', icon: ChefHat, address: 'kds', area: 'devices' },
   kiosk:    { label: 'Kiosk', plural: 'Kiosks', a: 'a self-order kiosk', icon: Tablet, address: 'kiosk', area: 'devices' },
+  display:  { label: 'Customer display', plural: 'Customer displays', a: 'a customer display', icon: MonitorCheck, address: 'display', area: 'devices' },
   screen:   { label: 'Signage screen', plural: 'Signage screens', a: 'a signage screen', icon: Tv, address: 'screen', area: 'screens' },
   // A mini PC by the printers (hub/, migration 195): installed by a command, not an address.
   hub:      { label: 'Venue hub', plural: 'Venue hubs', a: 'a venue hub', icon: Server, address: null, area: 'devices' },
 }
-export const KIND_ORDER = ['terminal', 'kds', 'kiosk', 'screen', 'hub']
+export const KIND_ORDER = ['terminal', 'kds', 'kiosk', 'display', 'screen', 'hub']
 
 export const InstallerContext = createContext(null)
 /** { venues, venueId, venue, setVenueId, me } from InstallerShell. */
@@ -256,6 +257,29 @@ export function KindSettings({ kind, settings, onChange, overview, disabled }) {
           {designs.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
         </select>
       </Field>
+    )
+  }
+  if (kind === 'display') {
+    const designs = overview?.display_designs || []
+    const sources = (overview?.devices || []).filter(d => ['terminal', 'kiosk'].includes(d.kind))
+    return (
+      <>
+        <Field label="Shows the order of" hint="A till or a kiosk here, or nothing: then it shows its Welcome page.">
+          <select className={inputClass} disabled={disabled} value={settings.source_id || ''} onChange={e => onChange({ ...settings, source_id: e.target.value || null })}>
+            <option value="">On its own</option>
+            {settings.source_id && !sources.some(d => d.id === settings.source_id) && <option value={settings.source_id}>Taken off: pick another</option>}
+            {sources.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+          </select>
+        </Field>
+        {designs.length > 0 && (
+          <Field label="Design" hint="What it shows. Designs are made in Store tech, Customer display designer.">
+            <select className={inputClass} disabled={disabled} value={settings.display_design_id || ''} onChange={e => onChange({ ...settings, display_design_id: e.target.value || null })}>
+              <option value="">{designs[0].name} (the first)</option>
+              {designs.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+            </select>
+          </Field>
+        )}
+      </>
     )
   }
   if (kind === 'hub') {

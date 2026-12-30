@@ -3,6 +3,8 @@
 // Receipts on the guest's phone (migration 209). After ordering on a kiosk the
 // order done screen shows a QR code of the order's receipt page, or emails
 // the receipt (kiosk design done.receipt_qr / done.receipt_email).
+//   guestReceipt(device, { check_id, email })   the same for any check of the venue, asked
+//       for on a customer display (services/displaySvc.js, which says which check it may be)
 //   kioskReceipt(device, { check_id, email })   the order's receipt page, made
 //       once per order, and the email: sent while the kiosk waits when the
 //       order is paid, else kept until it is (migration 210)
@@ -65,7 +67,9 @@ export const receiptUrl = token => deviceOrigin('kiosk') + '/receipt/' + token
 async function receiptOps(tx, tenantId, venueId, check, token = null) {
   const cfg = await printConfig(tx, tenantId, venueId)
   const preBill = check.status === 'open'
-  const ops = billOps(check, cfg, { preBill, layout: cfg.layouts?.kiosk_receipt || null, receiptLink: token ? receiptUrl(token) : null })
+  // A kiosk's order has the kiosk receipt design, a till's (from a customer display) the till's.
+  const kiosk = cfg.devices?.[check.opened_device_id]?.kiosk !== false
+  const ops = billOps(check, cfg, { preBill, layout: (kiosk && cfg.layouts?.kiosk_receipt) || null, receiptLink: token ? receiptUrl(token) : null })
   return { ops, preBill, cfg }
 }
 
@@ -112,7 +116,10 @@ async function sendMail(parts, to) {
  * the address, sealed, until the till takes payment (sendWaitingReceipts()).
  * -> { url, sent_to } when sent, { url, will_send_to } when it waits
  */
-export async function kioskReceipt(device, { check_id: checkId, email = null }) {
+export const kioskReceipt = (device, body) => guestReceipt(device, body, { own: true })
+
+/** own: only an order this kiosk took. */
+export async function guestReceipt(device, { check_id: checkId, email = null }, { own = false } = {}) {
   const d = device
   const wantMail = email != null
   if (wantMail && !isEmail(email)) throw httpError(400, 'That isn\'t an email address')
@@ -122,7 +129,7 @@ export async function kioskReceipt(device, { check_id: checkId, email = null }) 
       SELECT id, server_id, status, state FROM pos_checks
        WHERE tenant_id = ${d.tenant_id} AND venue_id = ${d.venue_id} AND id = ${checkId}`
     // A kiosk's orders name the kiosk as their server (shared/kiosk.js kioskStaff()).
-    if (!c || c.server_id !== d.id) throw httpError(404, 'This kiosk didn\'t take that order')
+    if (!c || (own && c.server_id !== d.id)) throw httpError(404, own ? 'This kiosk didn\'t take that order' : 'The till hasn\'t sent this order yet: try again in a moment')
     const [row] = await tx`
       INSERT INTO pos_receipts (tenant_id, venue_id, check_id, device_id, token)
       VALUES (${d.tenant_id}, ${d.venue_id}, ${c.id}, ${d.id}, ${crypto.randomBytes(24).toString('base64url')})

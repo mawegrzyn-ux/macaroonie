@@ -14,6 +14,7 @@ then opens that web app full screen:
 | Till             | `https://pos.<root>/`      |
 | Kitchen screen   | `https://kitchen.<root>/`  |
 | Self-order kiosk | `https://kiosk.<root>/`    |
+| Customer display | `https://customerdisplay.<root>/` (from version 1.5) |
 | Menu screen      | `https://screens.<root>/`  |
 
 It also lists itself on an Android TV's home screen (`plugins/withTvLauncher.js`:

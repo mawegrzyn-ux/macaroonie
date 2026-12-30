@@ -131,13 +131,14 @@ export const TECH_KINDS = [
   { key: 'till', label: 'Tills', one: 'Till', icon: 'till', link: '/pos/tills', line: 'solid', colour: '#2563eb' },
   { key: 'kitchen', label: 'Kitchen screens', one: 'Kitchen screen', icon: 'kitchen', link: '/pos/kitchen', line: 'dash', colour: '#db2777' },
   { key: 'kiosk', label: 'Kiosks', one: 'Kiosk', icon: 'kiosk', link: '/pos/kiosks', line: 'dot', colour: '#0891b2' },
+  { key: 'display', label: 'Customer displays', one: 'Customer display', icon: 'display', link: '/pos/displays', line: 'long', colour: '#0f766e' },
   { key: 'printer', label: 'Printers', one: 'Printer', icon: 'printer', link: '/pos/printers', line: 'dashdot', colour: '#7c3aed' },
   { key: 'card', label: 'Card machines', one: 'Card machine', icon: 'card', link: '/pos/cards', line: 'short', colour: '#a16207' },
   { key: 'screen', label: 'Signage screens', one: 'Signage screen', icon: 'screen', link: '/screens', line: 'thick', colour: '#64748b' },
 ]
 export const TECH_KIND = Object.fromEntries(TECH_KINDS.map(k => [k.key, k]))
 /** pos_devices.kind -> the board's kind. */
-export const DEVICE_KINDS = { hub: 'hub', terminal: 'till', kds: 'kitchen', kiosk: 'kiosk' }
+export const DEVICE_KINDS = { hub: 'hub', terminal: 'till', kds: 'kitchen', kiosk: 'kiosk', display: 'display' }
 
 /**
  * Tones, worst first. muted: nothing to judge, either not linked (the tile's
@@ -178,6 +179,7 @@ export function lastAction(d, now = Date.now()) {
     return [a ? 'Reported ' + agoText(a.at, now) : null, d.backup_uploaded_at ? 'copy for trading offline uploaded ' + agoText(d.backup_uploaded_at, now) : null]
       .filter(Boolean).join(' · ') || 'Nothing reported yet'
   }
+  if (d.kind === 'display') return a ? 'Last used by a guest ' + agoText(a.at, now) : 'Nothing entered by a guest lately'
   if (!a) return d.kind === 'kiosk' ? 'No visits yet' : 'No activity lately'
   if (d.kind === 'kiosk') return (a.what === 'order' ? 'Last order ' : 'Last visit ') + agoText(a.at, now)
   return 'Last activity ' + agoText(a.at, now)

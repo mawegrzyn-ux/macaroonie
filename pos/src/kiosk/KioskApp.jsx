@@ -26,6 +26,7 @@ import { Voucher } from './Voucher.jsx'
 import FlowPrompt from './FlowPrompt.jsx'
 import { cx, Sheet } from './parts.jsx'
 import { useKioskViewport, useKioskBox, kioskZoomNow, layoutWindow } from './viewport.js'
+import { useKioskGuestDisplay } from './guestDisplay.js'
 import { useJourneyState, startJourneys, listenForReplay, useReplayBox } from './journey.js'
 import { pullTimes, pullText } from '@shared/pos/pullTimes.js'
 import './kiosk.css'
@@ -283,6 +284,7 @@ export default function KioskApp({ device = null, previewToken = null, shareToke
     })
   }, [preview])
   const s = useKiosk()
+  useKioskGuestDisplay(s)
   const texts = textsFor(s)
   const design = s.config?.design
   const style = useDesignStyle(design)

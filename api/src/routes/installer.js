@@ -64,7 +64,7 @@ export default async function installerRoutes(app) {
     return withTenant(req.tenantId, async tx => {
       const [venue] = await tx`SELECT id, name FROM venues WHERE id = ${venueId} AND tenant_id = ${req.tenantId}`
       if (!venue) throw httpError(404, 'Venue not found')
-      const [devices, stations, kioskDesigns, screens, designs, playlists] = await Promise.all([
+      const [devices, stations, kioskDesigns, displayDesigns, screens, designs, playlists] = await Promise.all([
         canDevices ? tx`
           SELECT * FROM pos_devices
            WHERE tenant_id = ${req.tenantId} AND venue_id = ${venueId}
@@ -74,6 +74,7 @@ export default async function installerRoutes(app) {
            WHERE tenant_id = ${req.tenantId} AND venue_id = ${venueId} AND is_active AND kind = ANY(${BUMP_KINDS})
            ORDER BY sort_order, name` : null,
         canDevices ? tx`SELECT id, name FROM kiosk_designs WHERE tenant_id = ${req.tenantId} ORDER BY created_at` : null,
+        canDevices ? tx`SELECT id, name FROM display_designs WHERE tenant_id = ${req.tenantId} ORDER BY created_at, id` : null,
         canScreens ? loadScreens(tx, req.tenantId) : null,
         canScreens ? tx`SELECT id, name, width, height FROM screen_designs WHERE tenant_id = ${req.tenantId} AND (venue_id IS NULL OR venue_id = ${venueId}) ORDER BY name, id` : null,
         canScreens ? tx`SELECT id, name FROM screen_playlists WHERE tenant_id = ${req.tenantId} AND (venue_id IS NULL OR venue_id = ${venueId}) ORDER BY name, id` : null,
@@ -86,6 +87,7 @@ export default async function installerRoutes(app) {
         removed_devices: devices ? devices.filter(d => d.revoked_at).map(deviceView) : null,
         stations,
         kiosk_designs: kioskDesigns,
+        display_designs: displayDesigns,
         screens: screens ? screens.filter(s => s.venue_id === venueId).map(s => ({
           id: s.id, name: s.name, short_code: s.short_code, width: s.width, height: s.height, rotation: s.rotation, fit: s.fit,
           design_id: s.design_id, playlist_id: s.playlist_id, shows: s.shows, wall: s.wall,
@@ -93,7 +95,7 @@ export default async function installerRoutes(app) {
         })) : null,
         designs, playlists,
         addresses: {
-          terminal: deviceOrigin('terminal'), kds: deviceOrigin('kds'), kiosk: deviceOrigin('kiosk'), screen: screensOrigin(),
+          terminal: deviceOrigin('terminal'), kds: deviceOrigin('kds'), kiosk: deviceOrigin('kiosk'), display: deviceOrigin('display'), screen: screensOrigin(),
         },
       }
     })
@@ -111,7 +113,7 @@ export default async function installerRoutes(app) {
     const status = found.claimed ? 'linked' : new Date(found.expires_at) <= new Date() ? 'expired' : 'waiting'
     const info = found.device_info || {}
     return {
-      kind,                     // 'screen' | 'terminal' | 'kds' | 'kiosk' | null (any of the three)
+      kind,                     // 'screen' | 'terminal' | 'kds' | 'kiosk' | 'display' | null (any of them)
       status,
       expires_at: found.expires_at,
       device: {

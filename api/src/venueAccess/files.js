@@ -4,6 +4,7 @@ import * as bookings from './bookings.js'
 import * as cash from './cash.js'
 import * as core from './core.js'
 import * as dashboards from './dashboards.js'
+import * as display from './display.js'
 import * as emails from './emails.js'
 import * as forecast from './forecast.js'
 import * as hs from './hs.js'
@@ -28,4 +29,4 @@ import * as till from './till.js'
 import * as vouchers from './vouchers.js'
 import * as website from './website.js'
 
-export const files = [bookings, cash, core, dashboards, emails, forecast, hs, hub, kiosk, kitchen, localInfo, loyalty, menus, ordering, pepper, purchasing, recipes, reports, rota, scene, screens, shell, stock, testing, till, vouchers, website]
+export const files = [bookings, cash, core, dashboards, display, emails, forecast, hs, hub, kiosk, kitchen, localInfo, loyalty, menus, ordering, pepper, purchasing, recipes, reports, rota, scene, screens, shell, stock, testing, till, vouchers, website]

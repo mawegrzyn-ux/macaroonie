@@ -143,6 +143,7 @@ import { chargeValueText } from '@shared/pos/charges.js'
 import { timesLabel } from '@shared/menuTimes.js'
 import { heatShare, heatColour, heatInk, TAPS_KEEP_DAYS } from '@shared/pos/tillTaps.js'
 import { DesignerBar, othersSaved } from '@/components/layout/designer'
+import { useGridDrag } from '@/components/layout/gridDrag'
 import { useUnsavedWork } from '@/components/layout/leaveGuard'
 
 // Screens to preview on: the till's top bar takes 64 px, the layout the rest.
@@ -952,50 +953,17 @@ function Canvas({ layout, screen, selId, onSelect, onPickButton, showChoices, ca
   const height = (screen.h - (topBar ? TOP_BAR : 0)) * scale
   const cw = width / layout.cols
   const rh = height / layout.rows
-  const drag = useRef(null)
-  const [ghost, setGhost] = useState(null)
-  const ghostRef = useRef(null)
-  const setG = g => { ghostRef.current = g; setGhost(g) }
   // A press on a zone that was selected already: let go in the same place, it is a tap on the button there.
-  const tap = useRef(null)
-
-  const start = (e, z, mode) => {
-    e.stopPropagation()
-    tap.current = mode === 'move' && z.id === selId && z.buttons ? { x: e.clientX, y: e.clientY } : null
-    onSelect(z.id)
-    if (!canEdit) return
-    e.preventDefault()
-    e.currentTarget.setPointerCapture?.(e.pointerId)
-    drag.current = { z, mode, sx: e.clientX, sy: e.clientY }
-    setG({ id: z.id, x: z.x, y: z.y, w: z.w, h: z.h })
-  }
-  const move = e => {
-    const d = drag.current
-    if (!d || !cw || !rh) return
-    const dx = Math.round((e.clientX - d.sx) / cw)
-    const dy = Math.round((e.clientY - d.sy) / rh)
-    if (d.mode === 'move') {
-      setG({ id: d.z.id, w: d.z.w, h: d.z.h, x: clamp(d.z.x + dx, 0, layout.cols - d.z.w), y: clamp(d.z.y + dy, 0, layout.rows - d.z.h) })
-    } else {
-      setG({ id: d.z.id, x: d.z.x, y: d.z.y, w: clamp(d.z.w + dx, 1, layout.cols - d.z.x), h: clamp(d.z.h + dy, 1, layout.rows - d.z.y) })
-    }
-  }
-  const end = e => {
-    const d = drag.current
-    const g = ghostRef.current
-    const t = tap.current
-    drag.current = null
-    tap.current = null
-    setG(null)
-    if (t && e.type === 'pointerup' && Math.abs(e.clientX - t.x) < 8 && Math.abs(e.clientY - t.y) < 8) {
+  const { ghost, at, start, move, end } = useGridDrag({
+    cols: layout.cols, rows: layout.rows, cellW: cw, cellH: rh, canEdit, onSelect, onMove,
+    canTap: z => z.id === selId && !!z.buttons,
+    onTap: (e, t) => {
       const cells = e.currentTarget.closest('[data-testid="tl-zone"]')?.querySelectorAll('[data-cell]') || []
       const hit = [...cells].find(c => { const r = c.getBoundingClientRect(); return t.x >= r.left && t.x <= r.right && t.y >= r.top && t.y <= r.bottom })
-      if (hit) return onPickButton(hit.dataset.cell)
-    }
-    if (d && g && (g.x !== d.z.x || g.y !== d.z.y || g.w !== d.z.w || g.h !== d.z.h)) onMove(d.z.id, { x: g.x, y: g.y, w: g.w, h: g.h })
-  }
-
-  const at = z => (ghost?.id === z.id ? { ...z, ...ghost } : z)
+      if (hit) onPickButton(hit.dataset.cell)
+      return !!hit
+    },
+  })
   const solid = layout.zones.filter(z => !floats(z))
   const bar = choiceZones(layout).required
   // Every zone is drawn; the selected one on top, so its handle can always be reached.

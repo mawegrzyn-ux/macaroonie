@@ -167,7 +167,7 @@ export function Section() {
       <H3>Checks are events</H3>
       <P>
         A check is never edited in place. The till records events (<Mono>{'{ id: ULID, venue_id, device_id, staff_id, approved_by, check_id, type, payload, client_at }'}</Mono>,
-        26 check types in <Mono>CHECK_EVENTS</Mono> plus venue events <Mono>drawer.opened</Mono> and{' '}
+        37 check types in <Mono>CHECK_EVENTS</Mono> plus venue events <Mono>drawer.opened</Mono> and{' '}
         <Mono>day.closed</Mono>) and <Mono>applyEvent(checks, event, {'{ staffById }'})</Mono> in{' '}
         <Mono>shared/pos/checks.js</Mono> turns them into check state, refusing what the rules don't allow
         (closed check, overpayment, missing permission, line already sent, ...). The till applies its own

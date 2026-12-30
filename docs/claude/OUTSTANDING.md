@@ -12,6 +12,7 @@ What is not built, known limits and follow-ups now live in one file per area, `d
 | [`cash`](outstanding/cash.md) | 2, 12, 17, 20, 47 |
 | [`core`](outstanding/core.md) | 4, 7, 57, 210 |
 | [`dashboards`](outstanding/dashboards.md) | 38 |
+| [`display`](outstanding/display.md) | 825, 826, 827, 828, 829 |
 | [`emails`](outstanding/emails.md) | 6, 191 |
 | [`forecast`](outstanding/forecast.md) | 201, 202, 203, 204, 205, 206, 207, 208, 212, 213, 214, 216, 217, 231, 232, 233, 234, 320, 321, 322, 323, 324 |
 | [`general`](outstanding/general.md) | 42, 44, 46 |

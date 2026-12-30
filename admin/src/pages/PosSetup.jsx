@@ -38,6 +38,7 @@ import PrintingSection, { PrintDesignsSection } from '@/components/pos/PrintingS
 import CardMachinesSection from '@/components/pos/CardMachinesSection'
 import KitchenSection, { KitchenFlowSection } from '@/components/pos/KitchenSection'
 import KiosksSection, { KioskDesignsSection } from '@/components/pos/KiosksSection'
+import DisplaysSection, { DisplayDesignsSection } from '@/components/pos/DisplaysSection'
 import StaffSection from '@/components/pos/StaffSection'
 import RolesSection from '@/components/pos/RolesSection'
 import CoursesSection from '@/components/pos/CoursesSection'
@@ -68,6 +69,8 @@ export const TABS = [
   { key: 'kitchen-flow', label: 'Kitchen flow designer', wide: true, render: p => <KitchenFlowSection {...p} /> },
   { key: 'kiosks', label: 'Kiosks', render: p => <KiosksSection {...p} /> },
   { key: 'kiosk-designs', label: 'Kiosk designer', render: p => <KioskDesignsSection {...p} /> },
+  { key: 'displays', label: 'Customer displays', render: p => <DisplaysSection {...p} /> },
+  { key: 'display-designs', label: 'Customer display designer', render: p => <DisplayDesignsSection {...p} /> },
   { key: 'staff', label: 'Till staff and PINs', render: p => <StaffSection {...p} /> },
   { key: 'roles', label: 'Till roles', render: p => <RolesSection {...p} /> },
   { key: 'courses', label: 'Courses', render: p => <CoursesSection {...p} /> },

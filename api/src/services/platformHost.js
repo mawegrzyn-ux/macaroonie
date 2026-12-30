@@ -10,6 +10,8 @@
 //   kitchen kitchen.macaroonie.com   the kitchen screens: the same build, opened as the
 //                                    kitchen app (kds.macaroonie.com forwards here)
 //   kiosk  kiosk.macaroonie.com      the self-order kiosks: the same build, as the kiosk app
+//   customerdisplay customerdisplay.macaroonie.com  the customer displays: the same build, as
+//                                    the display app (display.macaroonie.com forwards here)
 //   screens screens.macaroonie.com   the menu screens' player (screen/, served by
 //                                    routes/screenSite.js)
 //   installer installer.macaroonie.com  the admin build again, opened on /install: a
@@ -32,17 +34,18 @@ export const POS_SUBDOMAIN = 'pos'
 export const KITCHEN_SUBDOMAIN = 'kitchen'
 export const KIOSK_SUBDOMAIN = 'kiosk'
 export const KDS_SUBDOMAIN = 'kds'          // forwards to kitchen.
+export const DISPLAY_SUBDOMAIN = 'customerdisplay'
 export const SCREENS_SUBDOMAIN = 'screens'
 export const INSTALLER_SUBDOMAIN = 'installer'
 export const LOYALTY_SUBDOMAIN = 'loyalty'
 
 // The device app each host runs, as pos_devices.kind.
-export const DEVICE_KIND_OF_HOST = { pos: 'terminal', kitchen: 'kds', kiosk: 'kiosk' }
-const SUBDOMAIN_OF_KIND = { terminal: POS_SUBDOMAIN, kds: KITCHEN_SUBDOMAIN, kiosk: KIOSK_SUBDOMAIN }
+export const DEVICE_KIND_OF_HOST = { pos: 'terminal', kitchen: 'kds', kiosk: 'kiosk', customerdisplay: 'display' }
+const SUBDOMAIN_OF_KIND = { terminal: POS_SUBDOMAIN, kds: KITCHEN_SUBDOMAIN, kiosk: KIOSK_SUBDOMAIN, display: DISPLAY_SUBDOMAIN }
 
 const root = () => env.PUBLIC_ROOT_DOMAIN.toLowerCase()
 
-/** 'apex' | 'office' | 'ops' | 'pos' | 'kitchen' | 'kiosk' | 'kds' | 'screens' | 'installer' | 'loyalty' | null for a Host header. */
+/** 'apex' | 'office' | 'ops' | 'pos' | 'kitchen' | 'kiosk' | 'kds' | 'customerdisplay' | 'display' (forwards) | 'screens' | 'installer' | 'loyalty' | null for a Host header. */
 export function platformHostKind(host) {
   if (!host) return null
   const h = String(host).split(':')[0].toLowerCase()
@@ -53,6 +56,8 @@ export function platformHostKind(host) {
   if (h === KITCHEN_SUBDOMAIN + '.' + root()) return 'kitchen'
   if (h === KIOSK_SUBDOMAIN + '.' + root()) return 'kiosk'
   if (h === KDS_SUBDOMAIN + '.' + root()) return 'kds'
+  if (h === DISPLAY_SUBDOMAIN + '.' + root()) return 'customerdisplay'
+  if (h === 'display.' + root()) return 'display'
   if (h === SCREENS_SUBDOMAIN + '.' + root()) return 'screens'
   if (h === INSTALLER_SUBDOMAIN + '.' + root()) return 'installer'
   if (h === LOYALTY_SUBDOMAIN + '.' + root()) return 'loyalty'
@@ -67,7 +72,7 @@ export function posOrigin() {
   return `${env.PUBLIC_SITE_SCHEME}://${POS_SUBDOMAIN}.${root()}`
 }
 
-/** The address a device of this kind ('terminal' | 'kds' | 'kiosk') opens. */
+/** The address a device of this kind ('terminal' | 'kds' | 'kiosk' | 'display') opens. */
 export function deviceOrigin(kind) {
   return `${env.PUBLIC_SITE_SCHEME}://${SUBDOMAIN_OF_KIND[kind] || POS_SUBDOMAIN}.${root()}`
 }
