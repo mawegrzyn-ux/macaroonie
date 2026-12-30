@@ -210,6 +210,19 @@ export function Section() {
         <li><strong>Look down from one level to the next</strong>: add an <strong>Opening in the floor</strong>, under <strong>Between levels</strong>. It has a rail round it.</li>
       </ul>
 
+      <H3>Add a balcony or a terrace</H3>
+      <P>A balcony is a small room beside the building with a low glass wall round it. On the plan:</P>
+      <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li>Tap the level it is on, then <strong>Rooms</strong>, then <strong>Rectangle</strong>. Drag it against the outside of the building: it sticks to the wall.</li>
+        <li>Drag its outer side to make it as deep as yours, or tap a side and type its length.</li>
+        <li>Tap the side against the building and <strong>Take it off</strong>. The building keeps its own wall there.</li>
+        <li>For each of the other sides, pick <strong>Glass</strong> under <strong>What it is made of</strong> and type 110 in <strong>Up to, cm</strong>. That is the railing.</li>
+        <li>Tap the whole room to name it and to give it a wooden floor.</li>
+        <li>Under <strong>Things</strong>, <strong>Doors and windows</strong>, tap <strong>Two glass doors</strong> and drag them onto the building&apos;s wall by the balcony. People then walk out to it.</li>
+        <li><strong>Outdoor</strong> has picnic tables, parasols and heaters for it.</li>
+      </ul>
+      <P>As with every wall, the railing nearest to you is left out from above, so you see over it. Walk inside to see all of it.</P>
+
       <H3>Add a food lift</H3>
       <P>
         A food lift (a dumbwaiter) takes dishes between floors. It is under <strong>Things</strong>, <strong>Between levels</strong>, and goes with its back to a wall where there is room.

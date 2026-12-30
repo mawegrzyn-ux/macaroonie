@@ -120,6 +120,21 @@ test('a rounded corner and a bowed side are short straight walls with the finish
   closed(dent)
 })
 
+test('a small room against a long wall leaves that wall where it is: a balcony moves, goes and is painted on its own', () => {
+  const start = room()
+  const [wide, deep] = [Math.max(...start.rooms[0].outline.map(p => p[0])), Math.max(...start.rooms[0].outline.map(p => p[1]))]
+  const { plan, id } = addRoom(start, 'ground', outlineOf('rect', { wide: 3000, deep: deep - 1000 }))
+  const own = p => p.walls.filter(w => start.walls.some(v => v.id === w.id))
+  assert.ok(plan.rooms[1].outline.some(p => p[0] === wide), 'it lands against the building')
+  assert.equal(wallsOf(plan, plan.rooms[1]).length, 4)
+  assert.equal(wallsOf(plan, plan.rooms[0]).length, start.walls.length)
+  assert.deepEqual(own(moveRoom(plan, id, [500, 200])), start.walls)
+  assert.deepEqual(removeRoom(plan, id).walls, start.walls)
+  // A wall that stands in it, and one longer than its own side with nobody else's floor there, are still its own.
+  const inside = addWall(plan, 'ground', [[wide + 1000, 1000], [wide + 2000, 1000]])
+  assert.ok(wallsOf(inside.plan, inside.plan.rooms[1]).some(w => w.id === inside.id))
+})
+
 test('rooms side by side move and go on their own, and it says when shapes make no sense', () => {
   const { plan, id } = addRoom(put(room(), 'fridge', [3000, 3000]).plan, 'ground', outlineOf('rect', { wide: 4000, deep: 5000 }))
   assert.deepEqual(problemsOf(plan), [])
