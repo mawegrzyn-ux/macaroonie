@@ -20,6 +20,7 @@
 // A kind is never taken away or given another shape: plans have it. One that is
 // no longer offered goes from here and is still drawn.
 
+import { NEON_KIND, neonOf } from './neon.js'
 import { madeOf } from './made.js'
 import { ownModelOf } from './model.js'
 
@@ -289,7 +290,7 @@ export const sortOf = item => sortsOf(item?.kind).find(t => ['burners', 'front',
 const BY_KIND = new Map(GROUPS.flatMap(g => g.things.map(t => [t.kind, { ...t, group: g.name }])).reverse())
 
 /** The catalogue's thing for an item on a plan, or what one of the group's own is (undefined for a kind it doesn't offer). */
-export const thingOf = item => (item?.kind === 'made' ? madeOf(item) : item?.kind === 'model' ? ownModelOf(item) : BY_KIND.get(item?.kind))
+export const thingOf = item => (item?.kind === 'made' ? madeOf(item) : item?.kind === 'model' ? ownModelOf(item) : item?.kind === NEON_KIND ? neonOf() : BY_KIND.get(item?.kind))
 /** From how high to how high one hangs from a ceiling at `top`: right under it as tall as it was, or down to where it hung. */
 export const hangFrom = (thing, z, top) => (thing.flush ? [Math.max(0, top - (z[1] - z[0])), top] : [Math.max(0, Math.min(z[0], top - 600)), top])
 /** 'wall', 'top', 'ceiling' or null: a kitchen screen on an arm or a stand is as its plan says. */

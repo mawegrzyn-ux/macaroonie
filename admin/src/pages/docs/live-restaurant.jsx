@@ -158,6 +158,11 @@ export function Section() {
         makes a plan that <Mono>checkPlan()</Mono> passes (<Mono>planFrom()</Mono>), saying what found no place. <Mono>scaleOf()</Mono> turns the lengths typed into millimetres a point.
       </P>
       <P>
+        A neon sign from a picture (30 Dec 2026) is a thing of kind <Mono>neonPicture</Mono> with <Mono>{'options: { image, off?, look: { all } }'}</Mono>, the image a PNG in Media. <Mono>designer/neonSign.jsx</Mono> lays a photo flat
+        and <Mono>neonFrom()</Mono> in <Mono>shared/scene/neon.js</Mono> finds the tubes, all in the browser and without the model. <Mono>neon()</Mono> in <Mono>three/materials.js</Mono> makes the tubes and their light on the wall.
+        <Mono>POST /api/scene/things</Mono> answers 422 for a sign whose picture isn&apos;t in the group&apos;s Media.
+      </P>
+      <P>
         A 3D model of the group&apos;s own (29 Dec 2026) is a thing of kind <Mono>model</Mono> with <Mono>{'options.model: { id, faces, on }'}</Mono>. <Mono>designer/glb.js</Mono> reads the
         GLB in the browser with three.js (Draco and meshopt too; nothing it points to elsewhere is fetched), joins what is drawn alike, makes it 16,000 triangles or so with
         meshoptimizer and its pictures 1024 points at most, and <Mono>packModel()</Mono> writes what is sent. <Mono>stood()</Mono> turns it by quarters. <Mono>three/models.js</Mono> draws it under the
@@ -176,14 +181,14 @@ export function Section() {
       </P>
       <P>
         It draws at most 30 times a second and only while something moves. A device that takes over 60 ms a frame loses
-        sharpness, then the shade in corners, then shadows and steam (<Mono>LEVELS</Mono> in <Mono>world.js</Mono>).
+        the mirror in the floor and the glow, then sharpness, then the shade in corners, then shadows and steam (<Mono>LEVELS</Mono> in <Mono>world.js</Mono>).
       </P>
       <P>
         Surfaces are painted into canvases in the browser (<Mono>materials.js</Mono>), so only the people and the things from files have pictures to load. Steel, wood and
         stone are laid at their true size on every thing (<Mono>lay()</Mono> in <Mono>room.js</Mono>), whatever its shape.
       </P>
       <P>
-        <Mono>lens.js</Mono> darkens where things meet, and <Mono>air.js</Mono> draws steam, flames, bubbles, dust and the glow of lamps in one go.
+        <Mono>light.js</Mono> has <Mono>lightWorker.js</Mono> work out how light bounces in the room (<Mono>shared/scene/bounce.js</Mono>) each time the plan, the levels shown or the screens that are on change, and gives every material that light and the room&apos;s own reflections; <Mono>shine.js</Mono> draws the mirror in the floor and the glow round lamps and screens. <Mono>lens.js</Mono> darkens where things meet, and <Mono>air.js</Mono> draws steam, flames, bubbles, dust and the glow of lamps in one go.
         Neither changes how see-through a spot is, so the real screens&apos; holes stay open.
       </P>
       <P>

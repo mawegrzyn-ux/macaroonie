@@ -224,3 +224,15 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - One door each, always open, hinged on the left as you face it. Two whose fronts face each other don't open into one another.
 - A freezer that is added takes the side where it stands better, not always the one meant: move the two as a group.
 - The room behind a door of the building (Cold room door in a plan's own walls) has no temperature: only the thing Cold room has.
+
+**837. A neon sign from a picture: limits** *(30 Dec 2026)*
+- Tried on three made-up pictures only: try real photos of signs and real logos, above all photos with lamps, reflections or a bright wall in them.
+- Tubes are flat: from close by at the side they have no thickness. No wires, no board behind them, nothing that flickers.
+- It hangs on a wall; for one in a window or from the ceiling its height is typed. The light of only three lamps falls on the room at once, though every sign shows its glow.
+- A photo of a sign that is off isn't told apart from a drawing: mark it closely, or use the logo.
+**836. Light that bounces: what isn't there** *(30 Dec 2026)*
+- Not tried on a real tablet or with a graphics card: only measured with software drawing. If tablets drop to the second step of `LEVELS` at once, the mirror and the glow are what to make cheaper.
+- What is picked in the designer throws no light of its own back and takes none away until it is let go of. People don't either.
+- A little light gets through the corner of a closed room (about a fiftieth of what is outside): points on both sides of a wall light its faces. A cold room without a lamp isn't quite black.
+- The glow of a lamp also falls over a real screen that hangs in front of it.
+- The pictures in the list of things (`things/make`) and of a thing being built (`three/portrait.js`) are drawn with the old even light.
