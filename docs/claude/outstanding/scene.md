@@ -225,7 +225,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - A freezer that is added takes the side where it stands better, not always the one meant: move the two as a group.
 - The room behind a door of the building (Cold room door in a plan's own walls) has no temperature: only the thing Cold room has.
 
-**825. A neon sign from a picture: limits** *(30 Dec 2026)*
+**837. A neon sign from a picture: limits** *(30 Dec 2026)*
 - Tried on three made-up pictures only: try real photos of signs and real logos, above all photos with lamps, reflections or a bright wall in them.
 - Tubes are flat: from close by at the side they have no thickness. No wires, no board behind them, nothing that flickers.
 - It hangs on a wall; for one in a window or from the ceiling its height is typed. The light of only three lamps falls on the room at once, though every sign shows its glow.
