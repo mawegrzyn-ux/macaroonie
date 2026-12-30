@@ -46,8 +46,8 @@ export function Section() {
         plan</strong> and tap <strong>Draw a floor plan</strong> (below), or <strong>Open one from a file</strong> to pick your plan&apos;s file. Only you see it at
         first. Tap <strong>Save this floor plan</strong> and everyone who can open this page sees it, or{' '}
         <strong>Don&apos;t use it</strong> to go back. <strong>Use the Corner house
-        plan</strong> and <strong>Use the Arena plan</strong> do the same with floor plans that come with Macaroonie; the Corner house
-        is a made-up one on two levels. <strong>Open another from a file</strong> replaces it,
+        plan</strong> and <strong>Use the Arena plan</strong> do the same with floor plans that come with Macaroonie; both
+        have two levels, and the Corner house is made up. <strong>Open another from a file</strong> replaces it,
         and <strong>Remove</strong> brings the made-up restaurant back.
       </P>
 

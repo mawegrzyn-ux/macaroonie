@@ -9,7 +9,7 @@ import { GROUPS } from '../scene/things.js'
 import { areaOf, crossesItself, cutOut, inside, sidesOf, triangles, turned } from '../scene/shape.js'
 import { ROOM_SHAPES, addCorner, addRoom, addWall, bowSide, insideAngle, longSide, moveCorner, moveRoom, moveSide, moveWallEnd, outlineOf, removeCorner, removeRoom, roundCorner, splitWall, stickTo, turnSide, wallsAlong, wallsOf } from '../scene/rooms.js'
 import { addLevel, changeLevel, copyLevel, growLevel, orderLevels, removeLevel } from '../scene/levelEdit.js'
-import { gatesOf, lanesOf, shapeOf, SHAPES } from '../scene/ways.js'
+import { gatesOf, lanesOf, settleWays, shapeOf, SHAPES } from '../scene/ways.js'
 import { holesOf, onLevel, wallPieces } from '../scene/floor.js'
 import { makeWalk } from '../scene/walk.js'
 import { makeCast } from '../scene/people.js'
@@ -380,6 +380,16 @@ test('what a review found: corners in one spot, a mezzanine under the street, no
   assert.ok(many.walls.length > 380 && many.walls.length <= 400)
   assert.deepEqual([addLevel(many, 'over').id, copyLevel(many, 'ground').id], [null, null])
   assert.equal(bowSide(many, 'room-1', 0, 3000), many)
+})
+
+test('the Arena has its guests\' floor upstairs, by stairs and two food lifts, and none of its staff rooms', () => {
+  const arena = READY_PLANS.find(p => p.name === 'Arena')
+  assert.equal(settleWays(arena), arena, 'the sizes written down are those worked out')
+  assert.deepEqual(arena.items.filter(i => i.joins).map(i => i.kind), ['stairs', 'foodLift', 'foodLift'])
+  const walk = makeWalk(arena)
+  const door = [...arena.spots.door.slice(0, 2).map(v => v / 1000), 'ground']
+  for (const [x, y] of [[13.5, 12], [15, 5.6], [17.5, 16.8]]) assert.ok(walk.isFree(x, y, 'upstairs') && walk.reaches(door, [x, y, 'upstairs']), x + ', ' + y)
+  assert.ok(!arena.items.some(i => i.level === 'upstairs' && /staff|office|changing|prep|back stairs/i.test(i.name)))
 })
 
 test('the ready made plans have nothing wrong with their levels, and the plan before a change is left alone', () => {

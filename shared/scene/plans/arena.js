@@ -1,16 +1,17 @@
 // The Arena floor plan: a real restaurant's, here with its owner's permission
 // (25 Dec 2026, given for this plan only; docs/claude/areas/scene.md). The page
-// offers it ready made (plans/index.js). The public half and the kitchen: the
-// staff passage, the cold rooms and the upper floor are left out. Walls are off the
-// drawing; most heights, the tables and the kiosks' exact spots are estimates.
+// offers it ready made (plans/index.js). The public half, the kitchen
+// and the guests' floor upstairs: the staff passage, the cold rooms and the staff rooms
+// upstairs are left out. Walls are off the drawing; most heights, the tables and the
+// kiosks' exact spots are estimates, and upstairs the far end and the back wall are guesses.
 
 import { oneLevel } from '../levels.js'
 
-export const ARENA_PLAN = oneLevel({
+const street = oneLevel({
   "name": "Arena",
   "accent": 2062924,
   "high": 3400,
-  "view": [-250, 2050, 18915, 16500],
+  "view": [-250, 2050, 18915, 18450],
   "rooms": [
     {"id": "restaurant", "floor": "stone", "outline": [[12290, 4754], [13402, 5205], [13643, 4612], [15546, 5385], [15546, 14866], [12169, 14866], [12169, 16414], [-221, 11385], [10816, 2184], [12510, 2184], [12510, 3470], [12190, 3470], [12034, 3547], [12500, 4380]], "zones": [{"floor": "dark", "outline": [[-221, 11385], [10816, 2184], [12510, 2184], [12510, 3470], [12190, 3470], [12034, 3547], [12500, 4329], [5191, 10453], [4232, 12880], [4131, 13152]]}, {"floor": "green", "outline": [[14781, 11267], [14100, 11330], [13300, 11400], [12130, 11500], [11000, 11930], [10200, 12650], [9780, 13350], [9620, 14200], [9496, 15329], [12169, 16414], [12169, 14866], [15546, 14866], [15546, 11267]]}]},
     {"id": "kitchen", "floor": "kitchen", "outline": [[15546, 3590], [18765, 3590], [18765, 14983], [15546, 14983]]},
@@ -64,8 +65,7 @@ export const ARENA_PLAN = oneLevel({
     {"id": "drinks-tower", "kind": "drinksTower", "name": "Drinks tower with touchscreen", "z": [900, 1420], "spot": [11157, 6102], "size": [230, 260], "faces": -22.1, "solid": false},
     {"id": "pass-lamps", "kind": "heatedShelf", "name": "Pass to the kitchen", "z": [900, 1750], "at": [15536, 9003, 15646, 10712], "faces": "west", "solid": false},
     {"id": "runner-screen", "kind": "screen", "name": "Runner screen", "z": [900, 1275], "spot": [15270, 10990], "size": [540, 240], "faces": -112, "solid": false},
-    {"id": "food-lifts", "kind": "liftWall", "name": "Food lifts", "z": [0, 1000], "at": [14781, 11267, 15546, 13067], "faces": "west"},
-    {"id": "order-status", "kind": "statusScreen", "name": "Order screen for guests", "z": [1000, 2130], "at": [14741, 12228, 14781, 13055], "faces": "west", "solid": false},
+    {"id": "order-status", "kind": "statusScreen", "name": "Order screen for guests", "z": [2205, 3335], "at": [14741, 12228, 14781, 13055], "faces": "west", "solid": false},
     {"id": "green-bench", "kind": "ringBench", "name": "Round green bench", "z": [0, 450], "spot": [11020, 13797], "size": [2500, 2500], "faces": "south"},
     {"id": "column-middle", "kind": "paintedColumn", "name": "Painted column", "z": [0, 1000], "at": [10851, 9647, 11177, 10121], "faces": "south"},
     {"id": "column-green", "kind": "paintedColumn", "name": "Painted column", "z": [0, 1000], "at": [10857, 13560, 11183, 14034], "faces": "south"},
@@ -121,11 +121,11 @@ export const ARENA_PLAN = oneLevel({
     {"id": "table-3", "kind": "roundTable", "name": "Table", "z": [0, 750], "spot": [2952, 11324], "size": [700, 700], "faces": "south"},
     {"id": "table-4", "kind": "roundTable", "name": "Table", "z": [0, 750], "spot": [4157, 11813], "size": [700, 700], "faces": "south"},
     {"id": "table-5", "kind": "roundTable", "name": "Table", "z": [0, 750], "spot": [5074, 12293], "size": [700, 700], "faces": "south"},
-    {"id": "table-6", "kind": "roundTable", "name": "Table", "z": [0, 750], "spot": [8063, 5911], "size": [700, 700], "faces": "south"},
-    {"id": "table-7", "kind": "roundTable", "name": "Table", "z": [0, 750], "spot": [9215, 4951], "size": [700, 700], "faces": "south"},
+    {"id": "table-6", "kind": "roundTable", "name": "Table", "z": [0, 750], "spot": [7920, 5741], "size": [700, 700], "faces": 39.9},
+    {"id": "table-7", "kind": "roundTable", "name": "Table", "z": [0, 750], "spot": [9070, 4778], "size": [700, 700], "faces": 39.9},
     {"id": "stool-1", "kind": "slatStool", "name": "Stool", "z": [0, 460], "spot": [9829, 4517], "size": [380, 380], "faces": 20},
     {"id": "stool-2", "kind": "slatStool", "name": "Stool", "z": [0, 460], "spot": [3684, 11222], "size": [380, 380], "faces": 10},
-    {"id": "stool-3", "kind": "slatStool", "name": "Stool", "z": [0, 460], "spot": [8696, 5500], "size": [380, 380], "faces": 35},
+    {"id": "stool-3", "kind": "slatStool", "name": "Stool", "z": [0, 460], "spot": [8475, 5236], "size": [380, 380], "faces": 35},
     {"id": "stairs-cabinet", "kind": "cabinet", "name": "Low cabinet under the stairs", "z": [0, 1050], "spot": [7761, 7009], "size": [900, 1040], "faces": 39.96},
     {"id": "sauce-shelf-1", "kind": "doubleShelf", "name": "Double shelf over the sauce table", "z": [1330, 1700], "at": [15656, 6600, 16056, 8990], "faces": "east", "solid": false},
     {"id": "sauce-shelf-2", "kind": "doubleShelf", "name": "Double shelf with mixing bowls", "z": [1330, 1700], "at": [15656, 10725, 16056, 13100], "faces": "east", "solid": false},
@@ -145,7 +145,108 @@ export const ARENA_PLAN = oneLevel({
     {"id": "cupboard-shaft", "kind": "plainColumn", "name": "Boxed-in corner", "z": [0, 2600], "at": [15656, 4428, 16463, 5825], "faces": "east"},
     {"id": "partition", "kind": "plainColumn", "name": "Short wall", "z": [0, 2600], "at": [17915, 6810, 18765, 6910], "faces": "south"},
     {"id": "cold-return", "kind": "plainColumn", "name": "Wall beside the cold room", "z": [0, 2600], "at": [15656, 14866, 16690, 14983], "faces": "north"},
-    {"id": "stairs-up", "kind": "staircase", "name": "Stairs up", "z": [0, 4584], "spot": [7050, 7605], "size": [7264, 1100], "faces": 39.96, "options": {"flights": [{"from": 0, "to": 3126, "steps": 13, "up": [0, 2207]}, {"from": 4014, "to": 7264, "steps": 14, "up": [2207, 4584]}], "base": {"spot": [5799, 8653], "size": [4120, 1120]}}},
     {"id": "light-ring", "kind": "lightRing", "name": "Light ring", "z": [2700, 3230], "spot": [11014, 9884], "size": [4100, 4100], "faces": "south", "solid": false},
   ],
 })
+
+// The floor over it, open to it along the glass and round the stairs: seats, the
+// drinks counter and the toilets' doors. The staff rooms behind its back wall aren't here.
+const upstairs = {
+  rooms: [
+    {"level": "upstairs", "id": "upstairs-seats", "name": "Upstairs", "floor": "stone", "outline": [[11793, 2184], [14560, 2184], [14560, 5050], [15650, 5050], [15650, 6250], [14560, 6250], [14560, 11267], [14781, 11267], [14781, 13067], [15445, 13067], [15445, 15134], [18780, 16442], [18780, 18313], [1069, 11158], [4130, 8657], [5209, 10110], [10293, 5814], [9432, 4860], [8944, 4466]], "zones": [{"floor": "green", "outline": [[9962, 6094], [10230, 6110], [10518, 6223], [10750, 6518], [10911, 6789], [11091, 7267], [11169, 7725], [11193, 8383], [11193, 15246], [1069, 11158], [4130, 8657], [5209, 10110]]},{"floor": "dark", "outline": [[11193, 9622], [10700, 9622], [10164, 9713], [9931, 9882], [9770, 10200], [9640, 10811], [9560, 11600], [9560, 14588], [18780, 18313], [18780, 16442], [15445, 15134], [15445, 13067], [14781, 13067], [14781, 11267], [14100, 10950], [13100, 10380], [12300, 9930], [11674, 9640]]}]},
+  ],
+  walls: [
+    {"level": "upstairs", "id": "up-north", "line": [[11793, 2184], [14560, 2184]], "z": [0, 3400], "finish": "dark", "thick": 60},
+    {"level": "upstairs", "id": "up-back-1", "line": [[14560, 2184], [14560, 5050]], "z": [0, 3400], "finish": "dark", "thick": 60},
+    {"level": "upstairs", "id": "up-toilets-north", "line": [[14560, 5050], [15650, 5050]], "z": [0, 3400], "finish": "dark", "thick": 60},
+    {"level": "upstairs", "id": "up-toilets-east", "line": [[15650, 5050], [15650, 6250]], "z": [0, 3400], "finish": "dark", "thick": 60},
+    {"level": "upstairs", "id": "up-toilets-south", "line": [[15650, 6250], [14560, 6250]], "z": [0, 3400], "finish": "dark", "thick": 60},
+    {"level": "upstairs", "id": "up-back-2", "line": [[14560, 6250], [14560, 11267]], "z": [0, 3400], "finish": "dark", "thick": 60},
+    {"level": "upstairs", "id": "up-lifts-side", "line": [[14560, 11267], [14781, 11267]], "z": [0, 3400], "finish": "dark", "thick": 60},
+    {"level": "upstairs", "id": "up-lifts-end", "line": [[14781, 13067], [15445, 13067]], "z": [0, 3400], "finish": "dark", "thick": 60},
+    {"level": "upstairs", "id": "up-drinks", "line": [[15445, 13067], [15445, 15134]], "z": [0, 3400], "finish": "dark", "thick": 60},
+    {"level": "upstairs", "id": "up-far", "line": [[15445, 15134], [18780, 16442]], "z": [0, 3400], "finish": "dark", "thick": 60},
+    {"level": "upstairs", "id": "up-end", "line": [[18780, 16442], [18780, 18313]], "z": [0, 3400], "finish": "dark", "thick": 60},
+    {"level": "upstairs", "id": "up-rail-entrance", "line": [[18780, 18313], [1069, 11158]], "z": [0, 1050], "finish": "glass", "thick": 40},
+    {"level": "upstairs", "id": "up-rail-corner", "line": [[1069, 11158], [4130, 8657]], "z": [0, 1050], "finish": "glass", "thick": 40},
+    {"level": "upstairs", "id": "up-rail-step", "line": [[4130, 8657], [5209, 10110]], "z": [0, 1050], "finish": "glass", "thick": 40},
+    {"level": "upstairs", "id": "up-rail-stairs", "line": [[5209, 10110], [10293, 5814]], "z": [0, 1050], "finish": "glass", "thick": 40},
+    {"level": "upstairs", "id": "up-rail-head", "line": [[9432, 4860], [8944, 4466]], "z": [0, 1050], "finish": "glass", "thick": 40},
+    {"level": "upstairs", "id": "up-rail-window", "line": [[8944, 4466], [11793, 2184]], "z": [0, 1050], "finish": "glass", "thick": 40},
+  ],
+  items: [
+    {"level": "upstairs", "id": "up-bench-stairs", "kind": "windowBench", "name": "Bench", "z": [0, 450], "outline": [[10000, 6140], [5322, 10094], [5645, 10476], [10323, 6522]], "faces": 40.2},
+    {"level": "upstairs", "id": "up-stairs-table-1", "kind": "squareTable", "name": "Table", "z": [0, 750], "spot": [10265, 6990], "size": [600, 600], "faces": 40.2},
+    {"level": "upstairs", "id": "up-stairs-table-2", "kind": "squareTable", "name": "Table", "z": [0, 750], "spot": [9555, 7590], "size": [600, 600], "faces": 40.2},
+    {"level": "upstairs", "id": "up-stairs-table-3", "kind": "squareTable", "name": "Table", "z": [0, 750], "spot": [8845, 8190], "size": [600, 600], "faces": 40.2},
+    {"level": "upstairs", "id": "up-stairs-table-4", "kind": "squareTable", "name": "Table", "z": [0, 750], "spot": [8135, 8790], "size": [600, 600], "faces": 40.2},
+    {"level": "upstairs", "id": "up-stairs-table-5", "kind": "squareTable", "name": "Table", "z": [0, 750], "spot": [7424, 9391], "size": [600, 600], "faces": 40.2},
+    {"level": "upstairs", "id": "up-stairs-table-6", "kind": "squareTable", "name": "Table", "z": [0, 750], "spot": [6714, 9991], "size": [600, 600], "faces": 40.2},
+    {"level": "upstairs", "id": "up-stairs-table-7", "kind": "squareTable", "name": "Table", "z": [0, 750], "spot": [6004, 10591], "size": [600, 600], "faces": 40.2},
+    {"level": "upstairs", "id": "up-stairs-chair-1", "kind": "mouldedChair", "name": "Chair", "z": [0, 800], "spot": [10633, 7425], "size": [470, 520], "faces": -139.8},
+    {"level": "upstairs", "id": "up-stairs-chair-2", "kind": "mouldedChair", "name": "Chair", "z": [0, 800], "spot": [9923, 8025], "size": [470, 520], "faces": -139.8},
+    {"level": "upstairs", "id": "up-stairs-chair-3", "kind": "mouldedChair", "name": "Chair", "z": [0, 800], "spot": [9213, 8625], "size": [470, 520], "faces": -139.8},
+    {"level": "upstairs", "id": "up-stairs-chair-4", "kind": "mouldedChair", "name": "Chair", "z": [0, 800], "spot": [8503, 9226], "size": [470, 520], "faces": -139.8},
+    {"level": "upstairs", "id": "up-stairs-chair-5", "kind": "mouldedChair", "name": "Chair", "z": [0, 800], "spot": [7792, 9826], "size": [470, 520], "faces": -139.8},
+    {"level": "upstairs", "id": "up-stairs-chair-6", "kind": "mouldedChair", "name": "Chair", "z": [0, 800], "spot": [7082, 10426], "size": [470, 520], "faces": -139.8},
+    {"level": "upstairs", "id": "up-stairs-chair-7", "kind": "mouldedChair", "name": "Chair", "z": [0, 800], "spot": [6372, 11027], "size": [470, 520], "faces": -139.8},
+    {"level": "upstairs", "id": "up-bench-entrance", "kind": "windowBench", "name": "Bench", "z": [0, 450], "outline": [[2250, 11570], [12589, 15746], [12776, 15283], [2438, 11107]], "faces": 158},
+    {"level": "upstairs", "id": "up-entrance-table-1", "kind": "roundTable", "name": "Table", "z": [0, 750], "spot": [5443, 11889], "size": [620, 620], "faces": 158},
+    {"level": "upstairs", "id": "up-entrance-table-2", "kind": "roundTable", "name": "Table", "z": [0, 750], "spot": [6269, 12223], "size": [620, 620], "faces": 158},
+    {"level": "upstairs", "id": "up-entrance-table-3", "kind": "roundTable", "name": "Table", "z": [0, 750], "spot": [7094, 12556], "size": [620, 620], "faces": 158},
+    {"level": "upstairs", "id": "up-entrance-table-4", "kind": "roundTable", "name": "Table", "z": [0, 750], "spot": [7919, 12889], "size": [620, 620], "faces": 158},
+    {"level": "upstairs", "id": "up-entrance-table-5", "kind": "roundTable", "name": "Table", "z": [0, 750], "spot": [8744, 13223], "size": [620, 620], "faces": 158},
+    {"level": "upstairs", "id": "up-entrance-table-6", "kind": "roundTable", "name": "Table", "z": [0, 750], "spot": [9569, 13556], "size": [620, 620], "faces": 158},
+    {"level": "upstairs", "id": "up-entrance-table-7", "kind": "roundTable", "name": "Table", "z": [0, 750], "spot": [10395, 13889], "size": [620, 620], "faces": 158},
+    {"level": "upstairs", "id": "up-entrance-chair-1", "kind": "mouldedChair", "name": "Chair", "z": [0, 800], "spot": [5661, 11352], "size": [470, 520], "faces": -22},
+    {"level": "upstairs", "id": "up-entrance-chair-2", "kind": "mouldedChair", "name": "Chair", "z": [0, 800], "spot": [6486, 11685], "size": [470, 520], "faces": -22},
+    {"level": "upstairs", "id": "up-entrance-chair-3", "kind": "mouldedChair", "name": "Chair", "z": [0, 800], "spot": [8136, 12352], "size": [470, 520], "faces": -22},
+    {"level": "upstairs", "id": "up-entrance-chair-4", "kind": "mouldedChair", "name": "Chair", "z": [0, 800], "spot": [8961, 12685], "size": [470, 520], "faces": -22},
+    {"level": "upstairs", "id": "up-bench-corner", "kind": "windowBench", "name": "Bench", "z": [0, 450], "outline": [[2075, 10414], [3430, 9306], [3747, 9694], [2391, 10801]], "faces": 39.2},
+    {"level": "upstairs", "id": "up-column-corner", "kind": "plainColumn", "name": "Column", "z": [0, 3400], "at": [3083, 10529, 3349, 10795], "faces": "south"},
+    {"level": "upstairs", "id": "up-corner-table", "kind": "roundTable", "name": "Table", "z": [0, 750], "spot": [3950, 11060], "size": [900, 900], "faces": 158},
+    {"level": "upstairs", "id": "up-corner-chair-1", "kind": "mouldedChair", "name": "Chair", "z": [0, 800], "spot": [4700, 11360], "size": [470, 520], "faces": -68},
+    {"level": "upstairs", "id": "up-corner-chair-2", "kind": "mouldedChair", "name": "Chair", "z": [0, 800], "spot": [4730, 10690], "size": [470, 520], "faces": -116},
+    {"level": "upstairs", "id": "up-floor-table-1", "kind": "roundTable", "name": "Table", "z": [0, 750], "spot": [9960, 11760], "size": [720, 720], "faces": 5, "options": {"seats": 3, "chair": "mouldedChair"}},
+    {"level": "upstairs", "id": "up-floor-table-2", "kind": "roundTable", "name": "Table", "z": [0, 750], "spot": [9930, 10330], "size": [720, 720], "faces": 0, "options": {"seats": 3, "chair": "mouldedChair"}},
+    {"level": "upstairs", "id": "up-floor-table-3", "kind": "roundTable", "name": "Table", "z": [0, 750], "spot": [11900, 10900], "size": [720, 720], "faces": 20, "options": {"seats": 3, "chair": "mouldedChair"}},
+    {"level": "upstairs", "id": "up-floor-table-4", "kind": "roundTable", "name": "Table", "z": [0, 750], "spot": [12250, 12500], "size": [720, 720], "faces": 310, "options": {"seats": 3, "chair": "mouldedChair"}},
+    {"level": "upstairs", "id": "up-floor-table-5", "kind": "roundTable", "name": "Table", "z": [0, 750], "spot": [10700, 13000], "size": [720, 720], "faces": 90, "options": {"seats": 2, "chair": "mouldedChair"}},
+    {"level": "upstairs", "id": "up-light-ring", "kind": "lightRing", "name": "Light ring", "z": [2700, 3230], "spot": [10850, 11700], "size": [4900, 4900], "faces": "south", "solid": false},
+    {"level": "upstairs", "id": "up-column-middle", "kind": "paintedColumn", "name": "Painted column", "z": [0, 1000], "at": [10851, 9647, 11177, 10121], "faces": "south"},
+    {"level": "upstairs", "id": "up-column-green", "kind": "paintedColumn", "name": "Painted column", "z": [0, 1000], "at": [10857, 13560, 11183, 14034], "faces": "south"},
+    {"level": "upstairs", "id": "up-column-back", "kind": "plainColumn", "name": "Column", "z": [0, 3400], "at": [10851, 3863, 11177, 4337], "faces": "south"},
+    {"level": "upstairs", "id": "up-drinks-counter", "kind": "counter", "name": "Drinks counter", "z": [0, 900], "outline": [[14795, 13090], [15440, 13090], [15440, 15110], [14795, 15110]], "faces": "west"},
+    {"level": "upstairs", "id": "up-drinks-tap", "kind": "drinksTower", "name": "Drinks tap", "z": [900, 1420], "spot": [15050, 13480], "size": [230, 260], "faces": "west", "solid": false},
+    {"level": "upstairs", "id": "up-bench-wall", "kind": "windowBench", "name": "Bench", "z": [0, 450], "outline": [[14545, 6340], [14545, 9700], [14000, 9700], [14000, 6340]], "faces": "west"},
+    {"level": "upstairs", "id": "up-wall-table-1", "kind": "squareTable", "name": "Table", "z": [0, 750], "spot": [13680, 6660], "size": [600, 600], "faces": "west"},
+    {"level": "upstairs", "id": "up-wall-table-2", "kind": "squareTable", "name": "Table", "z": [0, 750], "spot": [13680, 7340], "size": [600, 600], "faces": "west"},
+    {"level": "upstairs", "id": "up-wall-table-3", "kind": "squareTable", "name": "Table", "z": [0, 750], "spot": [13680, 8020], "size": [600, 600], "faces": "west"},
+    {"level": "upstairs", "id": "up-wall-table-4", "kind": "squareTable", "name": "Table", "z": [0, 750], "spot": [13680, 8700], "size": [600, 600], "faces": "west"},
+    {"level": "upstairs", "id": "up-wall-table-5", "kind": "squareTable", "name": "Table", "z": [0, 750], "spot": [13680, 9380], "size": [600, 600], "faces": "west"},
+    {"level": "upstairs", "id": "up-wall-chair-1", "kind": "mouldedChair", "name": "Chair", "z": [0, 800], "spot": [13110, 6660], "size": [470, 520], "faces": "east"},
+    {"level": "upstairs", "id": "up-wall-chair-2", "kind": "mouldedChair", "name": "Chair", "z": [0, 800], "spot": [13110, 7340], "size": [470, 520], "faces": "east"},
+    {"level": "upstairs", "id": "up-wall-chair-3", "kind": "mouldedChair", "name": "Chair", "z": [0, 800], "spot": [13110, 8020], "size": [470, 520], "faces": "east"},
+    {"level": "upstairs", "id": "up-wall-chair-4", "kind": "mouldedChair", "name": "Chair", "z": [0, 800], "spot": [13110, 8700], "size": [470, 520], "faces": "east"},
+    {"level": "upstairs", "id": "up-wall-chair-5", "kind": "mouldedChair", "name": "Chair", "z": [0, 800], "spot": [13110, 9380], "size": [470, 520], "faces": "east"},
+    {"level": "upstairs", "id": "up-toilets-1", "kind": "plainDoor", "name": "Toilets", "z": [0, 2100], "at": [14720, 5044, 15560, 5080], "faces": "south", "solid": false},
+    {"level": "upstairs", "id": "up-toilets-2", "kind": "plainDoor", "name": "Toilets", "z": [0, 2100], "at": [14720, 6220, 15560, 6256], "faces": "north", "solid": false},
+  ],
+  looks: [{"level": "upstairs", "name": "Upstairs", "at": [11200, 11200]}],
+}
+
+// What goes from one to the other: on both, so on neither list above (ways.js).
+const between = [
+  {"level": "ground", "id": "stairs-up", "kind": "stairs", "name": "Stairs up", "joins": ["ground", "upstairs"], "z": [0, 4750], "spot": [7050, 7605], "size": [1000, 7266], "faces": -50.04, "options": {"shape": "landing", "wide": 1000, "going": 241, "steps": 28}},
+  {"level": "ground", "id": "food-lift-1", "kind": "foodLift", "name": "Food lift 1", "joins": ["ground", "upstairs"], "z": [0, 7176], "spot": [15164, 11717], "size": [900, 765], "faces": "west", "options": {"wide": 700, "deep": 615, "high": 616, "sills": {"ground": 910, "upstairs": 910}}},
+  {"level": "ground", "id": "food-lift-2", "kind": "foodLift", "name": "Food lift 2", "joins": ["ground", "upstairs"], "z": [0, 7176], "spot": [15164, 12617], "size": [900, 765], "faces": "west", "options": {"wide": 700, "deep": 615, "high": 616, "sills": {"ground": 910, "upstairs": 910}}},
+]
+
+export const ARENA_PLAN = {
+  ...street,
+  levels: [...street.levels, { id: 'upstairs', name: 'Upstairs', up: 4750, high: 3400 }],
+  rooms: [...street.rooms, ...upstairs.rooms],
+  walls: [...street.walls, ...upstairs.walls],
+  items: [...street.items, ...upstairs.items, ...between],
+  looks: [...street.looks, ...upstairs.looks],
+}

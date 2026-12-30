@@ -30,7 +30,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - One thing is moved at a time: no picking several.
 - A thing the list doesn't offer (the light ring, wall cupboards) can be moved, turned and copied, not added.
 - Not tried on a real tablet. On the Arena, adding a till takes about a quarter of a second, and the 3D room is built again after each change.
-- The Arena plan's heights are mostly estimates, and its tables and kiosks stand where they were placed by eye. A venue that saved the first, half plan keeps it until Use the Arena plan is saved again; its links hold.
+- The Arena plan's heights are mostly estimates, and its tables and kiosks stand where they were placed by eye. A venue that saved an earlier one (half, or without its upper floor) keeps it until Use the Arena plan is saved again; its links hold.
 
 **782. What switching devices on left** *(25 Dec 2026)*
 - What a copy into a practice group leaves out (`practiceCopy.js`): recipes and stock, promotions, loyalty and vouchers, the website and brand, uploaded fonts (a kiosk design with one shows another), receipt and ticket designs, printers. A menu removed in the real group stays in the practice one. Pictures are shown from the real group's files.
@@ -74,7 +74,6 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - With all levels lifted apart, someone who takes the stairs is seen on the lower level until the top, then on the upper one.
 - Walking inside, a lift doesn't carry you: a level's button does. Walls and the sky show where a level has no roof over it.
 - Walls hide while you look at them from behind, inside too.
-- The Arena's stairs are drawing only: its upper floor isn't in its plan (it is the owner's to allow).
 - A plan's file in the format before (format 1) can't be opened; one saved at a venue was turned over by the migration.
 
 **794. What building in the 3D room left** *(28 Dec 2026)*
@@ -200,3 +199,9 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - Not read off a drawing, and Pepper doesn't place one.
 - Two side by side are two food lifts (Copy), each with a shaft of its own.
 - Not tried on a real tablet.
+
+**821. The Arena's upper floor: what is a guess** *(30 Dec 2026)*
+- The seats along the railings and the floor's colours were measured off photos. The far end past the drinks counter and the back wall (toilets' doors, the bench there, the counter) are in no photo.
+- Its walls are drawn 3.4 m high, as downstairs; the real roof is higher. The railings are glass here.
+- The low cabinet under the stairs is where it stands, and the designer says that it and the stairs are on top of each other: it doesn't know what fits under a flight.
+- Two tables and a stool by the glass moved 25 cm towards it: they stood under the stairs, which were only drawn before.
