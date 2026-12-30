@@ -375,7 +375,8 @@ test('menu screens, boards, playlists and walls: the Menu screens pages', async 
   await tally([], screens)
   await tally([here()], screens.filter(s => s.venue_id === V))
 
-  const boards = (await ok(owner.get('/api/screens/designs'), 'boards'))
+  // The report has the pictures put straight on a screen too, said as such.
+  const boards = (await ok(owner.get('/api/screens/designs?media=true'), 'boards'))
   const bList = listRows(await go({ subject: 'screens.boards', kind: 'list', rows: ['name', 'width', 'height', 'blocks', 'changed_by'] }))
   assert.deepEqual(sorted(bList.map(r => r._id)), sorted(boards.map(d => d.id)))
   const bWant = byId(boards)

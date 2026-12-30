@@ -312,8 +312,16 @@ test('at their own venue a limited person is answered as someone with every venu
   const given = await owner.post('/api/ops/tasks', { venue_id: ctx.V1, key: tasks[0].key, action: 'assign', owner_id: first.id })
   assert.equal(given.status, 200, given.body)
   // And the day's work itself: an open route never refuses them at their own venue,
-  // but for what changes the group's (OWN_REFUSED).
+  // but for what changes the group's.
   const refused = new Set()
+  // A board or a playlist of no one venue is the group's: a limited person makes and changes their venue's own.
+  const groupsScreens = async w => {
+    const [, what, id] = w.url.match(/^\/api\/screens\/(designs|playlists)(?:\/([0-9a-f-]{36}))?$/) || []
+    if (!what) return false
+    if (!id) return !w.body?.venue_id
+    const [row] = await sql`SELECT venue_id FROM ${sql('screen_' + what)} WHERE id = ${id}`
+    return !!row && !row.venue_id
+  }
   for (const w of ctx.filled.writes) {
     if (JSON.stringify([w.url, w.body ?? null]).includes(ctx.V2)) continue
     const res = await people.first.request(w.method, w.url, w.body)
@@ -321,6 +329,7 @@ test('at their own venue a limited person is answered as someone with every venu
     if (res.status !== 403 || res.json?.code !== 'venue_limit') continue
     const route = [...allAnswers()].find(([k, a]) => a.is === 'open' && k.startsWith(w.method + ' ')
       && new RegExp('^' + k.split(' ')[1].replace(/:[A-Za-z_]+/g, '[^/]+') + '$').test(w.url.split('?')[0]))
+    if (route && await groupsScreens(w)) continue
     if (route) refused.add(route[0] + ': ' + res.json.error)
   }
   assert.deepEqual([...refused], [])
