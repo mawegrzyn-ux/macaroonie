@@ -26,6 +26,7 @@ import { broadcast } from '../config/ws.js'
 import { hashPin, weakPin } from '../../../shared/pos/pin.js'
 import { SAMPLE_PLAN } from '../../../shared/scene/plans/sample.js'
 import { LEFT_OUT, TABLES, copiedId, copyLinks, readAll, withIds, write } from './practiceCopy.js'
+import { keepPlan } from './sceneSvc.js'
 import { roomForCopies, tenantRoom } from './screenSvc.js'
 
 const inBoth = (tenantId, reason, fn) => atPractice('both', reason, () => withTenant(tenantId, async tx => {
@@ -131,6 +132,11 @@ export async function copyPlace({ tenantId, venueId, by = null, log = null }) {
         // Its number is counted apart from the real ones' (migration 424).
         for (const s of ready) s.practice_venue_id = at
         await roomForCopies(tx, tenantId, at, ready, parents.screen_walls, at)
+      }
+      if (t === 'scene_plans' && ready.length) {
+        // What was tried out there isn't lost: it is one of its earlier plans.
+        const [now] = await tx`SELECT plan = ${tx.json(ready[0].plan)}::jsonb AS same FROM scene_plans WHERE tenant_id = ${tenantId} AND venue_id = ${at}`
+        if (now && !now.same) await keepPlan(tx, tenantId, at)
       }
       await write(tx, tenantId, table, ready, parents)
       parents[t] = ready.map(r => r.id)
