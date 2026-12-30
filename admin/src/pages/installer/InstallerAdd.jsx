@@ -22,7 +22,7 @@ export default function InstallerAdd() {
       <VenueButton />
       <Card title="What are you adding?">
         {kinds.length === 0
-          ? <p className="text-sm text-muted-foreground">Adding devices needs Manage on Store tech or Menu screens.</p>
+          ? <p className="text-sm text-muted-foreground">Adding devices needs Manage on Store tech or Digital signage.</p>
           : (
             <div className="grid grid-cols-2 gap-2">
               {kinds.map(k => (

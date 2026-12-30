@@ -10,7 +10,7 @@
 //
 //   kind="image" | "video" | "all"   what it lists and takes (a picker:
 //     pictures unless told; the page: everything). Videos (MP4 / WebM, 150 MB)
-//     are for menu screens and kiosks.
+//     are for signage screens and kiosks.
 //
 // The window is drawn in <body>: picture fields sit in fieldsets, forms and
 // scrolled panels. What both share is useLibrary.js; the side parts are
@@ -141,7 +141,7 @@ function Files({ lib, view = 'grid', several = false, onTap, onAll, first }) {
   if (!items.length && !narrowed) {
     return (
       <EmptyPage icon={ImageIcon} title={kind === 'video' ? 'No videos yet' : 'No pictures yet'} testid="media-empty"
-        text={kind === 'video' ? 'Videos are MP4 or WebM files, 150 MB at most, for menu screens and kiosks.'
+        text={kind === 'video' ? 'Videos are MP4 or WebM files, 150 MB at most, for signage screens and kiosks.'
           : 'Dishes, the restaurant, your logo: what you add here can be used on every page, menu, kiosk and screen.'}>
         {first}
       </EmptyPage>

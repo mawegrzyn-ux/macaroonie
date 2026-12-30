@@ -1,4 +1,4 @@
-// admin/src/routes/screens.jsx: the Menu screens area's pages (docs/PARALLEL_WORK.md 3.4).
+// admin/src/routes/screens.jsx: the Signage screens area's pages (docs/PARALLEL_WORK.md 3.4).
 // main.jsx gathers every file in this folder and puts each route under its
 // shell: 'office' (AppShell), 'mobile' (MobileShell, /mobile), 'installer'
 // (InstallerShell, /install) or 'bare' (no shell). Paths are relative to the

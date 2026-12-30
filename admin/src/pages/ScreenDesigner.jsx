@@ -35,6 +35,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   Loader2, Plus, Minus, Maximize2, Copy, Image as ImageIcon, Type, Heading, ListOrdered, Star, PoundSterling, Square, Clock, Tag, X, Grid3x3, Film,
   ScrollText, Play, Pause, ClipboardCheck, Hexagon, Sparkles, Presentation,
+  QrCode, CalendarClock, MapPin, MessageSquareQuote, BadgePercent,
 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -50,8 +51,9 @@ import {
 import { Fold, Picks } from '@/components/pos/shared'
 import { DesignerBar, freshCopy, useUndo } from '@/components/layout/designer'
 import {
-  useScreenCss, useBoardFonts, useScreenData, ColourField, PxBox, useTick, usePreviewTech, hasTechBlock,
+  useScreenCss, useBoardFonts, useScreenData, ColourField, PxBox, useTick, usePreviewTech, hasTechBlock, readVideoSeconds, useSeenAt,
 } from '@/components/screens/shared'
+import { useLimited } from '@/components/screens/content'
 import { CHECKER } from '@/components/ColourPicker'
 import {
   BLOCK_TYPES, BLOCK_LABELS, BLOCK_HINTS, BLOCK_DEFAULTS, BOARD_SIZES, SCREEN_FONT_OPTIONS, ANIM_IN, ANIM_LOOP,
@@ -59,6 +61,8 @@ import {
   wrapMotion, startBoardMotion, wallRegion, ORDER_CHANGE_ANIMS, TILE_SHAPES, TILE_SHADOWS, TILE_ICON_POSITIONS,
   ORDER_SHOWS, orderShow, TECH_TILE_SIZES, stampTechBlocks, techBlockShows, venuesShowing, WORD_LIMITS,
 } from '@shared/screenLayout.js'
+import { QR_TARGETS, qrAddress } from '@shared/signage.js'
+import { typedLink } from '@shared/links.js'
 import { TECH_KINDS } from '@shared/techBoard.js'
 import { PicturePick } from '@/components/media/PicturePick'
 import { STATUS_LOOKS, STATUS_ANIMS } from '@shared/pos/kitchen.js'
@@ -75,6 +79,7 @@ import { useUnsavedWork } from '@/components/layout/leaveGuard'
 const ICONS = {
   heading: Heading, text: Type, menu: ListOrdered, dish: Star, price: PoundSterling,
   image: ImageIcon, video: Film, ticker: ScrollText, box: Square, clock: Clock, allergen_key: Tag,
+  qr: QrCode, opening_times: CalendarClock, venue_details: MapPin, review: MessageSquareQuote, offer: BadgePercent,
   order_status: ClipboardCheck, tech_status: Hexagon,
 }
 
@@ -135,27 +140,6 @@ function fitSize(iw, ih, W, H) {
   return { w: Math.max(40, Math.round(iw * s)), h: Math.max(40, Math.round(ih * s)) }
 }
 
-// A video's length in seconds (to offer "show it for the video's length" in playlists).
-function readVideoSeconds(url) {
-  return new Promise(resolve => {
-    const v = document.createElement('video')
-    let done = false
-    const finish = d => {
-      if (done) return
-      done = true
-      v.removeAttribute('src')
-      try { v.load() } catch { /* gone */ }
-      resolve(d)
-    }
-    v.preload = 'metadata'
-    v.muted = true
-    v.onloadedmetadata = () => finish(Number.isFinite(v.duration) ? Math.round(v.duration * 10) / 10 : null)
-    v.onerror = () => finish(null)
-    setTimeout(() => finish(null), 15000)
-    v.src = url
-  })
-}
-
 function useMedia(query) {
   const [on, setOn] = useState(() => typeof window !== 'undefined' && window.matchMedia(query).matches)
   useEffect(() => {
@@ -186,10 +170,7 @@ function ScreenDesigner() {
   const navigate = useNavigate()
   const api = useApi()
   const qc = useQueryClient()
-  const perm = usePermission('screens')
-  const { canManage } = perm
   const { data: ai } = useAiStatus()
-  const canAsk = canManage && !!ai?.can_chat
   const wide = useMedia('(min-width: 1015px)')
   useScreenCss()
   useTick(30_000)
@@ -197,6 +178,13 @@ function ScreenDesigner() {
   const { data: design, isLoading, error } = useQuery({
     queryKey: ['screen-design', id], queryFn: () => api.get(`/screens/designs/${id}`),
   })
+  // Someone with only some venues sees the group's boards and changes their venue's own.
+  const limited = useLimited()
+  const allowed = usePermission('screens')
+  const shared = limited && !!design && !design.venue_id
+  const perm = shared ? { ...allowed, level: 'view', canManage: false, canUse: false } : allowed
+  const { canManage } = perm
+  const canAsk = canManage && !limited && !!ai?.can_chat
   const venues = useVenues()
   const [version, setVersion] = useState('live')
   const [venueId, setVenueIdState] = useState('')
@@ -204,6 +192,8 @@ function ScreenDesigner() {
   // As at: the company's only venue, or the one whose screens (and walls) show
   // this board, until someone picks another (or none).
   const venueTouched = useRef(false)
+  // On no screen yet: as at the venue the office works at, as on Signage boards.
+  const seenAt = useSeenAt(venues)
   const setVenueId = useCallback(v => { venueTouched.current = true; setVenueIdState(v) }, [])
   const { data: screenList } = useQuery({ queryKey: ['screens'], queryFn: () => api.get('/screens/screens') })
   const { data: wallList } = useQuery({ queryKey: ['screen-walls'], queryFn: () => api.get('/screens/walls') })
@@ -213,9 +203,9 @@ function ScreenDesigner() {
     // Only once all three lists are in: a playlist not loaded yet would leave its venues out.
     const all = !!screenList && !!wallList && !!playlistList
     const shownAt = all ? venuesShowing({ designId: id }, { screens: screenList.screens || [], walls: wallList, playlists: playlistList, venues }) : []
-    const one = venues.length === 1 ? venues[0] : shownAt.length === 1 ? shownAt[0] : null
+    const one = venues.length === 1 ? venues[0] : design?.venue_id ? venues.find(v => v.id === design.venue_id) : shownAt.length === 1 ? shownAt[0] : all && !shownAt.length ? seenAt : null
     if (one) { venueTouched.current = true; setVenueIdState(one.id) }
-  }, [id, venues, screenList, wallList, playlistList])
+  }, [id, venues, screenList, wallList, playlistList, design?.venue_id, seenAt])
   // Store status blocks may show the tills and other kit as saving would stamp
   // them (stampTechBlocks(): Store tech view, else as saved before).
   const { canView: canSeeKit } = usePermission('pos_setup')
@@ -603,9 +593,10 @@ function ScreenDesigner() {
           )}
         </div>
       )}
+      {shared && allowed.canManage && <Note tone="info" className="shrink-0 mx-4 office:mx-6 mb-2" testid="board-shared">Every venue shares this board, so you can look but not change it. Copy it on Boards to make your venue&apos;s own.</Note>}
       {canManage && kitUnsaved && (
         <Note className="shrink-0 mx-4 office:mx-6 mb-2" testid="tech-kit-unsaved">
-          This board&apos;s screens show only the menu screens in Store status until it is saved. You can see Store tech, so saving puts the tills and other kit on them.
+          This board&apos;s screens show only the signage screens in Store status until it is saved. You can see Store tech, so saving puts the tills and other kit on them.
         </Note>
       )}
       {(fileDrop.over || dropNote) && (
@@ -769,6 +760,11 @@ function placeholder(b, inner, data) {
   if (b.type === 'ticker') return 'Scrolling text: type some text'
   if (b.type === 'allergen_key') return 'Allergen key: no tags on this board\'s dishes'
   if (b.type === 'heading' || b.type === 'text') return 'Type some text'
+  if (b.type === 'qr') return !o.to || o.to === 'address' ? 'QR code: type an address' : 'QR code: this venue has no address for it'
+  if (b.type === 'opening_times') return 'Opening times: this venue has none yet'
+  if (b.type === 'venue_details') return 'Venue details: nothing to show for this venue'
+  if (b.type === 'review') return 'Review: no approved review here with that many stars'
+  if (b.type === 'offer') return 'Offer: none is on now, so the screen shows nothing here'
   return BLOCK_LABELS[b.type]
 }
 
@@ -1082,11 +1078,11 @@ function StatusSection({ o, onOpts, statuses }) {
 // techBlockShows() of the block as drawn, so the words follow the renderer.
 function TechStatusPanel({ o, kit, savedKit, tech, view, venueName, onOpts }) {
   // Store tech view decides whether the block may show the tills and other
-  // kit (the API stamps opts.kit as the board is saved); the menu screens always.
+  // kit (the API stamps opts.kit as the board is saved); the signage screens always.
   const { canView: canSeeKit } = usePermission('pos_setup')
   const picked = Array.isArray(o.groups) ? o.groups : []
   const toggle = k => onOpts({ groups: picked.includes(k) ? picked.filter(x => x !== k) : [...picked, k] })
-  // Its screens show the menu screens only until the board is saved.
+  // Its screens show the signage screens only until the board is saved.
   const toSave = kit && canSeeKit && savedKit === false
   const at = venueName || 'the venue picked'
   const shownText = tech?.pending ? 'Reading ' + at + '\'s kit, as Device status does.'
@@ -1095,7 +1091,7 @@ function TechStatusPanel({ o, kit, savedKit, tech, view, venueName, onOpts }) {
         ? 'Couldn\'t read ' + at + '\'s kit just now, so the designer draws example kit, marked Example.'
         : 'No venue picked, so the designer draws example kit, marked Example: pick a venue in As at to see its kit.')
         : 'Shown here as at ' + at + (toSave ? ', as its screens will show it once this board is saved' : ', as its screens show it') +
-          (view?.hidden ? ': the menu screens only' : '') + '. Pick another venue in As at.'
+          (view?.hidden ? ': the signage screens only' : '') + '. Pick another venue in As at.'
   return (
     <>
       <Group>
@@ -1104,10 +1100,10 @@ function TechStatusPanel({ o, kit, savedKit, tech, view, venueName, onOpts }) {
         {(!kit || !canSeeKit || toSave) && (
           <Note tone={toSave ? 'due' : 'info'} testid="tech-block-kit">
             {!kit
-              ? 'It shows the menu screens only. The tills and other kit show once someone who can see Store tech saves this board.'
+              ? 'It shows the signage screens only. The tills and other kit show once someone who can see Store tech saves this board.'
               : !canSeeKit
                 ? 'Someone who can see Store tech placed it, so it shows all the kit, and keeps doing so when you save.'
-                : 'Its screens show the menu screens only until this board is saved. You can see Store tech, so saving puts the tills and other kit on them.'}
+                : 'Its screens show the signage screens only until this board is saved. You can see Store tech, so saving puts the tills and other kit on them.'}
           </Note>
         )}
         <Field group label="What it shows" hint={picked.length ? 'Only the kit picked.' : 'None picked, so all of it.'}>
@@ -1129,6 +1125,112 @@ function TechStatusPanel({ o, kit, savedKit, tech, view, venueName, onOpts }) {
         <PxBox label="Words under it" value={o.text_size ?? 26} min={8} max={200} onChange={v => onOpts({ text_size: v })} />
         <ColourField label="Group names" value={o.label_color || null} optional onChange={v => onOpts({ label_color: v })} />
       </More>
+    </>
+  )
+}
+
+const LIVE_PANELS = { qr: 1, opening_times: 1, venue_details: 1, review: 1, offer: 1 }
+// The parts that fill themselves in from the venue (shared/signage.js).
+function LivePanel({ block, data, venueName, onOpts }) {
+  const o = block.opts || {}
+  const at = venueName ? 'Shown here as at ' + venueName + '. Each screen shows its own venue\'s.' : 'An example, until you pick a venue in As at. Each screen shows its own venue\'s.'
+  const [typed, setTyped] = useState(o.url || '')
+  const asLink = t => typedLink(t, { mail: false, paths: false }) || ''
+  // Undo, or Discard: the box follows what the part has.
+  useEffect(() => { setTyped(t => (asLink(t) === (o.url || '') ? t : o.url || '')) }, [o.url])
+  const styled = d => <More id="style" title="Letters and colours"><TextStyle o={o} onOpts={onOpts} dflt={d} /></More>
+  if (block.type === 'qr') {
+    const own = !o.to || o.to === 'address'
+    const bad = own && typed.trim() && !qrAddress({ url: asLink(typed) })
+    return (
+      <>
+        <Group>
+          <Sel label="It leads to" value={o.to || 'address'} onChange={v => onOpts({ to: v })}>
+            {QR_TARGETS.map(t => <option key={t.key} value={t.key}>{t.label}</option>)}
+          </Sel>
+          {own ? (
+            <Field label="The address" error={bad ? 'That isn\'t a web address.' : null}>
+              <input className={inputCls} inputMode="url" value={typed} maxLength={1000} placeholder="your-site.com/jobs" data-testid="qr-url"
+                onChange={e => { setTyped(e.target.value); onOpts({ url: asLink(e.target.value) }) }} />
+            </Field>
+          ) : <Hint>{at}</Hint>}
+          <Field label="Words under it">
+            <input className={inputCls} value={o.label || ''} maxLength={WORD_LIMITS.qr.label} onChange={e => onOpts({ label: e.target.value })} placeholder="e.g. Scan to book a table" />
+          </Field>
+          <Hint>Try it with your phone from where guests stand. Make the code at least a tenth as wide as that is far.</Hint>
+        </Group>
+        <More id="qr-look" title="Colours">
+          <ColourField label="The code" value={o.dark || '#000000'} onChange={v => onOpts({ dark: v })} />
+          <ColourField label="Behind it" value={o.light || '#ffffff'} onChange={v => onOpts({ light: v })} />
+          <Hint>Phones read a dark code on a light ground best.</Hint>
+          <PxBox label="Size of the words" value={o.size ?? 32} min={6} max={400} onChange={v => onOpts({ size: v })} />
+          <ColourField label="The words" value={o.color || null} optional onChange={v => onOpts({ color: v })} />
+        </More>
+      </>
+    )
+  }
+  if (block.type === 'opening_times') {
+    return (
+      <>
+        <Group>
+          <Hint>{at}</Hint>
+          <Seg label="What it shows" value={o.show === 'today' ? 'today' : 'week'} options={[['week', 'The week'], ['today', 'Today only']]} onChange={v => onOpts({ show: v })} />
+          <Check label="Open until, or opens at" checked={o.now !== false} onChange={v => onOpts({ now: v })} />
+          <Hint>From the website&apos;s opening times or the booking hours, with closed days and special hours.</Hint>
+        </Group>
+        {styled({ font: 'body', size: 36, weight: 500 })}
+      </>
+    )
+  }
+  if (block.type === 'venue_details') {
+    return (
+      <>
+        <Group>
+          <Hint>{at}</Hint>
+          <div>
+            {[['name', 'Name'], ['address', 'Address'], ['phone', 'Phone'], ['website', 'Website']].map(([k, l]) => <Check key={k} label={l} checked={o[k] !== false} onChange={v => onOpts({ [k]: v })} />)}
+          </div>
+        </Group>
+        {styled({ font: 'body', size: 36, weight: 400 })}
+      </>
+    )
+  }
+  if (block.type === 'review') {
+    return (
+      <>
+        <Group>
+          <Hint>{at} Only reviews you approved on Reviews.</Hint>
+          <Sel label="At least" value={String(o.min_rating || 4)} onChange={v => onOpts({ min_rating: Number(v) })}>
+            {[5, 4, 3].map(n => <option key={n} value={n}>{n} stars</option>)}
+          </Sel>
+          <PxBox label="Each stays for" suffix="seconds" value={o.secs ?? 20} min={5} max={3600} onChange={v => onOpts({ secs: v })} />
+          <div>
+            <Check label="Stars" checked={o.stars !== false} onChange={v => onOpts({ stars: v })} />
+            <Check label="Who wrote it" checked={o.who !== false} onChange={v => onOpts({ who: v })} />
+          </div>
+          <Hint>A long review is written smaller, so all of it fits.</Hint>
+        </Group>
+        {styled({ font: 'heading', size: 48, weight: 500 })}
+      </>
+    )
+  }
+  const offers = data?.offers || []
+  return (
+    <>
+      <Group>
+        <Hint>{at}</Hint>
+        <Sel label="Offer" value={o.offer_id || ''} onChange={v => onOpts({ offer_id: v || null })}>
+          <option value="">Whichever is on</option>
+          {o.offer_id && !offers.some(p => p.id === o.offer_id) && <option value={o.offer_id}>One that has gone</option>}
+          {offers.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </Sel>
+        <div>
+          <Check label="What it is" checked={o.text !== false} onChange={v => onOpts({ text: v })} />
+          <Check label="When, and from how much" checked={o.terms !== false} onChange={v => onOpts({ terms: v })} />
+        </div>
+        <Hint>From Promotions, for online orders. It shows only while the offer is on. One with a code is never shown.</Hint>
+      </Group>
+      {styled({ font: 'heading', size: 88, weight: 700 })}
     </>
   )
 }
@@ -1555,6 +1657,8 @@ function BlockPanel({ block, board, data, locked, pepper = null, kit = false, sa
           </Group>
         )}
 
+        {LIVE_PANELS[block.type] && <LivePanel block={block} data={data} venueName={venueName} onOpts={onOpts} />}
+
         {block.type === 'allergen_key' && (
           <Group>
             <Hint>What the tags on this board&apos;s dishes mean, as set on Allergen and diet tags.</Hint>
@@ -1733,4 +1837,4 @@ function BoardPanel({ board, name, setName, canManage, locked = false, onPatch }
   )
 }
 
-export default inRole('screens', 'Screen board designer', ScreenDesigner)
+export default inRole('screens', 'Signage boards', ScreenDesigner)

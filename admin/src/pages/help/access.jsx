@@ -26,7 +26,7 @@ export function Section() {
         The switches are about your team&apos;s pages, not your guests: with Bookings or Online
         ordering off, guests can still book and order online, and with the Website off your site
         stays up. Two reach further: the tills&apos; switch cuts off the tills, kiosks and kitchen
-        screens as well, and the menu screens&apos; the screens on the wall. The question says so.
+        screens as well, and the signage screens&apos; the screens on the wall. The question says so.
       </P>
       <DataTable
         head={['Area', 'What leaves the menu', 'Switch it off if']}

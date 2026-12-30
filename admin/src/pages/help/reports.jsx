@@ -19,7 +19,7 @@ export function Section() {
         with its pay and tips, the kitchen screens, self-order kiosk visits, loyalty, gift vouchers,
         supplier orders, recipes and what dishes cost, stock,
         food safety, checklists and the H&S action log, menus, reviews and the website, local news
-        and the weather, and Store tech&apos;s tills, card machines, printers and menu screens. It comes with over a hundred starter reports, such as Sales by day (and Sales by day, every till, with another till such as Loyverse), Payments by tender, No-shows and
+        and the weather, and Store tech&apos;s tills, card machines, printers and signage screens. It comes with over a hundred starter reports, such as Sales by day (and Sales by day, every till, with another till such as Loyverse), Payments by tender, No-shows and
         cancellations, Cash variance by day, Hours and pay by person, Ticket times by station and
         Spend by supplier, and you can build your own. A report can be
         drawn as a chart above its table, opened up row by row down to the check, order or
@@ -236,7 +236,7 @@ export function Section() {
           ['Menu publishes, option groups and options, allergens and dietary tags, which dishes carry which, dish option groups and prices, dishes\' own options, tax rates', 'Menus', 'The menus as they are being edited, as the Menus pages show them; guests see the published version, and Menu publishes says when each went live (Live, Earlier, Scheduled or Cancelled). A tax rate shows its usual %: a location or order type may have its own.'],
           ['Reviews, website pages and pop-ups, Media files and folders', 'Website', 'Reviews as the Reviews page holds them, on the day written (else the day they reached us), checked or still in the To check inbox; average stars leave out reviews without stars. Pages are as being edited, with their address on the site. A review or page not tied to a location shows only with every venue picked.'],
           ['Local news and events, Local info look-ups', 'Local info', 'What Pepper found and what staff typed in, without what someone hid; weather forecasts are in Weather. A look-up says how often it runs, when it last ran and any problem.'],
-          ['Menu screens, screen boards, playlists and walls', 'Menu screens', 'What each screen shows (its wall\'s board or playlist when it is in a wall) and whether it talked to us in the last two and a half minutes, as on the Menu screens page.'],
+          ['Signage screens, screen boards, playlists and walls', 'Digital signage', 'What each screen shows (its wall\'s board or playlist when it is in a wall) and whether it talked to us in the last two and a half minutes, as on the Digital signage page.'],
           ['Devices (tills, kitchen screens, kiosks, venue hubs), card machines, printers, print jobs, till roles, floor areas', 'Store tech', 'Store tech\'s own lists; a removed device stays, so its sales keep a name. A print job says when it printed, how long it waited, or that it failed.'],
           ['Till activity, changes refused, card machine payments, kiosk receipts by link', 'Till reports', 'Every change made on a till or kiosk, when it was made and when it reached us (later when the till or the venue was offline); the changes the cloud refused, sorted out or not; every card machine sale and refund, declines included, and any approved but never put on a bill; how often each kiosk receipt was opened and emailed (no addresses).'],
           ['Online order history, dishes sold out now, promotions', 'Online orders (Promotions for the promotions)', 'Each order\'s changes, status by status, by staff, the guest or the system; the dishes sold out at each venue right now, as the tills are told; the Promotions page\'s list.'],
@@ -492,7 +492,7 @@ export function Section() {
           ['Menus', 'Dishes with no photo, price or allergens; Allergens by dish; Price list; Publishing history.'],
           ['Website and reviews', 'Reviews by rating, site and month.'],
           ['Local info', 'Local events and incidents coming up; Weather by the hour.'],
-          ['Store tech', 'Card machine payments by machine; Tickets printed by printer; Menu screens offline.'],
+          ['Store tech', 'Card machine payments by machine; Tickets printed by printer; Signage screens offline.'],
           ['Pepper', 'Pepper\'s use by month; Pepper\'s cost by model; Pepper\'s use by person; Pepper\'s changes; Pepper\'s cards: approved, changed and turned down.'],
           ['Your group', 'Last sign-ins; Issues by priority; Pages opened; Menu searches by week.'],
         ]}
@@ -511,7 +511,7 @@ export function Section() {
         vouchers, Recipes for recipes and allergens (Costing as well for what a dish costs) and
         Stock for counts, waste, transfers and variance. The rest need Customers for newsletter sign-ups, Guest emails for emails, Menus for the
         menus, Website for reviews, Local info, Till reports for card machine payments,
-        Store tech for printed tickets, Menu screens for screens offline, Logins for last
+        Store tech for printed tickets, Digital signage for screens offline, Logins for last
         sign-ins, Reported problems for issues, and Pepper for Pepper&apos;s use by month
         and its cost (Manage on it for use by person, Pepper&apos;s changes and its cards), and Side menu
         for pages opened and menu searches. A figure

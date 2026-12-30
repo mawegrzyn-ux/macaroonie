@@ -1,28 +1,39 @@
 // src/pages/help/screens.jsx
-// The Help page's "Menu Screens" section. Help.jsx gathers every file in this
+// The Help page's "Digital signage" section. Help.jsx gathers every file in this
 // folder (except parts.jsx) and shows them by order, then id.
 import { H2, H3, P, InfoBox, DataTable } from './parts.jsx'
 
 export const id = 'screens'
-export const label = 'Menu Screens'
+export const label = 'Digital signage'
 export const order = 330
 
-// ── MENU SCREENS ────────────────────────────────
+// ── DIGITAL SIGNAGE ────────────────────────────────
 export function Section() {
   return (
     <section id="screens" data-help="">
-      <H2>Menu Screens</H2>
+      <H2>Digital signage</H2>
       <P>
-        Show your menus on screens in the restaurant (digital menu boards). There are four pages,
-        each with its own entry under Store tech in the menu: <strong>Menu screens</strong> (the
-        screens themselves), <strong>Screen board designer</strong> (the boards they show),{' '}
-        <strong>Screen playlists</strong> (boards that take turns) and <strong>Screen walls</strong>{' '}
+        Screens on your walls that show what you choose: your menu, an offer, an event, opening times, a job,
+        a notice for staff, or the orders that are ready. They can hang over the counter, in the window, in the dining room
+        or in the staff room. There are four pages under Store tech in the menu: <strong>Digital signage</strong> (the
+        screens themselves), <strong>Signage boards</strong> (what you design for them),{' '}
+        <strong>Signage playlists</strong> (things that take turns) and <strong>Signage walls</strong>{' '}
         (several screens showing one picture). The tabs at the top of each go to the other
-        three. Every screen shows a board, or a playlist of boards. Prices come from your <strong>published</strong>{' '}
+        three. Prices come from your <strong>published</strong>{' '}
         menus, so a price change appears on every screen when you publish the menu (now or at the
         time you scheduled). Dishes marked sold out (on the till or the Online orders board) show
         as sold out within seconds.
       </P>
+      <DataTable
+        head={['To', 'Do this']}
+        rows={[
+          ['Put a poster or a video on a screen', 'Its Settings, What it shows, A picture or video. No board to design.'],
+          ['Tell everyone something now', 'Show a message, on Digital signage.'],
+          ['Change every screen in the window', 'Show on several, on Digital signage.'],
+          ['Make a board for an offer, an event or a job', 'New board, on Signage boards, and pick what it is for.'],
+          ['Show things at certain times', 'A playlist, with times on its lines.'],
+        ]}
+      />
 
       <H3>What you need</H3>
       <P>
@@ -34,14 +45,14 @@ export function Section() {
 
       <H3>Adding a screen</H3>
       <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li>In the admin, open <strong>Menu screens</strong>, pick the venue at the top of the page and press <strong>Add a menu screen</strong>. It shows the address to open (screens.your-domain).</li>
+        <li>In the admin, open <strong>Digital signage</strong>, pick the venue at the top of the page and press <strong>Add a screen</strong>. It shows the address to open (screens.your-domain).</li>
         <li>Open that address on the screen, in Chrome. In Chrome&apos;s menu choose <strong>Install app</strong> (or <strong>Add to Home screen</strong>): it then opens full screen with no address bar. In Fully Kiosk, set the address as the Start URL.</li>
         <li>The screen shows a six-letter code and a QR code (both change every 15 minutes until they&apos;re used).</li>
-        <li>Type the code in the Add a menu screen window and press <strong>Next: name it</strong>. Give the screen a name that says where it hangs (e.g. Counter left), and pick what it shows. Or scan the QR code with your phone: it opens the installer app (see Installer app) to do the same there. The screen shows it within a few seconds.</li>
+        <li>Type the code in the Add a screen window and press <strong>Next: name it</strong>. Give the screen a name that says where it hangs (e.g. Counter left), say the place, and pick what it shows. Or scan the QR code with your phone: it opens the installer app (see Installer app) to do the same there. The screen shows it within a few seconds.</li>
       </ol>
       <H3>Adding a screen before you have it</H3>
       <P>
-        In <strong>Add a menu screen</strong>, tap <strong>Link it later</strong>. Give it a name, what it shows and
+        In <strong>Add a screen</strong>, tap <strong>Link it later</strong>. Give it a name, what it shows and
         its size, then <strong>Add the screen</strong>. <strong>Add another</strong> does the next one. Each is listed
         as <strong>Not linked</strong>: you can change its settings and give it a place in a wall while it waits.
       </P>
@@ -79,16 +90,51 @@ export function Section() {
         screen off and on, or reloading it on the device, starts it at once.
       </P>
       <P>
-        <strong>With several venues</strong>: boards and playlists are shared by every venue
-        (one design for all; each screen shows its own venue&apos;s sold out dishes and order
-        ready board), while screens and walls belong to a venue. Menu screens and Screen walls show those of
+        <strong>With several venues</strong>: boards and playlists are shared by every venue unless you say, as you make one,
+        that it is only one venue&apos;s (see The group&apos;s and the venue&apos;s own). With one design for all, each screen shows its own venue&apos;s sold out dishes and order
+        ready board. Screens and walls belong to a venue. Digital signage and Signage walls show those of
         the venue picked at the top of the page, and a new screen or wall is made there. A screen&apos;s
         settings can move it to another venue.
       </P>
 
+      <H3>A picture or a video, with no board to design</H3>
+      <P>
+        Wherever you pick what a screen shows, choose <strong>A picture or video</strong>, then{' '}
+        <strong>Pick a picture</strong> or <strong>Pick a video</strong>. It comes from Media, where you can add a new one too. It
+        fills the screen. A picture of another shape loses its edges: use one of the screen&apos;s shape (16 to 9 for
+        most TVs). A playlist takes them too, with <strong>Add a picture</strong> and <strong>Add a video</strong>; a
+        video starts with its own length. They aren&apos;t listed on Signage boards, and one that no screen shows any more goes by itself.
+      </P>
+
+      <H3>Where a screen hangs, and showing something on several</H3>
+      <P>
+        <strong>Where it hangs</strong>, in a screen&apos;s settings, is its place: Counter, Window, Dining room, Waiting
+        area, Staff room, or your own word. The places you use are buttons above the list, to see only the screens there.
+      </P>
+      <P>
+        <strong>Show on several</strong> puts one board, picture, video or playlist on all the screens of the venue, or on
+        those in one place. Screens in a wall go on showing what the wall does.
+      </P>
+
+      <H3>A message on the screens now</H3>
+      <P>
+        <strong>Show a message</strong> puts a few words over whatever the screens show: along the bottom, or over the
+        whole screen, and white on red when it is <strong>Urgent</strong>. Pick the places (none picked is every screen), and how long: 15
+        minutes, an hour, the rest of today, or until it is taken off. With several venues it can go to all of them.
+      </P>
+      <P>
+        While it is on, the page says how many screens have it and which haven&apos;t answered. <strong>Take it off</strong> ends
+        it at once. With two messages on, a screen shows the newer one.
+      </P>
+      <InfoBox type="warn">
+        A screen with no internet doesn&apos;t get a message, so don&apos;t count on it for a fire or an accident.
+      </InfoBox>
+
       <H3>Designing a board</H3>
       <P>
-        <strong>Screen board designer → New board</strong>: give it a name and the screen&apos;s size (Full HD
+        <strong>Signage boards → New board</strong>: pick what it is for (a menu, an offer, an event, opening
+        times, what guests say, a job, welcome, a staff notice, order numbers, a big picture, or empty). Each is shown in your
+        brand&apos;s colours and fonts, with example words to type over. Give it a name and the screen&apos;s size (Full HD
         landscape or portrait, 4K, HD, or your own). The designer opens: the board fills the page, with one
         panel beside it. <strong>Add a part</strong> lists what a board can hold and your menus&apos; sections
         (tap Add, or drag it onto the board). Drag a part to move it (press anywhere on it, photos
@@ -142,14 +188,19 @@ export function Section() {
           ['Scrolling text', 'A line of text moving across the board, like a news ticker. Set its speed, gap and direction.'],
           ['Box or line', 'A coloured panel behind other parts, or a line (make it thin).'],
           ['Clock', 'The venue\'s time, with the date if you like.'],
+          ['QR code', 'A code guests scan with their phone: the website, online ordering, booking a table, writing a Google review, or an address you type (a job, a survey). Each screen leads to its own venue\'s. Try it with your phone from where guests stand.'],
+          ['Opening times', 'The venue\'s own, the week or today only, with Open until 22:00 or Opens at 17:00. Closed days and special hours, such as Christmas, show with their date.'],
+          ['Venue details', 'The venue\'s name, address, phone and website, so one board fits every venue.'],
+          ['Review', 'Reviews you approved on Reviews, with at least the stars you pick, taking turns. A long one is written smaller.'],
+          ['Offer', 'A promotion that is on now, by its name and words. It leaves the board when the offer ends. One with a code never shows.'],
           ['Allergen key', 'What the tags on this board\'s dishes mean, from your allergen notice.'],
-          ['Store status', 'The venue\'s tills, kitchen screens, kiosks, printers, card machines, menu screens and venue hub as a honeycomb, the same as Store tech → Device status: each a hexagon coloured and marked by whether it is working, with what needs attention and a key under it. For staff screens only (see below).'],
+          ['Store status', 'The venue\'s tills, kitchen screens, kiosks, printers, card machines, signage screens and venue hub as a honeycomb, the same as Store tech → Device status: each a hexagon coloured and marked by whether it is working, with what needs attention and a key under it. For staff screens only (see below).'],
         ]}
       />
       <H3>The Store status part: the kit on a back office screen</H3>
       <P>
         The <strong>Store status</strong> part shows the venue&apos;s kit as the Device status page&apos;s honeycomb, on
-        a menu screen: one hexagon per till, kitchen screen, kiosk, printer, card machine, menu screen and
+        a signage screen: one hexagon per till, kitchen screen, kiosk, printer, card machine, signage screen and
         the venue hub, grouped by kind, green when working, amber when it needs a look, red when down, grey
         when not linked or not checked yet, each with its mark (a tick, an exclamation mark, a cross, a dash)
         and the ring of its kind. The big hexagon first is the venue overall. Under it, <strong>Needs
@@ -168,13 +219,13 @@ export function Section() {
         the time of its last answer.
       </P>
       <P>
-        <strong>In the previews</strong> (the board pictures on Screen board designer, a playlist&apos;s and a
+        <strong>In the previews</strong> (the board pictures on Signage boards, a playlist&apos;s and a
         wall&apos;s preview, the designer) the part shows a venue&apos;s real kit, as its screens do: a
         wall&apos;s own venue; for a playlist, the venue whose screens show it (with an <strong>As at</strong>{' '}
         pick when screens at several venues show it); in the designer, the venue picked in{' '}
         <strong>As at</strong> (above the board; it starts on your only
-        venue, or on the one whose screens show the board); on Screen board designer, the venue picked at the
-        top of Menu screens. Where there is no venue to show (or its kit couldn&apos;t be read just then), or
+        venue, or on the one whose screens show the board); on Signage boards, the venue picked at the
+        top of Digital signage. Where there is no venue to show (or its kit couldn&apos;t be read just then), or
         the part shows the tills and other kit and your role can&apos;t see them, it shows{' '}
         <strong>example kit</strong> (Counter 1, Drive thru...) with a yellow <strong>Example kit</strong> tag
         and a large EXAMPLE across it, so it never passes for the real thing; a part that shows only the menu
@@ -200,12 +251,12 @@ export function Section() {
       <P>
         The tills, kitchen screens, kiosks, printers, card machines and venue hub show only when the part was
         placed (or the board last saved) by someone with Store tech access, who can see them on the Device status page.
-        Placed by someone with Menu screens access only, the part shows the menu screens alone, and says so on
+        Placed by someone with Digital signage access only, the part shows the signage screens alone, and says so on
         the board itself (Tills and other kit hidden: someone with Store tech access must save this board) and in
         its settings; it shows the rest once someone with Store tech access saves the board. Changing a board
         doesn&apos;t take that away from a part already on it. When someone with Store tech access opens such
         a board, the designer draws the part as it will be once saved (all the kit), a yellow line under the
-        top bar says its screens show the menu screens only until then, and <strong>Save changes</strong> is
+        top bar says its screens show the signage screens only until then, and <strong>Save changes</strong> is
         ready to press, with nothing else to change.
       </P>
       <P>
@@ -310,20 +361,21 @@ export function Section() {
       </P>
       <P>
         There is no Pepper button when Pepper is switched off or not set up for your group (Pepper
-        &gt; Settings), when your role has no Pepper access, or with only View on Menu screens. Each
+        &gt; Settings), when your role has no Pepper access, or with only View on Digital signage. Each
         time you press Write it counts towards your group&apos;s AI allowance and your own daily
         share of it; in Reports, Pepper&apos;s model requests lists it under What for as Pepper in
-        the menu screen designer.
+        the signage screen designer.
       </P>
 
       <H3>Playlists and times of day</H3>
       <P>
-        <strong>Screen playlists</strong>: a playlist is a list of boards that take turns, each for the seconds you
+        <strong>Signage playlists</strong>: a playlist is a list of boards, pictures and videos that take turns, each for the seconds you
         set (drag to reorder). Each playlist says in a sentence what it does (Breakfast from 07:00 until 11:00,
         then Lunch until 15:00). <strong>Set times and dates</strong> on a board to show it only
         then, for example a breakfast board 07:00 to 11:00 and a lunch board 11:00 to 15:00. A time
         ends just before its end time, so the lunch board takes over at exactly 11:00. Boards with
-        no times show all the time. When nothing is on, the screen goes black. Times are the
+        no times show all the time. One from 22:00 to 02:00 goes on past midnight, and counts as the evening before. When nothing
+        is on, the screen goes black, or shows what you pick under <strong>When nothing is on</strong>. Times are the
         venue&apos;s time. Save the playlist, then pick it for a screen.
       </P>
       <P>
@@ -335,14 +387,45 @@ export function Section() {
         the same moment.
       </P>
 
+      <H3>The group&apos;s and the venue&apos;s own</H3>
+      <P>
+        With several venues, a new board or playlist is <strong>Every venue&apos;s</strong> or only one venue&apos;s. A venue&apos;s own
+        shows only there. Someone who has only some venues sees the group&apos;s, can put them on a screen and copy
+        them, and changes only their venue&apos;s own.
+      </P>
+      <P>
+        In a playlist every venue shares, <strong>Add the venue&apos;s own</strong> leaves room for each venue: its own
+        playlists show there, those with <strong>Takes its turn in the group&apos;s playlists</strong> ticked, for the times
+        set on them. A venue with none is skipped.
+      </P>
+
+      <H3>What the screens showed</H3>
+      <P>
+        Each screen counts how long it showed each thing each day, also while it has no internet, and says so
+        every ten minutes. Its settings show the last seven days under <strong>What it showed</strong>. For all of them
+        together, open the report What the screens showed. A screen can&apos;t tell whether the TV itself was switched on.
+      </P>
+
+      <H3>Turning the TVs off at night</H3>
+      <P>
+        Macaroonie can&apos;t switch a TV on or off. Most TVs have a timer in their own menu (look for Timer, or On/off time):
+        set it there.
+      </P>
+
+      <H3>Your food hygiene rating on a screen</H3>
+      <P>
+        Get the picture of your rating from the Food Standards Agency&apos;s website and show it as a picture. Show only
+        the rating you have now, so change it after each inspection: the screen doesn&apos;t know when it changes.
+      </P>
+
       <H3>Walls: several screens, one picture</H3>
       <P>
         Screens side by side (or stacked) can show one board between them: one picture across all
         of them, changing boards, playing videos and scrolling text together.
       </P>
       <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li>Add each screen as usual (the Menu screens page).</li>
-        <li><strong>Screen walls → New wall</strong>: name it and pick how many screens across and down.</li>
+        <li>Add each screen as usual (the Digital signage page).</li>
+        <li><strong>Signage walls → New wall</strong>: name it and pick how many screens across and down.</li>
         <li>Under <strong>Which screen goes where</strong>, pick each screen as you look at the wall (left, right, top left ...).</li>
         <li>Under <strong>Frames and venue</strong>, <strong>Hidden where two screens meet</strong> is how much of the picture hides behind the frames, so lines and text stay straight across (0 for frameless screens).</li>
         <li>Under <strong>What it shows</strong>, press <strong>Make a board</strong>: it is the wall&apos;s size (two Full HD screens side by side make 3840 x 1080, plus what is hidden). Save the wall, then <strong>Design it</strong>. The designer shows dashed lines where the screens meet, so nothing important sits on a join.</li>

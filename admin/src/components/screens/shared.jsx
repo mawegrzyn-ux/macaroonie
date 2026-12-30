@@ -1,6 +1,6 @@
 // src/components/screens/shared.jsx
 //
-// Pieces the Screens page and the board designer share (migration 166):
+// Pieces the digital signage pages and the board designer share (migration 166):
 // the board renderer's styles and fonts, a scaled board preview, the menu
 // data boards read, a venue's kit for Store status blocks
 // (usePreviewTech(), 28 Nov 2026), and small form helpers. The renderer
@@ -135,7 +135,7 @@ export function usePreviewTech(venueId, { example = null } = {}) {
 export function previewTechWords(tech) {
   if (tech?.failed) return 'in Store status, example kit, marked as such: its kit couldn\'t be read just now'
   if (tech?.kit === false) {
-    return 'in Store status, its menu screens; your role can\'t see the tills and other kit (Store tech), so a board that shows them on its screens draws example kit here, marked as such'
+    return 'in Store status, its signage screens; your role can\'t see the tills and other kit (Store tech), so a board that shows them on its screens draws example kit here, marked as such'
   }
   return 'in Store status, its kit as Store tech > Device status shows it'
 }
@@ -167,6 +167,27 @@ export function BoardPreview({ design, data, tech = null, width = 240, wall = nu
         dangerouslySetInnerHTML={{ __html: html }} />
     </div>
   )
+}
+
+/** A video's length in seconds (a playlist can show it for just that long), or null when it can't be read. */
+export function readVideoSeconds(url) {
+  return new Promise(resolve => {
+    const v = document.createElement('video')
+    let done = false
+    const finish = d => {
+      if (done) return
+      done = true
+      v.removeAttribute('src')
+      try { v.load() } catch { /* gone */ }
+      resolve(d)
+    }
+    v.preload = 'metadata'
+    v.muted = true
+    v.onloadedmetadata = () => finish(Number.isFinite(v.duration) ? Math.round(v.duration * 10) / 10 : null)
+    v.onerror = () => finish(null)
+    setTimeout(() => finish(null), 15000)
+    v.src = url
+  })
 }
 
 /** Re-render every `ms` (online state, clocks). */

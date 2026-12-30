@@ -528,13 +528,13 @@ export function Section() {
         that appears. A colour of its own stays when the brand&apos;s colours change. Tap a brand colour to go back.
       </P>
       <P>
-        The menu screen designer, the kiosk designer, menu tag colours and the text colour in guest emails show the
+        The signage screen designer, the kiosk designer, menu tag colours and the text colour in guest emails show the
         same brand colours, then any other. The kiosk designer also has a set called{' '}
         <strong>Website colours</strong> to start from.
       </P>
       <P>
         Background colours can also be <strong>See-through</strong> (the chequered one): nothing is drawn, so what is
-        behind shows. On a menu screen board: the board&apos;s background (the designer shows a chequered pattern
+        behind shows. On a signage screen board: the board&apos;s background (the designer shows a chequered pattern
         behind it), a box, a scrolling text&apos;s background and the order board&apos;s Ready and Preparing boxes. On
         a kiosk design: Cards, Buttons and Highlights (the page and the words always have a colour, and the pop-up
         windows keep the page colour so they stay readable). Text colours have no See-through. A printed menu&apos;s
@@ -545,7 +545,7 @@ export function Section() {
       <P>
         A whole look (colours, fonts, corners and capitals) can be made from a picture, a few words or both. On{' '}
         <strong>Brand &amp; theme</strong> tap <strong>Make it from a picture</strong>, beside Start from an idea. The
-        kiosk designer (Colours, logo and fonts), the menu screen designer (Board settings) and the printed menu designer
+        kiosk designer (Colours, logo and fonts), the signage screen designer (Board settings) and the printed menu designer
         (Page setup) have <strong>Make a look</strong>. You need Manage on that page.
       </P>
       <DataTable
@@ -553,13 +553,13 @@ export function Section() {
         rows={[
           ['Start from a picture', 'Upload a picture, choose one of yours, drop one on the box or tap Use our logo: a logo, a photo of the restaurant or the food, anything with the look you want. Its main colours show under it, and three looks made straight from them (light, dark and bold) show at once.'],
           ['Say the look you want', 'You can leave this out. Say it in your own words ("relaxed Italian, terracotta and olive") or tap an example. "Make it warmer" works from the look you have now. Then tap Make 3 looks: Pepper makes them from the picture and your words, in a few seconds.'],
-          ['Pick one', 'Make 3 new ones makes three more, and More like this makes three close to the one you tap it on. See them on shows every look on the website, a kiosk, a menu screen or a printed menu, so one look can go everywhere.'],
+          ['Pick one', 'Make 3 new ones makes three more, and More like this makes three close to the one you tap it on. See them on shows every look on the website, a kiosk, a signage screen or a printed menu, so one look can go everywhere.'],
           ['Use this', 'Fills in the page\'s colours and fonts. Nothing changes until you save, so check it first.'],
         ]}
       />
       <P>
         Every look is checked before you see it: words are made dark or light enough to read on what they sit on, the
-        website&apos;s buttons always have white words, and a menu screen gets a deep background with light words, which
+        website&apos;s buttons always have white words, and a signage screen gets a deep background with light words, which
         reads from across the room. A printed menu keeps its cream paper and takes the fonts and inks. The window also
         shows <strong>Your brand</strong> and <strong>Looks you used before</strong> (on this device), so the look you
         gave the website can go on the kiosks and screens too.

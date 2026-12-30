@@ -2,7 +2,7 @@
 //
 // Pepper and the brand (28 Dec 2026): Brand & theme and Website, Look and
 // layout from the chat. The owner's choice: these two pages, and not the
-// website's own pages, the till, the kiosk or the menu screens (outstanding
+// website's own pages, the till, the kiosk or the signage screens (outstanding
 // 788 to 790).
 //
 //   brand_look       the group's brand or one venue's own look: name, tagline,
@@ -373,7 +373,7 @@ export const brandTools = [
       'sections. For the group, or for one venue that has a look of its own. Give only what changes: the rest stays. ' +
       'start_from fills in a ready-made look\'s colours and fonts first (or the standard look), and anything else given goes ' +
       'on top. To match a logo or photo attached in the chat, look at it and pick the colours yourself. The card warns about ' +
-      'colours that are hard to read: put those right before offering it. It doesn\'t change kiosk, menu screen or printed ' +
+      'colours that are hard to read: put those right before offering it. It doesn\'t change kiosk, signage screen or printed ' +
       'menu designs, or one page or block of the website.',
     preconditions: ['Website at Manage, with a login that has every venue.'],
     input: z.object({

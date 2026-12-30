@@ -65,7 +65,7 @@ export function BrandFontsCard() {
 
   return (
     <Section title="Your own fonts" testid="brand-fonts"
-      hint="Upload your brand's fonts and they come first in every list of fonts: the website, kiosks, menu screens, printed menus, gift vouchers and emails.">
+      hint="Upload your brand's fonts and they come first in every list of fonts: the website, kiosks, signage screens, printed menus, gift vouchers and emails.">
       {isLoading ? <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" aria-label="Loading" />
         : listError ? <ErrorNote error={listError} />
           : !families.length && <p className="text-sm text-muted-foreground">No fonts of your own yet.</p>}
@@ -125,7 +125,7 @@ export function BrandFontsCard() {
             </Field>
           </div>
           <Check checked={form.licence} onChange={licence => change({ licence })} testid="brand-font-licence"
-            label="We have a licence to use this font on our website, kiosks and menu screens, and in what we print and send."
+            label="We have a licence to use this font on our website, kiosks and signage screens, and in what we print and send."
             hint="Many fonts bought for a computer don't cover websites or apps. Whoever sold it can say." />
           <div className="flex flex-wrap items-center gap-3">
             <Btn kind="main" busy={upload.isPending} disabled={!ready} onClick={() => upload.mutate()} data-testid="brand-font-upload-button">Upload the font</Btn>

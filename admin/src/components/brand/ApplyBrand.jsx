@@ -1,12 +1,12 @@
 // src/components/brand/ApplyBrand.jsx
 //
 // Brand & theme's Use the brand on other designs: the group's saved brand
-// (kitFromBrand()) onto kiosk designs, menu screen boards and printed menu
+// (kitFromBrand()) onto kiosk designs, signage screen boards and printed menu
 // designs the person ticks. Each design keeps everything but its colours and
 // fonts: the same mappers the designers' Use the brand uses
 // (kioskBrandFromKit(), boardFromKit(), printFromKit() in shared/themeKit.js),
 // saved through each design's own save route, so its own checks apply. Only
-// designs the person can change are offered (Store tech, Menu screens, Menus
+// designs the person can change are offered (Store tech, Digital signage, Menus
 // manage).
 
 import { useMemo, useState } from 'react'
@@ -26,7 +26,7 @@ const NONE = []
 // A board's list row has no layout, so no colours to show before.
 const KINDS = {
   kiosk: { label: 'Kiosks', icon: Tablet, before: d => kitFromKioskBrand(d.settings?.brand || {}) },
-  board: { label: 'Menu screens', icon: Monitor, before: () => null },
+  board: { label: 'Signage screens', icon: Monitor, before: () => null },
   print: { label: 'Printed menus', icon: Printer, before: d => kitFromPrint(d.layout || {}) },
 }
 
@@ -127,11 +127,11 @@ export function ApplyBrandCard({ className, unsaved = false }) {
   const body = !kit ? <p className="text-sm text-muted-foreground">Pick the brand&apos;s colours and fonts first, and save them.</p>
     : loading ? <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" aria-label="Loading" />
       : listError ? <ErrorNote error={listError} />
-        : !rows.length ? <p className="text-sm text-muted-foreground" data-testid="apply-brand-none">There are no kiosk designs, menu screens or printed menus yet.</p>
+        : !rows.length ? <p className="text-sm text-muted-foreground" data-testid="apply-brand-none">There are no kiosk designs, signage screens or printed menus yet.</p>
           : null
   return (
     <Section title="Use the brand on other designs" className={className} testid="apply-brand"
-      hint="Kiosks, menu screens and printed menus have colours and fonts of their own. Tick the ones that should take the brand's.">
+      hint="Kiosks, signage screens and printed menus have colours and fonts of their own. Tick the ones that should take the brand's.">
       {unsaved && <Note>What you changed in Colours and fonts isn&apos;t saved yet, so it isn&apos;t in this. Save it first.</Note>}
       {body || (
         <>

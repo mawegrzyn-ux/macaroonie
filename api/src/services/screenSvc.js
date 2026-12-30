@@ -1,6 +1,6 @@
 // src/services/screenSvc.js
 //
-// What a menu screen shows (migration 166, docs: Docs.jsx > Menu screens).
+// What a signage screen shows (migration 166, docs: Docs.jsx > Signage screens).
 //
 //   screenConfig(tx, tenantId, screenId)   everything the player needs, one
 //       snapshot: the screen's settings, its wall and place in it (a wall's
@@ -28,6 +28,8 @@ import { sha256 } from './screenAuth.js'
 import { httpError } from '../middleware/error.js'
 import { importClosure } from '../utils/importClosure.js'
 import { boardMenuIds, boardFonts, BLOCK_DEFAULTS, normalizeBoard } from '../../../shared/screenLayout.js'
+import { emptyBlocks, fillBlocks, hasLiveBlocks } from '../../../shared/signage.js'
+import { screenMessages, venueInfo } from './signageSvc.js'
 import { menuTags } from '../../../shared/menuTags.js'
 import { statusOf } from '../../../shared/pos/kitchen.js'
 import { pullTimes } from '../../../shared/pos/pullTimes.js'
@@ -55,7 +57,7 @@ function playerLibs() {
   } catch { entries = [] }
   if (!entries.length) entries = ['screenLayout.js', 'qr.js']
   try {
-    return importClosure([...new Set(entries)].map(f => 'shared/' + f), path.dirname(SHARED_DIR), { who: 'The menu screen player' })
+    return importClosure([...new Set(entries)].map(f => 'shared/' + f), path.dirname(SHARED_DIR), { who: 'The signage screen player' })
       .filter(f => f.startsWith('shared/'))
       .map(f => f.slice('shared/'.length))
       .sort()
@@ -130,7 +132,7 @@ function slimTags(tags) {
 export async function screenConfig(tx, tenantId, screenId) {
   const [s] = await tx`
     SELECT s.id, s.name, s.short_code, s.width, s.height, s.rotation, s.fit, s.playlist_id, s.design_id, s.venue_id,
-           s.wall_id, s.wall_col, s.wall_row,
+           s.wall_id, s.wall_col, s.wall_row, s.place,
            v.name AS venue_name, v.timezone,
            ps.pull_screen_secs, ps.pull_board_secs
       FROM screens s
@@ -139,7 +141,11 @@ export async function screenConfig(tx, tenantId, screenId) {
      WHERE s.id = ${screenId} AND s.tenant_id = ${tenantId}`
   if (!s) return null
 
-  const { wall, playlist, designs } = await screenDesigns(tx, tenantId, s)
+  const { wall, playlist, designs: asSaved } = await screenDesigns(tx, tenantId, s)
+  // The parts that fill themselves in (a QR code, opening times, an offer) come filled in
+  // for this venue, so whatever draws the board needs nothing more (shared/signage.js).
+  const info = asSaved.some(d => hasLiveBlocks(d.layout)) ? await venueInfo(tx, tenantId, s.venue_id) : null
+  const designs = info ? asSaved.map(d => ({ ...d, layout: fillBlocks(d.layout, info) })) : asSaved
   const menuIds = [...new Set(designs.flatMap(d => boardMenuIds(d.layout)))]
   const menus = menuIds.length ? await loadMenuVersions(tx, tenantId, { menuIds }) : []
   const soldOut = await soldOutItemIds(tx, tenantId, s.venue_id)
@@ -156,6 +162,8 @@ export async function screenConfig(tx, tenantId, screenId) {
     tags: slimTags(menus[0]?.dietary_tags),
     allergen_notice: menus[0]?.allergen_notice || null,
     sold_out: soldOut,
+    // Over everything on this screen now, newest first (each until its ends_at).
+    messages: await screenMessages(tx, tenantId, { venueId: s.venue_id, place: s.place }),
     // A board with an Order status block: the player fetches the order
     // numbers (/screen-api/orders) and refreshes them on kitchen.board.
     needs_orders: designs.some(d => hasBlock(d, 'order_status')),
@@ -182,6 +190,31 @@ async function boardBrandFonts(tx, tenantId, designs) {
 }
 
 /**
+ * What a playlist shows at a venue, in order: its boards, the venue's own playlists in
+ * place of the venue's turn (each of their boards `within` the times of the turn), and
+ * last the one for when nothing is on (`fallback`; itemsOnAt() picks).
+ */
+async function playlistItems(tx, tenantId, venueId, playlist) {
+  const load = ids => tx`
+    SELECT id, playlist_id, design_id, venue_turn, duration_secs, schedule, transition, transition_ms FROM screen_playlist_items
+     WHERE playlist_id = ANY(${ids}::uuid[]) AND tenant_id = ${tenantId} ORDER BY sort_order, id`
+  const plain = ({ playlist_id: _p, venue_turn: _t, ...i }) => ({ ...i, schedule: i.schedule || null })
+  const items = await load([playlist.id])
+  let own = []
+  if (items.some(i => i.venue_turn)) {
+    const lists = await tx`
+      SELECT id FROM screen_playlists WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND in_turn ORDER BY name, id`
+    const theirs = lists.length ? await load(lists.map(l => l.id)) : []
+    own = lists.flatMap(l => theirs.filter(i => i.playlist_id === l.id && i.design_id))
+  }
+  const out = items.flatMap(i => (!i.venue_turn ? [plain(i)] : own.map(o => ({ ...plain(o), id: i.id + ':' + o.id, ...(i.schedule ? { within: i.schedule } : {}) }))))
+  if (playlist.fallback_design_id) {
+    out.push({ id: 'fallback', design_id: playlist.fallback_design_id, duration_secs: 3600, schedule: null, transition: 'fade', transition_ms: 800, fallback: true })
+  }
+  return out
+}
+
+/**
  * The boards a screen shows: its wall's board or playlist when it is in a
  * wall (migration 167), else its own; s: the screen's row (playlist_id,
  * design_id, wall_id, wall_col, wall_row). -> { wall, playlist, designs }
@@ -202,13 +235,10 @@ async function screenDesigns(tx, tenantId, s) {
   let playlist = null
   let designIds = []
   if (source.playlist_id) {
-    const [p] = await tx`SELECT id, name FROM screen_playlists WHERE id = ${source.playlist_id} AND tenant_id = ${tenantId}`
+    const [p] = await tx`SELECT id, name, fallback_design_id FROM screen_playlists WHERE id = ${source.playlist_id} AND tenant_id = ${tenantId}`
     if (p) {
-      const items = await tx`
-        SELECT id, design_id, duration_secs, schedule, transition, transition_ms FROM screen_playlist_items
-         WHERE playlist_id = ${p.id} AND tenant_id = ${tenantId}
-         ORDER BY sort_order, id`
-      playlist = { id: p.id, name: p.name, items: items.map(i => ({ ...i, schedule: i.schedule || null })) }
+      const items = await playlistItems(tx, tenantId, s.venue_id, p)
+      playlist = { id: p.id, name: p.name, items }
       designIds = [...new Set(items.map(i => i.design_id))]
     }
   } else if (source.design_id) {
@@ -282,6 +312,11 @@ export async function designerData(tx, tenantId, { version = 'live', venueId = n
     tags: slimTags(tags),
     allergen_notice: menus[0]?.allergen_notice || await loadAllergenNotice(tx, tenantId),
     sold_out: venueId ? await soldOutItemIds(tx, tenantId, venueId) : [],
+    // For the parts that fill themselves in, as at the venue; with none they show an example.
+    info: venueId ? await venueInfo(tx, tenantId, venueId) : null,
+    // The offers an Offer part can be set to: never one with a code.
+    offers: await tx`
+      SELECT id, name FROM promotions WHERE tenant_id = ${tenantId} AND is_active AND apply_mode <> 'code' ORDER BY sort_order, created_at, id`,
     // Order ready boards in the kitchen flows (Order status block: which board).
     order_boards: (await tx`
       SELECT DISTINCT trim(name) AS name FROM kds_stations
@@ -323,7 +358,7 @@ const ONLINE_MS = SCREEN_ONLINE_MS   // as the Screens page says Online (shared/
 const designHasOrders = d => (d?.layout?.blocks || []).some(b => b?.type === 'order_status')
 
 /**
- * The venue's menu screens that show an Order status block (on their board,
+ * The venue's signage screens that show an Order status block (on their board,
  * one of their playlist's boards, or their wall's: the same rule as
  * screenConfig()'s needs_orders), in the Screens page's order, each with its
  * size, its wall, whether a device is linked and when it was last seen.
@@ -340,9 +375,10 @@ export async function orderBoardScreens(tx, tenantId, venueId) {
      ORDER BY s.sort_order, s.created_at`
   if (!screens.length) return []
   const playlistIds = [...new Set(screens.map(s => s.playlist_id).filter(Boolean))]
-  const items = playlistIds.length ? await tx`
-    SELECT playlist_id, design_id FROM screen_playlist_items
-     WHERE tenant_id = ${tenantId} AND playlist_id = ANY(${playlistIds}::uuid[])` : []
+  const lists = playlistIds.length ? await tx`
+    SELECT id, fallback_design_id FROM screen_playlists WHERE tenant_id = ${tenantId} AND id = ANY(${playlistIds}::uuid[])` : []
+  const items = []
+  for (const p of lists) items.push(...(await playlistItems(tx, tenantId, venueId, p)).map(i => ({ playlist_id: p.id, design_id: i.design_id })))
   const designIds = [...new Set([...screens.map(s => s.design_id), ...items.map(i => i.design_id)].filter(Boolean))]
   const designs = designIds.length ? await tx`
     SELECT id, layout FROM screen_designs WHERE tenant_id = ${tenantId} AND id = ANY(${designIds}::uuid[])` : []
@@ -357,7 +393,7 @@ export async function orderBoardScreens(tx, tenantId, venueId) {
   }))
 }
 
-/** A venue's menu screen for the live view: its config, without the venue hub (the frame reads the cloud). */
+/** A venue's signage screen for the live view: its config, without the venue hub (the frame reads the cloud). */
 export async function liveScreenConfig(tx, tenantId, venueId, screenId) {
   const config = await screenConfig(tx, tenantId, screenId)
   return config && config.venue?.id === venueId ? config : null
@@ -376,7 +412,7 @@ function liveBoardLayout(board) {
 }
 
 /**
- * A plain order ready board for the live view (no menu screen needed): one
+ * A plain order ready board for the live view (no signage screen needed): one
  * board station's numbers (stationId, the venue's own active board station;
  * the block names it, as a board's block does), or, with none, every counter
  * and online order (the Order status block with no board picked). The same
@@ -419,17 +455,18 @@ export async function liveBoardConfig(tx, tenantId, venueId, stationId = null) {
 
 // ── Making a screen ─────────────────────────────────────────
 
-/** Refuses a board or playlist that isn't the group's, or both at once. */
-export async function checkContent(tx, tenantId, { design_id, playlist_id }) {
+/**
+ * Refuses a board or playlist that isn't the group's, or both at once. At a venue: one
+ * that is another venue's own too.
+ */
+export async function checkContent(tx, tenantId, { design_id, playlist_id }, venueId = null) {
   if (design_id && playlist_id) throw httpError(422, 'Pick a board or a playlist, not both')
-  if (design_id) {
-    const [d] = await tx`SELECT id FROM screen_designs WHERE id = ${design_id} AND tenant_id = ${tenantId}`
-    if (!d) throw httpError(422, 'That board doesn\'t exist')
+  const theirs = (row, what) => {
+    if (!row) throw httpError(422, 'That ' + what + ' doesn\'t exist')
+    if (row.venue_id && venueId && row.venue_id !== venueId) throw httpError(422, 'That ' + what + ' is another venue\'s own')
   }
-  if (playlist_id) {
-    const [p] = await tx`SELECT id FROM screen_playlists WHERE id = ${playlist_id} AND tenant_id = ${tenantId}`
-    if (!p) throw httpError(422, 'That playlist doesn\'t exist')
-  }
+  if (design_id) theirs((await tx`SELECT venue_id FROM screen_designs WHERE id = ${design_id} AND tenant_id = ${tenantId}`)[0], 'board')
+  if (playlist_id) theirs((await tx`SELECT venue_id FROM screen_playlists WHERE id = ${playlist_id} AND tenant_id = ${tenantId}`)[0], 'playlist')
 }
 
 async function nextShortCode(tx, tenantId, also = []) {
@@ -442,23 +479,23 @@ async function nextShortCode(tx, tenantId, also = []) {
 /**
  * A new screen at a venue of the tenant's (checked before): { id }. With the secret of the
  * device showing its code (POST /screens/claim), or without one: it has its
- * boards and waits for a device (Menu screens, Link a device).
+ * boards and waits for a device (Signage screens, Link a device).
  */
-export async function addScreen(tx, tenantId, { venue_id, name, width = 1920, height = 1080, rotation = 0, design_id = null, playlist_id = null, secret_hash = null, device_info = {} }) {
-  await checkContent(tx, tenantId, { design_id, playlist_id })
+export async function addScreen(tx, tenantId, { venue_id, name, width = 1920, height = 1080, rotation = 0, design_id = null, playlist_id = null, place = null, secret_hash = null, device_info = {} }) {
+  await checkContent(tx, tenantId, { design_id, playlist_id }, venue_id)
   const [{ next }] = await tx`SELECT COALESCE(MAX(sort_order) + 1, 0) AS next FROM screens WHERE tenant_id = ${tenantId}`
   const [row] = await tx`
-    INSERT INTO screens (tenant_id, venue_id, name, short_code, width, height, rotation, design_id, playlist_id,
+    INSERT INTO screens (tenant_id, venue_id, name, short_code, width, height, rotation, design_id, playlist_id, place,
                          secret_hash, paired_at, device_info, app_version, sort_order)
     VALUES (${tenantId}, ${venue_id}, ${name}, ${await nextShortCode(tx, tenantId)}, ${width}, ${height},
-            ${rotation}, ${design_id}, ${playlist_id},
+            ${rotation}, ${design_id}, ${playlist_id}, ${place},
             ${secret_hash}, ${secret_hash ? new Date() : null}, ${tx.json(device_info)}, ${device_info.app_version || null}, ${next})
     RETURNING id`
   return row
 }
 
 /**
- * Room for a venue's menu screens as they are copied into its practice copy
+ * Room for a venue's signage screens as they are copied into its practice copy
  * (practiceCopy.js; `rows` as they go in, `wallIds` the walls copied): those
  * copied before that the real one has no more go, the copied walls are empty,
  * and another screen with a number one of these has takes the next free one.
@@ -481,17 +518,34 @@ export async function roomForCopies(tx, tenantId, venueId, rows, wallIds, practi
 }
 
 /** A board made ready (shared/screenBoards.js) put with the group's boards: its id. The same one made before is used again. */
-export async function readyBoard(tx, tenantId, { name, width, height, layout, by = null }) {
-  const { width: _w, height: _h, ...clean } = normalizeBoard(layout, width, height)
+export async function readyBoard(tx, tenantId, { name, width, height, layout, by = null, kind = 'board', venue_id = null }) {
+  const { width: _w, height: _h, ...clean } = normalizeBoard(emptyBlocks(layout), width, height)
   const [same] = await tx`
     SELECT id FROM screen_designs
-     WHERE tenant_id = ${tenantId} AND name = ${name} AND width = ${width} AND height = ${height} AND layout = ${tx.json(clean)}::jsonb
+     WHERE tenant_id = ${tenantId} AND kind = ${kind} AND venue_id IS NOT DISTINCT FROM ${venue_id}::uuid AND name = ${name} AND width = ${width} AND height = ${height} AND layout = ${tx.json(clean)}::jsonb
      ORDER BY created_at LIMIT 1`
   if (same) return same.id
   const [row] = await tx`
-    INSERT INTO screen_designs (tenant_id, name, width, height, layout, created_by, updated_by)
-    VALUES (${tenantId}, ${name}, ${width}, ${height}, ${tx.json(clean)}, ${by}, ${by}) RETURNING id`
+    INSERT INTO screen_designs (tenant_id, name, width, height, layout, kind, venue_id, created_by, updated_by)
+    VALUES (${tenantId}, ${name}, ${width}, ${height}, ${tx.json(clean)}, ${kind}, ${venue_id}, ${by}, ${by}) RETURNING id`
   return row.id
+}
+
+/**
+ * A picture or a video as what a screen shows, with no designing: a board that holds just
+ * that (kind 'media'). Those nothing shows any more go, a day after they were made.
+ */
+export async function mediaBoard(tx, tenantId, { name, url, video = false, duration = null, fit = 'cover', width, height, venue_id = null, by = null }) {
+  await tx`
+    DELETE FROM screen_designs d
+     WHERE d.tenant_id = ${tenantId} AND d.kind = 'media' AND d.venue_id IS NOT DISTINCT FROM ${venue_id}::uuid AND d.created_at < now() - interval '1 day'
+       AND NOT EXISTS (SELECT 1 FROM screens x WHERE x.design_id = d.id)
+       AND NOT EXISTS (SELECT 1 FROM screen_walls x WHERE x.design_id = d.id)
+       AND NOT EXISTS (SELECT 1 FROM screen_playlist_items x WHERE x.design_id = d.id)
+       AND NOT EXISTS (SELECT 1 FROM screen_playlists x WHERE x.fallback_design_id = d.id)`
+  const opts = { url, fit, radius: 0, ...(video ? { loop: true, sound: false, duration } : {}) }
+  const layout = { background: '#000000', blocks: [{ id: 'media', type: video ? 'video' : 'image', x: 0, y: 0, w: width, h: height, opts }] }
+  return readyBoard(tx, tenantId, { name, width, height, layout, by, kind: 'media', venue_id })
 }
 
 /** Tell a tenant's screens that boards, playlists or screens changed. */

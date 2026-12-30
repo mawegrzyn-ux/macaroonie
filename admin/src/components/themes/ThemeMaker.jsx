@@ -2,7 +2,7 @@
 //
 // The theme maker: themes made from a picture (a logo, a photo of the
 // restaurant or the food, a mood board) and a few words, for the website's
-// Brand & theme, kiosk designs, menu screen boards and printed menu designs.
+// Brand & theme, kiosk designs, signage screen boards and printed menu designs.
 //
 //   <ThemeMakerButton target="website" current={theme} onApply={kit => ...} />
 //
@@ -36,7 +36,7 @@ const MAX_SIDE = 1024
 const RECENT_KEY = 'maca_theme_kits'
 const RECENT_MAX = 8
 
-export const TARGET_NAMES = { website: 'Website', kiosk: 'Kiosk', board: 'Menu screen', print: 'Printed menu' }
+export const TARGET_NAMES = { website: 'Website', kiosk: 'Kiosk', board: 'Signage screen', print: 'Printed menu' }
 
 const EXAMPLES = [
   'Warm and family-run',

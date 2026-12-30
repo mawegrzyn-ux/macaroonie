@@ -71,7 +71,7 @@ export const subjects = [
     one: 'publish',
     area: 'menus',
     module: 'menus',
-    about: 'Each time a menu was published, or scheduled to be, from the menu editor\'s Publishing window: when it goes or went live, who published it and its note. Guests, tills, kiosks and menu screens show the live one.',
+    about: 'Each time a menu was published, or scheduled to be, from the menu editor\'s Publishing window: when it goes or went live, who published it and its note. Guests, tills, kiosks and signage screens show the live one.',
     from: 'menu_releases',
     date: { sql: '({t}.goes_live_at AT TIME ZONE {tz})::date', bound: '{t}.goes_live_at', label: 'Day it went live', about: 'The day it went (or goes) live, at the group\'s time.' },
     fields: {

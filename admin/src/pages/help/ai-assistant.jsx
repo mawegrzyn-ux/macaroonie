@@ -97,7 +97,7 @@ export function Section() {
           ['Reports and figures', '"What were net sales by server last week?", "Which dishes sold most on Fridays?", "Run Sales by day for October", "Save that as a report", "Share it with the managers"', 'Reports, and the area a report is about'],
           ['Menus', '"Which dishes are free from peanuts?", "Pad Thai is £11.75 now", "Publish the menu on Monday at 9am"', 'Menus'],
           ['Supplier orders', '"Order 3 boxes of tomatoes and fill in the usual amounts of the rest", "Which deliveries are due today?"', 'Supplier orders, Supplier orders setup'],
-          ['Website and marketing', '"Is the website up to date?", "Publish the website", "Put a banner up: closed today", "Switch off the lunch deal", "Any new reviews?", "Make our main colour a darker red", "Which menu screens are offline?"', 'Website, Promotions, Menu screens, Guest emails'],
+          ['Website and marketing', '"Is the website up to date?", "Publish the website", "Put a banner up: closed today", "Switch off the lunch deal", "Any new reviews?", "Make our main colour a darker red", "Which signage screens are offline?"', 'Website, Promotions, Signage screens, Guest emails'],
           ['Support', '"Log an issue: the card machine keeps disconnecting", "Ask for a feature: split bills by seat"', 'Reported problems, Feature requests'],
           ['Finding a page', '"Where do I change the opening times?"', 'The pages you can open'],
           ['How the app works', '"How do I set up tip pots?", "Where do I add a fridge?", "What does variance mean?"', 'Everyone who can use Pepper'],
@@ -143,7 +143,7 @@ export function Section() {
         together in one answer, leading with what needs doing: bookings and big parties, who is
         working, health & safety checks still due and readings out of range, supplier
         deliveries due, yesterday&apos;s cash-up, online orders still open, dishes sold out,
-        booking emails that failed and menu screens that are offline. A part your role
+        booking emails that failed and signage screens that are offline. A part your role
         can&apos;t see is left out, and Pepper says which ones.
       </P>
       <H3>Opening a form from Pepper</H3>
@@ -558,7 +558,7 @@ export function Section() {
           ['Turn down, cancel or refund', 'Online orders manage', 'A reason is needed and the guest is told; a paid order is refunded. A refund can be all that is left or an amount.'],
           ['Pause online orders', 'Online orders manage', 'With an optional message for guests; start again the same way.'],
           ['See the report', 'Online orders view', 'Orders, sales, tips, discounts, VAT, refunds, by day and payment, top dishes and promotions used.'],
-          ['Sold out', 'Online orders view, manage to change', 'What is sold out and until when; mark a dish sold out for today or until it is put back, or back on. The tills, online ordering, the orders board and the menu screens all show it straight away.'],
+          ['Sold out', 'Online orders view, manage to change', 'What is sold out and until when; mark a dish sold out for today or until it is put back, or back on. The tills, online ordering, the orders board and the signage screens all show it straight away.'],
           ['Till and kitchen figures', 'Till reports view', 'A trading day\'s figures (live while it is open, else its Z report), the day\'s checks, and kitchen speed by station.'],
         ]}
       />
@@ -588,7 +588,7 @@ export function Section() {
         Ask things like <em>"Is the website up to date?"</em>, <em>"Publish the
         website"</em>, <em>"Put a banner up saying we're closed today"</em>,{' '}
         <em>"Switch off the lunch deal"</em>, <em>"Any new reviews?"</em>,{' '}
-        <em>"Which menu screens are offline?"</em>, <em>"Did the confirmation email reach
+        <em>"Which signage screens are offline?"</em>, <em>"Did the confirmation email reach
         Jane?"</em> or <em>"Log an issue: the card machine keeps disconnecting"</em>.
       </P>
       <DataTable
@@ -599,7 +599,7 @@ export function Section() {
           ['Brand, theme and layout', 'Website view, manage to change', 'What the brand looks like now and which colours are hard to read; change the name, logo and other pictures, colours, fonts, corners, page width and spaces, for the group or for a venue with its own look. A card shows it before and after, and the website shows it once you publish. More in Brand & Theme.'],
           ['Promotions', 'Promotions view, manage to switch', 'What each gives, when, uses and discount given; turn one on or off.'],
           ['Reviews', 'Website view, manage to change', 'Recent reviews with the average; the newest held per review site; put one on the website, take it off, put it before the others, or save your answer to it. With Claude in Chrome connected, record the reviews a venue\'s Google, TripAdvisor, Deliveroo or Just Eat page shows: they wait under To check.'],
-          ['Menu screens', 'Menu screens view, manage to reload', 'Which screens are online and what they show; reload one that looks stuck.'],
+          ['Signage screens', 'Digital signage view, manage to reload', 'Which screens are online and what they show; reload one that looks stuck.'],
           ['Booking emails', 'Guest emails view', 'Recent confirmations, reminders, changes and cancellations: sent, failed (and why) or waiting.'],
           ['Report an issue or ask for a feature', 'Reported problems, Feature requests', 'Logs it for the platform team: an issue with its impact and urgency, or a feature request others can vote for. Pepper can also list your logged issues.'],
         ]}

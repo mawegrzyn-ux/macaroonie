@@ -1,4 +1,4 @@
-// The menu screens' service worker (served by api/src/routes/screenSite.js,
+// The signage screens' service worker (served by api/src/routes/screenSite.js,
 // which writes the player version in below).
 //
 //   the player itself (pages, player.js, /lib, manifest, icons)

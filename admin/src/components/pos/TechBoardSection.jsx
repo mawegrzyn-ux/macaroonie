@@ -56,7 +56,7 @@ function useDeviceDark() {
 
 // The time the board's "4 min ago" words are worked out from: every `every`
 // ms, and at wakeAt (ms), the moment a tile's state runs out (techTiles()
-// until), so a till turns Offline here when a menu screen's block turns it.
+// until), so a till turns Offline here when a signage screen's block turns it.
 function useNow(every, wakeAt = null) {
   const [now, setNow] = useState(Date.now())
   useEffect(() => {
@@ -206,7 +206,7 @@ function TechBoard({ venueId, setup }) {
         {!empty && model.attention.length > 0 && <NeedsALook model={model} now={now} onOpen={openTile} />}
 
         {empty ? (
-          <EmptyPage icon={Activity} title="No devices here yet" text="Tills, kitchen screens, kiosks, printers, card machines and menu screens show here once they are added.">
+          <EmptyPage icon={Activity} title="No devices here yet" text="Tills, kitchen screens, kiosks, printers, card machines and signage screens show here once they are added.">
             <Link to="/pos/tills" className={btnCls('main')}>Add a till</Link>
           </EmptyPage>
         ) : (

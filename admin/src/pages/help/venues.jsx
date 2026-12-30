@@ -52,12 +52,12 @@ export function Section() {
       <ul className="space-y-2 text-sm text-muted-foreground list-disc list-inside ml-2 mb-4">
         <li><strong>Your figures stay clean.</strong> What is sold, booked, counted or cashed up there is only seen there. It is in no report, total or list of a real venue.</li>
         <li><strong>Your menus are the real ones.</strong> A price or a dish you change there changes at every venue. So do items, recipes and designs.</li>
-        <li><strong>Your menu screens are there too</strong>, with what they show, their walls and their places in Live restaurant. None has a TV: link one to it only to practise. What you change on a board changes it for your real screens.</li>
+        <li><strong>Your signage screens are there too</strong>, with what they show, their walls and their places in Live restaurant. None has a TV: link one to it only to practise. What you change on a board changes it for your real screens.</li>
         <li><strong>Your staff are there too</strong>, with their till roles and their own PINs. Nothing about their pay is copied.</li>
         <li><strong>Nothing leaves it.</strong> It sends no emails or notices, prints nothing and takes no real card payments. Its card machine is a test one.</li>
         <li><strong>No guest records, loyalty or gift vouchers.</strong> Those are your real guests&apos;, so its tills and kiosks don&apos;t use them.</li>
         <li>Everyone who has the venue has its copy. Someone limited to certain venues sees the copies of those only.</li>
-        <li>Sales, stock and menu screens aren&apos;t copied. If the venue has no floor plan saved, the copy starts with a ready made one.</li>
+        <li>Sales, stock and signage screens aren&apos;t copied. If the venue has no floor plan saved, the copy starts with a ready made one.</li>
       </ul>
       <P>
         <strong>Bring it up to date</strong> puts its tills, kitchen, tables, staff and floor plan back to what the real venue has now. What was sold there

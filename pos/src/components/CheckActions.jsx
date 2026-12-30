@@ -945,7 +945,7 @@ export function NoSale({ onClose }) {
 }
 
 // A dish sold out (or back on). Changes the website, online orders and the
-// menu screens too, so it needs a connection.
+// signage screens too, so it needs a connection.
 export function SoldOutModal({ item, config, onClose, onAdd }) {
   const approve = useApproval()
   const [busy, setBusy] = useState(null)
@@ -970,7 +970,7 @@ export function SoldOutModal({ item, config, onClose, onAdd }) {
             Sold out {until ? 'until the end of today' : 'until someone puts it back on'}.
           </div>
         )}
-        <p className="text-sm text-muted">Sold out shows on the website, online orders and the menu screens straight away.</p>
+        <p className="text-sm text-muted">Sold out shows on the website, online orders and the signage screens straight away.</p>
         {isSold ? (
           <button className="btn btn-ok w-full h-14" disabled={!!busy} onClick={() => set(false)}>
             <RotateCcw size={18} /> {busy === 'false' ? 'Saving…' : 'Back on sale'}

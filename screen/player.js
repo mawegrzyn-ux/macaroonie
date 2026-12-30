@@ -1,11 +1,11 @@
-// The menu screens' player (migration 166). Plain ES module, no build step:
+// The signage screens' player (migration 166). Plain ES module, no build step:
 // served with the shared files it imports by api/src/routes/screenSite.js on
 // screens.<root domain>. Runs in Chrome (installed as an app, or a kiosk tab)
 // and in Fully Kiosk Browser on Android.
 //
 //   not paired   asks /screen-api/pairings for a code, shows it big, and
 //                checks every few seconds whether someone typed it into
-//                Store tech > Menu screens. The secret never leaves this device.
+//                Store tech > Digital signage. The secret never leaves this device.
 //   paired       downloads its config (boards, playlist, live menus, sold
 //                out), keeps the last one in localStorage, and shows boards
 //                with shared/screenLayout.js, the same renderer as the admin
@@ -21,6 +21,11 @@
 // start on the second, and videos are nudged to where the clock says they
 // should be. A screen in a wall shows only its own part of the board
 // (wallRegion()), so the wall moves as one picture.
+//
+// Over the board: a message sent to the screen (config.messages, until its own end:
+// showMessage()). Its heartbeat says which it has. How long each thing was on is
+// counted for each day here (countPlays()) and sent now and then, also what was on
+// while it was offline.
 //
 // Settings: five quick taps on the screen (or five presses of OK / Enter on
 // a remote) open a small panel: what this screen is, Reload, and Disconnect
@@ -43,13 +48,14 @@ import {
   clockText, playlistPosition, replayStart, wallRegion, transitionFrames, startBoardMotion, DEFAULT_TRANSITION_MS,
   orderChanges, keepOrderChanges, ORDER_CHANGE_KEEP_MS, TECH_EVERY_MS, TECH_STALE_MS,
 } from '/lib/screenLayout.js'
+import { CLOCK_BLOCKS, messageHtml, messageNow } from '/lib/signage.js'
 import { nextTileChange } from '/lib/techBoard.js'
 import { fontFaceCss } from '/lib/brandFonts.js'
 import { qrSvg } from '/lib/qr.js'
 
-const APP_VERSION = '1.5.0'
+const APP_VERSION = '1.6.0'
 const PLAYER_VERSION = document.querySelector('meta[name="player-version"]')?.content || ''
-const KEYS = { device: 'mcrn_screen_device', config: 'mcrn_screen_config', pairing: 'mcrn_screen_pairing', reloaded: 'mcrn_screen_reloaded_at' }
+const KEYS = { device: 'mcrn_screen_device', config: 'mcrn_screen_config', pairing: 'mcrn_screen_pairing', reloaded: 'mcrn_screen_reloaded_at', plays: 'mcrn_screen_plays' }
 // How often to ask for changes (pushes do most of it): the location's times
 // from the config (Store tech, Device updates, migration 216), else these.
 const PULL_DEFAULT = { screen: 60, board: 15 }
@@ -76,6 +82,7 @@ const stage = document.getElementById('stage')
 const identifyEl = document.getElementById('identify')
 const settingsEl = document.getElementById('settings')
 const hintEl = document.getElementById('hint')
+const messageEl = document.getElementById('message')
 
 let device = LIVE ? null : load(KEYS.device)       // { id, secret }
 let config = LIVE ? null : load(KEYS.config)
@@ -229,7 +236,7 @@ function showCode(p) {
         (host
           ? '<p>Scan the code with a phone signed in to Macaroonie, or open <strong>' + escHtml(host) + '</strong> and type this code.</p>'
           : '') +
-        '<p>Or type this code in Macaroonie: <strong>Store tech</strong>, <strong>Menu screens</strong>, <strong>Add a menu screen</strong>.</p>' +
+        '<p>Or type this code in Macaroonie: <strong>Store tech</strong>, <strong>Digital signage</strong>, <strong>Add a screen</strong>.</p>' +
       '</div>' +
     '</div>' +
     '<p class="small">Screen ' + Math.round(info.width * info.dpr) + ' x ' + Math.round(info.height * info.dpr) + ' · code changes in about ' + Math.max(1, left) + ' min</p>' +
@@ -274,6 +281,10 @@ function unpair(message) {
   tech = null
   techVenue = null
   orders = null
+  plays = null
+  playAt = null
+  save(KEYS.plays, null)
+  showMessage()
   stopPaired()
   if (message) panel('<h1>' + escHtml(message) + '</h1><p>Getting a new code…</p>')
   setTimeout(startPairing, message ? 2500 : 0)
@@ -457,7 +468,7 @@ async function heartbeat() {
     const r = await api('/screen-api/heartbeat', {
       method: 'POST', auth: screenAuth(),
       body: {
-        app_version: APP_VERSION, showing,
+        app_version: APP_VERSION, showing, messages: messageOn ? [messageOn] : [],
         viewport: { w: Math.round(window.innerWidth), h: Math.round(window.innerHeight) },
         error: lastError, config_version: config?.version || null,
         offline_secs: offlineSince ? Math.round((Date.now() - offlineSince) / 1000) : 0,
@@ -607,6 +618,7 @@ function redrawTech() {
 
 function applyConfig() {
   hidePanel()
+  showMessage()
   if (pollTimer) setPullTimers()
   if (config.needs_orders && !orders) fetchOrders()
   // Another venue's kit is never drawn: moved, the block waits for this one's ("Checking").
@@ -732,6 +744,8 @@ function prepareNext(list, key, pos) {
   }
 }
 
+// The venue's turn and what shows when nothing is on aren't lines of the playlist by an id of their own.
+const UUID_LIKE = /^[0-9a-f-]{36}$/i
 let showSeq = 0
 async function show(list, key, pos, animate) {
   const item = list[pos.index]
@@ -758,11 +772,13 @@ async function show(list, key, pos, animate) {
   }
   const olds = [...stage.querySelectorAll('.layer')].filter(l => l !== built.layer && !l.classList.contains('prep'))
   built.layer.classList.remove('prep')
+  countPlays()   // what was on until now
   current = {
     key, list, index: pos.index, item, startMs: pos.startMs, endMs: pos.endMs, design_id: item.design_id,
     html: built.html, layer: built.layer, board: built.board,
   }
-  showing = { design_id: item.design_id, name: built.design.name, playlist_item_id: item.id || null }
+  showing = { design_id: item.design_id, name: built.design.name, playlist_item_id: UUID_LIKE.test(item.id || '') ? item.id : null }
+  countPlays()
   startMotion()
   syncVideos()
 
@@ -861,12 +877,13 @@ function showNothing() {
   clearTimeout(prepTimer)
   clearTimeout(replayTimer)
   dropPrepared()
+  countPlays()
   current = null
   showing = null
   clearBoard()
   if (!config.playlist && !config.design_id) {
     panel('<h1>' + escHtml(config.screen?.name || 'Screen') + ' (' + escHtml(config.screen?.short_code || '') + ')</h1>' +
-      '<p>Linked. Pick a board or a playlist for this screen in Macaroonie: Store tech, Menu screens, its Settings.</p>')
+      '<p>Linked. Pick a board or a playlist for this screen in Macaroonie: Store tech, Digital signage, its Settings.</p>')
   }
 }
 
@@ -915,10 +932,14 @@ function fit(layer) {
 
 function tick() {
   if (!config) return
+  showMessage()
+  countPlays()
   // A new time of day can change the playlist's boards.
   const key = listKey(activeList())
   if (key !== lastKey || (key && !current)) { schedule(); return }
   if (!current?.layer) return
+  // Words that change with the clock alone: open until, the next review, an offer that ends.
+  if (current.board?.blocks.some(b => CLOCK_BLOCKS.includes(b.type))) redraw()
   const tz = config.venue?.timezone
   for (const el of current.layer.querySelectorAll('[data-sl-clock]')) {
     let o = {}
@@ -926,6 +947,78 @@ function tick() {
     const text = clockText(o, now(), tz)
     if (el.textContent !== text) el.textContent = text
   }
+}
+
+// ── A message over everything ────────────────────────────────────
+
+let messageOn = null      // the id of the one shown
+let messageKey = ''
+let messageTimer = null
+/** The newest message that isn't over, drawn over the board and turned as it is; none, and it goes. */
+function showMessage() {
+  clearTimeout(messageTimer)
+  const m = messageNow(config?.messages, nowMs())
+  // Taken off at its second, not at the next tick.
+  if (m?.ends_at) messageTimer = setTimeout(showMessage, Math.min(2 ** 31 - 1, Math.max(50, Date.parse(m.ends_at) - nowMs() + 50)))
+  const rot = LIVE ? 0 : (Number(config?.screen?.rotation) || 0)
+  const turned = rot === 90 || rot === 270
+  const [w, h] = turned ? [window.innerHeight, window.innerWidth] : [window.innerWidth, window.innerHeight]
+  const key = m ? [m.id, m.words, m.look, m.urgent, rot, w, h].join('|') : ''
+  if (key !== messageKey) {
+    messageKey = key
+    messageEl.classList.toggle('on', !!m)
+    messageEl.style.cssText = m ? 'width:' + w + 'px;height:' + h + 'px;margin:' + -h / 2 + 'px 0 0 ' + -w / 2 + 'px;transform:rotate(' + rot + 'deg)' : ''
+    messageEl.innerHTML = m ? messageHtml(m, w, h) : ''
+  }
+  if ((m?.id || null) !== messageOn) {
+    messageOn = m?.id || null
+    // Said at once, so whoever sent it sees that it is here.
+    if (device && !LIVE) heartbeat()
+  }
+}
+
+// ── What was shown, and how long ─────────────────────────────────
+
+const PLAYS_EVERY_MS = 10 * 60_000
+const PLAYS_DAYS = 31     // kept for a screen that is offline that long
+let plays = null          // { run, days: { [day]: { [design id]: { name, seconds, times } } }, sent: { [day]: what was sent } }
+let playAt = null         // when the count last ran, and of which showing
+let playsSentAt = 0
+function countPlays() {
+  if (!device || LIVE) return
+  plays = plays || load(KEYS.plays) || { run: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + '-' + String(Math.random()).slice(2, 12), days: {}, sent: {} }
+  const t = nowMs()
+  const day = localParts(new Date(t), config?.venue?.timezone).date
+  const on = current?.layer?.isConnected && document.visibilityState !== 'hidden' ? current : null
+  // Up to a minute at a time: a device that slept wasn't showing anything.
+  const gone = playAt && on && playAt.id === on.design_id ? Math.min(60, (t - playAt.at) / 1000) : 0
+  if (on) {
+    const list = (plays.days[day] = plays.days[day] || {})
+    const row = (list[on.design_id] = list[on.design_id] || { name: '', seconds: 0, times: 0 })
+    row.name = config.designs[on.design_id]?.name || row.name
+    row.seconds += Math.max(0, gone)
+    if (!playAt || playAt.id !== on.design_id || playAt.start !== on.startMs) row.times += 1
+  }
+  playAt = on ? { id: on.design_id, start: on.startMs, at: t } : null
+  for (const d of Object.keys(plays.days).sort().slice(0, -PLAYS_DAYS)) { delete plays.days[d]; delete plays.sent[d] }
+  save(KEYS.plays, plays)
+  if (Date.now() - playsSentAt > PLAYS_EVERY_MS) sendPlays(day)
+}
+/** Each day's whole count so far: one that is sent twice is still that count. */
+async function sendPlays(today) {
+  playsSentAt = Date.now()
+  const due = Object.keys(plays.days).filter(d => JSON.stringify(plays.days[d]) !== plays.sent[d])
+  const rows = due.flatMap(day => Object.entries(plays.days[day]).map(([design_id, p]) => ({ day, design_id, name: p.name, seconds: Math.min(90000, Math.round(p.seconds)), times: p.times }))).slice(0, 400)
+  if (!rows.length) return
+  const was = Object.fromEntries(due.map(d => [d, JSON.stringify(plays.days[d])]))
+  try {
+    await api('/screen-api/plays', { method: 'POST', auth: screenAuth(), body: { run: plays.run, rows } })
+    for (const d of due) {
+      // A day that is over and sent whole is done with.
+      if (d < today && JSON.stringify(plays.days[d]) === was[d]) { delete plays.days[d]; delete plays.sent[d] } else plays.sent[d] = was[d]
+    }
+    save(KEYS.plays, plays)
+  } catch { /* offline: with the next */ }
 }
 
 // ── Identify, full screen, wake lock, cursor ─────────────────────
@@ -969,7 +1062,7 @@ function openSettings(confirm = false) {
   const s = config?.screen || {}
   const online = !offlineSince && (!ws || ws.readyState === 1)
   const facts = [
-    ['Screen', (s.name || 'Menu screen') + (s.short_code ? ' (' + s.short_code + ')' : '')],
+    ['Screen', (s.name || 'Signage screen') + (s.short_code ? ' (' + s.short_code + ')' : '')],
     ['Venue', config?.venue?.name || ''],
     ['Showing', showing?.name || 'Nothing'],
     ['Connection', online ? 'Online' : 'Offline'],
@@ -981,7 +1074,7 @@ function openSettings(confirm = false) {
     '<h2>This screen</h2>' +
     '<div class="facts">' + facts.map(([k, v]) => '<span>' + escHtml(k) + '</span><span>' + escHtml(v) + '</span>').join('') + '</div>' +
     (confirm
-      ? '<p class="note"><b>Disconnect this screen?</b> It stops showing boards and shows a new code. It keeps its name and boards in Macaroonie: to link it again, press Link a device on its row in Store tech, Menu screens.</p>' +
+      ? '<p class="note"><b>Disconnect this screen?</b> It stops showing boards and shows a new code. It keeps its name and boards in Macaroonie: to link it again, press Link a device on its row in Store tech, Digital signage.</p>' +
         '<div class="row"><button data-act="disconnect" class="bad">Yes, disconnect</button><button data-act="back">Cancel</button></div>'
       : '<div class="row"><button data-act="close">Close</button><button data-act="reload">Reload</button>' +
         // In Macaroonie Player: back to its What is this device? question.
@@ -1005,7 +1098,7 @@ async function disconnectScreen() {
   closeSettings()
   let told = false
   try { await api('/screen-api/disconnect', { method: 'POST', auth: screenAuth() }); told = true } catch { /* offline: forget anyway */ }
-  unpair(told ? 'Disconnected' : 'Disconnected here (Macaroonie couldn\'t be told: take the screen off in Store tech, Menu screens, or link the code it shows next)')
+  unpair(told ? 'Disconnected' : 'Disconnected here (Macaroonie couldn\'t be told: take the screen off in Store tech, Digital signage, or link the code it shows next)')
 }
 
 settingsEl.addEventListener('click', e => {
@@ -1078,7 +1171,7 @@ function wake() {
 document.addEventListener('mousemove', wake)
 wake()
 
-window.addEventListener('resize', () => { for (const l of stage.children) fit(l) })
+window.addEventListener('resize', () => { for (const l of stage.children) fit(l); showMessage() })
 // Fonts arriving change text widths: measure the scrolling text again.
 document.fonts?.addEventListener?.('loadingdone', () => { if (current?.layer) startMotion() })
 window.addEventListener('online', () => { if (device || LIVE) { fetchConfig(); if (!ws) connect() } })
@@ -1106,6 +1199,9 @@ window.__screen = {
   get orders() { return orders },
   get config() { return config },
   get showing() { return showing },
+  get message() { return messageOn },
+  get plays() { return plays },
+  countPlays: () => { playsSentAt = 0; countPlays() },
   get socket() { return ws ? ws.readyState : -1 },
   get clock() { return { offset_ms: clockOffset, rtt_ms: clockRtt, now: nowMs() } },
   get current() { return current ? { index: current.index, startMs: current.startMs, endMs: current.endMs, design_id: current.design_id } : null },
