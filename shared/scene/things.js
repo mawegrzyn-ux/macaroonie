@@ -209,6 +209,7 @@ export const GROUPS = [
     { key: 'escalator', kind: 'escalator', words: 'moving', name: 'Escalator', size: [1360, 10100], z: [0, 3300], options: { runs: 'up' } },
     { key: 'escalators', kind: 'escalator', words: 'moving', called: 'Escalators', name: 'Escalators, up and down', size: [2720, 10100], z: [0, 3300], options: { runs: 'pair' } },
     { key: 'lift', kind: 'lift', words: 'elevator', name: 'Lift', size: [1550, 1820], z: [0, 3300], options: {} },
+    { key: 'food-lift', kind: 'foodLift', words: 'dumbwaiter dumb waiter service goods hoist elevator kitchen dishes', name: 'Food lift', size: [800, 750], z: [0, 2600], options: {}, parts: { shaft: ['Shaft'], doors: ['Doors'] } },
     { key: 'void', kind: 'void', words: 'hole atrium', name: 'Opening in the floor', size: [2000, 2000], z: [0, 1100] },
   ] },
   { name: 'Doors, windows and air', short: 'Doors', things: [

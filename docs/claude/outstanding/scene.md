@@ -192,3 +192,11 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - One that is on the list can't be turned or made another size there: its size changes on the plan, and one that faces the wrong way is added again.
 - Models nothing uses are deleted only when the group has 100.
 - Tried with three free models (a chair, a plant, a lantern), the same chair packed in two ways and lying down in centimetres, and one made up with 600,000 triangles. Not tried: a maker's own file of a piece of kitchen equipment, nor a real tablet, where a large file may take long or run out of memory.
+
+**820. A food lift: what it doesn't do** *(30 Dec 2026)*
+- It stands still: its cabin is at its lowest floor, and no order goes in it. Staff who cook on one floor and serve on another still walk.
+- It opens on one side, the same on every floor: one that is loaded from the front and emptied at the back can't be drawn.
+- Its opening is as wide and as high on every floor; only where it starts differs.
+- Not read off a drawing, and Pepper doesn't place one.
+- Two side by side are two food lifts (Copy), each with a shaft of its own.
+- Not tried on a real tablet.

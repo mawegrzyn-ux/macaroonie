@@ -5,7 +5,7 @@
 import { footprintOf, frameOf } from './frame.js'
 import { groundOf, levelOf } from './levels.js'
 import { far } from './shape.js'
-import { isWay, wayAt } from './ways.js'
+import { spans, wayAt } from './ways.js'
 
 /** What makes a hole in the wall it is on, and which of those people walk through. */
 export const CUTS = new Set(['doorway', 'plainDoor', 'slidingDoors', 'glassDoor', 'swingDoor', 'stripCurtain', 'rollerShutter', 'window', 'shopFront', 'hatch'])
@@ -18,12 +18,12 @@ export function onLevel(plan, id = groundOf(plan)) {
   return {
     ...plan, level: id, high: (levelOf(plan, id)?.high ?? 3000) / 1000,
     rooms: here(plan.rooms), walls: here(plan.walls), looks: here(plan.looks),
-    items: (plan.items || []).flatMap(i => { if (!isWay(i)) return i.level === id ? [i] : []; const w = wayAt(plan, i, id); return w ? [w] : [] }),
+    items: (plan.items || []).flatMap(i => { if (!spans(i)) return i.level === id ? [i] : []; const w = wayAt(plan, i, id); return w ? [w] : [] }),
   }
 }
 
 /** The holes in a level's floor (from onLevel()), as outlines in metres. */
-export const holesOf = level => (level.items || []).filter(i => i.kind === 'void' || (isWay(i) && i.part !== 'foot' && i.under > 0)).map(footprintOf)
+export const holesOf = level => (level.items || []).filter(i => i.kind === 'void' || (spans(i) && i.part !== 'foot' && i.under > 0)).map(footprintOf)
 
 /**
  * A wall as the oblongs left of it: [{ from, to, low, high }] in millimetres, along

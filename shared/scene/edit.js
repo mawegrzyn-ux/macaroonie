@@ -24,7 +24,7 @@ import { GROUND, groundOf, levelOf, nextTo } from './levels.js'
 import { MAX_IN_A_ROW } from './plan.js'
 import { addRoom, outlineOf, roomProblems } from './rooms.js'
 import { inside, linesCross as sidesCross, sidesOf as cornersSides, toLine } from './shape.js'
-import { gatesOf, isWay, settleWays, trouble } from './ways.js'
+import { gatesOf, isHoist, isWay, settleWays, spans, trouble } from './ways.js'
 import { cookAt, standAt } from './people.js'
 import { FLEX, hangFrom, standsOn, thingOf } from './things.js'
 import { makeWalk } from './walk.js'
@@ -206,7 +206,7 @@ export function turnTo(plan, id, to) {
 }
 
 /** What can lean and lie: not what shapes a wall or a floor. */
-export const leans = item => !CUTS.has(item.kind) && !isWay(item) && item.kind !== 'void' && item.kind !== 'staircase'
+export const leans = item => !CUTS.has(item.kind) && !spans(item) && item.kind !== 'void' && item.kind !== 'staircase'
 const angle = v => { const d = ((round(v * 10) + 1800) % 3600 + 3600) % 3600 - 1800; return d === -1800 ? 180 : d / 10 || 0 }
 /** Leans it to its front (below 0 to its back) and tips it to its right, in degrees (leanOf(), frame.js); 0 and 0 is upright. On a wall its back stays against it. */
 export function leanTo(plan, id, { lean, tip }) {
@@ -226,7 +226,7 @@ const between = (v, lo, hi) => Math.max(lo, Math.min(hi, round(v)))
 export function sizeTo(plan, id, { wide, deep, z }) {
   return swap(plan, id, item => {
     // How large a way is follows from how far it climbs (changeWay()).
-    if (isWay(item)) return item
+    if (spans(item)) return item
     const box = boxOf(item)
     const least = limitsOf(item)
     const [w, d] = [between(wide ?? box.wide, ...least.wide), between(deep ?? box.deep, ...least.deep)]
@@ -252,7 +252,7 @@ export function colourPart(plan, id, part, colour) {
   return change(plan, id, { options: { look: Object.keys(look).length ? look : null } })
 }
 
-/** A way's own sizes and shape, or the levels it joins: its size on the floor follows (ways.js). */
+/** A way's own sizes and shape (a food lift's too), or the levels it joins: its size on the floor follows (ways.js). */
 export function changeWay(plan, id, { options, joins }) {
   return settleWays(swap(plan, id, i => ({ ...i, ...(joins ? { joins } : {}), options: Object.fromEntries(Object.entries({ ...i.options, ...options }).filter(([, v]) => v != null)) })))
 }
@@ -339,10 +339,10 @@ function onCounter(plan, item, mid) {
   return room(found) >= room(other) ? found : other
 }
 
-/** The spots where people stand at the tills and kiosks, and step on and off stairs and lifts: nothing is added on them. */
+/** The spots where people stand at the tills and kiosks, step on and off stairs and lifts, and reach into a food lift: nothing is added on them. */
 const standing = plan => plan.items.flatMap(i => (i.kind === 'till' ? [standAt(i, 1, 0.3), standAt(i, -1, 0.75)]
   : i.kind === 'kiosk' ? (i.options?.sides === 2 ? [1, -1] : [1]).map(side => standAt(i, side, 0.5)) : [])).map(p => p.at.slice(0, 2).map(v => v * MM))
-  .concat(plan.items.filter(isWay).flatMap(i => gatesOf(plan, i).filter(g => g.level === plan.level).map(g => g.at)))
+  .concat(plan.items.filter(spans).flatMap(i => gatesOf(plan, i).filter(g => g.level === plan.level).map(g => g.at)))
 
 /** Free floor for it, as near as there is, with room for people at it and at what is there. */
 function onFloor(plan, item, mid) {
@@ -362,17 +362,20 @@ function onFloor(plan, item, mid) {
   return found || null
 }
 
-/** A free piece of wall, as near as there is. */
-function onFreeWall(plan, item, mid) {
-  const hung = plan.items.filter(i => i.solid === false && standsOn(i) !== 'top')
-  const places = sidesOf(plan).flatMap(({ line: [a, b] }) => {
+/** Every place along the walls of a level with its back to one. */
+function alongWalls(plan, item) {
+  return sidesOf(plan).flatMap(({ line: [a, b] }) => {
     const n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / 250))
     return Array.from({ length: n + 1 }, (_, k) => onWall(plan, item, [a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n], 300)).filter(Boolean)
   })
-  return firstFit(places, mid, p => { const i = { ...item, spot: p.mid, faces: p.faces }; return !hung.some(h => over({ ...i, size: [i.size[0], i.size[1] + 200] }, h)) }) || onWall(plan, item, mid, Infinity)
+}
+/** A free piece of wall, as near as there is. */
+function onFreeWall(plan, item, mid) {
+  const hung = plan.items.filter(i => i.solid === false && standsOn(i) !== 'top')
+  return firstFit(alongWalls(plan, item), mid, p => { const i = { ...item, spot: p.mid, faces: p.faces }; return !hung.some(h => over({ ...i, size: [i.size[0], i.size[1] + 200] }, h)) }) || onWall(plan, item, mid, Infinity)
 }
 
-/** Where a way fits on both its levels: clear floor under it, a room over it, and somewhere to step on and off; null when nowhere. */
+/** Where a way fits on both its levels: clear floor under it, a room over it, and somewhere to step on and off; null when nowhere. A food lift goes with its back to a wall if it can. */
 function onBoth(plan, item, mid) {
   const levels = item.joins.map(l => onLevel(plan, l))
   const walks = makeWalk({ ...plan, items: plan.items.filter(i => i.id !== item.id) })
@@ -380,18 +383,22 @@ function onBoth(plan, item, mid) {
   const places = []
   for (let y = y1; y <= y2; y += 250) for (let x = x1; x <= x2; x += 250) for (const faces of ['south', 'east', 'north', 'west']) places.push({ mid: [grid(x), grid(y)], faces })
   const solids = levels.map(l => l.items.filter(i => i.solid !== false).flatMap(solidsOf).map(i => drawnIn(i, TOUCH)))
-  return firstFit(places, mid, p => {
+  const fits = p => {
     const i = { ...item, spot: p.mid, faces: p.faces }
     const [pts, small] = [cornersOf(i), drawnIn(i, TOUCH)]
     return gatesOf(plan, i).every(({ level, at }) => walks.isFree(at[0] / MM, at[1] / MM, level))
       && levels.every((l, k) => pts.every(c => l.rooms.some(r => inside(r.outline, c))) && !solids[k].some(q => onTop(small, q)))
-  }) || null
+  }
+  // Not over a door, a window or a picture on any of them.
+  const hung = levels.flatMap(l => l.items.filter(i => i.solid === false && standsOn(i) === 'wall'))
+  const bare = p => !hung.some(h => over({ ...item, spot: p.mid, faces: p.faces, size: [item.size[0], item.size[1] + 200] }, h))
+  return (isHoist(item) && firstFit(alongWalls(levels[0], item), mid, p => bare(p) && fits(p))) || firstFit(places, mid, fits) || null
 }
-/** Stairs, an escalator or a lift from this level to the next one up, or down when there is none. Null with one level only. */
+/** Stairs, an escalator or a lift from this level to the next one up, or down when there is none. With one level only null, but a food lift, which then opens on that. */
 function addWay(plan, thing, at, level) {
   const up = nextTo(plan, level, 1)
-  const joins = up ? [level, up.id] : [nextTo(plan, level, -1)?.id, level]
-  if (!joins[0]) return { plan, id: null }
+  const joins = [up ? null : nextTo(plan, level, -1)?.id, level, up?.id].filter(Boolean)
+  if (joins.length < 2 && !isHoist(thing)) return { plan, id: null }
   const id = newId(plan, thing.key)
   const item = { id, kind: thing.kind, name: newName(plan, thing.called || thing.name), level: joins[0], joins, spot: at.map(round), size: [...thing.size], z: [...thing.z], faces: 'south', options: { ...thing.options } }
   const sized = settleWays({ ...plan, items: [...plan.items, item] })
@@ -407,7 +414,7 @@ const newItem = (whole, thing, level, mid) => ({ id: newId(whole, thing.key), le
  * along what is near (`reach`). `id` null when it is no thing to place so.
  */
 export function placeThing(whole, thing, { mid, faces = 0, wide = null, deep = null, options = null }, level = groundOf(whole), reach = 80) {
-  if (isWay(thing)) return { plan: whole, id: null }
+  if (spans(thing)) return { plan: whole, id: null }
   const item = { ...newItem(whole, thing, level, mid), faces: turnOf(faces) }
   if (thing.on === 'ceiling') item.z = hangFrom(thing, thing.z, levelOf(whole, level).high)
   if (options) item.options = { ...item.options, ...options }
@@ -417,7 +424,7 @@ export function placeThing(whole, thing, { mid, faces = 0, wide = null, deep = n
 
 /** Puts a thing from the catalogue (things.js) near a place: where it is free, on a counter or a wall when it goes on one. */
 export function addThing(whole, thing, at, level = groundOf(whole)) {
-  if (isWay(thing)) return addWay(whole, thing, at, level)
+  if (spans(thing)) return addWay(whole, thing, at, level)
   const plan = onLevel(whole, level)
   const mid = at.map(round)
   const item = newItem(whole, thing, level, mid)
@@ -539,19 +546,20 @@ export function problemsOf(plan) {
 }
 
 const nameOf = i => i.name || thingOf(i)?.name || 'Something'
-/** Stairs, escalators and lifts that can't work, and levels nobody can get to. */
+/** Stairs, escalators, lifts and food lifts that can't work, and levels nobody can get to. */
 function waysWrong(plan, walk) {
   const out = []
-  for (const i of plan.items.filter(isWay)) {
+  for (const i of plan.items.filter(spans)) {
+    const food = isHoist(i)
     for (const text of trouble(plan, i)) out.push({ id: i.id, level: i.level, text: nameOf(i) + ' ' + text })
     const pts = cornersOf(i)
     for (const { level, at } of gatesOf(plan, i)) {
       const { name } = levelOf(plan, level)
       const { rooms } = onLevel(plan, level)
       const say = text => out.push({ id: i.id, level, text })
-      if (!rooms.some(r => inside(r.outline, at))) say(`${nameOf(i)} comes out where ${name} has no floor.`)
-      else if (!walk.isFree(at[0] / MM, at[1] / MM, level)) say(`There is no room to step on or off ${nameOf(i)} on ${name}. Move it, turn it, or clear the floor in front of it.`)
-      else if (level !== i.level && !pts.every(p => rooms.some(r => inside(r.outline, p) || r.outline.some((c, k) => toLine(p, [c, r.outline[(k + 1) % r.outline.length]]).far < 250)))) say(`${nameOf(i)} comes up partly outside the rooms of ${name}.`)
+      if (!rooms.some(r => inside(r.outline, at))) say(`${nameOf(i)} ${food ? 'opens' : 'comes out'} where ${name} has no floor.`)
+      else if (!walk.isFree(at[0] / MM, at[1] / MM, level)) say(`${food ? `Nobody can stand at ${nameOf(i)}` : `There is no room to step on or off ${nameOf(i)}`} on ${name}. Move it, turn it, or clear the floor in front of it.`)
+      else if (!food && level !== i.level && !pts.every(p => rooms.some(r => inside(r.outline, p) || r.outline.some((c, k) => toLine(p, [c, r.outline[(k + 1) % r.outline.length]]).far < 250)))) say(`${nameOf(i)} comes up partly outside the rooms of ${name}.`)
     }
   }
   if (plan.levels.length > 1) {
@@ -578,7 +586,7 @@ function problemsOn(plan, walk) {
   const small = new Map(solids.map(i => [i.id, solidsOf(i).map(p => drawnIn(p, TOUCH))]))
   const high = new Map(solids.map(i => [i.id, reachesOf(i)]))
   solids.forEach((a, n) => {
-    if (!isWay(a) && !cornersOf(a).every(indoors)) return say(a, called(a) + ' is outside the room.')
+    if (!spans(a) && !cornersOf(a).every(indoors)) return say(a, called(a) + ' is outside the room.')
     const other = solids.slice(0, n).find(b => beside(high.get(a.id), high.get(b.id)) && small.get(a.id).some(p => small.get(b.id).some(q => onTop(p, q))))
     if (other) say(a, called(a) + ' and ' + called(other) + ' are on top of each other.')
     return undefined

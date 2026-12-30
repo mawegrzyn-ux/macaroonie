@@ -180,7 +180,7 @@ export function Section() {
         <li>What Pepper read is shown in colour over your drawing. Check the walls first. Write what should be different and tap <strong>Draw it again</strong>, or put it on the plan and move the rest by hand.</li>
       </ol>
       <P>
-        Nothing is kept until you tap <strong>Save changes</strong>, and Undo brings back what was there. Stairs, lifts and escalators are not read off a drawing: add them yourself.
+        Nothing is kept until you tap <strong>Save changes</strong>, and Undo brings back what was there. Stairs, lifts, food lifts and escalators are not read off a drawing: add them yourself.
         If the sizes written on the drawing don&apos;t agree with the line you measured, the page says so before you go on.
       </P>
       <P>
@@ -209,6 +209,20 @@ export function Section() {
         <li><strong>Copy this level</strong> makes the same again on top, with its things but not its stairs or lifts. <strong>Remove this level</strong> says what goes with it and asks first.</li>
         <li><strong>Look down from one level to the next</strong>: add an <strong>Opening in the floor</strong>, under <strong>Between levels</strong>. It has a rail round it.</li>
       </ul>
+
+      <H3>Add a food lift</H3>
+      <P>
+        A food lift (a dumbwaiter) takes dishes between floors. It is under <strong>Things</strong>, <strong>Between levels</strong>, and goes with its back to a wall where there is room.
+        Add it once: it is on every floor it goes through, with the hole it needs in each.
+      </P>
+      <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li><strong>Floors it opens on</strong>: tick each one. It goes through the floors between them, with a closed shaft on any you don&apos;t tick. For a floor that isn&apos;t in the list, add its level first.</li>
+        <li><strong>Opening starts at</strong>: how high over that floor the opening begins, in centimetres, different on each floor if you like. It is 90 unless you change it, about as high as a counter. Use 0 where trolleys roll in.</li>
+        <li><strong>Opening width</strong>, <strong>Opening height</strong> and <strong>Cabin depth</strong>: the size inside. The shaft is a little larger, and the panel says how much floor it takes.</li>
+        <li>It opens on the side it faces, the same on every floor. Turn it with <strong>Which way it looks</strong>.</li>
+        <li><strong>Worth a look</strong> says when an opening goes over the ceiling, is too high to reach into, or has something in front of it.</li>
+      </ul>
+      <P>It shows where the lift is. It doesn&apos;t move, and staff in the picture don&apos;t send food in it.</P>
 
       <H3>Add stairs, an escalator or a lift</H3>
       <P>
