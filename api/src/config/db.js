@@ -9,9 +9,21 @@ import postgres from 'postgres'
 import { env } from './env.js'
 import { currentLimit, limitTransaction, guardSystemMode, practiceNow } from './venueLimit.js'
 
+/**
+ * The longest one statement of the API or its jobs may take, in ms: five
+ * minutes, far over any real one. Postgres goes on with a statement when the
+ * page, the request and even the API process that asked for it are gone, so
+ * without a limit one that never ends uses a processor and the disk until
+ * someone stops it by hand (30 Dec 2026: 20 hours, 23 GB; outstanding 838).
+ * A connection setting: a statement that needs more says so in its own
+ * transaction (SET LOCAL statement_timeout), as reports set theirs lower.
+ */
+export const STATEMENT_MS = 5 * 60_000
+
 export const sql = postgres(env.DATABASE_URL, {
   max:         20,
   idle_timeout: 30,
+  connection:  { statement_timeout: STATEMENT_MS },
   // transform: postgres.camel  ← enable if you want snake_case → camelCase auto-mapping
 })
 
@@ -55,7 +67,7 @@ export async function withTenant(tenantId, fn) {
 const systemPool = postgres(env.DATABASE_URL, {
   max:          5,
   idle_timeout: 30,
-  connection:   { 'app.bypass_rls': 'on' },
+  connection:   { 'app.bypass_rls': 'on', statement_timeout: STATEMENT_MS },
 })
 // While someone limited to certain venues is served, system mode is refused
 // unless the code says why: asSystem() in config/venueLimit.js.
@@ -89,6 +101,7 @@ export const systemSql = new Proxy(systemPool, {
 export const reportSql = postgres(env.DATABASE_URL, {
   max:          env.REPORT_POOL_SIZE,
   idle_timeout: 30,
+  connection:   { statement_timeout: STATEMENT_MS },
 })
 
 export async function withReport(tenantId, { timeoutMs = 20000, before = null } = {}, fn) {

@@ -35,6 +35,7 @@ export function Section() {
           ['tenantSql(tenantId)`...`', 'One statement in a tenant\'s transaction, as a tagged template (same as withTenant(tenantId, tx => tx`...`)).'],
           ['systemSql / withSystem(fn)', 'A second, small pool (5 connections) whose connections start in system mode (app.bypass_rls = \'on\' as a connection startup parameter). Only for work that crosses tenants on purpose: finding the tenant from a token, slug, device, push address or id (public pages, widget, ordering, MCP, access tokens, devices, webhooks, memberships in auth.js); background jobs and sweeps; the platform pages. A system query still filters tenant_id where it can.'],
           ['sql', 'The main pool. No tenant rows: only for global tables (platform_admins, platform_secrets, platform_interest, backlog_items) or inside withTenant().'],
+          ['STATEMENT_MS', 'Five minutes, the longest one statement may take on any of the pools (statement_timeout, set as each connection starts): Postgres goes on with a statement after the request that asked for it is gone. withReport() sets its own, shorter limit; work that needs longer sets one in its transaction (SET LOCAL statement_timeout).'],
         ]}
       />
       <Code>{`// A route: the caller's tenant

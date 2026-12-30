@@ -8,7 +8,7 @@ Each section is replaced, not added to; git keeps the earlier ones. Check a clai
 code before acting on it, as with a compacted summary. Names and where things live only, never a
 credential or secret value.
 
-Last written: 29 Dec 2026 at about 22:05Z. Merged since the file before this one, on the owner's word and with every
+Last written: 30 Dec 2026 at about 18:05Z. Merged since the file before this one, on the owner's word and with every
 check green on the merged head:
 - The hub's printer test on an address of its own, and the file before this one (#774).
 - The live restaurant's view moves freely: walk and fly inside, full screen (#775, no migration).
@@ -63,6 +63,15 @@ check green on the merged head:
   `docs/RESTAURANT_SCENE.md` 20 to 23): walls and floors from a photo (#812, scene 815), a thing from a photo (#813, migration
   437, scene 816), a floor plan from a drawing (#814, migration 438, scene 818) and a group's own 3D models (#815, migration
   439, scene 819). Pepper's reading of photos and drawings has only met a stand-in model: the owner's first real ones are the test.
+- 30 Dec: a food lift, the ready made plan's upper floor and fire exit, a switch that shows every wall, a two sided kiosk that
+  opens from the side tapped, several things picked and grouped, cold rooms as fridge or freezer (#817, #818, #819), then light
+  that spreads and reflects and neon signs from a picture (#822, with #821). No migration; outstanding scene 820 to 822, 824
+  and 835 to 837. None of it seen on a real tablet.
+- 30 Dec, the first hot patch: a day that takes bookings up to midnight left a database query without end, which slowed the live
+  server for 20 hours and filled its disk (#824, migration 442, outstanding bookings 838). Two releases were cut off meanwhile
+  (outstanding infra 839). When the server is slow, ask what it is doing first (`docs/claude/areas/infra.md`, the last entry).
+- 30 Dec: menu screens became digital signage (#823, migration 441), and no query of the API runs longer than five minutes
+  (`STATEMENT_MS` in `api/src/config/db.js`, no migration).
 - The website chat tells guests the days that are closed or have other hours, and a booking or a loyalty join with no phone
   keeps the number on file (no migration, `docs/claude/history/pepper.md` and `bookings.md`).
 
@@ -71,7 +80,9 @@ accepted the plan's eight recommendations on 28 Dec and said yes to the merge on
 connected. It waits for the owner's own jobs with Meta (section 12 there) and has met neither the real WhatsApp nor the real
 model; steps 2 to 6 are to be started on their word (`docs/claude/outstanding/pepper.md` 804 to 807).
 
-The highest migration on `main` is 439 (two each of 406, 407, 408, 410 and 414; the runner tracks names).
+The highest migration on `main` is 442 (two each of 406, 407, 408, 410 and 414; the runner tracks names). 440 belongs
+to an open pull request with a session of its own: the customer display (#820, waits for the owner's yes there), with
+outstanding 825 to 829. Menu screens as digital signage (migration 441, outstanding 830 to 834) is in as #823.
 The next session starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be started
 without them.
 
@@ -169,7 +180,7 @@ what order, what is not to be touched.
   waves and status live in its database). Its stories have ids such as `inventory.<slug>` and
   `bookings.<slug>`; a pull request that builds one names the id in its body, so the roadmap can
   be brought up to date from the merged pull requests. Update it only when the owner asks. It was last
-  brought up to date on 29 Dec, up to and with #815.
+  brought up to date on 30 Dec, up to and with #824.
 
 ## Held and why
 
