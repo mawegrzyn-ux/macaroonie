@@ -440,6 +440,33 @@ export function boardFromKit(kit, layout = {}) {
   }
 }
 
+/** The colour the built-in display designs stand their amounts on; the brand's colour goes there. */
+export const DISPLAY_INK = '#1f2a44'
+/**
+ * A kit as a customer display design's colours and fonts
+ * (shared/customerDisplay.js). A zone that stands on the design's own colours
+ * goes with them; one with a colour picked just for it keeps it, while its
+ * words can still be read.
+ */
+export function displayFromKit(kit, design) {
+  const k = normaliseKit(kit, { source: kit?.source })
+  const c = k.colors
+  const now = new Map([[design.background, c.background], [design.text, c.text], [DISPLAY_INK, c.primary], [design.accent, c.primary]])
+  const swap = v => (v ? now.get(v) || v : v)
+  const zone = z => {
+    const background = swap(z.background)
+    const colour = swap(z.colour)
+    const readable = colour && contrast(colour, background || c.background) >= 3
+    return { ...z, background, colour: readable ? colour : null, border: { ...z.border, colour: swap(z.border?.colour) } }
+  }
+  return {
+    ...design,
+    background: c.background, text: c.text, accent: c.primary,
+    font: k.fonts.body, font_heading: k.fonts.display || k.fonts.heading,
+    pages: Object.fromEntries(Object.entries(design.pages).map(([p, { zones }]) => [p, { zones: zones.map(zone) }])),
+  }
+}
+
 /** A kit as a printed menu design's fonts and ink colours (paper stays). */
 export function printFromKit(kit, layout = {}) {
   const k = normaliseKit(kit, { source: kit?.source })

@@ -18,6 +18,7 @@ import { money } from './pos/pricing.js'
 import { emailTitle } from './customerDisplay.js'
 import { zoneBoxStyle, inkOnColour } from './pos/tillLayout.js'
 import { qrSvg } from './qr.js'
+import { screenFontStack } from './screenLayout.js'
 
 const FLEX = { left: 'flex-start', center: 'center', right: 'flex-end', top: 'flex-start', middle: 'center', bottom: 'flex-end' }
 
@@ -34,9 +35,13 @@ export function zoneStyle(zone, design) {
   }
 }
 
+/** The fonts a design uses: the lists' come from Google, a group's own with the config. */
+export const displayFonts = design => [...new Set([design.font, design.font_heading])]
+
 /** The stage's own style: its size, colours and font. */
-export const stageStyle = (design, fontStack) => ({
-  width: design.width + 'px', height: design.height + 'px', background: design.background, color: design.text, fontFamily: fontStack,
+export const stageStyle = design => ({
+  width: design.width + 'px', height: design.height + 'px', background: design.background, color: design.text, fontFamily: screenFontStack(design.font),
+  '--cd-heading': screenFontStack(design.font_heading),
   '--cd-accent': design.accent, '--cd-accent-ink': inkOnColour(design.accent),
 })
 
@@ -119,6 +124,7 @@ export function zoneHtml(zone, ctx) {
 export const DISPLAY_CSS = `
 .cd { position: absolute; overflow: hidden; transform-origin: 0 0; line-height: 1.25; }
 .cd * { box-sizing: border-box; }
+.cd-words, .cd-amount, .cd-total, .cd-ask, .cd-sheet-said { font-family: var(--cd-heading); }
 .cd-zone { position: absolute; overflow: hidden; }
 .cd-in { width: 100%; height: 100%; display: flex; flex-direction: column; padding: .6em; position: relative; min-height: 0; }
 .cd-num { font-variant-numeric: tabular-nums; white-space: nowrap; }

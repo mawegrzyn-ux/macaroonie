@@ -27,18 +27,28 @@ import { isEmail, emailHint } from '../../../shared/kiosk.js'
 import { ulid } from '../../../shared/pos/ids.js'
 import { loadBusinessNames } from './businessNamesSvc.js'
 import { guestReceipt } from './receiptSvc.js'
+import { loadBrandFonts } from './brandFontsSvc.js'
 import { atPracticeLocation, findAnywhere } from './practice.js'
+import { displayFonts } from '../../../shared/customerDisplayHtml.js'
+import { displayFromKit, kitFromBrand } from '../../../shared/themeKit.js'
 
 const sha = v => crypto.createHash('sha256').update(JSON.stringify(v)).digest('hex').slice(0, 16)
 
 export const designView = d => ({ id: d.id, name: d.name, design: normaliseDisplay(d.design), updated_at: d.updated_at })
+
+/** A built-in design in the group's brand (Brand & theme); as it is while the brand has no colours. */
+export async function brandedTemplate(tx, tenantId, key) {
+  const design = templateDisplay(key)
+  const [site] = await tx`SELECT theme FROM tenant_site WHERE tenant_id = ${tenantId}`
+  return site?.theme?.colors ? normaliseDisplay(displayFromKit(kitFromBrand(site), design)) : design
+}
 
 /** The design a display shows: its own pick, else the group's first, else the built-in one. */
 export async function designFor(tx, tenantId, settings) {
   const [d] = await tx`
     SELECT id, name, design FROM display_designs WHERE tenant_id = ${tenantId}
      ORDER BY (id::text = ${settings?.display_design_id || ''}) DESC, created_at, id LIMIT 1`
-  return d ? { id: d.id, name: d.name, design: normaliseDisplay(d.design) } : { id: null, name: 'Standard', design: templateDisplay('tablet') }
+  return d ? { id: d.id, name: d.name, design: normaliseDisplay(d.design) } : { id: null, name: 'Standard', design: await brandedTemplate(tx, tenantId, 'tablet') }
 }
 
 /** The till or kiosk a display follows: { id, name, kind }, or null (none, or taken off since). Its settings as they are now. */
@@ -68,15 +78,18 @@ export async function displaysForTill(tx, tenantId, venueId, sourceId) {
 }
 
 export async function displayConfig(tx, tenantId, venueId, device) {
-  const [[venue], { id, design }, names] = await Promise.all([
+  const [[venue], { id, design }, names, own] = await Promise.all([
     tx`SELECT id, name, timezone FROM venues WHERE id = ${venueId} AND tenant_id = ${tenantId}`,
     designFor(tx, tenantId, device.settings),
     loadBusinessNames(tx, tenantId, { venueId }),
+    loadBrandFonts(tx, tenantId),
   ])
   const source = await sourceOf(tx, { ...device, tenant_id: tenantId, venue_id: venueId })
   const out = {
     device, venue: { id: venue.id, name: venue.name, timezone: venue.timezone || 'Europe/London' },
     design_id: id, design, source,
+    // The group's own fonts the design names (shared/brandFonts.js): their @font-face rules are the display's.
+    fonts: own.filter(f => displayFonts(design).includes(f.family)),
     newsletter_text: names?.newsletter?.filled || '',
   }
   return { ...out, version: sha(out) }

@@ -8,10 +8,11 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { X, RefreshCw } from 'lucide-react'
 import { emailTitle, fitDisplay, normaliseDisplay, pageOf, signatureTitle } from '@shared/customerDisplay.js'
-import { zoneHtml, zoneStyle, stageStyle, DISPLAY_CSS } from '@shared/customerDisplayHtml.js'
-import { screenFontStack, screenFontsUrl } from '@shared/screenLayout.js'
+import { displayFonts, zoneHtml, zoneStyle, stageStyle, DISPLAY_CSS } from '@shared/customerDisplayHtml.js'
+import { screenFontsUrl } from '@shared/screenLayout.js'
 import { useDisplay, bootDisplay, sendEntry, disconnect, moveDisplay } from './store.js'
 import { EmailSheet, SignatureSheet, QuestionSheet } from './Sheets.jsx'
+import { useOwnFonts } from '../lib/ownFonts.js'
 import { whenSafeToReload, idleFor } from '../lib/appUpdate.js'
 import { belongsHere } from '../lib/appHost.js'
 import { IN_APP, tellApp } from '../lib/nativeApp.js'
@@ -81,6 +82,7 @@ export default function DisplayApp({ device }) {
 }
 
 function Stage({ s, design }) {
+  useOwnFonts(s.config.fonts)
   const { width, height } = useScreen()
   const now = useNow(1000)
   const { view, ask } = s.now
@@ -123,7 +125,7 @@ function Stage({ s, design }) {
   calm.current = page === 'welcome' && !sheet && !doing
   useEffect(() => whenSafeToReload(() => calm.current && idleFor(10_000)), [])
 
-  const fontUrl = screenFontsUrl([design.font])
+  const fontUrl = screenFontsUrl(displayFonts(design))
   const { scale, left, top } = fitDisplay(design, width, height)
   const taps = useRef([])
   const corner = () => {
@@ -153,7 +155,7 @@ function Stage({ s, design }) {
       <style>{DISPLAY_CSS}</style>
       {fontUrl && <link rel="stylesheet" href={fontUrl} />}
       {!belongsHere('display') && <MoveNotice kind="display" onMove={moveDisplay} className="relative z-20" />}
-      <div className="cd" style={{ ...stageStyle(design, screenFontStack(design.font)), left, top, transform: `scale(${scale})` }}>
+      <div className="cd" style={{ ...stageStyle(design), left, top, transform: `scale(${scale})` }}>
         {design.pages[page].zones.map(z => (
           <div key={page + z.id} className="cd-zone" style={zoneStyle(z, design)} data-type={z.type} data-testid="cd-zone">
             {z.type === 'email' ? <EmailZone zone={z} done={done[z.id]} onOpen={() => setSheet({ guest, zone: z })} />

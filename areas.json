@@ -434,6 +434,7 @@
     "pos/src/display/**",
     "pos/src/lib/emailKeys.js",
     "pos/src/lib/guestDisplay.js",
+    "pos/src/lib/ownFonts.js",
     "shared/customerDisplay.js",
     "shared/customerDisplayHtml.js",
     "shared/test/customerDisplay.test.mjs",
@@ -448,6 +449,7 @@
     "pos/src/display/DisplayApp.jsx",
     "pos/src/lib/emailKeys.js",
     "pos/src/lib/guestDisplay.js",
+    "pos/src/lib/ownFonts.js",
     "shared/customerDisplay.js",
     "shared/customerDisplayHtml.js",
     "shared/nav/display.js"
@@ -2650,6 +2652,7 @@
     "admin/src/pages/docs/business-names.jsx"
    ],
    "public": [
+    "admin/src/components/website-builder/FontPicker.jsx",
     "api/src/ai/tools/brand.js",
     "shared/brandLook.js",
     "shared/pageAssist.js",

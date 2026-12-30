@@ -78,6 +78,15 @@ export function Section() {
         ]}
       />
 
+      <P>
+        <strong>Colours and fonts.</strong> A new design starts in your brand&apos;s colours and fonts, from Brand
+        &amp; theme. To put them on a design you have already, open it and press <strong>Use the brand</strong>{' '}
+        under This design, check it, then save. Fonts you uploaded yourself work too: they are first in the font
+        lists. A colour you picked for one zone stays, unless its words couldn&apos;t be read any more. When you
+        change the brand later, a design keeps what it has until you press Use the brand again, there or for
+        several designs at once on Brand &amp; theme &rarr; Other designs.
+      </P>
+
       <H3>Asking the customer from the till</H3>
       <P>
         On a till with a display, open the order and press <strong>More</strong>, then <strong>Ask the
