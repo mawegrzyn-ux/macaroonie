@@ -180,7 +180,7 @@ what order, what is not to be touched.
   waves and status live in its database). Its stories have ids such as `inventory.<slug>` and
   `bookings.<slug>`; a pull request that builds one names the id in its body, so the roadmap can
   be brought up to date from the merged pull requests. Update it only when the owner asks. It was last
-  brought up to date on 30 Dec, up to and with #824.
+  brought up to date on 30 Dec, up to and with #825.
 
 ## Held and why
 
