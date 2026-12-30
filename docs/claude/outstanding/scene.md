@@ -230,3 +230,9 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - Tubes are flat: from close by at the side they have no thickness. No wires, no board behind them, nothing that flickers.
 - It hangs on a wall; for one in a window or from the ceiling its height is typed. The light of only three lamps falls on the room at once, though every sign shows its glow.
 - A photo of a sign that is off isn't told apart from a drawing: mark it closely, or use the logo.
+**836. Light that bounces: what isn't there** *(30 Dec 2026)*
+- Not tried on a real tablet or with a graphics card: only measured with software drawing. If tablets drop to the second step of `LEVELS` at once, the mirror and the glow are what to make cheaper.
+- What is picked in the designer throws no light of its own back and takes none away until it is let go of. People don't either.
+- A little light gets through the corner of a closed room (about a fiftieth of what is outside): points on both sides of a wall light its faces. A cold room without a lamp isn't quite black.
+- The glow of a lamp also falls over a real screen that hangs in front of it.
+- The pictures in the list of things (`things/make`) and of a thing being built (`three/portrait.js`) are drawn with the old even light.

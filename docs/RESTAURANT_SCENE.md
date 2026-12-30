@@ -59,9 +59,22 @@ a lit 3D room seen from above at an angle, and chose it from a trial picture.
   over the picture as a mesh that only makes colours darker and never changes how see-through a spot is, so the holes stay holes.
 - **Steam, flames, bubbles, sparks, dust and glow** (`three/air.js`): one draw for all of them, and one more for the light lamps
   throw on what is under them. A builder in `kinds.js` or `cooking.js` says where: `t.steam`, `t.air`, `t.glow`, `t.beam`, `t.pool`.
+- **Light that bounces** (30 Dec 2026, the owner's ask; `shared/scene/bounce.js`, `three/light.js`, `three/lightWorker.js`): worked
+  out once for a plan, in plain numbers, by a worker beside the page. The room as it is built becomes a grid of cubes of 14 cm, each
+  with its colour and the light it gives. From points 40 cm apart 96 lines go out to what they meet; three times over, what meets
+  light gives some back. The result is three small 3D textures (red, green, blue: how much, and from where) that every material
+  looks up instead of an even light from all round. It is worked out again when the plan, the levels shown or the screens that are
+  on change; until then the picture keeps the light it had, and it comes up in 0.7 s the first time. The light of the last 6 rooms is kept.
+- **The room in what reflects** (`three/light.js`, `three/shine.js`): a picture all round from the middle of the room, taken when its
+  light is there, is what steel and glass give back, met where a line from them would meet the room's sides. Walking about and from
+  low down the floor is a mirror too, half as sharp as the picture and as clear as the floor is polished; from steeply above
+  (`FLAT`, `STEEP` in `world.js`) and with several levels shown it isn't drawn, as it would hardly show.
+- **Glow** (`three/shine.js`): what gives light (lamps and screens, in the layer `GLOW`) is drawn once more, blurred at two sizes and
+  added over the picture. It adds light and never changes how see-through a spot is, so real screens stay as they are.
 - **Cost**: at most 30 frames a second, 20 while nobody walks, and nothing at all two minutes after the last thing moved.
   Shadows are drawn again only when something that throws one moved. A frame takes about 1.7 times as long as before the
-  shade and the people of 28 Dec 2026 (measured without a graphics card). A device that can't keep up loses sharpness, then
+  shade and the people of 28 Dec 2026, and about one and a half times that again with the light, the mirror and the glow of 30 Dec
+  (both measured without a graphics card). A device that can't keep up loses the mirror and the glow, then sharpness, then
   the shade, then shadows and steam (`LEVELS` in `world.js`); the last of these costs about what the full picture did before.
   A browser with no 3D says so and keeps the list of screens.
 

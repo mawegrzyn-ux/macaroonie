@@ -268,6 +268,7 @@ function worn(material, cloud, wide) {
 
 /** A picture's light and dark in the colour of each point: `light` is how light it is by itself. */
 function dyed(material, light) {
+  material.userData.plain = true // its colour is its points' alone
   material.onBeforeCompile = s => {
     s.uniforms.byItself = { value: Math.max(light, 0.004) }
     s.fragmentShader = s.fragmentShader
