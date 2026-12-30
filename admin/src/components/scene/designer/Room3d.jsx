@@ -20,7 +20,7 @@ import { makeCast } from '@shared/scene/people.js'
 import { placesOf } from '@shared/scene/places.js'
 import { standsOn } from '@shared/scene/things.js'
 import { makeWalk } from '@shared/scene/walk.js'
-import { isWay } from '@shared/scene/ways.js'
+import { spans } from '@shared/scene/ways.js'
 import { inside } from '@shared/scene/shape.js'
 import { Brand } from './finishes'
 import { LevelButtons, Stick, ViewButtons, useView } from '../View'
@@ -60,7 +60,7 @@ function pullAt(item, how, y, least) {
 }
 
 /** Drawn on its own while it is picked: anything but what shapes the rooms round it (house.js). */
-const apart = item => !!item && !isWay(item) && item.kind !== 'void'
+const apart = item => !!item && !spans(item) && item.kind !== 'void'
 
 export default function Room3d({ plan, level, picked, onPick, onPlan, onLevel, onCopy, onRemove, part = null, onPart, middle, wrong, locked, large }) {
   const brand = useContext(Brand)
@@ -356,7 +356,7 @@ export default function Room3d({ plan, level, picked, onPick, onPlan, onLevel, o
         <svg ref={over} className="absolute inset-0 w-full h-full pointer-events-none" aria-hidden data-testid="designer-3d-marks" />
       </div>
       {failed && <Note className="absolute left-3 bottom-3">This browser can&apos;t draw the room in 3D. The plan works without it.</Note>}
-      {!failed && large && !locked && item && !isWay(item) && (
+      {!failed && large && !locked && item && !spans(item) && (
         <div ref={bar} style={{ visibility: 'hidden' }} className="absolute left-0 top-0 z-[5] flex gap-1 rounded-xl border bg-background shadow-lg p-1" role="group" aria-label={item.name || 'What is picked'} data-testid="designer-3d-bar">
           {turns(item) && <Btn className="border-0" onClick={() => onPlan(turnTo(plan, item.id, degrees(item) + 45))}>Turn</Btn>}
           {(item.lean || item.tip) && <Btn className="border-0" onClick={() => onPlan(leanTo(plan, item.id, { lean: 0, tip: 0 }))}>Stand up</Btn>}

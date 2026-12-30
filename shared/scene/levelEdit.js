@@ -6,7 +6,7 @@
 import { GROUND, MAX_LEVELS, SLAB, groundOf, levelOf } from './levels.js'
 import { holds } from './sizes.js'
 import { hangFrom, thingOf } from './things.js'
-import { isWay, settleWays } from './ways.js'
+import { isWay, leastLevels, settleWays, spans } from './ways.js'
 
 const idFor = plan => { const ids = new Set(plan.levels.map(l => l.id)); let n = 1; while (ids.has('level-' + n)) n += 1; return 'level-' + n }
 const ORDINALS = ['Ground floor', 'First floor', 'Second floor', 'Third floor', 'Fourth floor', 'Fifth floor']
@@ -28,7 +28,7 @@ const freshIds = (plan, list, all) => { const ids = new Set(all.map(i => i.id));
 
 /** What of one level is put on another: its rooms and walls, and with `things` what stands there but the ways between levels. */
 function copied(plan, from, to, things) {
-  const make = (list, all) => { const here = list.filter(i => i.level === from && !isWay(i)); const ids = freshIds(plan, here, all); return here.map(i => ({ ...i, id: ids.get(i.id), level: to })) }
+  const make = (list, all) => { const here = list.filter(i => i.level === from && !spans(i)); const ids = freshIds(plan, here, all); return here.map(i => ({ ...i, id: ids.get(i.id), level: to })) }
   return { ...plan, rooms: [...plan.rooms, ...make(plan.rooms, plan.rooms)], walls: [...plan.walls, ...make(plan.walls, plan.walls)], items: things ? [...plan.items, ...make(plan.items, plan.items)] : plan.items }
 }
 
@@ -105,15 +105,16 @@ export function orderLevels(plan, ids) {
 
 /** How many things go with a level: { rooms, things, ways } (ways: those that only join it to one other). */
 export function whatIsOn(plan, id) {
-  const ways = plan.items.filter(i => isWay(i) && i.joins.includes(id) && i.joins.length === 2)
-  return { rooms: plan.rooms.filter(r => r.level === id).length, things: plan.items.filter(i => !isWay(i) && i.level === id).length, ways: ways.length }
+  const goes = plan.items.filter(i => spans(i) && i.joins.includes(id) && i.joins.length === leastLevels(i))
+  const ways = goes.filter(isWay).length
+  return { rooms: plan.rooms.filter(r => r.level === id).length, things: plan.items.filter(i => !spans(i) && i.level === id).length + goes.length - ways, ways }
 }
 
-/** A level taken off with all that is on it. A lift that stops at two others stays. The last one stays too. */
+/** A level taken off with all that is on it. A lift that stops at two others stays, and a food lift that opens on another. The last one stays too. */
 export function removeLevel(plan, id) {
   if (plan.levels.length < 2 || !plan.rooms.some(r => r.level !== id)) return plan
   const left = list => list.filter(i => i.level !== id)
-  const items = plan.items.filter(i => (isWay(i) ? i.joins.filter(j => j !== id).length > 1 : i.level !== id)).map(i => (isWay(i) ? { ...i, joins: i.joins.filter(j => j !== id) } : i))
+  const items = plan.items.filter(i => (spans(i) ? i.joins.filter(j => j !== id).length >= leastLevels(i) : i.level !== id)).map(i => (spans(i) ? { ...i, joins: i.joins.filter(j => j !== id) } : i))
   const kept = new Set(items.map(i => i.id))
   const s = plan.spots || {}
   // Where people stood on it is worked out again, all of it: half of it would be a queue with no till.

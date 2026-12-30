@@ -49,7 +49,7 @@ export function Section() {
           ['levels.js, levelEdit.js', 'Looking levels up; adding, ordering, copying and removing them (the designer).'],
           ['shape.js, rooms.js', 'Shapes on the floor (cutOut() cuts holes in a floor); changing rooms and walls by their corners and sides, and what goes along.'],
           ['floor.js', 'onLevel(), holesOf() (holes in a floor), wallPieces() (a wall less its doors and windows).'],
-          ['ways.js', 'Stairs, escalators and lifts: items with joins (the levels they serve). shapeOf() works out their size, steps and line; settleWays() keeps them right after a change; trouble() says what can\'t work.'],
+          ['ways.js', 'Stairs, escalators and lifts: items with joins (the levels they serve). shapeOf() works out their size, steps and line; settleWays() keeps them right after a change; trouble() says what can\'t work. A food lift (isHoist()) goes through levels in the same way, with an opening\'s height a level (options.sills, sillOf()), but is no way people take: isWay() is for people, spans() for what is on more than one level.'],
           ['walk.js, rides.js', 'A grid a level, and route() between levels; people on stairs, escalators and in lifts, and how those move (cast.ways).'],
           ['ground.js', 'What is under the feet of someone walking inside the picture.'],
         ]}
@@ -164,7 +164,7 @@ export function Section() {
       </P>
       <P>
         Each level is a room of its own (<Mono>buildRoom()</Mono>, <Mono>room.js</Mono>). <Mono>house.js</Mono> puts them together: one alone, all lifted apart, or all where they
-        are for who walks inside; it moves the lifts&apos; cabins and says which screens are on a level that is seen. <Mono>climbing.js</Mono> draws stairs, escalators, lifts, openings, doors and windows.
+        are for who walks inside; it moves the lifts&apos; cabins and says which screens are on a level that is seen. <Mono>climbing.js</Mono> draws stairs, escalators, lifts, food lifts, openings, doors and windows.
       </P>
       <P>
         It draws at most 30 times a second and only while something moves. A device that takes over 60 ms a frame loses
