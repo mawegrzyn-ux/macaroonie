@@ -4,6 +4,9 @@
 // thing goes when it is let go is moveTo()'s (shared/scene/edit.js). A drag is
 // drawn here and told once, at its end, so it is one step for Undo.
 //
+// `picked` are the ids of what is picked. With `several`, or Shift or Ctrl held, a tap adds one
+// or takes it out, and a drag draws a box round more (onTap(hits, adds), onPick(ids): shared/scene/several.js).
+//
 // One level is on the sheet, the one under it faint below. With `mode` 'rooms' the
 // rooms are changed instead (shared/scene/rooms.js): a corner, a side, a wall or
 // a whole room is picked (`part`) and dragged. With `draw`, a list of corners,
@@ -13,10 +16,12 @@
 // drag moves that and nothing else (onDrawing({ x, y })).
 
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { Maximize, Minus, Plus } from 'lucide-react'
-import { IconBtn } from '@/components/kit'
-import { footprintOf, frameOf, leanOf, tableOf } from '@shared/scene/frame.js'
+import { BoxSelect, Maximize, Minus, Plus } from 'lucide-react'
+import { Btn, IconBtn, pickedCls } from '@/components/kit'
+import { coldOf } from '@shared/scene/cold.js'
+import { coldRoomOf, footprintOf, frameOf, leanOf, solidsOf, tableOf } from '@shared/scene/frame.js'
 import { boxOf, find, moveTo } from '@shared/scene/edit.js'
+import { boxed, moveAll, withGroup } from '@shared/scene/several.js'
 import { onLevel, wallPieces } from '@shared/scene/floor.js'
 import { nextTo } from '@shared/scene/levels.js'
 import { addCorner, moveCorner, moveRoom, moveSide, moveWall, moveWallEnd, roomOf, stickTo, wallById } from '@shared/scene/rooms.js'
@@ -72,6 +77,21 @@ function wallShapes(w, things) {
 const metres = mm => (mm / 1000).toFixed(2) + ' m'
 
 /** What stairs, lifts and food lifts look like from above, over their outline. */
+/** A cold room as a drawing has it: its walls, and its door open with the way it swings. */
+function ColdMarks({ item, px }) {
+  const f = frameOf(item)
+  const { door, at } = coldRoomOf(item)
+  const put = (a, b) => [0, 1].map(k => ((f.mid[k] + f.right[k] * a + f.n[k] * b) * 1000).toFixed(1)).join(' ')
+  const [hinge, out] = [at - door / 2, f.size[1] / 2]
+  const r = door * 1000
+  return (
+    <g data-testid="cold-marks">
+      {solidsOf(item).map((p, k) => <polygon key={k} points={pointsOf(cornersOf(p))} fill={coldOf(item).freezer ? '#2f6f9f' : '#5f97b0'} />)}
+      <path d={`M${put(at + door / 2, out)}A${r} ${r} 0 0 1 ${put(hinge, out + door)}`} fill="none" stroke="#1b2026" strokeOpacity="0.6" strokeWidth={px} strokeDasharray={`${4 * px} ${3 * px}`} />
+      <path d={`M${put(hinge, out)}L${put(hinge, out + door)}`} stroke="#1b2026" strokeWidth={3 * px} strokeLinecap="round" />
+    </g>
+  )
+}
 function WayMarks({ item, px }) {
   const s = shapeOf(item, item.rise)
   const put = placer(item)
@@ -91,7 +111,7 @@ function WayMarks({ item, px }) {
   )
 }
 
-export default function PlanSheet({ plan, level, picked, onPick, onPlan, wrong, middle, locked, mode = 'things', part = null, onPart, draw = null, onDraw, fit = 0, drawing = null, moving = false, onDrawing, children }) {
+export default function PlanSheet({ plan, level, picked, several = false, onSeveral, onTap, onPick, onPlan, wrong, middle, locked, mode = 'things', part = null, onPart, draw = null, onDraw, fit = 0, drawing = null, moving = false, onDrawing, children }) {
   const brand = useContext(Brand)
   const tint = f => (f && typeof f === 'object' ? paleFloor(f, brand) : FLOORS[f] || FLOORS.stone)
   const box = useRef(null)
@@ -99,6 +119,7 @@ export default function PlanSheet({ plan, level, picked, onPick, onPlan, wrong, 
   const [view, setView] = useState(null)      // { x, y (the middle, mm), mm: millimetres a pixel }
   const [drag, setDrag] = useState(null)      // { plan, lines } while a thing is being moved
   const [slid, setSlid] = useState(null)      // where the drawing is while it is being moved
+  const [round, setRound] = useState(null)    // the box being drawn: [x1, y1, x2, y2]
   const current = drag?.plan || plan
   const shown = useMemo(() => onLevel(current, level), [current, level])
   const here = useMemo(() => onLevel(plan, level), [plan, level])
@@ -194,7 +215,7 @@ export default function PlanSheet({ plan, level, picked, onPick, onPlan, wrong, 
     const at = spot(e)
     fingers.current.set(e.pointerId, at)
     e.currentTarget.setPointerCapture?.(e.pointerId)
-    if (fingers.current.size > 1) { act.current = { kind: 'pinch' }; setDrag(null); setSlid(null); return }
+    if (fingers.current.size > 1) { act.current = { kind: 'pinch' }; setDrag(null); setSlid(null); setRound(null); return }
     if (moving && drawing) { act.current = { kind: 'drawing', from: at, view, far: 0 }; return }
     if (draw) { act.current = { kind: 'sheet', from: at, view, far: 0, draws: onFloor(at) }; return }
     if (rooms) {
@@ -205,8 +226,10 @@ export default function PlanSheet({ plan, level, picked, onPick, onPlan, wrong, 
       return
     }
     const hits = finds(onFloor(at))
-    const id = hits.includes(picked) ? picked : e.pointerType === 'mouse' ? hits[0] : null
-    act.current = { kind: id && !locked ? 'move' : 'sheet', id, from: at, hits, mid: id ? boxOf(find(plan, id)).mid : null, view, far: 0 }
+    const adds = several || e.shiftKey || e.ctrlKey || e.metaKey
+    const mine = hits.some(h => picked.includes(h))
+    const ids = mine ? picked : e.pointerType === 'mouse' && !adds && hits.length ? withGroup(plan, [hits[0]]) : []
+    act.current = { kind: locked ? 'sheet' : ids.length ? 'move' : adds ? 'box' : 'sheet', ids, adds, from: at, hits, mid: ids.length === 1 ? boxOf(find(plan, ids[0])).mid : null, view, far: 0 }
   }
   function move(e) {
     const was = fingers.current.get(e.pointerId)
@@ -218,6 +241,8 @@ export default function PlanSheet({ plan, level, picked, onPick, onPlan, wrong, 
       const before = Math.hypot(two[0][0] - two[1]?.[0], two[0][1] - two[1]?.[1])
       fingers.current.set(e.pointerId, at)
       const now = [...fingers.current.values()]
+      // Two fingers move the sheet too: while several are picked one finger draws a box.
+      if (now.length === 2) { const by = [0, 1].map(k => (now[0][k] + now[1][k] - two[0][k] - two[1][k]) / 2); setView(v => ({ ...v, x: v.x - by[0] * v.mm, y: v.y - by[1] * v.mm })) }
       if (now.length === 2 && before > 0) closer(Math.hypot(now[0][0] - now[1][0], now[0][1] - now[1][1]) / before, [(now[0][0] + now[1][0]) / 2, (now[0][1] + now[1][1]) / 2])
       return
     }
@@ -228,8 +253,9 @@ export default function PlanSheet({ plan, level, picked, onPick, onPlan, wrong, 
     if (a.kind === 'sheet') { setView({ ...a.view, x: a.view.x - dx * a.view.mm, y: a.view.y - dy * a.view.mm }); return }
     if (a.kind === 'drawing') { a.now = { x: Math.round(drawing.x + dx * view.mm), y: Math.round(drawing.y + dy * view.mm) }; setSlid(a.now); return }
     if (a.kind === 'part') { a.now = dragged(a, [dx * view.mm, dy * view.mm]); setDrag(a.now); return }
-    if (picked !== a.id) onPick(a.id)
-    a.now = moveTo(plan, a.id, [a.mid[0] + dx * view.mm, a.mid[1] + dy * view.mm], STICK * view.mm)
+    if (a.kind === 'box') { a.now = [...onFloor(a.from), ...onFloor(at)]; setRound(a.now); return }
+    if (picked !== a.ids) onPick(a.ids)
+    a.now = a.mid ? moveTo(plan, a.ids[0], [a.mid[0] + dx * view.mm, a.mid[1] + dy * view.mm], STICK * view.mm) : moveAll(plan, a.ids, [dx * view.mm, dy * view.mm], STICK * view.mm)
     setDrag(a.now)
   }
   function up(e) {
@@ -238,6 +264,7 @@ export default function PlanSheet({ plan, level, picked, onPick, onPlan, wrong, 
     act.current = null
     setDrag(null)
     setSlid(null)
+    setRound(null)
     if (!a || a.kind === 'pinch' || e.type !== 'pointerup') return
     if (a.kind === 'drawing') { if (a.now) onDrawing(a.now); return }
     if (draw) {
@@ -255,7 +282,9 @@ export default function PlanSheet({ plan, level, picked, onPick, onPlan, wrong, 
       if (a.p?.kind === 'plus' && !locked) { onPlan(addCorner(plan, a.p.room, a.p.i)); onPart({ kind: 'corner', room: a.p.room, i: a.p.i + 1 }) } else onPart(a.p && { ...(a.p.kind === 'plus' ? { ...a.p, kind: 'side' } : a.p), end: undefined })
       return
     }
-    if (a.far <= DRAG) { const next = a.hits[(a.hits.indexOf(picked) + 1) % a.hits.length]; onPick(next || null) } else if (a.now) onPlan(a.now.plan)
+    if (a.far <= DRAG) onTap(a.hits, a.adds)
+    else if (a.kind === 'box') onPick([...new Set([...picked, ...boxed(plan, level, a.now)])])
+    else if (a.now) onPlan(a.now.plan)
   }
   // The wheel, or a pinch on a trackpad.
   const wheel = useRef(null)
@@ -302,22 +331,27 @@ export default function PlanSheet({ plan, level, picked, onPick, onPlan, wrong, 
             {shown.walls.flatMap(w => wallShapes(w, shown.items).map((p, n) => <polygon key={w.id + n} points={pointsOf(p.pts)} fill={w.finish === 'glass' ? '#9fc4d4' : '#4b4f57'} fillOpacity={(p.low > 1200 ? 0.3 : 1) * (drawing ? 0.55 : 1)} />))}
             {below && below.items.filter(i => i.solid !== false && !spans(i)).map(i => <polygon key={i.id} points={pointsOf(cornersOf(i))} fill="none" stroke="#1b2026" strokeOpacity="0.22" strokeWidth={px} strokeDasharray={`${3 * px} ${3 * px}`} />)}
             <g opacity={rooms || draw || moving ? 0.45 : 1}>{parts.map(({ item, pts, front, wide, tall, mid }) => {
-              const on = item.id === picked
+              const on = picked.length === 1 && item.id === picked[0]
               const name = item.name || thingOf(item)?.name || ''
               const upright = tall > wide * 1.6 && wide / px < name.length * 7
               const room = (upright ? tall : wide) / px
               const over = item.solid === false && standsOn(item) !== 'top'
+              const named = on || (room > name.length * 7 + 6 && (upright ? wide : tall) / px > 15)
+              const cold = item.kind === 'coldRoom' && coldOf(item)
+              const drawn = cold && !item.outline && !leanOf(item) && coldRoomOf(item).open
               return (
                 <g key={item.id} data-item={item.id}>
-                  <polygon points={pointsOf(pts)} fill={COLOURS[thingOf(item)?.group] || '#dedbd4'} fillOpacity={tableOf(item) ? 0.15 : over ? 0.45 : 1}
+                  <polygon points={pointsOf(pts)} fill={cold?.freezer ? '#a9cdea' : COLOURS[thingOf(item)?.group] || '#dedbd4'} fillOpacity={tableOf(item) ? 0.15 : over ? 0.45 : 1}
                     stroke={wrong.has(item.id) ? '#b3261e' : '#1b2026'} strokeOpacity={wrong.has(item.id) ? 1 : 0.55} strokeWidth={(wrong.has(item.id) ? 2.5 : 1) * px} strokeDasharray={over ? `${5 * px} ${4 * px}` : undefined} />
                   {tableOf(item) && (({ seats, table }) => [...seats, table].map((c, k) => <polygon key={'s' + k} points={pointsOf(c.map(p => p.map(v => v * 1000)))} fill={COLOURS[k < seats.length ? 'Seating' : 'Tables']} stroke="#1b2026" strokeOpacity="0.55" strokeWidth={px} />))(tableOf(item))}
                   {spans(item) && <WayMarks item={item} px={px} />}
-                  {front && !isWay(item) && item.kind !== 'void' && <line x1={front[0][0]} y1={front[0][1]} x2={front[1][0]} y2={front[1][1]} stroke="#1b2026" strokeWidth={3 * px} strokeLinecap="round" />}
-                  {(on || (room > name.length * 7 + 6 && (upright ? wide : tall) / px > 15)) && (
+                  {drawn && <ColdMarks item={item} px={px} />}
+                  {front && !drawn && !isWay(item) && item.kind !== 'void' && <line x1={front[0][0]} y1={front[0][1]} x2={front[1][0]} y2={front[1][1]} stroke="#1b2026" strokeWidth={3 * px} strokeLinecap="round" />}
+                  {named && (
                     <text x={mid[0]} y={mid[1]} fontSize={13 * px} fontWeight={on ? 700 : 500} fill="#1b2026" textAnchor="middle" dominantBaseline="central"
                       transform={upright && !on ? `rotate(-90 ${mid[0]} ${mid[1]})` : undefined} stroke="#ffffff" strokeOpacity="0.75" strokeWidth={3 * px} paintOrder="stroke">{name}</text>
                   )}
+                  {cold && Math.min(wide, tall) / px > 34 && <text x={mid[0]} y={mid[1] + (named ? (upright && !on ? 0 : 17 * px) : 0)} dx={named && upright && !on ? 17 * px : 0} fontSize={13 * px} fontWeight={500} fill="#1b2026" textAnchor="middle" dominantBaseline="central" stroke="#ffffff" strokeOpacity="0.75" strokeWidth={3 * px} paintOrder="stroke" data-testid="cold-temp">{cold.temp} °C</text>}
                 </g>
               )
             })}</g>
@@ -338,11 +372,13 @@ export default function PlanSheet({ plan, level, picked, onPick, onPlan, wrong, 
                 {draw.length > 1 && <Label at={along(draw.at(-2), draw.at(-1), 0.5)} px={px}>{metres(far(draw.at(-2), draw.at(-1)))}</Label>}
               </g>
             )}
-            {!rooms && parts.filter(p => p.item.id === picked).map(({ item, pts }) => <polygon key={item.id} points={pointsOf(pts)} fill="none" stroke="#0b6bcb" strokeWidth={3 * px} data-testid="designer-picked" />)}
+            {!rooms && parts.filter(p => picked.includes(p.item.id)).map(({ item, pts }) => <polygon key={item.id} points={pointsOf(pts)} fill="#0b6bcb" fillOpacity={picked.length > 1 ? 0.14 : 0} stroke="#0b6bcb" strokeWidth={3 * px} data-testid="designer-picked" />)}
+            {round && <rect x={Math.min(round[0], round[2])} y={Math.min(round[1], round[3])} width={Math.abs(round[2] - round[0])} height={Math.abs(round[3] - round[1])} fill="#0b6bcb" fillOpacity="0.08" stroke="#0b6bcb" strokeWidth={2 * px} strokeDasharray={`${8 * px} ${5 * px}`} data-testid="designer-box" />}
           </svg>
         )}
       </div>
       {children}
+      {!locked && !rooms && !draw && !moving && <Btn aria-pressed={several} className={several ? `absolute left-2 bottom-2 ${pickedCls}` : 'absolute left-2 bottom-2'} onClick={() => onSeveral(!several)} data-testid="designer-pick-several"><BoxSelect className="w-5 h-5" /> Pick several</Btn>}
       <div className="absolute right-2 bottom-2 flex rounded-lg border bg-background" role="group" aria-label="Move the plan">
         <IconBtn icon={Plus} label="Plan closer" onClick={() => closer(1.4)} />
         <IconBtn icon={Minus} label="Plan further away" onClick={() => closer(1 / 1.4)} />

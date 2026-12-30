@@ -10,7 +10,7 @@ import { isMade, tooMuchMade } from './made.js'
 import { PLAN_MODELS, isOwnModel, modelsOn } from './model.js'
 import { CHAIRS } from './seats.js'
 import { MAX_PICTURES, isPicture, picturesOn } from './stuffs.js'
-import { MAX_PARTS, MAX_ROOMS, MAX_THINGS, MAX_WALLS } from './sizes.js'
+import { COLDEST, MAX_COLD_WAYS, MAX_PARTS, MAX_ROOMS, MAX_THINGS, MAX_WALLS, WARMEST } from './sizes.js'
 
 export const MAX_IN_A_ROW = 20 // menu screens side by side in one row
 const SHADES = ['cone', 'dome', 'bell']
@@ -34,6 +34,9 @@ const checkStairs = o => list(o?.flights, 6, f => f && num(f.from) && num(f.to) 
 const WAY_SHAPES = ['straight', 'landing', 'l', 'u', 'spiral']
 const from = (v, lo, hi) => v == null || (num(v) && v >= lo && v <= hi)
 const oneOf = (v, all) => v == null || all.includes(v)
+/** A cold room's: fridge or freezer, how cold, where its door is, and the doors that come out in it (cold.js). */
+const checkCold = o => !o || (oneOf(o.cold, ['fridge', 'freezer']) && oneOf(o.door, ['left', 'middle', 'right']) && (o.temp == null || (num(o.temp) && o.temp >= COLDEST && o.temp <= WARMEST))
+  && list(o.ways, MAX_COLD_WAYS, w => plain(w) && !!w && ['back', 'left', 'right'].includes(w.side) && w.at != null && whole(w.at, -20000, 20000) && w.wide != null && whole(w.wide, 1, 20000)))
 /** Stairs, escalators and lifts (ways.js): sizes that can be drawn. Whether they are any good to climb is trouble()'s. */
 const checkWay = (kind, o) => (kind === 'stairs' ? oneOf(o.shape, WAY_SHAPES) && oneOf(o.turn, ['left', 'right']) && from(o.wide, 500, 5000) && from(o.going, 150, 600) && whole(o.steps, 2, 80)
   : kind === 'escalator' ? oneOf(o.runs, ['up', 'down', 'pair']) && oneOf(o.step, [600, 800, 1000])
@@ -78,6 +81,7 @@ export function checkPlan(plan) {
     if (!i || !named(i.id, 80) || ids.has(i.id)) return what + ' needs an id of its own.'
     ids.add(i.id)
     if (!levels.has(i.level)) return what + ' is on no level.'
+    if (i.group != null && !named(i.group, 40)) return what + ' is in a group that can\'t be read.'
     if (['stairs', 'escalator', 'lift', 'foodLift'].includes(i.kind)) {
       const j = i.joins
       const food = i.kind === 'foodLift'
@@ -100,6 +104,7 @@ export function checkPlan(plan) {
     if (!whole(i.options?.seats, 0, 24) || !oneOf(i.options?.chair, CHAIRS)) return what + ' has seats that can\'t be drawn.'
     if (!oneOf(i.options?.shade, SHADES)) return what + ' has a shade that can\'t be drawn.'
     if (i.kind === 'staircase' && !checkStairs(i.options)) return what + ' has flights that can\'t be read.'
+    if (i.kind === 'coldRoom' && !checkCold(i.options)) return what + ' has cold room settings that can\'t be read.'
     if (i.kind === 'kiosk' && !whole(i.options?.sides, 1, 2)) return what + ' must have one side or two.'
     if (i.kind === 'gasHob' && ![undefined, null, 2, 4, 6].includes(i.options?.burners)) return what + ' must have 2, 4 or 6 burners.'
     if (i.kind === 'pizzaOven' && !whole(i.options?.decks, 1, 3)) return what + ' must have between 1 and 3 decks.'

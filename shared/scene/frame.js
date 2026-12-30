@@ -79,10 +79,30 @@ export function footprintOf(item) {
   return [at(l, d), at(r, d), at(r, b), at(l, b)]
 }
 
-/** A cold room's door opening and how thick its walls are, in metres; no door when it is too small to go in. */
+/**
+ * A cold room as it is built, in metres and in its own frame ([along its front, out of it] from its middle): how wide its
+ * `door` is and where `at` along its front, `open` when it is large enough to go in, its `walls` and the `gaps` in them
+ * (its door, and where another cold room's door comes out in here: options.ways, cold.js), each { side, mid, size }.
+ */
 export function coldRoomOf(item) {
   const [w, d] = frameOf(item).size
-  return { door: Math.min(0.95, w - 0.5), wall: 0.1, open: w >= 1.4 && d >= 1.1 }
+  const [door, wall] = [Math.min(0.95, w - 0.5), 0.1]
+  const at = ({ left: -1, right: 1 }[item.options?.door] || 0) * Math.max(0, (w - door) / 2 - 0.2)
+  const holes = { front: door > 0.3 ? [[at, door]] : [], back: [], left: [], right: [] }
+  for (const g of item.options?.ways || []) holes[g.side]?.push([g.at * M, g.wide * M])
+  const [walls, gaps] = [[], []]
+  for (const [side, long] of [['back', w], ['left', d], ['right', d], ['front', w]]) {
+    const off = { back: -(d - wall) / 2, front: (d - wall) / 2, left: -(w - wall) / 2, right: (w - wall) / 2 }[side]
+    const piece = (from, to) => { const [mid, size] = [[(from + to) / 2, off], [to - from, wall]]; return ['left', 'right'].includes(side) ? { side, mid: mid.reverse(), size: size.reverse() } : { side, mid, size } }
+    let from = -long / 2
+    for (const [mid, wide] of holes[side].sort((a, b) => a[0] - b[0])) {
+      if (mid - wide / 2 - from > 0.01) walls.push(piece(from, mid - wide / 2))
+      gaps.push(piece(mid - wide / 2, mid + wide / 2))
+      from = Math.max(from, mid + wide / 2)
+    }
+    if (long / 2 - from > 0.01) walls.push(piece(from, long / 2))
+  }
+  return { door, at, wall, open: w >= 1.4 && d >= 1.1, walls, gaps }
 }
 /** What of a thing is in people's way, as things: itself, or the walls of one they walk into. One that leans or lies is what it covers of the floor. */
 export function solidsOf(item) {
@@ -90,14 +110,7 @@ export function solidsOf(item) {
   if (lies) return [{ level: item.level, z: lies.z.map(v => v / M), faces: degreesOf(item.faces), outline: lies.outline.map(p => p.map(v => v / M)) }]
   if (item.kind !== 'coldRoom' || item.outline || !coldRoomOf(item).open) return [item]
   const f = frameOf(item)
-  const [w, d] = f.size
-  const { door, wall } = coldRoomOf(item)
-  const side = (w - door) / 2
-  const part = (a, b, wide, deep) => ({ level: item.level, z: item.z, faces: degreesOf(item.faces), spot: [0, 1].map(k => (f.mid[k] + f.right[k] * a + f.n[k] * b) / M), size: [wide / M, deep / M] })
-  return [
-    part(0, -(d - wall) / 2, w, wall), ...[-1, 1].map(s => part(s * (w - wall) / 2, 0, wall, d)),
-    ...[-1, 1].map(s => part(s * (w - side) / 2, (d - wall) / 2, side, wall)),
-  ]
+  return coldRoomOf(item).walls.map(({ mid: [a, b], size }) => ({ level: item.level, z: item.z, faces: degreesOf(item.faces), spot: [0, 1].map(k => (f.mid[k] + f.right[k] * a + f.n[k] * b) / M), size: size.map(v => v / M) }))
 }
 
 /** The seats that come with a table as corners on the floor, and the table's own: { seats: [corners], table: corners }; null for anything else, and for one that leans or lies. */
@@ -199,6 +212,17 @@ export function slotsOf(plan) {
     if (lies) for (const s of out.slice(first)) Object.assign(s, { o: lies.point(s.o), u: lies.way(s.u), v: lies.way(s.v), n: lies.way(s.n) })
   }
   return out
+}
+
+/**
+ * Which side of a thing with screens on two sides looks at `eye` ([x, y, z] in metres): the key of its
+ * screen, null for any other thing. A tap on its body means that one, not always its front.
+ */
+export function sideSeen(slots, item, eye) {
+  const own = slots.filter(s => s.item === item)
+  const ahead = s => s.n.reduce((d, v, i) => d + v * (eye[i] - s.o[i]), 0)
+  if (!own.some(s => s.n.reduce((d, v, i) => d + v * own[0].n[i], 0) < 0)) return null
+  return own.reduce((a, b) => (ahead(b) > ahead(a) ? b : a)).key
 }
 
 /**

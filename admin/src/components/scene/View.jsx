@@ -12,7 +12,7 @@
 //   keys, while the picture has them: WASD, arrows, + and -, Home
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, ChevronsDown, ChevronsUp, Footprints, Home, Maximize, Minimize, Minus, Plus, RotateCcw, RotateCw } from 'lucide-react'
+import { ArrowDown, ArrowUp, BrickWall, ChevronsDown, ChevronsUp, Footprints, Home, Maximize, Minimize, Minus, Plus, RotateCcw, RotateCw } from 'lucide-react'
 import { Btn, IconBtn, Segmented } from '@/components/kit'
 
 const DRAG = 8 // a finger that moved less than this tapped
@@ -21,12 +21,15 @@ const PER_PIXEL = 0.007 // radians
 const EIGHTH = Math.PI / 4
 const TENTH = Math.PI / 10
 const ZOOM = 1.35
+const WALLS = 'scene_walls' // whether every wall is shown, kept in this browser
 const HOLD_MS = 250 // a button held longer keeps going
 const GOES = { w: ['on', 1], s: ['on', -1], a: ['side', -1], d: ['side', 1], arrowup: ['on', 1], arrowdown: ['on', -1], arrowleft: ['side', -1], arrowright: ['side', 1], e: ['up', 1], q: ['up', -1] }
 
 /** `world` and `wake`: refs to the picture and to draw it again. onTap(e): a tap that moved nothing. */
 export function useView({ host, world, wake, full, onFull, onTap }) {
   const [inside, setInside] = useState(false)
+  const [walls, setWalls] = useState(() => { try { return localStorage.getItem(WALLS) === 'all' } catch { return false } })
+  const showsWalls = useRef(walls)
   const fingers = useRef(new Map())
   const moved = useRef(0)
   const grabs = useRef(false)       // the right button, or Shift: slides
@@ -37,6 +40,13 @@ export function useView({ host, world, wake, full, onFull, onTap }) {
   const cam = useCallback(change => { const c = world.current?.cam; if (c) { change(c); wake.current() } }, [world, wake])
   const at = useCallback((x, y) => { const r = host.current.getBoundingClientRect(); return world.current.spot(x - r.left, y - r.top) }, [host, world])
   const walk = useCallback(on => { cam(c => c.walkIn(on)); held.current.clear(); setInside(on); host.current?.focus({ preventScroll: true }) }, [cam, host])
+  const allWalls = useCallback(on => {
+    showsWalls.current = on
+    setWalls(on)
+    try { localStorage.setItem(WALLS, on ? 'all' : 'some') } catch { /* it lasts as long as the page */ }
+    world.current?.showWalls(on)
+    wake.current()
+  }, [world, wake])
   const reset = useCallback(() => { cam(c => c.reset()); held.current.clear(); setInside(false) }, [cam])
 
   function down(e) {
@@ -128,7 +138,9 @@ export function useView({ host, world, wake, full, onFull, onTap }) {
   const fresh = useCallback(() => setInside(false), [])
 
   return {
-    inside, walk, reset, cam, fresh,
+    inside, walk, reset, cam, fresh, walls, allWalls,
+    /** A picture made just now is as the last one was set. */
+    dress: w => w.showWalls(showsWalls.current),
     /** How many fingers are on the picture. */
     fingers: () => fingers.current.size,
     picture: { onPointerDown: down, onPointerMove: drag, onPointerUp: up, onPointerCancel: up, onContextMenu: e => e.preventDefault() },
@@ -155,9 +167,9 @@ function Lift({ cam, by }) {
 }
 
 /** The buttons on the picture. onFull: full screen on and off; children: the page's own, after them. */
-export function ViewButtons({ view: { inside, walk, reset, cam }, full, onFull, children }) {
+export function ViewButtons({ view: { inside, walk, reset, cam, walls, allWalls }, full, onFull, children }) {
   return (
-    <div className="absolute left-3 bottom-3 z-[5] flex flex-wrap gap-1 rounded-xl border bg-background shadow-lg p-1" style={{ maxWidth: inside ? 'calc(100% - 10.5rem)' : 'calc(100% - 1.5rem)' }} role="group" aria-label="Move the view" data-testid="scene-view">
+    <div className="absolute left-3 bottom-3 z-[5] flex flex-wrap gap-1 rounded-xl border bg-background shadow-lg p-1" style={{ maxWidth: inside ? 'calc(100% - 10.5rem)' : 'calc(100% - 1.5rem)' }} role="group" aria-label="Move the view" data-corner data-testid="scene-view">
       <IconBtn icon={RotateCw} label="Turn left" onClick={() => cam(c => c.turnBy(c.inside ? -EIGHTH / 2 : -EIGHTH))} />
       <IconBtn icon={RotateCcw} label="Turn right" onClick={() => cam(c => c.turnBy(c.inside ? EIGHTH / 2 : EIGHTH))} />
       <IconBtn icon={Plus} label={inside ? 'Forward' : 'Closer'} onClick={() => cam(c => c.closer(ZOOM))} />
@@ -167,6 +179,7 @@ export function ViewButtons({ view: { inside, walk, reset, cam }, full, onFull, 
       <Lift cam={cam} by={1} />
       <Lift cam={cam} by={-1} />
       <IconBtn icon={Footprints} label={inside ? 'See it from above' : 'Walk inside'} aria-pressed={inside} onClick={() => walk(!inside)} data-testid="scene-walk" />
+      {!inside && <Btn kind="quiet" aria-pressed={walls} title={walls ? 'Leave out the walls in the way' : 'Show every wall, also those in the way'} onClick={() => allWalls(!walls)} className={walls ? 'bg-muted ring-2 ring-inset ring-foreground' : undefined} data-testid="scene-walls"><BrickWall className="w-5 h-5" /> All walls</Btn>}
       <IconBtn icon={Home} label="Put the view back" onClick={reset} data-testid="scene-reset" />
       {onFull && <IconBtn icon={full ? Minimize : Maximize} label={full ? 'Leave full screen' : 'Full screen'} onClick={onFull} data-testid="scene-full" />}
       {children}
@@ -178,7 +191,7 @@ export function ViewButtons({ view: { inside, walk, reset, cam }, full, onFull, 
 export function LevelButtons({ levels, value, inside, single = false, onPick }) {
   const options = [...levels].reverse().map(l => ({ value: l.id, label: l.name }))
   return (
-    <div className="absolute left-3 top-3 z-[5] max-w-[45%] rounded-xl border shadow-lg bg-background" data-testid="scene-levels">
+    <div className="absolute left-3 top-3 z-[5] max-w-[45%] rounded-xl border shadow-lg bg-background" data-corner data-testid="scene-levels">
       <Segmented label={inside ? 'Go to a level' : 'Which level'} value={value} onChange={onPick} className="flex-col items-stretch flex-nowrap max-h-[60vh] overflow-y-auto"
         options={inside || single ? options : [{ value: 'all', label: 'All levels' }, ...options]} />
     </div>

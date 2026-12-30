@@ -6,16 +6,19 @@
 import { useContext, useRef, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { format } from 'date-fns'
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Copy, RotateCcw, RotateCw, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Copy, Group, RotateCcw, RotateCw, Trash2, Ungroup, X } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { Btn, Check, ErrorNote, Field, IconBtn, Modal, NumberBox, Pick, Section, Segmented, Tabs, inputCls } from '@/components/kit'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 import { boxOf, change, changeWay, degrees, emptyRoom, leanTo, leans, limitsOf, moveTo, sizeTo, sortTo, turnTo } from '@shared/scene/edit.js'
 import { ROOM_SHAPES } from '@shared/scene/rooms.js'
+import { coldOf } from '@shared/scene/cold.js'
 import { frameOf } from '@shared/scene/frame.js'
+import { COLDEST, WARMEST } from '@shared/scene/sizes.js'
 import { levelOf } from '@shared/scene/levels.js'
 import { chairOf, chairsFor, mostSeats, takesSeats } from '@shared/scene/seats.js'
 import { cabinOf, escalatorOf, hoistOf, isHoist, isWay, riseOf, shapeOf, sillOf, spans, stairsOf } from '@shared/scene/ways.js'
+import { isGroup, moveAll, turnAll } from '@shared/scene/several.js'
 import { sortOf, sortsOf, standsOn, thingOf } from '@shared/scene/things.js'
 import { READY_PLANS } from '@shared/scene/plans/index.js'
 import { SAMPLE_PLAN } from '@shared/scene/plans/sample.js'
@@ -92,6 +95,18 @@ function Way({ plan, item, onPlan }) {
 }
 
 /** A food lift: the floors it opens on, how high each opening is, and its cabin. */
+/** A cold room: a fridge or a freezer, how cold, where its door is, and a freezer that is reached through it. */
+function Cold({ item, onChange, onFreezer }) {
+  const { freezer, temp } = coldOf(item)
+  return (
+    <>
+      <Field label="Fridge or freezer" group><Segmented label="Fridge or freezer" value={freezer ? 'freezer' : 'fridge'} onChange={v => onChange({ cold: v === 'freezer' ? v : null, temp: null })} options={[{ value: 'fridge', label: 'Fridge' }, { value: 'freezer', label: 'Freezer' }]} /></Field>
+      <Field label="Set to, °C"><NumberBox value={temp} decimals={1} min={COLDEST} max={WARMEST} className="w-full" onChange={v => v != null && onChange({ temp: v })} /></Field>
+      <Field label="Door, as you face it" group><Segmented label="Door, as you face it" value={item.options?.door || 'middle'} onChange={v => onChange({ door: v === 'middle' ? null : v })} options={[{ value: 'left', label: 'Left' }, { value: 'middle', label: 'Middle' }, { value: 'right', label: 'Right' }]} /></Field>
+      {onFreezer && <Field label="A freezer behind it" group hint="It is reached through this one. You can also put any cold room against another, with its door to it: they open into each other."><Btn onClick={onFreezer} data-testid="cold-add-freezer">Add a walk in freezer</Btn></Field>}
+    </>
+  )
+}
 function Hoist({ plan, item, onPlan }) {
   const set = more => onPlan(changeWay(plan, item.id, more))
   const { wide, deep, high } = hoistOf(item)
@@ -128,7 +143,56 @@ function Hoist({ plan, item, onPlan }) {
   )
 }
 
-export function Picked({ plan, item, onPlan, onCopy, onRemove, onDone }) {
+/** 5 cm at a time with the arrow buttons: onBy(dx, dy). */
+const Nudge = ({ onBy }) => (
+  <Field label="Move it 5 cm" group>
+    <div className="flex">
+      <IconBtn icon={ArrowLeft} label="Left" onClick={() => onBy(-50, 0)} /><IconBtn icon={ArrowUp} label="Up" onClick={() => onBy(0, -50)} />
+      <IconBtn icon={ArrowDown} label="Down" onClick={() => onBy(0, 50)} /><IconBtn icon={ArrowRight} label="Right" onClick={() => onBy(50, 0)} />
+    </div>
+  </Field>
+)
+
+/** Several things: what is done to all of them, and each by its name. `picking`: a tap adds one more. */
+export function Several({ plan, picked, picking, onPlan, onPick, onOne, onGroup, onUngroup, onCopy, onRemove, onDone }) {
+  const items = plan.items.filter(i => picked.includes(i.id))
+  const group = isGroup(plan, picked)
+  const many = items.length > 1
+  return (
+    <Section title={group ? 'A group of ' + items.length : many ? items.length + ' things' : 'Pick several'} testid="designer-several" actions={<Btn onClick={onDone}>Done</Btn>}>
+      {picking && <p className="text-sm">Tap each thing you want, and again to take it out. On the plan you can also drag a box round them.</p>}
+      {many && <>
+        <div className="flex flex-wrap gap-2">
+          {group ? <Btn onClick={onUngroup}><Ungroup className="w-4 h-4" /> Ungroup</Btn> : <Btn onClick={onGroup}><Group className="w-4 h-4" /> Group them</Btn>}
+          <Btn onClick={onCopy}><Copy className="w-4 h-4" /> Copy</Btn><Btn onClick={onRemove}><Trash2 className="w-4 h-4" /> Remove</Btn>
+        </div>
+        <Field label="Turn them together" group>
+          <div className="flex flex-wrap items-center gap-1">
+            <IconBtn icon={RotateCcw} label="Turn them left" onClick={() => onPlan(turnAll(plan, picked, 15))} />
+            <IconBtn icon={RotateCw} label="Turn them right" onClick={() => onPlan(turnAll(plan, picked, -15))} />
+            <Btn className="!px-2" onClick={() => onPlan(turnAll(plan, picked, 90))}>A quarter</Btn>
+          </div>
+        </Field>
+        <Nudge onBy={(dx, dy) => onPlan(moveAll(plan, picked, [dx, dy]).plan)} />
+      </>}
+      {items.length > 0 && (
+        <Field label={group ? 'What is in it' : 'What is picked'} group hint={group ? 'Tap one to change that one alone. The group stays.' : null}>
+          <ul className="max-h-72 overflow-y-auto rounded-lg border divide-y" data-testid="several-list">
+            {items.map(i => (
+              <li key={i.id} className="flex items-center">
+                <Btn kind="quiet" className="flex-1 min-w-0 !justify-start !shrink" onClick={() => onOne(i.id)}><span className="truncate">{i.name || thingOf(i)?.name || 'Thing'}</span></Btn>
+                {!group && <IconBtn icon={X} label={'Leave out ' + (i.name || 'this')} onClick={() => onPick(picked.filter(id => id !== i.id))} />}
+              </li>
+            ))}
+          </ul>
+        </Field>
+      )}
+    </Section>
+  )
+}
+
+/** `group`: how many are in a group with it (0 for none). */
+export function Picked({ plan, item, group = 0, onPlan, onCopy, onRemove, onDone, onMore, onWhole, onLeave, onFreezer }) {
   const { id } = item
   const { mid, wide, deep } = boxOf(item)
   const [z1, z2] = item.z || [0, 900]
@@ -144,9 +208,11 @@ export function Picked({ plan, item, onPlan, onCopy, onRemove, onDone }) {
   const opt = options => onPlan(change(plan, id, { options }))
   return (
     <Section title={thingOf(item)?.called || thingOf(item)?.name || item.name || 'Thing'} testid="designer-picked-panel" actions={<Btn onClick={onDone}>Done</Btn>}>
-      <div className="flex flex-wrap gap-2"><Btn onClick={onCopy}><Copy className="w-4 h-4" /> Copy</Btn><Btn onClick={onRemove}><Trash2 className="w-4 h-4" /> Remove</Btn></div>
+      <div className="flex flex-wrap gap-2"><Btn onClick={onCopy}><Copy className="w-4 h-4" /> Copy</Btn><Btn onClick={onRemove}><Trash2 className="w-4 h-4" /> Remove</Btn><Btn onClick={onMore} data-testid="designer-more">Pick more</Btn></div>
+      {group > 0 && <div className="space-y-2" data-testid="designer-in-group"><p className="text-sm">It is in a group of {group}. What you change here changes it alone.</p><div className="flex flex-wrap gap-2"><Btn onClick={onWhole}>Pick the group</Btn><Btn onClick={onLeave}>Take it out</Btn></div></div>}
       <Field label="Name"><input value={item.name || ''} maxLength={120} onChange={e => onPlan(change(plan, id, { name: e.target.value }))} className={inputCls} /></Field>
       {isHoist(item) && <Hoist plan={plan} item={item} onPlan={onPlan} />}
+      {item.kind === 'coldRoom' && <Cold item={item} onChange={opt} onFreezer={onFreezer && !item.lean && !item.tip ? onFreezer : null} />}
       {item.kind === 'till' && <Field label="Its stand" group><Segmented label="Its stand" value={item.options?.stand || 'low'} onChange={v => opt({ stand: v === 'low' ? null : v })} options={[{ value: 'low', label: 'Low' }, { value: 'tall', label: 'Tall' }]} /></Field>}
       {item.kind === 'kiosk' && <Field label="Screens" group hint={item.options?.sides === 2 ? 'Two kiosks back to back: each side has a device of its own.' : null}>
         <Segmented label="Screens" value={item.options?.sides === 2 ? '2' : '1'} onChange={v => opt({ sides: v === '2' ? 2 : null })} options={[{ value: '1', label: 'One side' }, { value: '2', label: 'Two sides' }]} /></Field>}
@@ -168,7 +234,7 @@ export function Picked({ plan, item, onPlan, onCopy, onRemove, onDone }) {
       </>}
       {thingOf(item)?.options?.words && <Words value={item.options?.words || ''} onChange={words => opt({ words })} />}
       <PartColours plan={plan} item={item} onPlan={onPlan} />
-      <Angle label="Which way it looks" hint={item.kind === 'void' ? null : isWay(item) ? 'People step on at the bottom from the side it faces.' : isHoist(item) ? 'It opens on the side it faces, the same on every floor.' : 'The thick line on the plan is its front.'}
+      <Angle label="Which way it looks" hint={item.kind === 'void' ? null : isWay(item) ? 'People step on at the bottom from the side it faces.' : isHoist(item) ? 'It opens on the side it faces, the same on every floor.' : item.kind === 'coldRoom' ? 'Its door is at its front.' : 'The thick line on the plan is its front.'}
         value={turn} min={0} max={360} less="Turn it left" more="Turn it right" step={-15} onChange={v => onPlan(turnTo(plan, id, v))} />
       {leans(item) && <>
         <Angle label="Lean it forward or back" hint="The green handle in the 3D room. Below 0 is back; -90 lies on its back." value={item.lean || 0} less="Lean it back" more="Lean it forward" onChange={lean => onPlan(leanTo(plan, id, { lean }))} />
@@ -183,12 +249,7 @@ export function Picked({ plan, item, onPlan, onCopy, onRemove, onDone }) {
         {hangs && <Cm label="Off the floor, cm" value={z1} min={0} max={1000} onChange={v => onPlan(sizeTo(plan, id, { z: [v, v + z2 - z1] }))} />}
       </div>}
       {thingOf(item)?.file && <p className="text-sm">Its size can go a fifth either way.</p>}
-      <Field label="Move it 5 cm" group>
-        <div className="flex">
-          <IconBtn icon={ArrowLeft} label="Left" onClick={() => nudge(-50, 0)} /><IconBtn icon={ArrowUp} label="Up" onClick={() => nudge(0, -50)} />
-          <IconBtn icon={ArrowDown} label="Down" onClick={() => nudge(0, 50)} /><IconBtn icon={ArrowRight} label="Right" onClick={() => nudge(50, 0)} />
-        </div>
-      </Field>
+      <Nudge onBy={nudge} />
     </Section>
   )
 }

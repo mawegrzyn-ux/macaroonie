@@ -5,6 +5,7 @@
 
 import { GROUND, MAX_LEVELS, SLAB, groundOf, levelOf } from './levels.js'
 import { holds } from './sizes.js'
+import { freshGroups } from './several.js'
 import { hangFrom, thingOf } from './things.js'
 import { isWay, leastLevels, settleWays, spans } from './ways.js'
 
@@ -29,7 +30,7 @@ const freshIds = (plan, list, all) => { const ids = new Set(all.map(i => i.id));
 /** What of one level is put on another: its rooms and walls, and with `things` what stands there but the ways between levels. */
 function copied(plan, from, to, things) {
   const make = (list, all) => { const here = list.filter(i => i.level === from && !spans(i)); const ids = freshIds(plan, here, all); return here.map(i => ({ ...i, id: ids.get(i.id), level: to })) }
-  return { ...plan, rooms: [...plan.rooms, ...make(plan.rooms, plan.rooms)], walls: [...plan.walls, ...make(plan.walls, plan.walls)], items: things ? [...plan.items, ...make(plan.items, plan.items)] : plan.items }
+  return { ...plan, rooms: [...plan.rooms, ...make(plan.rooms, plan.rooms)], walls: [...plan.walls, ...make(plan.walls, plan.walls)], items: things ? [...plan.items, ...freshGroups(plan, make(plan.items, plan.items))] : plan.items }
 }
 
 /** A level over all the others (`where` 'over'), under them ('under'), or half way up one's room ('mezzanine', over `beside`): { plan, id }. */

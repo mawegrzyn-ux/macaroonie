@@ -5,8 +5,8 @@
 //   'all'      lifted apart, so that each can be seen from above
 //   inside     all of them where they are, for who walks about in them
 //
-// One thing may be drawn apart from its room (`loose`): the store designer moves,
-// turns and resizes it while nothing else is built again.
+// What is picked may be drawn apart from its room (`loose`): the store designer moves,
+// turns and resizes it while nothing else is built again. Several are moved as one.
 //
 // It also moves the cabins of the lifts and tells the doors and the escalators
 // how they are (rides.js's `states`).
@@ -27,10 +27,10 @@ const [EASE, NEARLY] = [6, 0.002]
 /** What a thing changes of the room round it: its opening in a wall or a floor. */
 const shapesRoom = item => CUTS.has(item.kind) || spans(item) || item.kind === 'void'
 
-/** Two views of a level that would be drawn the same: things are never changed in place (edit.js). `loose` is drawn apart. */
+/** Two views of a level that would be drawn the same: things are never changed in place (edit.js). `loose` (ids) are drawn apart. */
 function alike(a, b, loose) {
   const list = (x, y) => x.length === y.length && x.every((v, i) => v === y[i] || (spans(v) && JSON.stringify(v) === JSON.stringify(y[i])))
-  return a.high === b.high && a.accent === b.accent && a.view.join() === b.view.join() && JSON.stringify(a.above) === JSON.stringify(b.above) && list(a.rooms, b.rooms) && list(a.walls, b.walls) && list(...[a, b].map(v => v.items.filter(i => i.id !== loose || shapesRoom(i))))
+  return a.high === b.high && a.accent === b.accent && a.view.join() === b.view.join() && JSON.stringify(a.above) === JSON.stringify(b.above) && list(a.rooms, b.rooms) && list(a.walls, b.walls) && list(...[a, b].map(v => v.items.filter(i => !loose?.has(i.id) || shapesRoom(i))))
 }
 
 export function makeHouse(first, mats) {
@@ -42,7 +42,7 @@ export function makeHouse(first, mats) {
   let [show, walking] = [groundOf(first), false]
   let spread = 0
   let states = {}
-  let loose = null // { id, item, room, was (what it was built from), key }
+  let loose = null // { ids, item (the first of them), room, was (what that was built from), key }
 
   const order = () => plan.levels.map(l => floors.get(l.id))
   const seen = f => walking || show === 'all' || f.id === show
@@ -84,18 +84,28 @@ export function makeHouse(first, mats) {
     loose.room.group.visible = seen({ id: loose.item.level })
   }
   function drop() { if (!loose) return; group.remove(loose.room.group); loose.room.dispose(); loose = null }
-  /** The thing drawn apart as it is now: built again only when more than its place changed. */
-  function hold(item) {
-    const key = keyOf(item)
-    if (loose?.id === item.id && loose.key === key) { loose.item = item; return lay() }
+  /** Several are laid as one while they stand to each other as they did. */
+  const keyOfAll = items => {
+    if (items.length === 1) return keyOf(items[0])
+    const from = i => [...frameOf(i).mid, (i.z?.[0] ?? 0) / 1000]
+    const [x, y, z] = from(items[0])
+    return items.map(i => { const [a, b, c] = from(i); return keyOf(i) + [a - x, b - y, c - z].map(v => Math.round(v * 1000)) + [i.faces, i.lean, i.tip] }).join()
+  }
+  const idsOf = items => items.map(i => i.id).join()
+  /** What is drawn apart as it is now: built again only when more than its place changed. */
+  function hold(items) {
+    const [item] = items
+    const [ids, key] = [idsOf(items), keyOfAll(items)]
+    if (loose?.ids === ids && loose.key === key) { loose.item = item; return lay() }
     drop()
-    const view = { ...onLevel(plan, item.level), rooms: [], walls: [], items: [item] }
+    const view = { ...onLevel(plan, item.level), rooms: [], walls: [], items }
     mats.asked()
-    loose = { id: item.id, item, was: item, key, room: buildRoom(view, mats) }
+    loose = { ids, item, was: item, key, room: buildRoom(view, mats) }
     loose.wants = mats.asked()
     group.add(loose.room.group)
     lay()
   }
+  let allWalls = false // none cut low, also seen from above
   function dress() {
     const top = order().findLast(seen)
     for (const f of floors.values()) {
@@ -103,25 +113,29 @@ export function makeHouse(first, mats) {
       for (const p of f.room.peeks) p.visible = !walking && show !== 'all'
       f.room.ceiling.visible = walking
       for (const r of f.room.roofs) r.visible = walking
-      for (const w of f.room.walls) w.tall(walking)
+      for (const w of f.room.walls) w.tall(walking || allWalls)
       // A floor over another would keep the sun off it.
       f.group.traverse(m => { if (m.isMesh) { m.userData.takes ??= m.receiveShadow; m.receiveShadow = m.userData.takes && (f === top || !walking && show !== 'all') } })
     }
   }
-  function build(apart = null) {
-    const held = apart && plan.items.find(i => i.id === apart && !spans(i) && i.kind !== 'void')
+  function build(apart = []) {
+    const ids = new Set(apart)
+    const free = plan.items.filter(i => ids.has(i.id) && !spans(i) && i.kind !== 'void')
+    // Those of one level: a group's others stay in their rooms.
+    const held = free.filter(i => i.level === free[0].level)
     const was = new Map(floors)
     floors.clear()
     for (const l of plan.levels) {
       const over = plan.levels[plan.levels.indexOf(l) + 1]
       const view = { ...onLevel(plan, l.id), above: over ? holesOf(onLevel(plan, over.id)) : [] } // what its ceilings leave open
       const old = was.get(l.id)
-      const skip = held?.level === l.id ? held.id : null
-      let f = old && old.skip === skip && !old.short && alike(old.view, view, skip) ? old : null
+      const out = held[0]?.level === l.id ? new Set(held.map(i => i.id)) : null
+      const skip = out && idsOf(held)
+      let f = old && old.skip === skip && !old.short && alike(old.view, view, out) ? old : null
       if (f) was.delete(l.id)
       else {
         mats.asked()
-        const room = buildRoom(view, mats, skip)
+        const room = buildRoom(view, mats, out)
         for (const s of room.slots) s.low = s.o[2]
         f = { id: l.id, room, group: new THREE.Group(), short: false, wants: mats.asked() }
         f.group.add(room.group)
@@ -146,7 +160,7 @@ export function makeHouse(first, mats) {
     }
     ground = makeGround(plan)
     if (show !== 'all' && !floors.has(show)) show = groundOf(plan)
-    if (held) hold(held)
+    if (held.length) hold(held)
     else drop()
     dress()
     place()
@@ -173,23 +187,26 @@ export function makeHouse(first, mats) {
     get walls() { return order().filter(seen).flatMap(f => f.room.walls) },
     get show() { return show },
     ground: (x, y, feet) => ground(x, y, feet),
-    /** Another plan; `apart` is the id of a thing to draw on its own (not stairs, a lift or an opening, which shape the rooms). */
+    /** Another plan; `apart` are the ids of what to draw on its own (not stairs, a lift or an opening, which shape the rooms). */
     setPlan(next, apart) { plan = next; build(apart) },
+    /** Every wall as high as it is, or those between rooms cut low while they are seen from above. */
+    set allWalls(on) { allWalls = on; dress() },
     /** Things from files that are here now: the levels that have one are built again, the rest is left. */
     came(names) {
       const needs = wants => names.some(n => wants.has(n))
       for (const f of floors.values()) f.short = needs(f.wants)
-      const held = loose?.id
+      const held = loose?.ids.split(',')
       if (loose && needs(loose.wants)) drop()
       build(held)
     },
-    /** The thing drawn apart: { id, item, room }, or null. */
+    /** What is drawn apart: { ids, item, room }, or null. */
     get loose() { return loose },
-    /** It as it would be, while a finger moves it: the plan isn't changed. `off` holds it that far before what it hangs on, in metres. */
-    try(item, off = 0) {
-      if (loose?.id !== item.id) return false
-      hold(item)
-      if (off) { const { n } = frameOf(item); for (const g of [loose.room.group, loose.room.found]) { g.matrix.premultiply(new THREE.Matrix4().makeTranslation(n[0] * off, 0, n[1] * off)); g.updateMatrixWorld(true) } }
+    /** All of it as it would be, while a finger moves it: the plan isn't changed. `off` holds it that far before what it hangs on, in metres. */
+    try(items, off = 0) {
+      const held = items.filter(i => i.level === loose?.item.level && !spans(i) && i.kind !== 'void')
+      if (!held.length || loose.ids !== idsOf(held)) return false
+      hold(held)
+      if (off) { const { n } = frameOf(held[0]); for (const g of [loose.room.group, loose.room.found]) { g.matrix.premultiply(new THREE.Matrix4().makeTranslation(n[0] * off, 0, n[1] * off)); g.updateMatrixWorld(true) } }
       return true
     },
     /** How high a level is in the picture now, in metres. */

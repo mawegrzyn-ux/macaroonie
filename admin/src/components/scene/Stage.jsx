@@ -108,6 +108,7 @@ export default function Stage({ plan, brand, level, onLevel, orders, taken, aski
     setFailed(false)
     glass.current.appendChild(canvas)
     world.current = w
+    view.dress(w)
     w.setLevel(levels.current)
     w.onLevel = setHere
     setSlots(w.slots)
@@ -255,9 +256,12 @@ export default function Stage({ plan, brand, level, onLevel, orders, taken, aski
     })
     if (person && !hit?.screen) return onPick(person.asks ? { asks: person.id.slice(4) } : { order: person.id })
     if (hit?.screen) return onPick({ screen: hit.screen })
+    // Its body is in the way of both its screens: the side towards us is meant.
+    const side = hit && w.sideOf(hit.item)
+    if (side) return onPick({ screen: side })
     // A tap close to a screen means the screen: they are small in the picture.
     let best = null
-    for (const s of w.slots.filter(v => v.seen)) {
+    for (const s of w.slots.filter(v => v.seen && !w.covered(middle(v)))) {
       const [cx, cy] = w.project(middle(s)) || [Infinity, 0]
       const d = Math.hypot(cx - x, cy - y)
       if (d < REACH && (!best || d < best.d)) best = { d, key: s.key }
