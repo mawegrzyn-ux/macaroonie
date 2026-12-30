@@ -160,6 +160,21 @@ export function Section() {
         Each look counts towards your group&apos;s AI allowance. Building one thing is up to four looks, and one change is up to three.
       </P>
 
+      <H3>A neon sign from a picture</H3>
+      <P>
+        Under Things tap <strong>Your own</strong>, then <strong>A neon sign</strong>, and choose a logo, a drawing, or a photo of a neon sign that is on. It is ready in a moment and uses no AI allowance.
+      </P>
+      <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li>For a photo, drag the four corners round the sign. It can be taken a little from the side: it is laid flat. Straight on, with a dark wall behind it, works best.</li>
+        <li>For a logo or a drawing, say where the tubes go: <strong>Along its edges</strong>, or <strong>All of it</strong>. Black turns into white light, as nothing glows black.</li>
+        <li>For a photo, <strong>Glow kept from the photo</strong> is best at Tubes only: the sign has a glow of its own here.</li>
+        <li>Pick one colour for all of it, or leave its own. Type how wide it is; the height follows.</li>
+        <li>Tap <strong>Add it to the plan</strong>. It hangs on a wall. In its panel, <strong>It is on</strong> switches it off and on.</li>
+      </ol>
+      <P>
+        It stays under <strong>Your own</strong> for all your venues, and the sign itself, on nothing, is in your Media. The picture you chose is not kept. For plain words, <strong>Neon words</strong> under Signs is quicker.
+      </P>
+
       <H3>Your own 3D models</H3>
       <P>
         Many makers of furniture and kitchen equipment have a 3D model of what they sell on their website. If you have one as a GLB file, it stands in your restaurant exactly as they drew it.

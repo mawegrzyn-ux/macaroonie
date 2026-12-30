@@ -597,3 +597,14 @@ assets based on images", then "extend pepper functionality to be able to generat
 - **One that is reached through another**: a cold room stands against another with its door to it, and the other's wall is open there. `coldWays()` works that out from where they stand and keeps it in the other's options (`ways`), so that whatever draws or walks needs only the thing itself. `peopleOn()` calls it, so it runs at every change in the designer and when a drawing is read. Moved apart, the wall is whole again. The door must fit between the other's corners.
 - **Add a walk in freezer**, on a cold room that is picked, puts one behind it, or beside it where that fits better (`addFreezer()`), and groups the two.
 - **A door nobody can get to** is on the list of what is worth a look.
+
+## 28. A neon sign from a picture
+
+30 Dec 2026, no migration. The owner's ask: "i neon signs from images, can pepper do it, or should i ask you to do these kind of assets?", then "yes, build the neon sign from a picture".
+
+- **No model is asked** (`shared/scene/neon.js`, `neonFrom()`): it is free, takes a moment and keeps the lines, the lettering and a brand's own logo as they are, which Pepper leaves out.
+- **What a picture is** is told by its edge: on nothing (a logo cut out), on something dark (a photo of a sign that is on: what is brighter is tubes), or on something light (a drawing: what differs is). Specks go, and it is cut to
+  what is left. A photo is first laid flat by its four corners, as for a finish (section 20).
+- **Tubes**: a solid shape gets one along its edges, unless all of it is asked for; what is drawn in lines stays so. A lit tube is white in a photo, so its colour comes from the glow round it. Black becomes white.
+- **Kept** as a thing of kind `neonPicture`, `options.image` its PNG in Media, `look.all` one colour for all of it, `off` when it is off. The picture chosen is never sent. A practice copy and the plan's own checks treat it as any other picture.
+- **Drawn** by `three/signs.js` with `neon()` in `three/materials.js`: the tubes, their light on the wall as a picture blurred three times over, laid so that a pale wall is tinted and not washed out, and a lamp in the colour they come to.

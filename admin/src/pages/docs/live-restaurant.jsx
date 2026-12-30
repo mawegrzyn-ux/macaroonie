@@ -158,6 +158,11 @@ export function Section() {
         makes a plan that <Mono>checkPlan()</Mono> passes (<Mono>planFrom()</Mono>), saying what found no place. <Mono>scaleOf()</Mono> turns the lengths typed into millimetres a point.
       </P>
       <P>
+        A neon sign from a picture (30 Dec 2026) is a thing of kind <Mono>neonPicture</Mono> with <Mono>{'options: { image, off?, look: { all } }'}</Mono>, the image a PNG in Media. <Mono>designer/neonSign.jsx</Mono> lays a photo flat
+        and <Mono>neonFrom()</Mono> in <Mono>shared/scene/neon.js</Mono> finds the tubes, all in the browser and without the model. <Mono>neon()</Mono> in <Mono>three/materials.js</Mono> makes the tubes and their light on the wall.
+        <Mono>POST /api/scene/things</Mono> answers 422 for a sign whose picture isn&apos;t in the group&apos;s Media.
+      </P>
+      <P>
         A 3D model of the group&apos;s own (29 Dec 2026) is a thing of kind <Mono>model</Mono> with <Mono>{'options.model: { id, faces, on }'}</Mono>. <Mono>designer/glb.js</Mono> reads the
         GLB in the browser with three.js (Draco and meshopt too; nothing it points to elsewhere is fetched), joins what is drawn alike, makes it 16,000 triangles or so with
         meshoptimizer and its pictures 1024 points at most, and <Mono>packModel()</Mono> writes what is sent. <Mono>stood()</Mono> turns it by quarters. <Mono>three/models.js</Mono> draws it under the

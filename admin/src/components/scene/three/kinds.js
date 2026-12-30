@@ -135,6 +135,8 @@ export function toolsFor(group, mats, item, f, [z1, z2], accent) {
   }
   /** One of the group's own pictures: mats.picture()'s, or null. */
   t.picture = of => (of ? mats.picture(of) : null)
+  /** One of its pictures as neon: mats.neon()'s, or null. */
+  t.neon = (of, colour, off) => mats.neon(of, colour == null ? null : mats.colour(colour), off)
   t.plane = (material, w, h, x, y, z, uv) => { const g = new THREE.PlaneGeometry(w, h); if (uv) g.attributes.uv.array.forEach((v, i, all) => { all[i] = 0.5 + (v - 0.5) * uv[i % 2] }); const m = new THREE.Mesh(g, material); m.position.set(x, y, z); group.add(m); return m }
   /** Words on a sign (mats.words()), or null with none. */
   t.words = (text, colour, how) => (text?.trim() ? mats.words(text.trim(), colour, how) : null)

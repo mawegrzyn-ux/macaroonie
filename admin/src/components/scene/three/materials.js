@@ -413,6 +413,67 @@ export function makeMaterials(renderer, brand = null) {
       return { shape: m.shape, map, get bump() { return once('bump:' + url, () => texture(m.canvas, false)) }, plain: std({ map, roughness: 0.62, ...clear }), lit: std({ map, roughness: 0.6, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.75, ...clear }), dispose() { this.plain.dispose(); this.lit.dispose() } }
     })
   }
+  /**
+   * Tubes from a picture of them on nothing: { tubes, halo, round, colour }, or null until it is here. `halo` is their light
+   * on what is behind them, `round` further out than they are by that share of their longer side; `colour` what they come
+   * to. In one `colour`, their middles still white, or as they are; `off` pale glass and no halo.
+   */
+  function neon(url, colour, off) {
+    const m = url && want('picture:' + url)
+    if (!m) return null
+    return once(`neon:${colour}:${off}:${url}`, () => {
+      const { width: w, height: h } = m.canvas
+      const blank = (cw, ch) => { const c = document.createElement('canvas'); Object.assign(c, { width: Math.max(1, Math.round(cw)), height: Math.max(1, Math.round(ch)) }); return c }
+      const c = blank(w, h)
+      const g = c.getContext('2d', { willReadFrequently: true })
+      g.drawImage(m.canvas, 0, 0)
+      const bits = g.getImageData(0, 0, w, h)
+      const { data } = bits
+      // Light has no dark colours: one picked is as bright as it goes, black a warm white.
+      const asked = colour == null ? null : new THREE.Color(colour).getHexString().match(/../g).map(v => parseInt(v, 16))
+      const one = asked && (Math.max(...asked) < 60 ? [255, 244, 232] : asked.map(v => v * 255 / Math.max(...asked)))
+      // Its edges aren't each other's neighbours, as those of a surface that goes on are.
+      const drawn = from => Object.assign(texture(from), { wrapS: THREE.ClampToEdgeWrapping, wrapT: THREE.ClampToEdgeWrapping })
+      const sum = [0, 0, 0, 0]
+      for (let i = 0; i < data.length; i += 4) {
+        if (!data[i + 3]) continue
+        const [top, low] = [Math.max(data[i], data[i + 1], data[i + 2]), Math.min(data[i], data[i + 1], data[i + 2])]
+        const white = top ? (low / top) ** 2 : 0
+        if (off) { data[i] = 206; data[i + 1] = 205; data[i + 2] = 200 } else if (one) for (let k = 0; k < 3; k += 1) data[i + k] = one[k] + (255 - one[k]) * Math.min(0.75, white)
+        const a = data[i + 3]
+        for (let k = 0; k < 3; k += 1) sum[k] += data[i + k] * a
+        sum[3] += a
+      }
+      g.putImageData(bits, 0, 0)
+      const mean = sum.slice(0, 3).map(v => v / Math.max(1, sum[3]))
+      const top = Math.max(1, ...mean)
+      const tubes = new THREE.MeshBasicMaterial({ map: drawn(c), transparent: true, depthWrite: false, vertexColors: true, side: THREE.DoubleSide, toneMapped: !!off })
+      if (off) return { tubes, halo: null, round: 0, colour: 0, dispose: () => { tubes.map.dispose(); tubes.dispose() } }
+      // Made small and large again, twice over: a blur every browser can draw.
+      const round = 0.35
+      const pad = round * Math.max(w, h)
+      const wide = blank((w + pad * 2) / 4, (h + pad * 2) / 4)
+      const k = wide.width / (w + pad * 2)
+      const wg = wide.getContext('2d')
+      wg.drawImage(c, pad * k, pad * k, w * k, h * k)
+      const halo = blank(256, 256 * (h + pad * 2) / (w + pad * 2))
+      const hg = halo.getContext('2d')
+      hg.fillStyle = '#000'
+      hg.fillRect(0, 0, halo.width, halo.height)
+      hg.globalCompositeOperation = 'lighter'
+      for (const [across, power] of [[64, 0.32], [26, 0.36], [11, 0.42]]) {
+        let from = wide
+        while (from.width / 2 > across) { const next = blank(from.width / 2, from.height / 2); next.getContext('2d').drawImage(from, 0, 0, next.width, next.height); from = next }
+        const small = blank(across, across * halo.height / halo.width)
+        Object.assign(small.getContext('2d'), { imageSmoothingQuality: 'high' }).drawImage(from, 0, 0, small.width, small.height)
+        hg.globalAlpha = power
+        hg.imageSmoothingQuality = 'high'
+        hg.drawImage(small, 0, 0, halo.width, halo.height)
+      }
+      const glow = new THREE.MeshBasicMaterial({ map: drawn(halo), transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcColorFactor, depthWrite: false, vertexColors: true }) // light on light: a pale wall is tinted, never washed out
+      return { tubes, halo: glow, round, colour: new THREE.Color(...mean.map(v => v / top)).getHex(), dispose: () => { for (const x of [tubes, glow]) { x.map.dispose(); x.dispose() } } }
+    })
+  }
   /** Words painted, in chalk, lit or in lit tubes: { shape (wide by high), plain }. */
   function words(text, colour, how = 'plain') {
     return once(`words:${how}:${colour}:${text}`, () => {
@@ -467,6 +528,7 @@ export function makeMaterials(renderer, brand = null) {
     held: () => once('held', () => std({ vertexColors: true, roughness: 0.6 })),
     model,
     picture,
+    neon,
     words,
     /** What was asked for since this was last called: a room keeps the names it needs (house.js). */
     asked() { const names = new Set(asked); asked.clear(); return names },

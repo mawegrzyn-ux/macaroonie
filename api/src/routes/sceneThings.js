@@ -6,7 +6,7 @@
 //
 //   GET    /            -> { things: [{ id, name, thing, picture, created_at, created_by }] }, the newest first
 //   POST   /            { name, thing, picture } -> the row. 422 a thing that can't be drawn
-//          (isOwnThing()), or MAX_OWN there already
+//          (isOwnThing()), a neon sign whose picture isn't in the group's Media, or MAX_OWN there already
 //   PATCH  /:thingId    { name }
 //   DELETE /:thingId
 
@@ -43,6 +43,10 @@ export default async function sceneThingsRoutes(app) {
     if (/\\u(0000|d[89a-f])/i.test(JSON.stringify([b.name, b.thing]))) throw httpError(422, 'There is a letter in it that can\'t be saved.')
     const row = await withTenant(req.tenantId, async tx => {
       await ownModels(tx, req.tenantId, [b.thing])
+      if (b.thing.options.image) {
+        const [mine] = await tx`SELECT id FROM media_items WHERE tenant_id = ${req.tenantId} AND url = ${b.thing.options.image} LIMIT 1`
+        if (!mine) throw httpError(422, 'Its picture isn\'t in your Media any more. Make the sign again.')
+      }
       // One at a time for a group, so the limit holds.
       await tx`SELECT pg_advisory_xact_lock(hashtext(${'scene_things:' + req.tenantId}))`
       const [{ n }] = await tx`SELECT count(*)::int AS n FROM scene_things WHERE tenant_id = ${req.tenantId}`
