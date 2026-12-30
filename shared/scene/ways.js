@@ -1,7 +1,8 @@
 // Stairs, escalators and lifts (docs/RESTAURANT_SCENE.md 12): what joins two
 // levels of a plan. How large one is on the floor, its steps, the line people go
 // along and where they step on and off follow from its options and how far it
-// climbs. Plain arithmetic, in millimetres in the thing's own frame: `a` along
+// climbs. A food lift (24) goes through levels as a lift does, but nobody rides
+// it: it is no way (isWay()), only on more than one level (spans()). Plain arithmetic, in millimetres in the thing's own frame: `a` along
 // its front to the right as someone in front of it sees it, `d` out of its
 // front, `u` up from the lowest floor it serves. People step on at the front.
 //
@@ -15,6 +16,11 @@ import { levelOf, upOf } from './levels.js'
 
 export const WAYS = new Set(['stairs', 'escalator', 'lift'])
 export const isWay = item => WAYS.has(item?.kind)
+export const isHoist = item => item?.kind === 'foodLift'
+/** Whether it is on every level it passes, not on one: `joins` names those it serves. */
+export const spans = item => isWay(item) || isHoist(item)
+/** The fewest levels it can serve. A food lift may open on one: the rest of the building needn't be drawn. */
+export const leastLevels = item => (isHoist(item) ? 1 : 2)
 export const SHAPES = ['straight', 'landing', 'l', 'u', 'spiral']
 export const RUNS = ['up', 'down', 'pair']
 export const STEP_WIDES = [600, 800, 1000]
@@ -27,12 +33,18 @@ const FLAT = 2200 // an escalator's level piece at each end
 const SKIRT = 560 // what an escalator is wider than its steps
 const SLOPE = Math.tan(30 * Math.PI / 180)
 const WALLS = [450, 420] // a lift's shaft round its cabin: across, and front to back
+const HOIST_WALLS = [200, 150] // a food lift's shaft round its cabin
+const MOTOR = 900 // of its shaft over its highest opening
+export const SILL = 900 // how high its openings start: as high as a counter
 export const CABIN_HIGH = 2200
 export const STAND = 450 // how far in front someone stands to step on
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
 export const stairsOf = item => { const o = item.options || {}; return { shape: o.shape || 'straight', turn: o.turn || 'right', wide: o.wide || 1200, going: o.going || GOING, steps: o.steps || null } }
 export const cabinOf = item => { const o = item.options || {}; return { wide: o.wide || 1100, deep: o.deep || 1400, door: o.door || 900 } }
+export const hoistOf = item => { const o = item.options || {}; return { wide: o.wide || 600, deep: o.deep || 600, high: o.high || 800 } }
+/** How high over a level's floor a food lift's opening on it starts, in millimetres. */
+export const sillOf = (item, level) => item.options?.sills?.[level] ?? SILL
 export const escalatorOf = item => ({ runs: item.options?.runs || 'up', step: item.options?.step || 800 })
 export const stepsFor = (rise, steps) => clamp(steps || Math.ceil(rise / RISER - 0.05), 2, 80)
 
@@ -123,6 +135,12 @@ export function shapeOf(item, rise) {
     // The cabin's middle: its door side is 220 behind the shaft's front.
     return { size, foot: front, head: front, cabin: [0, (size[1] / 2 - 220) - deep / 2] }
   }
+  if (isHoist(item)) {
+    const { wide, deep } = hoistOf(item)
+    const size = [wide + HOIST_WALLS[0], deep + HOIST_WALLS[1]]
+    const front = { at: [0, size[1] / 2 + STAND], out: [0, 1] }
+    return { size, foot: front, head: front, cabin: [0, size[1] / 2 - 50 - deep / 2] }
+  }
   const { runs, step } = escalatorOf(item)
   const unit = step + SKIRT
   const deep = rise / SLOPE + 2 * FLAT
@@ -182,42 +200,52 @@ export function lanesOf(plan, item) {
   return [lane(true, besideMiddle(line, by), 0.62), lane(false, besideMiddle([...line].reverse(), by), 0.62)]
 }
 
-/** Where people step on and off: [{ level, at: [x, y] mm, out: the way one steps off }], one a level it serves. */
+/** Where people step on and off, or stand at a food lift's opening: [{ level, at: [x, y] mm, out: the way one steps off }], one a level it serves. */
 export function gatesOf(plan, item) {
   const s = shapeOf(item, riseOf(plan, item))
   const [put, turn] = [placer(item), turner(item)]
-  return item.joins.map((level, i) => { const g = item.kind === 'lift' || i === 0 ? s.foot : s.head; return { level, at: put(g.at), out: turn(g.out) } })
+  return item.joins.map((level, i) => { const g = i === 0 ? s.foot : s.head; return { level, at: put(g.at), out: turn(g.out) } })
+}
+
+/** How high a food lift's shaft is on a level: up to the ceiling where it goes on, and round its motor where it ends. */
+function shaftHigh(plan, item, l) {
+  return upOf(plan, item.joins.at(-1)) > l.up ? l.high : Math.min(l.high, sillOf(item, l.id) + hoistOf(item).high + MOTOR)
 }
 
 /**
  * The way as someone on one level sees it: null where it isn't. `part` is
- * 'foot' (it starts here), 'stop' (a lift's door) or 'top' (it comes up or goes
+ * 'foot' (it starts here), 'stop' (a lift's door or a food lift's opening), 'shaft' (it goes by) or 'top' (it comes up or goes
  * through the floor here); `under` how far its foot is below this floor.
  */
 export function wayAt(plan, item, level) {
   const l = levelOf(plan, level)
   const [low, high] = [upOf(plan, item.joins[0]), upOf(plan, item.joins.at(-1))]
   if (!l || l.up < low || l.up > high) return null
-  const lift = item.kind === 'lift'
+  const lift = item.kind === 'lift' || isHoist(item)
   const part = lift ? (item.joins.includes(level) ? 'stop' : 'shaft') : l.up === low ? 'foot' : 'top'
-  const z = lift ? [0, Math.min(l.high, 2600)] : part === 'foot' ? [0, high - low] : [0, 1100]
+  const z = isHoist(item) ? [0, shaftHigh(plan, item, l)] : lift ? [0, Math.min(l.high, 2600)] : part === 'foot' ? [0, high - low] : [0, 1100]
   return { ...item, z, part, under: l.up - low, rise: high - low, stops: item.joins.map(id => upOf(plan, id) - low) }
 }
 
-/** Every way with its levels in order, its size and height worked out again; one with nowhere to go is gone. Its front stays where it is. */
+/** Every way with its levels in order, its size and height worked out again; one with nowhere to go is gone. Its front stays where it is, a food lift's back. */
 export function settleWays(plan) {
   let same = true
   const items = plan.items.flatMap(item => {
-    if (!isWay(item)) return [item]
+    if (!spans(item)) return [item]
     const joins = item.joins.filter(id => levelOf(plan, id)).sort((a, b) => upOf(plan, a) - upOf(plan, b))
-    if (joins.length < 2 || (item.kind !== 'lift' && joins.length !== 2)) { same = false; return [] }
+    const food = isHoist(item)
+    if (joins.length < leastLevels(item) || (!food && item.kind !== 'lift' && joins.length !== 2)) { same = false; return [] }
     const rise = upOf(plan, joins.at(-1)) - upOf(plan, joins[0])
     const size = shapeOf({ ...item, joins }, rise).size.map(Math.round)
-    if (joins.join() === item.joins.join() && item.level === joins[0] && size.join() === item.size.join() && item.z?.[1] === rise) return [item]
+    const top = food ? rise + shaftHigh(plan, { ...item, joins }, levelOf(plan, joins.at(-1))) : rise
+    // The height of an opening is kept for as long as its level is there, also while it doesn't open on it.
+    const sills = Object.entries(item.options?.sills || {})
+    const kept = sills.filter(([id]) => levelOf(plan, id))
+    if (joins.join() === item.joins.join() && item.level === joins[0] && size.join() === item.size.join() && item.z?.[1] === top && kept.length === sills.length) return [item]
     same = false
     const { n } = frameOf(item)
-    const spot = item.spot.map((v, i) => Math.round(v + n[i] * (item.size[1] - size[1]) / 2))
-    return [{ ...item, joins, level: joins[0], size, spot, z: [0, rise] }]
+    const spot = item.spot.map((v, i) => Math.round(v + n[i] * (item.size[1] - size[1]) / (food ? -2 : 2)))
+    return [{ ...item, joins, level: joins[0], size, spot, z: [0, top], ...(kept.length === sills.length ? {} : { options: { ...item.options, sills: Object.fromEntries(kept) } }) }]
   })
   return same ? plan : { ...plan, items }
 }
@@ -243,6 +271,15 @@ export function trouble(plan, item) {
     if (door > wide) out.push('has a door wider than its cabin.')
     if (door < 700) out.push('has a door under 70 cm: people can\'t get in.')
     for (const id of item.joins) { const l = levelOf(plan, id); if (l && l.high < CABIN_HIGH + 100) out.push(`doesn't fit under the ceiling of ${l.name}: it needs 2.3 m.`) }
+  }
+  if (isHoist(item)) {
+    const { high } = hoistOf(item)
+    for (const id of item.joins) {
+      const l = levelOf(plan, id)
+      const sill = sillOf(item, id)
+      if (l && sill + high + 100 > l.high) out.push(`doesn't fit under the ceiling of ${l.name}: its opening goes up to ${Math.round((sill + high) / 10)} cm.`)
+      else if (l && sill > 1400) out.push(`opens ${Math.round(sill / 10)} cm up on ${l.name}: people can't reach into it. Most open at 90 cm or lower.`)
+    }
   }
   return out
 }

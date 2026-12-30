@@ -21,7 +21,7 @@ import { onLevel, wallPieces } from '@shared/scene/floor.js'
 import { nextTo } from '@shared/scene/levels.js'
 import { addCorner, moveCorner, moveRoom, moveSide, moveWall, moveWallEnd, roomOf, stickTo, wallById } from '@shared/scene/rooms.js'
 import { along, areaOf as sizeOf, far, inside, sidesOf, toLine } from '@shared/scene/shape.js'
-import { isWay, placer, shapeOf } from '@shared/scene/ways.js'
+import { isWay, placer, shapeOf, spans } from '@shared/scene/ways.js'
 import { standsOn, thingOf } from '@shared/scene/things.js'
 import { Brand, paleFloor } from './finishes'
 
@@ -71,12 +71,12 @@ function wallShapes(w, things) {
 }
 const metres = mm => (mm / 1000).toFixed(2) + ' m'
 
-/** What stairs and lifts look like from above, over their outline. */
+/** What stairs, lifts and food lifts look like from above, over their outline. */
 function WayMarks({ item, px }) {
   const s = shapeOf(item, item.rise)
   const put = placer(item)
   const line = pts => pts.map(p => put(p).join(',')).join(' ')
-  if (item.kind === 'lift') { const [a, b, c, d] = [[-1, -1], [1, 1], [1, -1], [-1, 1]].map(([x, y]) => put([x * s.size[0] / 2, y * s.size[1] / 2])); return <path d={`M${a}L${b}M${c}L${d}`} stroke="#1b2026" strokeOpacity="0.5" strokeWidth={px} /> }
+  if (item.kind === 'lift' || item.kind === 'foodLift') { const [a, b, c, d] = [[-1, -1], [1, 1], [1, -1], [-1, 1]].map(([x, y]) => put([x * s.size[0] / 2, y * s.size[1] / 2])); return <path d={`M${a}L${b}M${c}L${d}`} stroke="#1b2026" strokeOpacity="0.5" strokeWidth={px} /> }
   const lines = item.kind === 'escalator' ? s.lanes.map(l => (l.dir === 'up' ? l.line : [...l.line].reverse())) : [s.line]
   return (
     <g fill="none" stroke="#1b2026" strokeWidth={px}>
@@ -300,7 +300,7 @@ export default function PlanSheet({ plan, level, picked, onPick, onPlan, wrong, 
             {drawing && <image href={drawing.picture} x={slid?.x ?? drawing.x} y={slid?.y ?? drawing.y} width={drawing.wide} height={drawing.deep} preserveAspectRatio="none" style={{ mixBlendMode: 'multiply' }} data-testid="designer-drawing-under" />}
             {drawing && moving && <rect x={slid?.x ?? drawing.x} y={slid?.y ?? drawing.y} width={drawing.wide} height={drawing.deep} fill="none" stroke="#0b6bcb" strokeWidth={3 * px} strokeDasharray={`${10 * px} ${6 * px}`} />}
             {shown.walls.flatMap(w => wallShapes(w, shown.items).map((p, n) => <polygon key={w.id + n} points={pointsOf(p.pts)} fill={w.finish === 'glass' ? '#9fc4d4' : '#4b4f57'} fillOpacity={(p.low > 1200 ? 0.3 : 1) * (drawing ? 0.55 : 1)} />))}
-            {below && below.items.filter(i => i.solid !== false && !isWay(i)).map(i => <polygon key={i.id} points={pointsOf(cornersOf(i))} fill="none" stroke="#1b2026" strokeOpacity="0.22" strokeWidth={px} strokeDasharray={`${3 * px} ${3 * px}`} />)}
+            {below && below.items.filter(i => i.solid !== false && !spans(i)).map(i => <polygon key={i.id} points={pointsOf(cornersOf(i))} fill="none" stroke="#1b2026" strokeOpacity="0.22" strokeWidth={px} strokeDasharray={`${3 * px} ${3 * px}`} />)}
             <g opacity={rooms || draw || moving ? 0.45 : 1}>{parts.map(({ item, pts, front, wide, tall, mid }) => {
               const on = item.id === picked
               const name = item.name || thingOf(item)?.name || ''
@@ -312,7 +312,7 @@ export default function PlanSheet({ plan, level, picked, onPick, onPlan, wrong, 
                   <polygon points={pointsOf(pts)} fill={COLOURS[thingOf(item)?.group] || '#dedbd4'} fillOpacity={tableOf(item) ? 0.15 : over ? 0.45 : 1}
                     stroke={wrong.has(item.id) ? '#b3261e' : '#1b2026'} strokeOpacity={wrong.has(item.id) ? 1 : 0.55} strokeWidth={(wrong.has(item.id) ? 2.5 : 1) * px} strokeDasharray={over ? `${5 * px} ${4 * px}` : undefined} />
                   {tableOf(item) && (({ seats, table }) => [...seats, table].map((c, k) => <polygon key={'s' + k} points={pointsOf(c.map(p => p.map(v => v * 1000)))} fill={COLOURS[k < seats.length ? 'Seating' : 'Tables']} stroke="#1b2026" strokeOpacity="0.55" strokeWidth={px} />))(tableOf(item))}
-                  {isWay(item) && <WayMarks item={item} px={px} />}
+                  {spans(item) && <WayMarks item={item} px={px} />}
                   {front && !isWay(item) && item.kind !== 'void' && <line x1={front[0][0]} y1={front[0][1]} x2={front[1][0]} y2={front[1][1]} stroke="#1b2026" strokeWidth={3 * px} strokeLinecap="round" />}
                   {(on || (room > name.length * 7 + 6 && (upright ? wide : tall) / px > 15)) && (
                     <text x={mid[0]} y={mid[1]} fontSize={13 * px} fontWeight={on ? 700 : 500} fill="#1b2026" textAnchor="middle" dominantBaseline="central"

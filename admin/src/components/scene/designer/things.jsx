@@ -63,7 +63,7 @@ export function AddThings({ plan, onAdd, alone, first = GROUPS[0].name, onLevels
           <Pick label="What to add" value={at} onChange={setGroup} className="w-full xl:hidden" options={groups} />
           <Segmented label="What to add" value={at} onChange={setGroup} testid="things-groups" className="!hidden xl:!flex [&>button]:grow [&>button]:!px-2 [&>button]:!text-[13px]" options={groups.map(({ short, ...g }) => ({ ...g, label: short || g.label }))} />
         </>}
-        {alone && list.some(isWay) && <div className="space-y-2"><p className="text-sm">Stairs and lifts need a second level.</p><Btn onClick={onLevels}>Show the levels</Btn></div>}
+        {alone && list.some(isWay) && <div className="space-y-2"><p className="text-sm">Stairs, escalators and lifts need a second level.</p><Btn onClick={onLevels}>Show the levels</Btn></div>}
         {looking && !list.length && <p className="text-sm" data-testid="things-none">Nothing is called that. Try another word, such as chair or oven.</p>}
         {((!looking && at === YOURS) || (looking && !list.length)) && (
           <div className="space-y-2" data-testid="things-yours">

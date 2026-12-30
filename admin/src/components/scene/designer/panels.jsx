@@ -15,7 +15,7 @@ import { ROOM_SHAPES } from '@shared/scene/rooms.js'
 import { frameOf } from '@shared/scene/frame.js'
 import { levelOf } from '@shared/scene/levels.js'
 import { chairOf, chairsFor, mostSeats, takesSeats } from '@shared/scene/seats.js'
-import { cabinOf, escalatorOf, isWay, riseOf, shapeOf, stairsOf } from '@shared/scene/ways.js'
+import { cabinOf, escalatorOf, hoistOf, isHoist, isWay, riseOf, shapeOf, sillOf, spans, stairsOf } from '@shared/scene/ways.js'
 import { sortOf, sortsOf, standsOn, thingOf } from '@shared/scene/things.js'
 import { READY_PLANS } from '@shared/scene/plans/index.js'
 import { SAMPLE_PLAN } from '@shared/scene/plans/sample.js'
@@ -91,6 +91,43 @@ function Way({ plan, item, onPlan }) {
   )
 }
 
+/** A food lift: the floors it opens on, how high each opening is, and its cabin. */
+function Hoist({ plan, item, onPlan }) {
+  const set = more => onPlan(changeWay(plan, item.id, more))
+  const { wide, deep, high } = hoistOf(item)
+  const [x, y] = shapeOf(item).size.map(v => Math.round(v / 10))
+  const past = plan.levels.slice(plan.levels.findIndex(l => l.id === item.joins[0]), plan.levels.findIndex(l => l.id === item.joins.at(-1)) + 1).length
+  return (
+    <>
+      <Field label="Floors it opens on" group hint={plan.levels.length > 1 ? 'It goes through the floors between them. One you don\'t tick has a closed shaft.' : 'Add a level above or below to take it there.'}>
+        <div className="space-y-1" data-testid="hoist-floors">
+          {[...plan.levels].reverse().map(l => {
+            const on = item.joins.includes(l.id)
+            return (
+              <div key={l.id} className="space-y-1">
+                <Check label={l.name} checked={on} disabled={on && item.joins.length < 2} onChange={v => set({ joins: v ? [...item.joins, l.id] : item.joins.filter(j => j !== l.id) })} />
+                {on && (
+                  <div className="flex items-center gap-2 pl-8">
+                    <span className="text-sm">Opening starts at</span>
+                    <NumberBox value={sillOf(item, l.id) / 10} decimals={1} min={0} max={300} ariaLabel={'How high the opening on ' + l.name + ' starts, cm'} className="w-20" onChange={v => v != null && set({ options: { sills: { ...item.options?.sills, [l.id]: Math.round(v * 10) } } })} />
+                    <span className="text-sm">cm</span>
+                  </div>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      </Field>
+      <div className="grid grid-cols-2 gap-3">
+        <Cm label="Opening width, cm" value={wide} min={30} max={200} onChange={v => v >= 300 && set({ options: { wide: v } })} />
+        <Cm label="Opening height, cm" value={high} min={30} max={220} onChange={v => v >= 300 && set({ options: { high: v } })} />
+        <Cm label="Cabin depth, cm" value={deep} min={30} max={200} onChange={v => v >= 300 && set({ options: { deep: v } })} />
+      </div>
+      <p className="text-sm">It takes {x} by {y} cm of {past > 1 ? 'each of the ' + past + ' floors it goes through' : 'the floor'}. An opening starts 90 cm up unless you say otherwise; 0 is for trolleys that roll in.</p>
+    </>
+  )
+}
+
 export function Picked({ plan, item, onPlan, onCopy, onRemove, onDone }) {
   const { id } = item
   const { mid, wide, deep } = boxOf(item)
@@ -109,6 +146,7 @@ export function Picked({ plan, item, onPlan, onCopy, onRemove, onDone }) {
     <Section title={thingOf(item)?.called || thingOf(item)?.name || item.name || 'Thing'} testid="designer-picked-panel" actions={<Btn onClick={onDone}>Done</Btn>}>
       <div className="flex flex-wrap gap-2"><Btn onClick={onCopy}><Copy className="w-4 h-4" /> Copy</Btn><Btn onClick={onRemove}><Trash2 className="w-4 h-4" /> Remove</Btn></div>
       <Field label="Name"><input value={item.name || ''} maxLength={120} onChange={e => onPlan(change(plan, id, { name: e.target.value }))} className={inputCls} /></Field>
+      {isHoist(item) && <Hoist plan={plan} item={item} onPlan={onPlan} />}
       {item.kind === 'till' && <Field label="Its stand" group><Segmented label="Its stand" value={item.options?.stand || 'low'} onChange={v => opt({ stand: v === 'low' ? null : v })} options={[{ value: 'low', label: 'Low' }, { value: 'tall', label: 'Tall' }]} /></Field>}
       {item.kind === 'kiosk' && <Field label="Screens" group hint={item.options?.sides === 2 ? 'Two kiosks back to back: each side has a device of its own.' : null}>
         <Segmented label="Screens" value={item.options?.sides === 2 ? '2' : '1'} onChange={v => opt({ sides: v === '2' ? 2 : null })} options={[{ value: '1', label: 'One side' }, { value: '2', label: 'Two sides' }]} /></Field>}
@@ -130,7 +168,7 @@ export function Picked({ plan, item, onPlan, onCopy, onRemove, onDone }) {
       </>}
       {thingOf(item)?.options?.words && <Words value={item.options?.words || ''} onChange={words => opt({ words })} />}
       <PartColours plan={plan} item={item} onPlan={onPlan} />
-      <Angle label="Which way it looks" hint={item.kind === 'void' ? null : isWay(item) ? 'People step on at the bottom from the side it faces.' : 'The thick line on the plan is its front.'}
+      <Angle label="Which way it looks" hint={item.kind === 'void' ? null : isWay(item) ? 'People step on at the bottom from the side it faces.' : isHoist(item) ? 'It opens on the side it faces, the same on every floor.' : 'The thick line on the plan is its front.'}
         value={turn} min={0} max={360} less="Turn it left" more="Turn it right" step={-15} onChange={v => onPlan(turnTo(plan, id, v))} />
       {leans(item) && <>
         <Angle label="Lean it forward or back" hint="The green handle in the 3D room. Below 0 is back; -90 lies on its back." value={item.lean || 0} less="Lean it back" more="Lean it forward" onChange={lean => onPlan(leanTo(plan, id, { lean }))} />
@@ -138,7 +176,7 @@ export function Picked({ plan, item, onPlan, onCopy, onRemove, onDone }) {
         {(item.lean || item.tip) && <Btn onClick={() => onPlan(leanTo(plan, id, { lean: 0, tip: 0 }))}>Stand up</Btn>}
       </>}
       {isWay(item) && <Way plan={plan} item={item} onPlan={onPlan} />}
-      {!isWay(item) && <div className="grid grid-cols-2 gap-3">
+      {!spans(item) && <div className="grid grid-cols-2 gap-3">
         <Cm label="Width, cm" value={wide} {...cm(limits.wide)} onChange={v => onPlan(sizeTo(plan, id, { wide: v }))} />
         <Cm label="Depth, cm" value={deep} {...cm(limits.deep)} onChange={v => onPlan(sizeTo(plan, id, { deep: v }))} />
         <Cm label="Height, cm" value={z2 - z1} {...cm(limits.high)} onChange={v => onPlan(sizeTo(plan, id, { z: [z1, z1 + v] }))} />

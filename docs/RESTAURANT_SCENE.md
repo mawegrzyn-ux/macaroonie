@@ -556,3 +556,15 @@ assets based on images", then "extend pepper functionality to be able to generat
   adds one says they have the right, and that is kept with it (`licence_by`).
 - **On a plan** it is a thing of kind `model`: `options.model` is its id, its triangles and what it stands on. A plan and the list may name only one the group has; a
   plan has 30 different ones at most and shares the limit on detail with what was built from photos. A practice copy gets its own files with its own ids.
+
+## 24. A food lift
+
+30 Dec 2026, no migration. The owner's ask: "can you generate a food lift item for plans, user can specify how many floors it spans, also at what height are opening".
+
+- **One thing on many levels** (kind `foodLift`, `shared/scene/ways.js`): `joins` names the levels it opens on, from one to every one, and it goes through those between them with a closed shaft.
+  Its hole in each floor, its size and its height follow, as for a lift (12).
+- **How high it opens** is a number a level: `options.sills`, in millimetres over that level's floor, 900 when nothing is said (`sillOf()`). 0 is for trolleys. The height of a level that isn't ticked is kept.
+- **Its cabin** is `options.wide`, `deep` and `high`; the shaft is 200 mm wider and 150 mm deeper. When it changes, its back stays against the wall, where stairs and lifts keep their front.
+- **Nobody rides it**: it is no way (`isWay()`), so it doesn't make a level one that people can get to. What is only about being on several levels asks `spans()`.
+- **Said when it can't work**: an opening over the ceiling, one that starts over 1.4 m up, no floor or no room to stand in front of it on a level it opens on.
+- **Drawn** as brushed steel in two colours of the person's choice, with a shelf and buttons, open with dishes in it at its lowest floor and shut on the others.

@@ -38,6 +38,9 @@ const oneOf = (v, all) => v == null || all.includes(v)
 const checkWay = (kind, o) => (kind === 'stairs' ? oneOf(o.shape, WAY_SHAPES) && oneOf(o.turn, ['left', 'right']) && from(o.wide, 500, 5000) && from(o.going, 150, 600) && whole(o.steps, 2, 80)
   : kind === 'escalator' ? oneOf(o.runs, ['up', 'down', 'pair']) && oneOf(o.step, [600, 800, 1000])
     : from(o.wide, 600, 4000) && from(o.deep, 600, 4000) && from(o.door, 500, 3000))
+/** A food lift: its cabin, and how high it opens on each of the plan's levels. */
+const checkHoist = (o, levels) => [o.wide, o.deep].every(v => from(v, 300, 2000)) && from(o.high, 300, 2200)
+  && plain(o.sills) && Object.entries(o.sills || {}).every(([id, v]) => levels.has(id) && num(v) && v >= 0 && v <= 3000)
 
 function checkSpots(s, levels) {
   const spot = p => Array.isArray(p) && p.length === 3 && pair(p.slice(0, 2)) && levels.has(p[2])
@@ -75,12 +78,13 @@ export function checkPlan(plan) {
     if (!i || !named(i.id, 80) || ids.has(i.id)) return what + ' needs an id of its own.'
     ids.add(i.id)
     if (!levels.has(i.level)) return what + ' is on no level.'
-    if (['stairs', 'escalator', 'lift'].includes(i.kind)) {
+    if (['stairs', 'escalator', 'lift', 'foodLift'].includes(i.kind)) {
       const j = i.joins
-      if (!Array.isArray(j) || j.length < 2 || j.length > MAX_LEVELS || (i.kind !== 'lift' && j.length !== 2) || new Set(j).size !== j.length || !j.every(id => levels.has(id))) return what + ' must join two levels.'
+      const food = i.kind === 'foodLift'
+      if (!Array.isArray(j) || j.length < (food ? 1 : 2) || j.length > MAX_LEVELS || (!food && i.kind !== 'lift' && j.length !== 2) || new Set(j).size !== j.length || !j.every(id => levels.has(id))) return what + (food ? ' must open on one of the plan\'s levels.' : ' must join two levels.')
       if (i.level !== j[0] || j.some((id, k) => k && [...levels].indexOf(id) < [...levels].indexOf(j[k - 1]))) return what + ' must name its levels from the bottom up.'
       if (!pair(i.spot) || !pair(i.size)) return what + ' has no place on the plan.'
-      if (!plain(i.options) || !checkWay(i.kind, i.options || {})) return what + ' has sizes that can\'t be built.'
+      if (!plain(i.options) || !(food ? checkHoist(i.options || {}, levels) : checkWay(i.kind, i.options || {}))) return what + ' has sizes that can\'t be built.'
     }
     const placed = (Array.isArray(i.at) && i.at.length === 4 && i.at.every(num)) || (points([i.spot], 1) && points([i.size], 1)) || points(i.outline)
     if (!placed) return what + ' has no place on the plan.'

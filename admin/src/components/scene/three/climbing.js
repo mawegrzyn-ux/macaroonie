@@ -1,13 +1,13 @@
 // What joins the levels of a floor plan, in 3D (docs/RESTAURANT_SCENE.md 12):
-// stairs, escalators, lifts, openings in a floor, and the doors and windows in a
+// stairs, escalators, lifts, food lifts, openings in a floor, and the doors and windows in a
 // wall. Their shapes are shared/scene/ways.js's; here they are only drawn, by the
 // tools the other things use (kinds.js). What moves is told where it is by
 // house.js at each picture: `t.moves` holds a function of rides.js's state.
 
 import * as THREE from 'three'
-import { cabinOf, shapeOf } from '@shared/scene/ways.js'
+import { cabinOf, hoistOf, shapeOf, sillOf } from '@shared/scene/ways.js'
 import { sidesOf, toLine } from '@shared/scene/shape.js'
-import { BLACK, DARK, METAL, STEEL, glow } from './palette.js'
+import { BLACK, DARK, FOOD, METAL, STEEL, glow } from './palette.js'
 
 const M = 0.001
 const [RAIL, GUARD] = [0.95, 1.1]
@@ -203,6 +203,68 @@ export function cabin(t) {
   }
 }
 
+/**
+ * A food lift on one level: its shaft, and where it opens a hatch at the height it has there, with
+ * a shelf and two doors, one that goes up and one that goes down. They stand open at the lowest
+ * floor it serves, where its cabin is.
+ */
+function foodLift(t) {
+  const { wide, deep, high } = hoistOf(t.item)
+  const [skin, door] = [t.look('shaft', STEEL), t.look('doors', STEEL)]
+  const [w, d, top, thick] = [t.W, t.D, t.z2, 0.03]
+  const front = d / 2 - thick / 2
+  const side = (x, y1, y2, across) => t.box(across, y2 - y1, thick, skin, x, (y1 + y2) / 2, front, 0)
+  t.box(w, top, thick, skin, 0, top / 2, -front, 0)
+  for (const k of [-1, 1]) t.box(thick, top, d - thick * 2, skin, k * (w - thick) / 2, top / 2, 0, 0)
+  t.box(w - thick * 2, thick, d - thick * 2, skin, 0, top - thick / 2, 0, 0)
+  // Where its plates meet, and what it stands on.
+  for (let y = 1.2; y < top - 0.2; y += 1.2) if (t.item.part === 'shaft') t.box(w - 0.02, 0.006, 0.004, DARK, 0, y, d / 2 + 0.001, 0)
+  const [half, low] = [wide * M / 2, t.item.part === 'shaft' ? top : sillOf(t.item, t.level) * M]
+  if (low > 0.06) t.box(w + 0.01, 0.06, d + 0.01, DARK, 0, 0.03, 0, 0) // not across an opening things are rolled into
+  if (t.item.part === 'shaft') { side(0, 0, top, w); return }
+  const up = Math.min(top - 0.06, low + high * M)
+  const beside = w / 2 - half
+  if (low > 0.001) side(0, 0, low, w)
+  side(0, up, top, w)
+  for (const k of [-1, 1]) side(k * (half + beside / 2), low, up, beside)
+  // The frame round the hatch, and a shelf to put things down on where nothing is rolled in.
+  for (const k of [-1, 1]) t.box(0.03, up - low + 0.06, 0.02, METAL, k * (half + 0.012), (low + up) / 2, d / 2 + 0.008, 0)
+  t.box(half * 2 + 0.05, 0.03, 0.02, METAL, 0, up + 0.014, d / 2 + 0.008, 0)
+  if (low > 0.3) t.box(half * 2 + 0.1, 0.03, 0.2, METAL, 0, low - 0.015, d / 2 + 0.07)
+  else t.box(half * 2, 0.012, 0.1, METAL, 0, low + 0.006, d / 2 - 0.04, 0)
+  // Its buttons, one a floor, the one it is at lit.
+  const n = t.item.stops.length
+  const [px, py] = [half + beside * 0.55, Math.min(up - 0.1, Math.max(low + 0.12, 1.2))]
+  const button = Math.min(0.045, 0.3 / n)
+  t.box(Math.min(0.06, beside * 0.7), button * n + 0.03, 0.012, DARK, px, py, d / 2 + 0.006, 0)
+  for (let i = 0; i < n; i += 1) t.box(0.02, 0.02, 0.012, i ? METAL : glow(0xffb84a), px, py + (i - (n - 1) / 2) * button, d / 2 + 0.012, 0)
+  if (t.item.under > 0) {
+    const tall = (up - low) / 2
+    for (const k of [0, 1]) {
+      t.box(half * 2, tall - 0.004, 0.02, door, 0, low + tall * (k + 0.5), d / 2 - 0.02, 0)
+      t.box(Math.min(0.3, half), 0.02, 0.025, METAL, 0, low + tall + (k ? 0.05 : -0.05), d / 2 + 0.002, 0)
+    }
+    return
+  }
+  // Open: the edges of its doors above and under the hatch, and the cabin with what waits in it.
+  for (const y of [up - 0.015, low + 0.012]) t.box(half * 2, 0.024, 0.02, door, 0, y, d / 2 - 0.02, 0)
+  const back = d / 2 - 0.05 - deep * M
+  const middle = d / 2 - 0.05 - deep * M / 2
+  t.box(half * 2, up - low, 0.02, STEEL, 0, (low + up) / 2, back, 0)
+  for (const k of [-1, 1]) t.box(0.02, up - low, deep * M, STEEL, k * (half - 0.01), (low + up) / 2, middle, 0)
+  t.box(half * 2, 0.02, deep * M, STEEL, 0, low + 0.01, middle, 0)
+  t.box(half * 1.2, 0.012, deep * M * 0.5, glow(0xfff1d6), 0, up - 0.008, middle, 0)
+  const shelf = up - low > 0.55 ? low + (up - low) * 0.5 : null
+  if (shelf) t.box(half * 2 - 0.04, 0.015, deep * M - 0.06, METAL, 0, shelf, middle, 0)
+  for (const [y, spots] of [...(low > 0.3 ? [[low + 0.02, [-0.5, 0.5]]] : []), ...(shelf ? [[shelf + 0.008, [0]]] : [])]) {
+    for (const x of spots) {
+      const r = Math.min(0.13, half * 0.42, deep * M * 0.35)
+      t.can(r, r * 0.66, 0.018, ['gloss', 0xf4f1ea], x * half, y + 0.012, middle + 0.05, 24)
+      for (let i = 0; i < 6; i += 1) t.crumb(r * 0.26, ['food', FOOD[(i + (x ? 1 : 3)) % FOOD.length]], x * half + Math.sin(i * 1.9) * r * 0.42, y + 0.04, middle + 0.05 + Math.cos(i * 1.9) * r * 0.42)
+    }
+  }
+}
+
 /** A frame in a hole in a wall, as deep as the wall. */
 export function frame(t, sill, look = ['darkWood']) {
   const deep = Math.max(t.D, 0.1) + 0.05
@@ -213,7 +275,7 @@ export function frame(t, sill, look = ['darkWood']) {
 }
 
 export const CLIMBING = {
-  stairs, escalator, lift,
+  stairs, escalator, lift, foodLift,
   void(t) { for (const [a, b] of sidesOf([[-t.W / 2, -t.D / 2], [t.W / 2, -t.D / 2], [t.W / 2, t.D / 2], [-t.W / 2, t.D / 2]])) guard(t, a, b) },
   doorway(t) { frame(t, 0) },
   hatch(t) { frame(t, 0.22, METAL) },
