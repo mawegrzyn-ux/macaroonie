@@ -4,7 +4,7 @@
 
 import * as THREE from 'three'
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js'
-import { MADE_OF, ROUND, solidsIn } from '@shared/scene/made.js'
+import { MADE_OF, ROUND, ribbonOf, solidsIn } from '@shared/scene/made.js'
 
 const M = 0.001
 /** What each is drawn in: a finish of materials.js, and what a colour given to it shows best in. */
@@ -30,7 +30,17 @@ const SHAPE = {
   ball: s => new THREE.SphereGeometry(0.5, ...ROUND.ball).scale(...s.size.map(v => v * M)),
   turned: s => new THREE.LatheGeometry(s.points.map(([out, up]) => new THREE.Vector2(out * M, up * M)), ROUND.turned),
   cut: s => new THREE.ExtrudeGeometry(new THREE.Shape(s.points.map(([x, y]) => new THREE.Vector2(x * M, y * M))), { depth: s.size[2] * M, bevelEnabled: false, steps: 1 }).translate(0, 0, -s.size[2] * M / 2),
+  // Its outline is forward and up: turned so that forward is the front and it is as wide as it is long here.
+  bent: s => new THREE.ExtrudeGeometry(new THREE.Shape(ribbonOf(s).map(([z, y]) => new THREE.Vector2(z * M, y * M))), { depth: s.size[0] * M, bevelEnabled: false, steps: 1 }).translate(0, 0, -s.size[0] * M / 2).rotateY(-Math.PI / 2),
   pipe: s => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(s.points.map(p => new THREE.Vector3(...p.map(v => v * M))), false, 'centripetal'), ROUND.pipe[1] * (s.points.length - 1), Math.max(0.0005, s.size[0] * M / 2), ROUND.pipe[0]),
+}
+
+/** Its words as large as fit, in the colour of its part; lit when that is. */
+function words(t, s, part, [, colour]) {
+  const p = t.words(s.text, colour ?? 0x26262b, part.of === 'light' ? 'lit' : 'plain')
+  if (!p) return null
+  const wide = Math.min(s.size[0], s.size[1] * p.shape) * M
+  return t.plane(p.plain, wide, wide / p.shape, 0, 0, 0)
 }
 
 export function made(t) {
@@ -39,7 +49,8 @@ export function made(t) {
   const size = new THREE.Matrix4().makeTranslation(0, t.z1, 0).multiply(new THREE.Matrix4().makeScale(t.W / w, t.H / h, t.D / d))
   const looks = thing.parts.map((p, i) => t.look('p' + i, [DRAWN[p.of][0], MADE_OF[p.of].plain ? undefined : p.colour], DRAWN[p.of][1] || DRAWN[p.of][0]))
   for (const s of solidsIn(thing)) {
-    const m = t.mesh(SHAPE[s.kind](s), ...looks[s.part], 0, 0, 0)
+    const m = s.kind === 'label' ? words(t, s, thing.parts[s.part], looks[s.part]) : t.mesh(SHAPE[s.kind](s), ...looks[s.part], 0, 0, 0)
+    if (!m) continue
     const line = s.kind === 'pipe'
     m.matrix.compose(new THREE.Vector3(...(line ? [0, 0, 0] : s.at.map(v => v * M))), new THREE.Quaternion().setFromEuler(new THREE.Euler(...(line ? [0, 0, 0] : s.turn.map(v => v * Math.PI / 180)))), new THREE.Vector3(1, 1, 1)).premultiply(size)
     m.matrixAutoUpdate = false

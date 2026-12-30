@@ -413,7 +413,7 @@ export function makeMaterials(renderer, brand = null) {
       return { shape: m.shape, map, get bump() { return once('bump:' + url, () => texture(m.canvas, false)) }, plain: std({ map, roughness: 0.62, ...clear }), lit: std({ map, roughness: 0.6, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.75, ...clear }), dispose() { this.plain.dispose(); this.lit.dispose() } }
     })
   }
-  /** Words painted, in chalk or in lit tubes: { shape (wide by high), plain }. */
+  /** Words painted, in chalk, lit or in lit tubes: { shape (wide by high), plain }. */
   function words(text, colour, how = 'plain') {
     return once(`words:${how}:${colour}:${text}`, () => {
       const high = 128
@@ -432,7 +432,7 @@ export function makeMaterials(renderer, brand = null) {
         g.strokeText(...at)
       } else g.fillText(...at)
       const map = texture(c)
-      const m = std({ map, roughness: 0.8, transparent: true, depthWrite: false, ...(how === 'neon' ? { emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 1.1 } : { alphaTest: 0.02 }) })
+      const m = std({ map, roughness: 0.8, transparent: true, depthWrite: false, ...(how === 'neon' || how === 'lit' ? { emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 1.1 } : { alphaTest: 0.02 }) })
       return { shape: c.width / high, plain: m, dispose: () => m.dispose() }
     })
   }

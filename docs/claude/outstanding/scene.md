@@ -163,10 +163,9 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - Each piece taken from a photo adds a picture to Media, also when it is changed again after.
 - Not tried on a real tablet, nor with a tablet's camera.
 
-**816. A thing from a photo: what it doesn't do** *(29 Dec 2026)*
-- Only tried with a stand-in for the model: try real photos of furniture, equipment and odd things, and see how often the first answer is good enough, how long it takes and what it costs.
-- One photo only. A second from another side would settle the depth and the back.
-- The photo itself is never on the thing: a sign's picture, a menu holder's sheet or a label comes out as a plain board.
+**816. A thing from pictures: what it doesn't do** *(29 Dec 2026, brought up to date 30 Dec)*
+- Only tried with stand-ins for the model: try real photos and real makers' PDFs, and see how often the first answer is good enough, how many rounds it takes, how long and what it costs (the Pepper usage page, use `store_designer`).
+- A picture is never on the thing: a sign's picture, a menu holder's sheet comes out as a plain board. A few plain letters can be on it since 30 Dec.
 - A table built so has no seats, and nothing built so stands on another thing by itself: its height above the floor is typed.
 - Soft and irregular things come out plain. A service that makes a model from a photo (about 20 dollars a month) was not tried.
 - Not tried on a real tablet, nor with a tablet's camera.
@@ -206,3 +205,9 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - The passage behind the counter is off the drawing alone: how it is finished, its doors, the steps' height and the exit sign are guesses. The door to the dry store isn't drawn.
 - The low cabinet under the stairs is where it stands, and the designer says that it and the stairs are on top of each other: it doesn't know what fits under a flight.
 - Two tables and a stool by the glass moved 25 cm towards it: they stood under the stairs, which were only drawn before.
+
+**822. A thing from a PDF, checked by Pepper itself: limits** *(30 Dec 2026)*
+- An equipment list is built one thing at a time, and the files are added again for each.
+- A PDF page is looked at whole, 1568 points on its long side: very small print on a large sheet may not be read. Zooming into a part of a page isn't there.
+- Pepper sees the thing from its front, right side, above and at an angle: what is wrong at its back or left only shows in the pictures, not on the sheet.
+- The rounds run in the page: closing the window or losing the connection ends them, and what was built is gone unless it was added.

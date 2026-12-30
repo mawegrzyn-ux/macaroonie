@@ -5,7 +5,7 @@ import { open, group, later } from './answers.js'
 
 export const answers = {
   // Reads the picture it is sent and nothing of a venue's.
-  ...open('POST /api/ai/scene/finish', 'POST /api/ai/scene/thing', 'POST /api/ai/scene/plan'),
+  ...open('POST /api/ai/scene/finish', 'POST /api/ai/scene/thing', 'POST /api/ai/scene/thing/look', 'POST /api/ai/scene/plan'),
   // The group's own list of things to put on a plan is every venue's: read by everybody, changed by whoever has them all.
   ...open('GET /api/scene/things'),
   // A 3D model of the group's, fetched by whoever sees a plan with it, added for the plan they are drawing.
