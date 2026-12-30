@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import { addThing, change, colourPart, emptyRoom, find, limitsOf, sizeTo } from '../scene/edit.js'
 import { checkPlan } from '../scene/plan.js'
+import { READY_PLANS } from '../scene/plans/index.js'
 import { GROUPS, findThings, thingOf } from '../scene/things.js'
 
 const HOME = new URL('../../admin/src/components/scene/things/', import.meta.url)
@@ -23,6 +24,12 @@ test('every kind there was is still there, each key is one thing\'s, and each ca
   assert.deepEqual(KINDS.filter(k => !kinds.has(k)), [])
   assert.equal(new Set(all.map(t => t.key)).size, all.length)
   for (const t of all.filter(x => !['stairs', 'escalator', 'lift'].includes(x.kind))) assert.equal(checkPlan(put(t.key).plan), null, t.key)
+})
+
+test('everything on the ready made plans has a drawing: an unknown kind is a plain block', () => {
+  const dir = new URL('../three/', HOME)
+  const drawn = fs.readdirSync(dir).filter(f => f.endsWith('.js')).map(f => fs.readFileSync(new URL(f, dir), 'utf8')).join('\n')
+  for (const plan of READY_PLANS) for (const kind of new Set(plan.items.map(i => i.kind))) assert.ok(new RegExp(`^\\s+${kind}(\\(|:|,)|^KINDS\\.${kind} = |[{,] ${kind}\\b`, 'm').test(drawn) || register.some(e => e.kind === kind), `${plan.name}: ${kind}`)
 })
 
 test('each group has its colour on the plan', () => {
