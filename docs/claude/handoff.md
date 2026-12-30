@@ -8,7 +8,7 @@ Each section is replaced, not added to; git keeps the earlier ones. Check a clai
 code before acting on it, as with a compacted summary. Names and where things live only, never a
 credential or secret value.
 
-Last written: 30 Dec 2026 at about 18:05Z. Merged since the file before this one, on the owner's word and with every
+Last written: 30 Dec 2026 at about 19:15Z. Merged since the file before this one, on the owner's word and with every
 check green on the merged head:
 - The hub's printer test on an address of its own, and the file before this one (#774).
 - The live restaurant's view moves freely: walk and fly inside, full screen (#775, no migration).
@@ -70,8 +70,9 @@ check green on the merged head:
 - 30 Dec, the first hot patch: a day that takes bookings up to midnight left a database query without end, which slowed the live
   server for 20 hours and filled its disk (#824, migration 442, outstanding bookings 838). Two releases were cut off meanwhile
   (outstanding infra 839). When the server is slow, ask what it is doing first (`docs/claude/areas/infra.md`, the last entry).
-- 30 Dec: menu screens became digital signage (#823, migration 441), and no query of the API runs longer than five minutes
-  (`STATEMENT_MS` in `api/src/config/db.js`, no migration).
+- 30 Dec: menu screens became digital signage (#823, migration 441, outstanding screens 830 to 834), a customer display is a
+  device of its own (#820, migration 440, `docs/claude/areas/display.md`, outstanding 825 to 829), and no query of the API
+  runs longer than five minutes (#825, `STATEMENT_MS` in `api/src/config/db.js`, no migration).
 - The website chat tells guests the days that are closed or have other hours, and a booking or a loyalty join with no phone
   keeps the number on file (no migration, `docs/claude/history/pepper.md` and `bookings.md`).
 
@@ -80,9 +81,8 @@ accepted the plan's eight recommendations on 28 Dec and said yes to the merge on
 connected. It waits for the owner's own jobs with Meta (section 12 there) and has met neither the real WhatsApp nor the real
 model; steps 2 to 6 are to be started on their word (`docs/claude/outstanding/pepper.md` 804 to 807).
 
-The highest migration on `main` is 442 (two each of 406, 407, 408, 410 and 414; the runner tracks names). 440 belongs
-to an open pull request with a session of its own: the customer display (#820, waits for the owner's yes there), with
-outstanding 825 to 829. Menu screens as digital signage (migration 441, outstanding 830 to 834) is in as #823.
+The highest migration on `main` is 442 (two each of 406, 407, 408, 410 and 414; the runner tracks names). No pull request is
+open. The next outstanding number is 840.
 The next session starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be started
 without them.
 
