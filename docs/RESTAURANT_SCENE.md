@@ -300,6 +300,8 @@ The owner, 27 Dec 2026: "can you give more freedom to camera pls, need zoom, fly
   going, and E and Q, from above and inside (`lift()`, `want.high`). It looks the same way all the while, and stops while the floor is
   still in the picture, or just over it. Inside, the double arrows look up and down.
 
+- **All walls** (30 Dec 2026, the owner's ask): a switch on both 3D pictures, kept in the browser. Every wall whole from above too (`showWalls()` in `three/world.js`), and what a wall hides isn't found by a tap (`walled()`, `covered()`).
+
 ## 12. Rooms of any shape, and levels
 
 The owner, 28 Dec 2026: "modify the builder to allow unusual floor plan shapes, and multiple levels (introduce

@@ -35,6 +35,7 @@ export function Section() {
         <li><strong>Closer</strong>: click the picture, then roll the mouse wheel over what you want to see. On a tablet, pinch. Tap a spot twice to go straight to it.</li>
         <li><strong>Slide along</strong>: hold the right mouse button and drag, or drag with two fingers.</li>
         <li><strong>Up and down</strong>: tap <strong>Up</strong> or <strong>Down</strong> and the camera goes straight up or down, still looking the same way. Hold the button and it keeps going. On a keyboard, hold E or Q.</li>
+        <li><strong>All walls</strong> shows every wall at its full height. Without it, the walls in the way are left out and those between rooms are cut low, so you can see in. It works here and in the store designer&apos;s 3D room, and this browser remembers it. You can&apos;t tap what stands behind a wall while it is on.</li>
         <li><strong>Walk inside</strong>: tap the footprints. You come in through the door and look round by dragging. Walk with the stick, or with W, A, S and D; hold Shift to go faster. Down and Up, or Q and E, take you lower and higher, so you can fly over the counter. The double arrows then look up and down. Tap the footprints again to see it from above. Walk onto stairs or an escalator and you go up or down with them, or tap a level&apos;s button to go straight there.</li>
         <li><strong>Full screen</strong>: the last button. On a tablet one finger then tilts the picture too; on the page it scrolls.</li>
         <li><strong>Put the view back</strong>: the house.</li>

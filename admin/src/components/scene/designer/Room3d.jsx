@@ -104,6 +104,7 @@ export default function Room3d({ plan, level, picked, several = false, onSeveral
     try { w = makeWorld(canvas, now.current.plan, brand) } catch (e) { console.warn('No 3D here', e); setFailed(true); return undefined }
     box.current.appendChild(canvas)
     world.current = w
+    view.dress(w)
     drawn.current = null
     let [frame, last] = [0, 0]
     const step = t => {

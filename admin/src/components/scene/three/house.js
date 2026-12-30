@@ -105,6 +105,7 @@ export function makeHouse(first, mats) {
     group.add(loose.room.group)
     lay()
   }
+  let allWalls = false // none cut low, also seen from above
   function dress() {
     const top = order().findLast(seen)
     for (const f of floors.values()) {
@@ -112,7 +113,7 @@ export function makeHouse(first, mats) {
       for (const p of f.room.peeks) p.visible = !walking && show !== 'all'
       f.room.ceiling.visible = walking
       for (const r of f.room.roofs) r.visible = walking
-      for (const w of f.room.walls) w.tall(walking)
+      for (const w of f.room.walls) w.tall(walking || allWalls)
       // A floor over another would keep the sun off it.
       f.group.traverse(m => { if (m.isMesh) { m.userData.takes ??= m.receiveShadow; m.receiveShadow = m.userData.takes && (f === top || !walking && show !== 'all') } })
     }
@@ -188,6 +189,8 @@ export function makeHouse(first, mats) {
     ground: (x, y, feet) => ground(x, y, feet),
     /** Another plan; `apart` are the ids of what to draw on its own (not stairs, a lift or an opening, which shape the rooms). */
     setPlan(next, apart) { plan = next; build(apart) },
+    /** Every wall as high as it is, or those between rooms cut low while they are seen from above. */
+    set allWalls(on) { allWalls = on; dress() },
     /** Things from files that are here now: the levels that have one are built again, the rest is left. */
     came(names) {
       const needs = wants => names.some(n => wants.has(n))
