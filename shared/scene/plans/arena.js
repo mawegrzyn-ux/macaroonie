@@ -1,7 +1,7 @@
 // The Arena floor plan: a real restaurant's, here with its owner's permission
 // (25 Dec 2026, given for this plan only; docs/claude/areas/scene.md). The page
 // offers it ready made (plans/index.js). The public half, the kitchen
-// and the guests' floor upstairs: the staff passage, the cold rooms and the staff rooms
+// and the guests' floor upstairs: the dry store, the cold rooms and the staff rooms
 // upstairs are left out. Walls are off the drawing; most heights, the tables and the
 // kiosks' exact spots are estimates, and upstairs the far end and the back wall are guesses.
 

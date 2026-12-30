@@ -203,5 +203,6 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 **821. The Arena's upper floor: what is a guess** *(30 Dec 2026)*
 - The seats along the railings and the floor's colours were measured off photos. The far end past the drinks counter and the back wall (toilets' doors, the bench there, the counter) are in no photo.
 - Its walls are drawn 3.4 m high, as downstairs; the real roof is higher. The railings are glass here.
+- The passage behind the counter is off the drawing alone: how it is finished, its doors, the steps' height and the exit sign are guesses. The door to the dry store isn't drawn.
 - The low cabinet under the stairs is where it stands, and the designer says that it and the stairs are on top of each other: it doesn't know what fits under a flight.
 - Two tables and a stool by the glass moved 25 cm towards it: they stood under the stairs, which were only drawn before.
