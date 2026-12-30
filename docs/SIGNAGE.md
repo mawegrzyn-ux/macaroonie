@@ -1,7 +1,9 @@
-# Digital signage (plan)
+# Digital signage
 
-**Status: plan, 30 Dec 2026. Nothing of it is built; the questions in section 7 wait for the owner.** Written from `main` at
-4067268 (highest migration 439). Area: screens. Open item: `docs/claude/outstanding/screens.md` 830.
+**Status: all five steps built on 30 Dec 2026 (migration 441), on the owner's "do all steps at once please", with the
+recommended answers to section 7.** Planned from `main` at 4067268. Area: screens. How it works now is in
+`docs/claude/areas/screens.md`, what it left in `docs/claude/outstanding/screens.md` 830 to 834. Section 8 says where the
+build differs from the plan below.
 
 The owner's words, 30 Dec 2026: "secondly Menu Boards - i want to generalise it as digital signage". (The first part of that
 message, a customer display for tills and kiosks, is another piece of work, in the till's area.)
@@ -144,3 +146,13 @@ and 4 can change places. Step 5 waits for a reason.
    *Recommended: step 1.*
 3. **Who decides what a venue shows.** The group alone, as now, or the group with a turn for the venue's own? *Recommended: a turn
    for the venue's own.* It decides step 4 only; steps 1 to 3 are the same either way.
+
+## 8. Where the build differs from the plan
+
+- **The hygiene rating** has no part of its own. The Food Standards Agency lets a business show the pictures of its current
+  rating, and only the current one, and a rating typed here would go out of date unseen. Help says how to show its picture.
+- **A message lasts** 15 minutes, an hour, the rest of today (to the venue's next start of a day) or until it is taken off. Not
+  "until closing": closing times aren't always filled in.
+- **What was shown** is counted by the screen and kept for 31 days on it, so a month offline is not lost.
+- Several of a venue's own playlists can take its turn, one after another by name.
+- The Android app's word changes with its next build, and the live restaurant's own words are left to its sessions.
