@@ -1,5 +1,5 @@
 // Macaroonie Player: one Android app for the till, the kitchen screen, the
-// self-order kiosk, customer display and menu screens. The apps themselves are the web apps on
+// self-order kiosk, customer display and signage screens. The apps themselves are the web apps on
 // pos., kitchen., kiosk., customerdisplay. (pos/ in the repository) and screens.<root domain>
 // (screen/), so they change with every deploy and never need a new build of
 // this app. This shell asks once what the device is, then shows that web app
@@ -8,7 +8,7 @@
 // screen opens them in the browser), and printing goes to Android's print
 // service. Five quick taps in the top left corner (corner.js) bring the
 // question back, over the app, which keeps running; on a TV with a remote,
-// the menu screen's own settings (OK five times) have Change device type.
+// the signage screen's own settings (OK five times) have Change device type.
 // The app also lists itself on an Android TV's home screen
 // (plugins/withTvLauncher.js) and the picker works with a remote's arrows.
 // Remote support (remote/, Store tech > Remote access): from the device menu,
@@ -194,7 +194,7 @@ function Picker({ current, onChoose, onBack, onReload, onRemote, autoBack }) {
       <Text style={styles.lead}>
         {current
           ? `Each type keeps its own link to the restaurant: switching to another type doesn't unlink the ${name}. While another type shows, the ${name} shows as offline in Store tech.`
-          : 'Pick one. It opens that app every time the device starts. To change it later, tap the top left corner of the screen five times quickly (on a menu screen with a remote: press OK five times, then Change device type).'}
+          : 'Pick one. It opens that app every time the device starts. To change it later, tap the top left corner of the screen five times quickly (on a signage screen with a remote: press OK five times, then Change device type).'}
       </Text>
       <View style={styles.roles}>
         {ROLES.map((r, i) => (
@@ -259,7 +259,7 @@ function Shell({ kind, url, onFollow, onChooseApp, onDeviceMenu, onReload }) {
       if (k) onFollow(k)
       return true
     }
-    // Anywhere else: a kiosk or menu screen stays put; a till or kitchen
+    // Anywhere else: a kiosk or signage screen stays put; a till or kitchen
     // screen opens the browser (a supplier's site, a help page).
     if (!staysPut(kindRef.current)) Linking.openURL(target).catch(() => {})
     return false

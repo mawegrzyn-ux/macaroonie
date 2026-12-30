@@ -42,3 +42,28 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - Menu screens, tills, kitchen screens and kiosks can be added now and linked later. A venue hub can't: its installer makes it on the PC.
 - The installer app only adds one with its code: adding one to wait is done in the office.
 - With several waiting, a code typed in an Add window (or scanned with the installer) starts on "A new one"; only when exactly one waits is it picked already. Link a device on the right row avoids the choice.
+
+**830. Digital signage: not seen on real screens** *(30 Dec 2026, migration 441)*
+- Everything was tried in Chromium only, on one paired player: a message on a real TV, a QR code read by a phone from where guests stand, a video put straight on a screen, a screen that is off the internet for days, and a turned screen with a message.
+- The fonts of the starting points come from the group's brand; how they look with an unusual font was not tried.
+
+**831. Messages: what they don't do** *(30 Dec 2026)*
+- A screen with no internet doesn't get one (it isn't passed on by the venue hub). Two at once: the newer one shows. No sound, no picture, no set times ahead, and no ready-made messages to pick from.
+- Pepper can't send one, and the phone app has no page for it.
+- What was sent stays in `screen_messages`; no page or report lists the old ones.
+
+**832. Parts that fill themselves in: limits** *(30 Dec 2026)*
+- Opening times know the special days of the next 14 days: a screen offline longer shows the usual week. They come from the saved website settings, not only the published ones.
+- Left to pick itself, an offer is one the till gives. One for online orders only has to be picked, and says so. One with a code is never there. A used up offer leaves with the screen's next check for changes.
+- No part for the hygiene rating (`docs/SIGNAGE.md` 8), an event calendar, the weather or social media.
+- Order online and Book a table lead to the group's website address also when the site isn't published yet.
+
+**833. What the screens showed: limits** *(30 Dec 2026)*
+- It is the screen's own count: a TV that is off, or on another input, still counts. A message isn't counted. Taking a screen off deletes its counts with it.
+- Nothing older is deleted: a row for each screen, thing and day.
+- A screen started with no internet and a wrong clock counts under that wrong day, and the count is dropped once it is online. Moved to another venue, it starts afresh: what it hadn't sent (up to 10 minutes) is lost.
+
+**834. A venue's own: limits** *(30 Dec 2026)*
+- Whose a board or playlist is, is chosen as it is made; to change it, copy it. Pepper can't write the words of a venue's own board for someone limited to certain venues.
+- The live restaurant (`shared/scene`, `components/scene`) still says Menu screens in its own words; its sessions were at work there.
+- A practice copy has the venue's own boards and playlists as they were when it was copied.

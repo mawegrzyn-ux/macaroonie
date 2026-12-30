@@ -273,7 +273,7 @@ export async function venueSummary(tx, tenantId, venueId) {
     tax: { count: n(tax), text: n(tax) ? plural(n(tax), 'rate') + ' of its own' : '' },
     till: { count: pos.length + streams.length, text: pos.length || streams.length ? words(streams.length && 'revenue streams ' + streams.map(x => x.name).join(', '), n(floorAreas) && plural(n(floorAreas), 'floor area'), n(printers) && plural(n(printers), 'printer')) : '' },
     kitchen: { count: stations.length, text: stations.length ? words(plural(stations.length, 'station') + ' (' + stations.map(x => x.name).join(', ') + ')', flows.length && plural(flows.length, 'kitchen flow')) : '' },
-    devices: { count: (dev.terminal || 0) + (dev.kds || 0) + (dev.kiosk || 0) + (dev.display || 0) + n(screens), text: words(dev.terminal && plural(dev.terminal, 'till'), dev.kds && plural(dev.kds, 'kitchen screen'), dev.kiosk && plural(dev.kiosk, 'kiosk'), dev.display && plural(dev.display, 'customer display'), n(screens) && plural(n(screens), 'menu screen')) },
+    devices: { count: (dev.terminal || 0) + (dev.kds || 0) + (dev.kiosk || 0) + (dev.display || 0) + n(screens), text: words(dev.terminal && plural(dev.terminal, 'till'), dev.kds && plural(dev.kds, 'kitchen screen'), dev.kiosk && plural(dev.kiosk, 'kiosk'), dev.display && plural(dev.display, 'customer display'), n(screens) && plural(n(screens), 'signage screen')) },
     cash: { count: n(income) + n(channels), text: n(income) + n(channels) ? words(plural(n(income), 'income source'), plural(n(channels), 'payment channel'), n(sc) && plural(n(sc), 'tips source'), n(cats) && plural(n(cats), 'expense category', 'expense categories')) : '' },
     food_safety: { count: equipment.length + n(holds) + n(sessions), text: words(fr && plural(fr, 'fridge'), fz && plural(fz, 'freezer'), times.length && 'checks at ' + times.map(t => hhmm(t.time_of_day)).join(', '), n(holds) && plural(n(holds), 'hold station'), n(sessions) && plural(n(sessions), 'cooking session'), n(cookItems) && plural(n(cookItems), 'cooking dish', 'cooking dishes')) },
     checklists: { count: checklists.length, text: checklists.length ? checklists.map(c => c.name).join(', ') : '' },
@@ -305,7 +305,7 @@ export async function tenantContext(tx, tenantId) {
     tx`SELECT name FROM staff_roles WHERE tenant_id = ${tenantId} AND is_active ORDER BY sort_order LIMIT 30`,
     tx`SELECT count(*)::int AS n FROM suppliers WHERE tenant_id = ${tenantId} AND is_active`,
     tx`SELECT name FROM order_lists WHERE tenant_id = ${tenantId} AND is_active ORDER BY sort_order LIMIT 20`,
-    tx`SELECT name FROM screen_designs WHERE tenant_id = ${tenantId} ORDER BY name LIMIT 20`,
+    tx`SELECT name FROM screen_designs WHERE tenant_id = ${tenantId} AND kind = 'board' AND venue_id IS NULL ORDER BY name LIMIT 20`,
   ])
   return {
     company: names?.brand.name || null,
@@ -350,7 +350,7 @@ const checkLabel = t => {
 async function nextScreenCode(tx, tenantId, used) {
   if (!used.size) for (const r of await tx`SELECT short_code FROM screens WHERE tenant_id = ${tenantId}`) used.add(r.short_code)
   for (let i = 1; i < 10_000; i++) if (!used.has('S' + i)) { used.add('S' + i); return 'S' + i }
-  throw httpError(422, 'Too many menu screens')
+  throw httpError(422, 'Too many signage screens')
 }
 
 const AREA_ORDER = [
@@ -586,9 +586,14 @@ const AREAS = {
             device_info: {}, status: {}, wall_id: null, wall_col: null, wall_row: null,
           },
         })
-        if (scr.length) lines.push(plural(scr.length, 'menu screen') + ' showing the same boards, ready to link')
+        // What is the other venue's own stays there: those screens wait for something to show.
+        if (scr.length) {
+          await tx`UPDATE screens s SET design_id = NULL WHERE s.tenant_id = ${tenantId} AND s.venue_id = ${to} AND EXISTS (SELECT 1 FROM screen_designs d WHERE d.id = s.design_id AND d.venue_id <> ${to})`
+          await tx`UPDATE screens s SET playlist_id = NULL WHERE s.tenant_id = ${tenantId} AND s.venue_id = ${to} AND EXISTS (SELECT 1 FROM screen_playlists p WHERE p.id = s.playlist_id AND p.venue_id <> ${to})`
+        }
+        if (scr.length) lines.push(plural(scr.length, 'signage screen') + ' showing the same boards, ready to link')
       } else if (plan.devices.menu_screens || (await tx`SELECT 1 FROM screens WHERE tenant_id = ${tenantId} AND venue_id = ${s.from} LIMIT 1`).length) {
-        lines.push('Menu screens left out: they need Menu screens at Manage')
+        lines.push('Signage screens left out: they need Digital signage at Manage')
       }
       return lines.length ? lines : ['No devices to copy']
     }
@@ -609,10 +614,10 @@ const AREAS = {
       if (s.allowedModule('screens')) {
         for (let i = 1; i <= d.menu_screens; i++) {
           const code = await nextScreenCode(tx, tenantId, usedCodes)
-          await tx`INSERT INTO screens (tenant_id, venue_id, name, short_code, sort_order) VALUES (${tenantId}, ${to}, ${'Menu screen ' + i}, ${code}, ${i})`
+          await tx`INSERT INTO screens (tenant_id, venue_id, name, short_code, sort_order) VALUES (${tenantId}, ${to}, ${'Signage screen ' + i}, ${code}, ${i})`
         }
-        lines.push(plural(d.menu_screens, 'menu screen') + ', ready to link (pick their boards on the Menu screens page)')
-      } else lines.push('Menu screens left out: they need Menu screens at Manage')
+        lines.push(plural(d.menu_screens, 'signage screen') + ', ready to link (pick their boards on the Digital signage page)')
+      } else lines.push('Signage screens left out: they need Digital signage at Manage')
     }
     return lines
   },

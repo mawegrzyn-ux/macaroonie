@@ -46,14 +46,14 @@ export const VENUE_TABLES = Object.fromEntries([
     pos_receipts pos_revenue_streams pos_settings pos_till_taps pos_venue_state print_design_variations purchase_orders
     purchase_returns remote_agents remote_sessions rota_entries rota_pay_adjustments rota_tip_moves rota_week_pot_lines
     rota_week_pot_manual rota_week_pot_payees rota_week_staff sales_forecast_notes sales_forecast_proposals
-    sales_forecast_saves sales_forecasts scene_crews scene_drawings scene_links scene_plan_versions scene_plans schedule_date_overrides schedule_exceptions screen_walls
+    sales_forecast_saves sales_forecasts scene_crews scene_drawings scene_links scene_plan_versions scene_plans schedule_date_overrides schedule_exceptions screen_messages screen_plays screen_walls
     screens shared_devices sitting_slot_caps stock_adjustments stock_areas stock_count_rota stock_counts stock_periods
     stock_production stock_usage_days stock_usage_late stock_usage_marks stock_usage_venues stock_venue_settings
     stock_void_waste stock_waste supplier_venues supply_orders table_combinations table_occupancy tables task_notices
     tax_rate_values venue_email_settings venue_schedule_templates venue_sections venue_sittings website_config venues`),
   ...list('every', `
     cost_scenarios email_templates ext_map_rules gloriafood_map_rules inv_preferred kds_flows local_info_items menus
-    no_order_rules pepper_rules print_design_uses recipe_links stock_key_lists team_suggestions website_pages whatsapp_numbers`),
+    no_order_rules pepper_rules print_design_uses recipe_links screen_designs screen_playlists stock_key_lists team_suggestions website_pages whatsapp_numbers`),
   ...list('open', 'home_pins inv_price_history'),
   ...list('unknown', `
     ai_actions loyalty_ledger loyalty_redemptions purchase_invoices review_scrape_jobs reviews voucher_history
@@ -67,7 +67,7 @@ export const VENUE_TABLES = Object.fromEntries([
     menu_item_option_codes menu_item_variant_groups menu_item_variant_prices menu_item_variants menu_items
     menu_preview_links menu_print_designs menu_releases menu_sections notification_log pos_stream_order_types order_events order_items
     order_payments order_promotions payments pepper_rule_firings purchase_order_emails purchase_order_lines
-    purchase_return_lines report_files rota_rule_changes rota_tip_move_lines shared_device_changes shared_device_people
+    purchase_return_lines report_files screen_playlist_items rota_rule_changes rota_tip_move_lines shared_device_changes shared_device_people
     shared_device_pin_tries staff_rota_off staff_shift_rates stock_area_items stock_count_lines stock_key_list_items
     kitchen_ask_lines stock_production_items stock_transfer_lines stock_transfer_receipt_lines stock_transfer_receipts
     stock_usage_late_items stock_variance_reviews stock_void_waste_items stock_waste_items supply_order_lines
@@ -84,7 +84,7 @@ export const VENUE_TABLES = Object.fromEntries([
     menu_variant_groups menu_variant_options nav_items order_list_items order_lists order_types pos_card_accounts
     pos_charges pos_connections pos_courses pos_discounts pos_order_flows pos_roles pos_till_layouts print_designs
     purchasing_settings recipe_lines recipe_option_rules recipe_versions recipes report_layouts rota_settings
-    rota_shifts scene_things screen_designs screen_playlist_items screen_playlists staff_roles staging_access stock_settings
+    rota_shifts scene_things staff_roles staging_access stock_settings
     supplier_closures suppliers tax_rates tenant_business_details tenant_modules tenant_roles tenant_site
     tip_pot_lines tip_pots user_venues voucher_batches voucher_designs voucher_settings waste_reasons
     website_preview_links website_publishes`),

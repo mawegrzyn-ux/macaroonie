@@ -2,7 +2,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  boardToDraw, boardsSentence, goesFrom, mergeOrder, placeName, playlistSays, playlistsSentence, screenNow, screenShows, screenWall, screensSentence, usedOn, wallSays, wallsSentence,
+  boardToDraw, boardsSentence, firstBoard, goesFrom, mergeOrder, messageReach, messageWhere, placeName, placesUsed, playlistSays, playlistsSentence, screenNow, screenShows, screenWall, screensSentence, usedOn, wallSays, wallsSentence,
 } from '../../admin/src/components/screens/screenWords.js'
 
 const NOW = Date.UTC(2026, 11, 23, 12, 0, 0)
@@ -45,10 +45,10 @@ test('the board drawn for a screen is the one it shows, or will show', () => {
 })
 
 test('the page says who needs a look', () => {
-  assert.equal(screensSentence([], NOW), 'No menu screens here yet.')
-  assert.equal(screensSentence([screen('A'), screen('B')], NOW), 'Both menu screens are working.')
-  assert.equal(screensSentence([screen('A'), screen('Window', { last_seen_at: ago(180) })], NOW), '2 menu screens, 1 working. Window was last seen 3 hours ago.')
-  assert.equal(screensSentence([screen('A', { paired: false }), screen('B', { paired: false }), screen('C', { paired: false })], NOW), '3 menu screens, none working. 3 need a look.')
+  assert.equal(screensSentence([], NOW), 'No screens here yet.')
+  assert.equal(screensSentence([screen('A'), screen('B')], NOW), 'Both screens are working.')
+  assert.equal(screensSentence([screen('A'), screen('Window', { last_seen_at: ago(180) })], NOW), '2 screens, 1 working. Window was last seen 3 hours ago.')
+  assert.equal(screensSentence([screen('A', { paired: false }), screen('B', { paired: false }), screen('C', { paired: false })], NOW), '3 screens, none working. 3 need a look.')
 })
 
 test('a new order of one venue\'s screens leaves the others in their places', () => {
@@ -82,4 +82,25 @@ test('boards, playlists and walls say what is left to do', () => {
   assert.equal(goesFrom({ screen_count: 0 }, 'goes dark', 'go dark'), '')
   assert.equal(wallSays({ cols: 2, rows: 1, places: [{}] }), '2 across, 1 down. 1 of 2 places has a screen.')
   assert.equal(wallsSentence([{ name: 'Counter', cols: 2, rows: 1, places: [{}, {}], shows: null }]), '1 wall. Counter has nothing to show yet.')
+})
+
+test('a message: where it is, until when, and which screens have it', () => {
+  const m = { id: 'm', words: 'Hi', places: null, ends_at: null }
+  assert.equal(messageWhere(m, NOW), 'On every screen, until it is taken off.')
+  assert.match(messageWhere({ ...m, places: ['Window', 'Counter'], ends_at: ago(-30) }, NOW), /^On the screens in Window and Counter, until \d\d:\d\d\.$/)
+  const has = (name, ids, more) => screen(name, { status: { messages: ids }, ...more })
+  assert.equal(messageReach(m, [has('A', ['m']), has('B', ['m'])], NOW), 'It is on all 2 screens.')
+  assert.equal(messageReach(m, [has('A', ['m']), has('B', [])], NOW), 'It is on 1 of 2 screens. B hasn\'t answered.')
+  assert.equal(messageReach(m, [has('A', ['m'], { last_seen_at: ago(60) })], NOW), 'It is on 0 of 1 screen. A hasn\'t answered.', 'what it said before it went off isn\'t now')
+  assert.equal(messageReach({ ...m, places: ['window'] }, [has('A', ['m'], { place: 'Window' }), has('B', [])], NOW), 'It is on A.')
+  assert.equal(messageReach(m, [has('A', [], { paired: false })], NOW), 'No linked screen hangs there.')
+  const newer = { id: 'n', places: ['Window'] }
+  assert.equal(messageReach(m, [has('A', ['n'], { place: 'Window' }), has('B', ['m'])], NOW, [newer, m]), 'It is on 1 of 2 screens. A newer message is over it on A.')
+  assert.deepEqual(placesUsed([{ place: 'Window' }, { place: null }, { place: 'window ' }, { place: 'Bar' }]), ['Bar', 'Window'])
+})
+
+test('a venue\'s turn in a playlist has no board of its own', () => {
+  assert.equal(playlistSays([{ design_id: 'l', schedule: null }, { design_id: null, venue_turn: true, schedule: null }], name), 'Lunch board and The venue\'s own take turns.')
+  assert.equal(firstBoard({ items: [{ design_id: null }, { design_id: 'l' }] }), 'l')
+  assert.equal(firstBoard({ items: [{ design_id: null }], fallback_design_id: 'q' }), 'q')
 })

@@ -10,8 +10,8 @@ export const pages = [
     path: '/pos/board', label: 'Device status', icon: 'Activity', module: 'pos_setup',
     section: 'Store tech', order: 10, catalogOrder: 180,
     asks: ['tech board'],
-    keywords: 'tech board kit status online offline devices tills kitchen screens kiosks printers card machines menu screens hub health working down broken platform',
-    description: "A venue's kit on one page: whether each till, kitchen screen, kiosk, printer, card machine, menu screen and the venue hub is working, the last thing it did, and whether Macaroonie itself is up.",
+    keywords: 'tech board kit status online offline devices tills kitchen screens kiosks printers card machines signage screens hub health working down broken platform',
+    description: "A venue's kit on one page: whether each till, kitchen screen, kiosk, printer, card machine, signage screen and the venue hub is working, the last thing it did, and whether Macaroonie itself is up.",
   },
   {
     path: '/pos/tills', label: 'Tills', icon: 'MonitorSmartphone', module: 'pos_setup',
@@ -97,7 +97,7 @@ export const pages = [
     path: '/pos/updates', label: 'Device updates', icon: 'RefreshCw', module: 'pos_setup',
     section: 'Store tech', order: 180, catalogOrder: 400,
     keywords: 'device updates pull times how often devices check refresh content',
-    description: 'How often tills, kiosks, kitchen screens and menu screens check for new menus, prices and settings.',
+    description: 'How often tills, kiosks, kitchen screens and signage screens check for new menus, prices and settings.',
   },
   {
     // Remote access (migration 239).

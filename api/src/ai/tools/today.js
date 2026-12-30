@@ -39,7 +39,7 @@ const KIND_WORDS = {
   corrective_action: 'corrective action', checklist: 'checklist', hs_action: 'action log', po_to_send: 'supplier order send', order_due: 'supplier order due', order_sent_back: 'supplier order sent back',
   delivery_due: 'delivery book', delivery_not_booked: 'delivery book', orders_to_approve: 'supplier order approve',
   cash_up: 'cash up', cash_week: 'cash up week', wages_to_pay: 'wages pay', online_orders: 'online orders',
-  report_alert: 'report alert', failed_email: 'booking email failed', review_to_check: 'review', screen_offline: 'menu screen offline',
+  report_alert: 'report alert', failed_email: 'booking email failed', review_to_check: 'review', screen_offline: 'signage screen offline',
   device_offline: 'till device offline', sold_out: 'sold out dish', rota_not_ready: 'rota next week',
 }
 const stem = w => { const s = SAME[w] || w; return s.length > 3 && s.endsWith('s') && !s.endsWith('ss') ? s.slice(0, -1) : s }

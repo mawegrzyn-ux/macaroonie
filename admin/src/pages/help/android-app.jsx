@@ -13,7 +13,7 @@ export function Section() {
       <H2>Macaroonie Player (Android app)</H2>
       <P>
         <strong>Macaroonie Player</strong>, the Android app (called Macaroonie until November 2026), runs a till, a kitchen screen, a self-order kiosk or a
-        menu screen on an Android tablet, TV box or smart TV. It opens the same apps as Chrome does at pos.,
+        signage screen on an Android tablet, TV box or smart TV. It opens the same apps as Chrome does at pos.,
         kitchen., kiosk. and screens.macaroonie.com, but straight away and full screen: no address bar, no Android bars at the top or bottom, the screen
         stays on and the back button does nothing, so staff and guests can&apos;t leave it by accident. The
         apps inside it update themselves like the web pages do; the app itself rarely needs updating.
@@ -34,8 +34,8 @@ export function Section() {
       <H3>Setting up a tablet with the app</H3>
       <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
         <li>Install the app on the tablet (above).</li>
-        <li>Open it and pick what the tablet is: <strong>Till</strong>, <strong>Kitchen screen</strong>, <strong>Self-order kiosk</strong> or <strong>Menu screen</strong>.</li>
-        <li>It shows a six-letter code and a QR code. Link it as any other device: scan the QR code with your phone (the installer app), or type the code in Store tech (<strong>Add a till</strong>, <strong>Add a kitchen screen</strong>, <strong>Add a kiosk</strong>) or, for a menu screen, on the Menu screens page (<strong>Add a menu screen</strong>).</li>
+        <li>Open it and pick what the tablet is: <strong>Till</strong>, <strong>Kitchen screen</strong>, <strong>Self-order kiosk</strong> or <strong>Signage screen</strong>.</li>
+        <li>It shows a six-letter code and a QR code. Link it as any other device: scan the QR code with your phone (the installer app), or type the code in Store tech (<strong>Add a till</strong>, <strong>Add a kitchen screen</strong>, <strong>Add a kiosk</strong>) or, for a signage screen, on the Digital signage page (<strong>Add a screen</strong>).</li>
         <li>From then on the tablet opens that app every time it starts.</li>
       </ol>
 
@@ -47,12 +47,12 @@ export function Section() {
       </P>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
         <li><strong>Straight away</strong>: the tablet is told as soon as you save something it shows (a menu published, a dish sold out, a setting in Store tech).</li>
-        <li><strong>By checking</strong>, in case it missed being told: as standard, tills and kiosks check prices and sold out dishes every 30 seconds, every tablet checks its whole menu and settings every 3 minutes, and menu screens check their boards every minute. How often is yours to choose per location: Store tech, <strong>Device updates</strong> (see <a href="#device-updates" className="underline">Device updates</a>). A dish sold out changes on the tablet straight away; new prices (a menu published, a publish you scheduled going live, an option or a promotion changed) download the menu again.</li>
+        <li><strong>By checking</strong>, in case it missed being told: as standard, tills and kiosks check prices and sold out dishes every 30 seconds, every tablet checks its whole menu and settings every 3 minutes, and signage screens check their boards every minute. How often is yours to choose per location: Store tech, <strong>Device updates</strong> (see <a href="#device-updates" className="underline">Device updates</a>). A dish sold out changes on the tablet straight away; new prices (a menu published, a publish you scheduled going live, an option or a promotion changed) download the menu again.</li>
       </ul>
       <P>
         A till&apos;s settings show when it last checked (<strong>Prices and sold out checked</strong>,{' '}
         <strong>Whole menu checked</strong>) and how often it checks; on a kiosk, the staff panel&apos;s{' '}
-        <strong>Last checked</strong> and <strong>Checks for changes</strong>; on a menu screen, its settings
+        <strong>Last checked</strong> and <strong>Checks for changes</strong>; on a signage screen, its settings
         panel.
       </P>
 
@@ -75,13 +75,13 @@ export function Section() {
       </P>
       <InfoBox type="info">
         The corner works from version 1.1 of the app (shown under the choices on What is this device?).
-        A tablet with version 1.0 needs the new download installed over it first. Menu screens need
+        A tablet with version 1.0 needs the new download installed over it first. Signage screens need
         version 1.2.
       </InfoBox>
 
-      <H3>Menu screens on a TV box or smart TV</H3>
+      <H3>Signage screens on a TV box or smart TV</H3>
       <P>
-        Pick <strong>Menu screen</strong> to show menu boards and order ready boards (the boards and
+        Pick <strong>Signage screen</strong> to show menu boards and order ready boards (the boards and
         playlists you made in Store tech). From version 1.2 the app shows on an Android TV&apos;s
         home screen too, so a TV box or a smart TV running Android TV can install it from the download
         like a tablet (sideloading: allow installing from the browser or file manager you use). With a
@@ -91,7 +91,7 @@ export function Section() {
         A screen with no touch can&apos;t use the top left corner: press <strong>OK five times</strong> on
         the remote to open the screen&apos;s own settings, then <strong>Change device type</strong> (shown
         only inside the app). A screen not linked yet has <strong>Change device type</strong> under its
-        code. Like in Chrome, a linked menu screen keeps its boards, pictures and videos and keeps showing
+        code. Like in Chrome, a linked signage screen keeps its boards, pictures and videos and keeps showing
         them with the internet down.
       </P>
 

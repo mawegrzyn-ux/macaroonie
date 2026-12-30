@@ -76,8 +76,8 @@ export default async function installerRoutes(app) {
         canDevices ? tx`SELECT id, name FROM kiosk_designs WHERE tenant_id = ${req.tenantId} ORDER BY created_at` : null,
         canDevices ? tx`SELECT id, name FROM display_designs WHERE tenant_id = ${req.tenantId} ORDER BY created_at, id` : null,
         canScreens ? loadScreens(tx, req.tenantId) : null,
-        canScreens ? tx`SELECT id, name, width, height FROM screen_designs WHERE tenant_id = ${req.tenantId} ORDER BY name` : null,
-        canScreens ? tx`SELECT id, name FROM screen_playlists WHERE tenant_id = ${req.tenantId} ORDER BY name` : null,
+        canScreens ? tx`SELECT id, name, width, height FROM screen_designs WHERE tenant_id = ${req.tenantId} AND (venue_id IS NULL OR venue_id = ${venueId}) ORDER BY name, id` : null,
+        canScreens ? tx`SELECT id, name FROM screen_playlists WHERE tenant_id = ${req.tenantId} AND (venue_id IS NULL OR venue_id = ${venueId}) ORDER BY name, id` : null,
       ])
       return {
         venue,

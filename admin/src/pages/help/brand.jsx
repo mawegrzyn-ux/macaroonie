@@ -15,7 +15,7 @@ export function Section() {
       <P>
         <strong>Brand &amp; theme</strong> (under Brand &amp; web in the menu) holds your restaurant
         group&apos;s brand: its name, tagline, logo and browser icon, its colours and its fonts. It is
-        more than the website: every designer offers its colours and fonts (kiosk designs, menu screen
+        more than the website: every designer offers its colours and fonts (kiosk designs, signage screen
         boards, printed menus), and the colours to tap in every builder start with it. The sentence under the
         page&apos;s name says how it stands: what is missing, and whether the website shows it yet. Changing it
         needs Manage on Website; everyone else who can open it sees it, View only.
@@ -68,20 +68,20 @@ export function Section() {
         warning when words would be hard to read. Nothing changes until you confirm, and <strong>Undo</strong> on
         the card puts it back for 10 minutes. The website shows it once you publish; ask Pepper to, when you are
         ready. It needs Manage on Website and a login that has every venue. Pepper doesn&apos;t put the brand on
-        your kiosk, menu screen or printed menu designs (Other designs does), and you add a font of your own
+        your kiosk, signage screen or printed menu designs (Other designs does), and you add a font of your own
         on this page.
       </P>
 
       <H3>Putting the brand on other designs</H3>
       <P>
-        <strong>Other designs</strong> lists your kiosk designs, menu screens and printed menus (the ones your
+        <strong>Other designs</strong> lists your kiosk designs, signage screens and printed menus (the ones your
         role can change), with their colours now. Tick the ones that should take the brand, press{' '}
         <strong>Use the brand on 3 designs</strong> (it counts them), then <strong>Yes, use the brand</strong>. Each
         design takes the brand&apos;s colours and fonts and keeps everything else: its layout, pictures and words.
         The colours and fonts it had aren&apos;t kept. Each one says Done, or why it wasn&apos;t changed.
       </P>
       <P>
-        In the kiosk designer, the menu screen designer and the printed menu designer, <strong>Make a look</strong>{' '}
+        In the kiosk designer, the signage screen designer and the printed menu designer, <strong>Make a look</strong>{' '}
         has <strong>Use the brand</strong> beside it: it fills that design&apos;s colours and fonts from
         the brand, and nothing is saved until you save the design. The window that makes a look also shows{' '}
         <strong>Your brand</strong>.

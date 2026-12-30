@@ -22,15 +22,22 @@ export const answers = {
     'POST /api/screens/walls',
     'DELETE /api/screens/walls/:id',
     'PUT /api/screens/walls/:id',
-  ),
-  // Changes something every venue shares.
-  ...group(
-    'POST /api/ai/screen-designs/:id/words',
+    'POST /api/screens/screens/show',
+    'GET /api/screens/screens/:id/plays',
+    'GET /api/screens/messages',
+    'POST /api/screens/messages',
+    'DELETE /api/screens/messages/:messageId',
+    // Their venue's own boards and playlists: the database refuses the group's.
     'POST /api/screens/designs',
+    'POST /api/screens/designs/media',
     'DELETE /api/screens/designs/:id',
     'PUT /api/screens/designs/:id',
     'POST /api/screens/playlists',
     'DELETE /api/screens/playlists/:id',
     'PUT /api/screens/playlists/:id',
+  ),
+  // Changes something every venue shares.
+  ...group(
+    'POST /api/ai/screen-designs/:id/words',
   ),
 }

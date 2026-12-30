@@ -72,7 +72,7 @@ export function Section() {
       <P>
         It asks in every part of Settings, a new venue&apos;s steps, Pepper&apos;s settings, the menu editor and Menu times, the rota, the wages of a week, a role&apos;s details and
         permissions (Roles and access), Online ordering setup, Floor plan, the report builder and report pages, the designers
-        (menus for print, receipts and tickets, tills, kiosks, kitchen screens, menu screens, emails), gift
+        (menus for print, receipts and tickets, tills, kiosks, kitchen screens, signage screens, emails), gift
         voucher designs and settings, and the website&apos;s page builder. A figure on Cash-up that
         couldn&apos;t be saved asks too. <strong>All menus</strong>, at the top of the menu editor, asks too.
         Reloading or closing the browser tab shows your browser&apos;s own question.
@@ -104,7 +104,7 @@ export function Section() {
       <P>
         The designers have their own entries in the menu, so the search finds each by its name
         and one tap opens it. They used to sit inside other pages (a list at the bottom of
-        Kiosks, a tab of Menu screens, a card on Kitchen screens, a button in the menu editor,
+        Kiosks, a tab of Digital signage, a card on Kitchen screens, a button in the menu editor,
         a section of Website).
       </P>
       <DataTable
@@ -112,9 +112,9 @@ export function Section() {
         rows={[
           ['Kiosk designer', 'Store tech, after Kiosks', 'The kiosk designs: screens, colours, pictures and words. Kiosks keeps the devices and which design each one uses.'],
           ['Kitchen flow designer', 'Store tech, after Kitchen screens', 'Where dishes go in the kitchen, and the kitchen test. Kitchen screens keeps the stations and the screens.'],
-          ['Screen board designer', 'Store tech, after Menu screens', 'The boards your menu screens show.'],
-          ['Screen playlists', 'Store tech, after the board designer', 'Boards taking turns, by time of day.'],
-          ['Screen walls', 'Store tech, after the playlists', 'Several screens side by side as one picture.'],
+          ['Signage boards', 'Store tech, after Digital signage', 'The boards your signage screens show.'],
+          ['Signage playlists', 'Store tech, after the board designer', 'Boards taking turns, by time of day.'],
+          ['Signage walls', 'Store tech, after the playlists', 'Several screens side by side as one picture.'],
           ['Receipt & ticket designer', 'Store tech, after What prints where', 'The designs for printed kitchen tickets, bills and receipts. Which design each kind of ticket uses is on What prints where.'],
           ['Menu print designer', 'Menus, under Menus (after Menu times)', 'Every menu with its printed designs. Under Menus in the menu, or search for it.'],
           ['Page builder', 'Brand & web, after Website', 'The website\'s Home page and its other pages, built from blocks. Website keeps the site\'s settings.'],
@@ -125,7 +125,7 @@ export function Section() {
         Nothing was taken away: the page each designer came out of has a card that opens it,
         and the designer has one that goes back. Old links and bookmarks still open (they go
         on to the new address). Who can open a designer hasn&apos;t changed: it follows the
-        same permission as the page it came out of (Store tech, Menu screens, Menus, Website).
+        same permission as the page it came out of (Store tech, Digital signage, Menus, Website).
         A group whose menu had been changed got each new entry straight after the page it
         belongs with; if that page had been taken out of your menu, add the entry on the
         Side menu page with <strong>Add a page</strong>.
@@ -189,8 +189,8 @@ export function Section() {
         <strong>Brand &amp; web</strong> (Brand &amp; theme, Website, Page builder, Booking widget,
         Media, Reviews, Emails), <strong>Venues</strong> (Venues and New venue, Booking hours, Tables, Booking
         rules, Online ordering setup), <strong>Store tech</strong> (Device status, Tills, Till layouts, Floor plan, Kiosks, Kiosk
-        designer, Kitchen screens, Kitchen flow designer, Menu screens, Screen board designer, Screen
-        playlists, Screen walls, Venue hub, Printers, What prints where, Receipt &amp; ticket designer, Card machines,
+        designer, Kitchen screens, Kitchen flow designer, Digital signage, Signage boards, Signage
+        playlists, Signage walls, Venue hub, Printers, What prints where, Receipt &amp; ticket designer, Card machines,
         Device updates, Remote access, Order types, Discounts, Charges, Order flows, Revenue streams, Courses, Till staff and
         PINs, Till roles, Receipts and payments, Till to cash-up), <strong>Admin</strong> and{' '}
         <strong>Help</strong>. Each page is in it once.
@@ -199,7 +199,7 @@ export function Section() {
       <P>
         The standard menu replaced every group&apos;s menu once, in October 2026 (changes made to the menu
         before then went, and the menu went back to the side). In October 2026 the Store tech section
-        replaced the Till setup link (whose tabs are now its pages) and took Menu screens from Menus; other
+        replaced the Till setup link (whose tabs are now its pages) and took Digital signage from Menus; other
         changes made here were kept. <strong>Put the standard menu back</strong>, at the foot of the Side menu page, does that
         at any time: type RESET first, as your group&apos;s own names, order and what you hid are lost.
       </P>

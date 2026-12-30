@@ -177,8 +177,8 @@ export function Section() {
           ['Online orders waiting', 'Online orders are waiting to be accepted'],
           ['Booking email failed', 'A booking email to a guest failed or bounced today (Emails sent). It stays failed in the log, so mark it done once dealt with'],
           ['Review to check', 'A review is waiting in the To check inbox (Reviews). One or two stars: Now'],
-          ['Menu screen offline / Till offline', 'A menu screen, till, kitchen screen, kiosk or venue hub stopped answering while the venue trades (from its first sitting, less half an hour, to closing; with no sittings that day, kit seen in the last three hours)'],
-          ['... is sold out', 'A dish is sold out on the till, online and menu screens. Put back on opens the sold out window'],
+          ['Signage screen offline / Till offline', 'A signage screen, till, kitchen screen, kiosk or venue hub stopped answering while the venue trades (from its first sitting, less half an hour, to closing; with no sittings that day, kit seen in the last three hours)'],
+          ['... is sold out', 'A dish is sold out on the till, online and signage screens. Put back on opens the sold out window'],
           ['Next week\'s rota is empty', 'From Thursday, when nobody is on next week\'s rota yet (Late at the weekend)'],
         ]}
       />

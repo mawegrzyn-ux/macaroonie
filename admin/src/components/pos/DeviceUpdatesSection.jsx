@@ -1,7 +1,7 @@
 // src/components/pos/DeviceUpdatesSection.jsx
 //
 // Store tech > Device updates (/pos/updates, migration 216): how often this
-// venue's tills, kiosks, kitchen screens and menu screens ask the server for
+// venue's tills, kiosks, kitchen screens and signage screens ask the server for
 // changes. Pushes bring most changes at once; these asks are the safety net,
 // so asking less often eases the load on the server and a weak connection.
 // One explicit Save; Use these at every venue copies what is saved to the rest.
@@ -47,7 +47,7 @@ function Updates({ venueId, setup, canManage }) {
   })
   const change = patch => { set(patch); everywhere.reset() }
 
-  // Menu screens of this venue, for the estimate (needs Menu screens view;
+  // Signage screens of this venue, for the estimate (needs Digital signage view;
   // without it the estimate leaves them out).
   const screens = useQuery({
     queryKey: ['screens-list'],
@@ -62,7 +62,7 @@ function Updates({ venueId, setup, canManage }) {
     { one: 'till', many: 'tills', n: count('terminal'), kind: 'terminal' },
     { one: 'kiosk', many: 'kiosks', n: count('kiosk'), kind: 'kiosk' },
     { one: 'kitchen screen', many: 'kitchen screens', n: count('kds'), kind: 'kds' },
-    ...(screens.data ? [{ one: 'menu screen', many: 'menu screens', n: venueScreens, kind: 'screen' }] : []),
+    ...(screens.data ? [{ one: 'signage screen', many: 'signage screens', n: venueScreens, kind: 'screen' }] : []),
   ].filter(r => r.n > 0)
   const perHour = pull => Math.round(rows.reduce((sum, r) => sum + r.n * asksPerHour(pull, r.kind), 0)).toLocaleString('en-GB')
   const preset = presetOf(form)
@@ -100,7 +100,7 @@ function Updates({ venueId, setup, canManage }) {
           </SaveRow>
         )}
         {asking && !dirty && (
-          <Ask title="Use these times at every venue?" text="The tills, kiosks, kitchen screens and menu screens at every venue change to them. Any times of their own are replaced."
+          <Ask title="Use these times at every venue?" text="The tills, kiosks, kitchen screens and signage screens at every venue change to them. Any times of their own are replaced."
             yes="Yes, every venue" danger={false} busy={everywhere.isPending} error={everywhere.error} onYes={() => everywhere.mutate(saved)} onNo={() => setAsking(false)} testid="pull-everywhere" />
         )}
         {everywhere.isSuccess && !dirty && (

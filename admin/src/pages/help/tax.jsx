@@ -62,7 +62,7 @@ export function Section() {
       </InfoBox>
       <P>
         Tax settings are part of the menu: like a price change, a new rate reaches the till, online
-        ordering, menu screens and the Deliveroo file when you publish the menu. Changing the % of a
+        ordering, signage screens and the Deliveroo file when you publish the menu. Changing the % of a
         rate on the Tax rates page applies straight away.
       </P>
 

@@ -1,5 +1,5 @@
 // What the device can be, and where each opens (pos/src/lib/appHost.js for
-// the till, kitchen screen, kiosk and customer display; screen/ for menu screens). Kept apart
+// the till, kitchen screen, kiosk and customer display; screen/ for signage screens). Kept apart
 // from App.js so the tests can check it without React Native.
 
 export const ROLES = [
@@ -7,7 +7,7 @@ export const ROLES = [
   { kind: 'kds', sub: 'kitchen', title: 'Kitchen screen', text: 'Orders for the kitchen, the pass and the order ready boards.' },
   { kind: 'kiosk', sub: 'kiosk', title: 'Self-order kiosk', text: 'Guests order and pay by themselves.' },
   { kind: 'display', sub: 'customerdisplay', title: 'Customer display', text: 'Faces the guest: their order, an email address for the receipt, a signature.' },
-  { kind: 'screen', sub: 'screens', title: 'Menu screen', text: 'Menu boards and order ready boards on a TV or a wall of screens.' },
+  { kind: 'screen', sub: 'screens', title: 'Signage screen', text: 'Menu boards and order ready boards on a TV or a wall of screens.' },
 ]
 
 // The device address a page is on, to its kind (kds. forwards to kitchen.).
@@ -38,6 +38,6 @@ export function kindOfUrl(url, root) {
   return KIND_OF_SUB[host.slice(0, -(root.length + 1))] || null
 }
 
-// A kiosk, a customer display and a menu screen face guests: a link off our domain does nothing.
+// A kiosk, a customer display and a signage screen face guests: a link off our domain does nothing.
 // A till or kitchen screen opens it in the browser (a supplier's site, help).
 export const staysPut = kind => kind === 'kiosk' || kind === 'display' || kind === 'screen'

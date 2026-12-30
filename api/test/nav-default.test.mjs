@@ -1,4 +1,4 @@
-// The default main menu (migrations 196 + 202 + 208 + 211 + 216 + 219 + 221 + 225 + 227 + 228 + 230 + 231 + 235 + 240 + 241 + 243 + 258 + 263 + 273 + 277 + 279 + 291 + 301 + 303 + 307 + 327 + 239 + 352 + 403 + 406 + 409 + 412 + 426 + 434 + 440): the migrations' tree is the
+// The default main menu (migrations 196 + 202 + 208 + 211 + 216 + 219 + 221 + 225 + 227 + 228 + 230 + 231 + 235 + 240 + 241 + 243 + 258 + 263 + 273 + 277 + 279 + 291 + 301 + 303 + 307 + 327 + 239 + 352 + 403 + 406 + 409 + 412 + 426 + 434 + 440 + 441): the migrations' tree is the
 // same as DEFAULT_NAV_TREE, every page in the route catalogue is in it once,
 // and a new tenant gets it through /api/me. Migration 241 gave the designers
 // their own links and every entry a description: its SQL is run here on
@@ -42,7 +42,11 @@ const MENU_243 = noLauncher(SQL_243.match(/WITH anchors AS \([\s\S]*?route = '\/
 const SQL_403 = ['403_shell_plain_names', '409_shell_supplier_orders_names']
   .map(f => fs.readFileSync(new URL('../../migrations/' + f + '.sql', import.meta.url), 'utf8')).join('\n')
 const NAMES_403 = [...SQL_403.matchAll(/\('(\/[^']+)', '([^']+)', '([^']+)'\)/g)].map(m => m.slice(1, 4))
-const named = (route, label) => NAMES_403.find(([r, was]) => r === route && was === label)?.[2] || label
+// 441: the screens become digital signage. Only its names: the rest of it makes tables.
+const SQL_441 = fs.readFileSync(new URL('../../migrations/441_screens_signage.sql', import.meta.url), 'utf8').match(/^UPDATE nav_items n$[\s\S]*?;$/m)[0]
+const NAMES_441 = [...SQL_441.matchAll(/\('(\/[^']+)', '([^']+)', '([^']+)'\)/g)].map(m => m.slice(1, 4))
+const renamed = (names, route, label) => names.find(([r, was]) => r === route && was === label)?.[2] || label
+const named = (route, label) => renamed(NAMES_441, route, renamed(NAMES_403, route, label))
 // Migration 406: Translations is Menu translations, as its page says.
 const SQL_406 = fs.readFileSync(new URL('../../migrations/407_menus_translations_name.sql', import.meta.url), 'utf8')
 // The list (and so the parent) a route's link sits in.
@@ -63,7 +67,7 @@ async function storedTree(tenantId) {
 
 // Migration 196's tree with 202's change applied: Till setup (and its Floor
 // plan) and Menu screens out, the Store tech section in after Venues.
-test('migrations 196 + 202 + 208 + 211 + 216 + 219 + 221 + 225 + 227 + 228 + 230 + 231 + 235 + 240 + 241 + 243 + 258 + 263 + 273 + 277 + 279 + 291 + 301 + 303 + 307 + 327 + 239 + 352 + 403 + 406 + 409 + 412 + 426 + 434 + 440 hold the same tree as DEFAULT_NAV_TREE', () => {
+test('migrations 196 + 202 + 208 + 211 + 216 + 219 + 221 + 225 + 227 + 228 + 230 + 231 + 235 + 240 + 241 + 243 + 258 + 263 + 273 + 277 + 279 + 291 + 301 + 303 + 307 + 327 + 239 + 352 + 403 + 406 + 409 + 412 + 426 + 434 + 440 + 441 hold the same tree as DEFAULT_NAV_TREE', () => {
   const read = f => fs.readFileSync(new URL('../../migrations/' + f, import.meta.url), 'utf8').match(/\$nav\$([\s\S]*?)\$nav\$/)[1]
   const drop = nodes => nodes.filter(n => !['/pos', '/pos/floor', '/screens'].includes(n.route))
     .map(n => (n.children ? { ...n, children: drop(n.children) } : n))
@@ -286,9 +290,10 @@ test('a new tenant gets the default menu', async () => {
   for (const l of LINKS_241) assert.ok(all.includes(l.route), l.route + ' is in the owner\'s menu')
   assert.equal(searchNavTree(me.nav_tree, 'kiosk designer')[0].route, '/pos/kiosk-designs')
   assert.equal(searchNavTree(me.nav_tree, 'page builder')[0].route, '/website/builder')
-  assert.deepEqual(searchNavTree(me.nav_tree, 'designer').slice(0, 6).map(r => r.label).sort(),
-    ['Customer display designer', 'Kiosk designer', 'Kitchen flow designer', 'Menu print designer', 'Receipt & ticket designer', 'Screen board designer'],
+  assert.deepEqual(searchNavTree(me.nav_tree, 'designer').slice(0, 5).map(r => r.label).sort(),
+    ['Customer display designer', 'Kiosk designer', 'Kitchen flow designer', 'Menu print designer', 'Receipt & ticket designer'],
     'the pages called designer come first')
+  assert.ok(searchNavTree(me.nav_tree, 'board designer').some(r => r.route === '/screens/boards'), 'the signage boards are found by the old name')
 })
 
 // Migration 241's SQL on real rows: on a menu without the links it puts each
@@ -316,6 +321,7 @@ test('migration 241 puts the designers\' links into existing menus, once', async
 
   await sql.unsafe(BLOCK_241)
   await sql.unsafe(SQL_403)          // the names 241 gave its links have changed since
+  await sql.unsafe(SQL_441)
   await sql.unsafe(SQL_406)
 
   const a = await storedTree(ids.a)

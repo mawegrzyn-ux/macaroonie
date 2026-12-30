@@ -1,9 +1,10 @@
-// The menu screens' pages in words: the screens, the boards, the playlists
-// and the walls. Relative imports only, no React:
+// The digital signage pages in words: the screens, the boards, the playlists,
+// the walls and the messages. Relative imports only, no React:
 // api/test/screens-office-pages.test.mjs reads this file. Whether a screen is
 // working is shared/techBoard.js's answer; here it is only said.
 
 import { SCREEN_ONLINE_MS, seenState } from '../../../../shared/techBoard.js'
+import { samePlace } from '../../../../shared/signage.js'
 import { isScheduled } from '../../../../shared/menuSchedule.js'
 import { agoWords } from '../pos/deviceWords.js'
 import { scheduleWords } from '../orders/promotionWords.js'
@@ -13,7 +14,7 @@ const unit = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : many)
 
 // ── A screen ──────────────────────────────────────────
 
-/** How a menu screen stands now: { word, tone } for its Chip, and `todo` when it isn't working. */
+/** How a screen stands now: { word, tone } for its Chip, and `todo` when it isn't working. */
 export function screenNow(s, now = Date.now()) {
   if (!s.paired) return { word: 'Not linked', tone: 'due', todo: 'No screen is using it. Link one to start.' }
   const state = seenState(s.last_seen_at, SCREEN_ONLINE_MS, { now })
@@ -34,16 +35,19 @@ export function screenShows(s, now = Date.now()) {
   return (on ? 'Shows ' : 'Set to show ') + part + from + '.'
 }
 
+/** A playlist's first board: a venue's turn has none of its own. */
+export const firstBoard = p => p?.items?.find(i => i.design_id)?.design_id || p?.fallback_design_id || null
+
 /** The board to draw for a screen: the one it shows now, else the one picked for it (or its playlist's first), its wall's when it is in one. An id, or null. */
 export function boardToDraw(s, playlists, now = Date.now()) {
   const on = seenState(s.last_seen_at, SCREEN_ONLINE_MS, { linked: !!s.paired, now }) === 'online'
   const { design_id, playlist_id } = s.wall || s
-  return (on && s.status?.showing?.design_id) || (playlist_id ? playlists.find(p => p.id === playlist_id)?.items?.[0]?.design_id : design_id) || null
+  return (on && s.status?.showing?.design_id) || (playlist_id ? firstBoard(playlists.find(p => p.id === playlist_id)) : design_id) || null
 }
 
 /** The size a screen with no device yet starts with: that of the board it is given, or of its playlist's first; else Full HD. */
 export function sizeForContent({ design_id, playlist_id }, designs, playlists) {
-  const id = playlist_id ? playlists.find(p => p.id === playlist_id)?.items?.[0]?.design_id : design_id
+  const id = playlist_id ? firstBoard(playlists.find(p => p.id === playlist_id)) : design_id
   const d = designs.find(x => x.id === id)
   return d ? { width: d.width, height: d.height } : { width: 1920, height: 1080 }
 }
@@ -60,17 +64,54 @@ export function placeName({ cols, rows, col, row }) {
 /** The flag on a screen that is part of a wall: the wall, and its place there. */
 export const screenWall = s => (s.wall ? 'Wall: ' + s.wall.name + ', ' + placeName(s.wall) : '')
 
-/** The page's sentence: "3 menu screens, 2 working. Window was last seen 3 hours ago." */
+/** The page's sentence: "3 signage screens, 2 working. Window was last seen 3 hours ago." */
 export function screensSentence(screens, now = Date.now()) {
   const n = screens.length
-  if (!n) return 'No menu screens here yet.'
+  if (!n) return 'No screens here yet.'
   const bad = screens.filter(s => screenNow(s, now).tone !== 'done')
-  if (!bad.length) return n === 1 ? screens[0].name + ' is working.' : (n === 2 ? 'Both' : 'All ' + n) + ' menu screens are working.'
-  const head = n === 1 ? '' : n + ' menu screens, ' + (n - bad.length || 'none') + ' working. '
+  if (!bad.length) return n === 1 ? screens[0].name + ' is working.' : (n === 2 ? 'Both' : 'All ' + n) + ' screens are working.'
+  const head = n === 1 ? '' : n + ' screens, ' + (n - bad.length || 'none') + ' working. '
   if (bad.length > 2) return head + bad.length + ' need a look.'
   const how = s => (!s.paired ? 'isn\'t linked' : !s.last_seen_at ? 'hasn\'t been heard from yet'
     : seenState(s.last_seen_at, SCREEN_ONLINE_MS, { now }) === 'online' ? 'needs a look' : 'was last seen ' + agoWords(s.last_seen_at, now))
   return head + list(bad.map(s => s.name + ' ' + how(s))) + '.'
+}
+
+/** The places the screens hang in, each once, as first typed. */
+export function placesUsed(screens) {
+  const out = []
+  for (const s of screens) if (s.place && !out.some(p => samePlace(p, s.place))) out.push(s.place)
+  return out.sort((a, b) => a.localeCompare(b))
+}
+
+// ── Messages ──────────────────────────────────────────
+
+const timeOf = (iso, now) => {
+  const [d, t] = [new Date(iso), new Date(now)]
+  const clock = d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+  return d.toDateString() === t.toDateString() ? clock : clock + ' on ' + d.toLocaleDateString('en-GB', { weekday: 'long' })
+}
+/** Where a message is and until when: "On the screens in Window, until 21:30." */
+export function messageWhere(m, now = Date.now()) {
+  return (m.places?.length ? 'On the screens in ' + list(m.places) : 'On every screen') + (m.ends_at ? ', until ' + timeOf(m.ends_at, now) : ', until it is taken off') + '.'
+}
+
+/**
+ * Which screens have a message, as they say themselves: "On all 3 screens.", "On 2 of 3
+ * screens. Window hasn't answered." A screen shows one at a time, the newest of `all`.
+ */
+export function messageReach(m, screens, now = Date.now(), all = [m]) {
+  const meant = screens.filter(s => s.paired && (!m.places?.length || m.places.some(p => samePlace(p, s.place))))
+  if (!meant.length) return 'No linked screen hangs there.'
+  const newer = all.slice(0, Math.max(0, all.findIndex(x => x.id === m.id)))
+  const under = s => newer.some(x => !x.places?.length || x.places.some(p => samePlace(p, s.place)))
+  const has = s => seenState(s.last_seen_at, SCREEN_ONLINE_MS, { now }) === 'online' && (s.status?.messages || []).includes(m.id)
+  const [on, waits] = [meant.filter(has), meant.filter(s => !has(s) && under(s))]
+  const none = meant.filter(s => !has(s) && !under(s))
+  const n = meant.length
+  const head = on.length === n ? (n === 1 ? 'It is on ' + meant[0].name + '.' : 'It is on all ' + n + ' screens.') : 'It is on ' + on.length + ' of ' + unit(n, 'screen') + '.'
+  const later = waits.length ? ' A newer message is over it on ' + (waits.length > 2 ? waits.length + ' screens' : list(waits.map(s => s.name))) + '.' : ''
+  return head + later + (none.length ? ' ' + (none.length > 3 ? none.length + ' screens haven\'t' : list(none.map(s => s.name)) + (none.length === 1 ? ' hasn\'t' : ' haven\'t')) + ' answered.' : '')
 }
 
 /**
@@ -85,20 +126,26 @@ export function mergeOrder(all, shownIds) {
 
 // ── Boards ────────────────────────────────────────────
 
+/** A venue's own playlist with the group's playlists it takes its turn in counted as its use (turn_count). */
+export const withTurns = (p, playlists) => (p.venue_id && p.in_turn
+  ? { ...p, turn_count: playlists.filter(x => (x.items || []).some(i => i.venue_turn) && (x.screen_count || x.wall_count)).length } : p)
+
 /** Where a board or a playlist is used: "On 2 screens, 1 playlist and 1 wall." */
-export function usedOn({ screen_count = 0, playlist_count = 0, wall_count = 0 }) {
+export function usedOn({ screen_count = 0, playlist_count = 0, wall_count = 0, turn_count = 0 }) {
   const parts = [screen_count && unit(screen_count, 'screen'), playlist_count && unit(playlist_count, 'playlist'), wall_count && unit(wall_count, 'wall')].filter(Boolean)
-  return parts.length ? 'On ' + list(parts) + '.' : 'Not used yet.'
+  const turn = turn_count ? 'its turn in ' + unit(turn_count, 'playlist') : ''
+  if (!parts.length) return turn ? 'Takes ' + turn + '.' : 'Not used yet.'
+  return 'On ' + list(parts) + (turn ? ', and takes ' + turn : '') + '.'
 }
 
 /** What deleting a board or a playlist does where it is used: "On 1 screen, which goes dark." ('' when it isn't). */
 export function goesFrom(used, one, many) {
-  const n = (used.screen_count || 0) + (used.playlist_count || 0) + (used.wall_count || 0)
+  const n = (used.screen_count || 0) + (used.playlist_count || 0) + (used.wall_count || 0) + (used.turn_count || 0)
   return n ? usedOn(used).replace(/\.$/, '') + ', which ' + (n === 1 ? one : many) + '.' : ''
 }
 
 export function boardsSentence(boards) {
-  if (!boards.length) return 'A board is what a menu screen shows.'
+  if (!boards.length) return 'A board is what a screen shows: a menu, an offer, a notice.'
   const idle = boards.filter(b => !(b.screen_count + b.playlist_count + (b.wall_count || 0)))
   const head = unit(boards.length, 'board') + '. '
   if (!idle.length) return head + (boards.length === 1 ? 'It is on a screen, a playlist or a wall.' : 'Every one is on a screen, a playlist or a wall.')
@@ -115,7 +162,8 @@ const sameDays = (a, b) => a.length === b.length && a.every(d => b.includes(d))
  * board and Offers take turns." for boards on all the time, else each with
  * its own times. nameOf(design_id) names a board.
  */
-export function playlistSays(items, nameOf, today = null) {
+export function playlistSays(items, name, today = null) {
+  const nameOf = id => (id ? name(id) : 'The venue\'s own')
   if (!items?.length) return 'No boards in it yet, so its screens show nothing.'
   const timed = items.filter(i => isScheduled(i.schedule))
   if (!timed.length) return items.length === 1 ? nameOf(items[0].design_id) + ', all the time.' : list(items.map(i => nameOf(i.design_id))) + ' take turns.'
@@ -135,7 +183,7 @@ export function playlistSays(items, nameOf, today = null) {
 
 export function playlistsSentence(playlists) {
   if (!playlists.length) return 'Boards that take turns on a screen, or change with the time of day.'
-  const idle = playlists.filter(p => !(p.screen_count + (p.wall_count || 0)))
+  const idle = playlists.filter(p => !(p.screen_count + (p.wall_count || 0) + (p.turn_count || 0)))
   return unit(playlists.length, 'playlist') + '. ' + (!idle.length ? (playlists.length === 1 ? 'It is on a screen.' : 'Every one is on a screen.')
     : idle.length === playlists.length ? (playlists.length === 1 ? 'It isn\'t on a screen yet.' : 'None is on a screen yet.')
       : (idle.length > 3 ? idle.length : list(idle.map(p => p.name))) + (idle.length === 1 ? ' isn\'t' : ' aren\'t') + ' on a screen yet.')

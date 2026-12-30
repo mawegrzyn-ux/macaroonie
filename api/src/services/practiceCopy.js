@@ -2,7 +2,7 @@
 //
 // Copies one restaurant (a group's venue) into a practice group
 // (services/practice.js; docs/RESTAURANT_SCENE.md 8), so that what is tried out
-// there starts from its real menus, tills, kiosks, kitchen, menu screens and
+// there starts from its real menus, tills, kiosks, kitchen, signage screens and
 // floor plan.
 //
 //   practiceSources()                 the groups and venues there are to copy
@@ -95,12 +95,12 @@ export const TABLES = [
   { t: 'scene_plans', from: 'venue', pk: ['venue_id'], change: r => ({ ...r, version: crypto.randomUUID() }) },
   // Each as a device not linked yet: switched on in the picture, its code makes it this one.
   { t: 'pos_devices', from: 'venue', columns: ['id', 'venue_id', 'kind', 'name', 'short_code', 'settings', 'created_at'], only: r => ['terminal', 'kiosk', 'kds'].includes(r.kind) && !r.revoked_at && !r.scene_place },
-  { t: 'screen_designs', from: 'group' },
-  { t: 'screen_playlists', from: 'group' },
+  { t: 'screen_designs', from: 'both' },
+  { t: 'screen_playlists', from: 'both' },
   { t: 'screen_playlist_items', from: ['playlist_id', 'screen_playlists'], whole: true },
   { t: 'screen_walls', from: 'venue' },
   // Each with no TV yet: one linked to it there stays (roomForCopies() first).
-  { t: 'screens', from: 'venue', columns: ['id', 'venue_id', 'name', 'short_code', 'width', 'height', 'rotation', 'fit', 'playlist_id', 'design_id', 'wall_id', 'wall_col', 'wall_row', 'sort_order', 'created_at'] },
+  { t: 'screens', from: 'venue', columns: ['id', 'venue_id', 'name', 'short_code', 'width', 'height', 'rotation', 'fit', 'playlist_id', 'design_id', 'wall_id', 'wall_col', 'wall_row', 'place', 'sort_order', 'created_at'] },
 ]
 
 /** The tables copied, by name. */
@@ -164,7 +164,7 @@ export async function write(tx, to, { t, pk = ['id'], whole, from, oneDefault },
 /**
  * What stands where on the real one's floor plan stands there in the copy. A
  * place where another device was put since keeps it, as it may be in use; a
- * menu screen hangs where the real one does.
+ * signage screen hangs where the real one does.
  */
 export async function copyLinks(tx, to, venueId, rows, idOf) {
   const [devices, screens] = [rows.pos_devices, rows.screens].map(l => new Set(l.map(r => r.id)))
