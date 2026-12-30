@@ -9,6 +9,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { useApi } from '@/lib/api'
 import { Btn, Check, ConfirmDelete, ErrorNote, Field, Note, Pick, inputCls } from '@/components/kit'
+import { usePracticePlace } from '@/components/layout/venue'
 import { hang, placesOf, wallAt } from '@shared/scene/places.js'
 
 const ORDERS = 'orders'
@@ -131,6 +132,8 @@ export function ScreenHere({ venueId, plan, place, at, screen, placed, canSet, c
   const qc = useQueryClient()
   const [doing, setDoing] = useState(null)   // 'pick' | 'new' | 'change'
   const [left, setLeft] = useState([])
+  // Menu screens is the live venue's: from the practice view a change there comes over with Update practice.
+  const { here, live } = usePracticePlace()
   const own = useOwnScreens(venueId, canHang)
   const others = own.screens?.filter(s => s.id !== screen?.id).length || 0
   const remove = useMutation({
@@ -156,9 +159,11 @@ export function ScreenHere({ venueId, plan, place, at, screen, placed, canSet, c
           {!placed && <p className="text-sm text-muted-foreground">There is no saved floor plan yet, so it hangs at the first free place.</p>}
           <Form venueId={venueId} place={place} placed={placed} onDone={done} onCancel={canHang && others ? back : null} />
         </> : now === 'change' ? <Form venueId={venueId} place={place} screen={screen} onDone={done} onCancel={back} />
+          : here && live && (wall || !screen) ? <p className="text-sm">{wall ? `It shows its part of the wall ${wall.name}. Change` : 'No menu screen hangs here. Add'} it at {live.name} on <Link to="/screens" className="underline">Menu screens</Link>, then tap Update practice here.</p>
           : !screen ? <p className="text-sm">No menu screen hangs here. Add one on <Link to="/screens" className="underline">Menu screens</Link> first.</p> : <>
             {!place && <p className="text-sm">It has no place in the picture. Tap the place where it hangs, then pick it there.</p>}
             {wall ? <p className="text-sm">It shows its part of the wall {wall.name}. Change what the wall shows on <Link to="/screens/walls" className="underline">Menu screens, Walls</Link>.</p>
+              : here ? <p className="text-sm">It is a practice screen, so it has no TV.</p>
               : bare ? <p className="text-sm">It has no TV yet. To show this on a real one, link it on <Link to="/screens" className="underline">Menu screens</Link>.</p>
                 : <p className="text-sm">Change what it shows on <Link to="/screens" className="underline">Menu screens</Link>.</p>}
             <div className="flex flex-wrap gap-2">

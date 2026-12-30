@@ -10,22 +10,24 @@ import { cn } from '@/lib/utils'
 import { useAsk } from '@/components/layout/AskBar'
 import { useLeaveQuestion, useShellLeave } from '@/components/layout/leaveGuard'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
-import { useOfficeVenue, usePracticePlace } from './venue'
+import { PracticeSwitch } from './PracticeSwitch'
+import { canPractise, useOfficeVenue, usePracticePlace } from './venue'
 
 const pill = 'h-12 rounded-full bg-background shadow-[0_0_0_1px_hsl(212_12%_80%)] flex items-center gap-2.5 px-4 touch-manipulation'
 
 function Where() {
   const api = useApi()
-  const { tenantId, venues, venue, venueId, pick, dropsWork, inUse } = useOfficeVenue()
+  const { venues, venue, venueId, pick, dropsWork, inUse } = useOfficeVenue()
   const place = usePracticePlace()
   // Another venue closes what is open for this one: asked about when it holds work not saved.
   const leave = useLeaveQuestion()
-  const moves = id => place.here || place.practices.some(p => p.id === id)
-  const choose = id => (moves(id) ? leave(() => place.go(id, tenantId)) : dropsWork() ? leave(() => pick(id)) : pick(id))
+  const choose = id => (place.here ? leave(() => place.go(id)) : dropsWork() ? leave(() => pick(id)) : pick(id))
+  // The practice view is of a real venue: the bar names that one, and offers the real ones only.
+  const real = place.here ? place.venues : venues
+  const at = place.here ? place.live : venue
   // Someone limited to certain venues (Logins): "every venue" is only theirs.
   const { data: me } = useQuery({ queryKey: ['me'], queryFn: () => api.get('/me'), staleTime: 120_000 })
   if (!venues.length) return me?.venues_limited ? <span className="px-2 text-sm font-semibold text-muted-foreground" data-testid="where-none">Your login has no venue. Ask an owner to add one.</span> : null
-  // At a practice copy the way back is on every page.
   if (!inUse && !place.here) {
     return (
       <span className="h-12 px-2 flex items-center gap-2.5 font-semibold text-muted-foreground min-w-0" data-testid="where-group">
@@ -33,36 +35,23 @@ function Where() {
       </span>
     )
   }
-  if (venues.length === 1 && !place.here && !place.practices.length) {
+  if (real.length < 2) {
     return (
       <span className="h-12 px-2 flex items-center gap-2.5 font-bold min-w-0" data-testid="where-venue">
-        <Store className="w-5 h-5 shrink-0" /><span className="truncate">{venue?.name}</span>
+        <Store className="w-5 h-5 shrink-0" /><span className="truncate">{at?.name}</span>
       </span>
     )
   }
   return (
     <label className={cn(pill, 'relative font-bold min-w-0 max-w-[20rem] cursor-pointer hover:bg-accent')}>
       <Store className="w-5 h-5 shrink-0" />
-      <span className="truncate" aria-hidden="true">{venue?.name}</span>
+      <span className="truncate" aria-hidden="true">{at?.name}</span>
       <ChevronDown className="w-4 h-4 shrink-0 text-muted-foreground" />
-      <select value={venueId} onChange={e => choose(e.target.value)} aria-label="Venue" data-testid="where-venue"
+      <select value={place.here ? at?.id ?? '' : venueId} onChange={e => choose(e.target.value)} aria-label="Venue" data-testid="where-venue"
         className="absolute inset-0 w-full h-full opacity-0 cursor-pointer rounded-full">
-        {(place.here ? place.venues : venues).map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
-        {place.practices.map(p => <option key={p.id} value={p.id}>{/practice/i.test(p.name) ? p.name : p.name + ' (practice)'}</option>)}
+        {real.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
       </select>
     </label>
-  )
-}
-
-// On every page while the office is at a practice copy.
-function Practising() {
-  const { here } = usePracticePlace()
-  if (!here) return null
-  return (
-    <span className="h-12 px-4 shrink-0 rounded-full bg-amber-100 text-amber-900 text-sm font-bold flex items-center" data-testid="where-practice"
-      title="Nothing sold or counted here is in your real figures. Menus, items and recipes are the real ones: a change to them is for every venue.">
-      Practice
-    </span>
   )
 }
 
@@ -90,14 +79,17 @@ function Late() {
 
 export default function WhereBar({ onAskPepper }) {
   const ask = useAsk()
+  const { pathname } = useLocation()
+  // The practice view's own things take the room of what is late, which isn't this restaurant's.
+  const practises = canPractise(pathname)
   return (
     <div className="shrink-0 h-[72px] flex items-center gap-3 pl-5 pr-6" data-testid="where-bar">
       <Where />
-      <Practising />
+      {practises && <PracticeSwitch />}
       <span className="flex-1" />
-      <Late />
+      {!practises && <Late />}
       <button type="button" onClick={ask?.openBar} data-testid="ask-open"
-        className={cn(pill, 'w-[340px] min-w-[3rem] shrink text-left text-muted-foreground hover:bg-accent')}>
+        className={cn(pill, 'w-[340px] min-w-[3rem] text-left text-muted-foreground hover:bg-accent', practises ? 'shrink-[9999]' : 'shrink')}>
         <Search className="w-5 h-5 shrink-0" />
         <span className="flex-1 truncate">{ask?.canAskAi ? 'Find a page or ask ' + ASSISTANT_NAME : 'Find a page'}</span>
         <kbd className="hidden notouch:inline-block text-[13px] font-sans font-semibold border rounded-md px-1.5 py-0.5 shrink-0">Ctrl K</kbd>

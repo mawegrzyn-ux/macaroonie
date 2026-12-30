@@ -15,7 +15,6 @@ import { useOfficeVenue } from '@/components/layout/venue'
 import {
   Ask, Btn, Chip, EmptyPage, ErrorNote, Field, Modal, Note, PageHeader, Pick, Segmented, Switch, ViewOnly, btnCls, inputCls,
 } from '@/components/kit'
-import { PracticeButton } from '@/components/venues/PracticePlace'
 import { venueLine, venueProblem, venuesSentence, zoneName } from '@/components/venues/venueWords'
 
 const TIMEZONES = [
@@ -118,7 +117,6 @@ function Venues() {
                 {/* The page opens at this venue: the office's venue is picked first. */}
                 {tables.canView && <Link to="/tables" onClick={() => office?.setVenueId(v.id)} className={btnCls('plain')}><Grid2x2 className="w-4 h-4" /> Tables</Link>}
                 {hours.canView && <Link to="/schedule" onClick={() => office?.setVenueId(v.id)} className={btnCls('plain')}><CalendarClock className="w-4 h-4" /> Booking hours</Link>}
-                <PracticeButton venue={v} tenantId={office?.tenantId} />
                 {canManage && <Btn onClick={() => setOpen(v)} data-testid="venue-change"><Pencil className="w-4 h-4" /> Change</Btn>}
               </div>
             </section>
