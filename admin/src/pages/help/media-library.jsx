@@ -14,7 +14,7 @@ export function Section() {
       <H2>Media</H2>
       <P>
         <strong>Media</strong> (under Brand &amp; web in the menu) is your group&apos;s one store of pictures and
-        videos. Every picture anyone uploads, for the website, a menu, a kiosk or a menu screen, is kept here and can
+        videos. Every picture anyone uploads, for the website, a menu, a kiosk or a signage screen, is kept here and can
         be used again anywhere.
       </P>
 
@@ -32,7 +32,7 @@ export function Section() {
       <ul className="list-disc ml-5 space-y-1 text-sm text-muted-foreground mb-4">
         <li>On Media, press <strong>Upload</strong>, or drop files anywhere on the page. Several at once is fine.</li>
         <li>They go in the folder that is open. With no folder open, they go in none.</li>
-        <li>A picture is a JPG, PNG, WebP, GIF, SVG or ICO file, 12 MB at most. A video is an MP4 or WebM file, 150 MB at most, for menu screens and kiosks. A file that can&apos;t be added says why, and stays on the page until you close it.</li>
+        <li>A picture is a JPG, PNG, WebP, GIF, SVG or ICO file, 12 MB at most. A video is an MP4 or WebM file, 150 MB at most, for signage screens and kiosks. A file that can&apos;t be added says why, and stays on the page until you close it.</li>
         <li>An iPhone photo file (HEIC) can&apos;t be shown on websites: save it as a JPG first.</li>
         <li>When you add a file you have already, it says so and offers <strong>Use the one there</strong>. When another file has the same name, you choose: <strong>Keep both</strong>, <strong>Don&apos;t add it</strong> or <strong>Delete the old one</strong>.</li>
       </ul>
@@ -93,7 +93,7 @@ export function Section() {
       </P>
       <InfoBox type="info">
         Everyone in your group can look through the pictures. Adding and changing them needs Manage on Website, Menus,
-        Menu screens, Store tech, Gift vouchers or Guest emails. Someone with Manage on Recipes only can add a
+        Digital signage, Store tech, Gift vouchers or Guest emails. Someone with Manage on Recipes only can add a
         recipe&apos;s photo.
       </InfoBox>
     </section>

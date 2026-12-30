@@ -54,21 +54,21 @@ function PracticeWindow({ place, mine, may, onLive, venueId, name, tenantId, onC
       <p className="text-sm">
         {mine
           ? 'This is a copy of ' + name + (mine.copied_at ? ', brought up to date on ' + day(mine.copied_at) : '') + '.'
-          : 'Make a copy of ' + name + ' to train staff and try things out in, with its tills, kiosks, kitchen, menu screens, tables, floor plan and staff. ' + name + ' itself isn\'t changed.'}
+          : 'Make a copy of ' + name + ' to train staff and try things out in, with its tills, kiosks, kitchen, signage screens, tables, floor plan and staff. ' + name + ' itself isn\'t changed.'}
         {' '}Nothing sold or counted there is in your real figures, and no email, print or real card payment leaves it.
       </p>
       <Note>It uses your real menus. A price or a dish you change there changes at every venue.</Note>
       <ErrorNote error={copy.error || remove.error} />
       {done && (
         <Note tone="done" testid="practice-done">
-          {done.made ? 'Made' : 'Brought up to date'}: {[done.devices && many(done.devices, 'device'), done.screens && many(done.screens, 'menu screen'), done.tables && many(done.tables, 'table'), done.staff && many(done.staff, 'person', 'people')].filter(Boolean).join(', ') || 'its settings'}{done.plan ? ' and its floor plan.' : '. ' + name + ' has no floor plan saved, so it starts with a ready made one.'}
+          {done.made ? 'Made' : 'Brought up to date'}: {[done.devices && many(done.devices, 'device'), done.screens && many(done.screens, 'signage screen'), done.tables && many(done.tables, 'table'), done.staff && many(done.staff, 'person', 'people')].filter(Boolean).join(', ') || 'its settings'}{done.plan ? ' and its floor plan.' : '. ' + name + ' has no floor plan saved, so it starts with a ready made one.'}
         </Note>
       )}
       {mine && place.pin && (
         <p className="text-sm" data-testid="practice-pin">Till PIN: <strong className="text-lg tabular-nums">{place.pin}</strong>. It works at every practice copy. Staff can use their own PIN too.</p>
       )}
       {mine && !place.pin && <Note>Bring it up to date to get the practice PIN and your staff.</Note>}
-      {asking === 'copy' && <Ask danger={false} title={'Bring it up to date with ' + name + '?'} text={'Its tills, kitchen, menu screens, tables, staff and floor plan are put back to what ' + name + ' has now. What was sold there stays.'} yes="Yes, bring it up to date"
+      {asking === 'copy' && <Ask danger={false} title={'Bring it up to date with ' + name + '?'} text={'Its tills, kitchen, signage screens, tables, staff and floor plan are put back to what ' + name + ' has now. What was sold there stays.'} yes="Yes, bring it up to date"
         busy={copy.isPending} onYes={() => copy.mutate()} onNo={() => setAsking(null)} testid="practice-ask-copy" />}
       {asking === 'remove' && <Ask title="Remove this practice copy?" text={'Everything sold, booked and counted there goes with it, and its devices stop working. ' + name + ' stays as it is.'} yes="Yes, remove it"
         busy={remove.isPending} onYes={() => remove.mutate()} onNo={() => setAsking(null)} testid="practice-ask-remove" />}

@@ -318,7 +318,7 @@ export function Section() {
         head={['Part', 'What it does']}
         rows={[
           ['Name, for your team', 'For telling groups apart here and on the Menus page (Flavour x2).'],
-          ['What guests see', 'The heading over its options, such as Choose your flavours: on kiosks, the ordering page, the website, printed menus, menu screens and the tills. Empty shows the name for your team. A new one reaches guests when the menu is published; translate it on Menu translations.'],
+          ['What guests see', 'The heading over its options, such as Choose your flavours: on kiosks, the ordering page, the website, printed menus, signage screens and the tills. Empty shows the name for your team. A new one reaches guests when the menu is published; translate it on Menu translations.'],
           ['What can be picked', 'Each option\'s name and price. Drag them into order. Picture, level and what it asks next opens the rest: two pictures and a line of words for kiosks, a level (0 to 5, like how hot it is), and another group to ask once it is picked (Steak, then Cooking).'],
           ['How it is picked', 'At least and at most. At least 0 means nobody has to pick. An option\'s price is the dish\'s price (a protein, a size) or is added to the dish (extras).'],
           ['The same option can be picked more than once', '2 x Extra cheese: each tap adds one, a minus takes one off, each one is charged and counts towards "at most". Tickets and receipts show 2 x Cheese.'],
@@ -371,10 +371,10 @@ export function Section() {
         changes.
       </P>
       <P>
-        On the website, printed menus and menu screens a combo shows like a dish: its name,
+        On the website, printed menus and signage screens a combo shows like a dish: its name,
         description and price, with <strong>from</strong> when choices can cost more (the panel
         says &ldquo;Menus show it as from £11.00&rdquo;). The steps only appear when ordering, and on a
-        menu screen set to <strong>How to order (steps)</strong>. The panel lists anything that
+        signage screen set to <strong>How to order (steps)</strong>. The panel lists anything that
         stops a combo working, for example a step with no choices.
       </P>
       <InfoBox type="info">
@@ -464,7 +464,7 @@ export function Section() {
       </P>
       <P>
         You can change an allergen&apos;s code, or join two allergens, while menus are live: guests,
-        the till, the kiosk and the menu screens go on showing it on the same dishes, and there is
+        the till, the kiosk and the signage screens go on showing it on the same dishes, and there is
         nothing to publish again. A code one tag had can&apos;t be given to another afterwards,
         because menus published before still use it.
       </P>
@@ -569,7 +569,7 @@ export function Section() {
       <H3>Publishing allergen changes on their own</H3>
       <P>
         Saving here changes the menu&apos;s draft, like the menu editor: guests, the website, tills,
-        kiosks and menu screens keep showing the published menu until it is published again. To
+        kiosks and signage screens keep showing the published menu until it is published again. To
         put allergens live straight away without publishing anything else, tick{' '}
         <strong>Publish allergen changes to all menus</strong> beside Save (the tick is
         remembered on that device). Save then says <strong>Save and publish</strong>, and after

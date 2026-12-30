@@ -8,8 +8,8 @@
 //            pictures, staff, layout), answered "unchanged" when nothing changed
 //   live     tills and kiosks: prices and sold out (0 = off: pushes and the
 //            whole config only)
-//   screen   menu screens: their boards, playlist and menus
-//   board    menu screens with an order ready board: the order numbers
+//   screen   signage screens: their boards, playlist and menus
+//   board    signage screens with an order ready board: the order numbers
 //
 // Stored per location in pos_settings as seconds; every device config
 // carries them as `pull`, and the devices fall back to the defaults when an
@@ -18,8 +18,8 @@
 export const PULL_TIMES = [
   { key: 'content', column: 'pull_content_secs', label: 'Menus, pictures and settings', devices: 'Tills, kiosks and kitchen screens', default: 180, min: 60, max: 3600 },
   { key: 'live',    column: 'pull_live_secs',    label: 'Prices and sold out',          devices: 'Tills and kiosks',                  default: 30,  min: 10, max: 600, canBeOff: true },
-  { key: 'screen',  column: 'pull_screen_secs',  label: 'Menu screen boards',           devices: 'Menu screens',                      default: 60,  min: 30, max: 3600 },
-  { key: 'board',   column: 'pull_board_secs',   label: 'Order ready board numbers',    devices: 'Menu screens showing order numbers', default: 15, min: 5,  max: 300 },
+  { key: 'screen',  column: 'pull_screen_secs',  label: 'Signage screen boards',           devices: 'Signage screens',                      default: 60,  min: 30, max: 3600 },
+  { key: 'board',   column: 'pull_board_secs',   label: 'Order ready board numbers',    devices: 'Signage screens showing order numbers', default: 15, min: 5,  max: 300 },
 ]
 
 export const PULL_KEYS = PULL_TIMES.map(p => p.key)

@@ -42,7 +42,7 @@ test('how a device stands, and what to do', () => {
 test('a code that can\'t be used says why', () => {
   assert.equal(codeProblem({ kind: 'terminal', status: 'waiting' }, 'terminal'), null)
   assert.equal(codeProblem({ kind: null, status: 'waiting' }, 'terminal'), null)
-  assert.equal(codeProblem({ kind: 'screen', status: 'waiting' }, 'terminal'), 'That code is on a menu screen, not a till. Add it on the Menu screens page.')
+  assert.equal(codeProblem({ kind: 'screen', status: 'waiting' }, 'terminal'), 'That code is on a signage screen, not a till. Add it on the Digital signage page.')
   assert.match(codeProblem({ kind: 'terminal', status: 'linked' }, 'terminal'), /used already/)
   assert.match(codeProblem({ kind: 'terminal', status: 'expired' }, 'terminal'), /run out/)
 })

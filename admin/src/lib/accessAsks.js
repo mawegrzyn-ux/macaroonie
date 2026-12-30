@@ -9,7 +9,7 @@
 import { roleChange } from './roleSummary.js'
 
 // Where a switch does more, or less, than its area's pages in the office: the
-// till's and the menu screens' own calls are refused as well (routes/posApi.js,
+// till's and the signage screens' own calls are refused as well (routes/posApi.js,
 // routes/screenApi.js), while nothing a guest uses reads the switches.
 const BEYOND_THE_OFFICE = {
   bookings:     'Guests can still book online.',
@@ -18,7 +18,7 @@ const BEYOND_THE_OFFICE = {
   loyalty:      'Guests can still join, and earn and spend their points.',
   vouchers:     'Guests can still buy vouchers and spend them.',
   pos:          'The tills, kiosks and kitchen screens are cut off as well.',
-  screens:      'The menu screens are cut off as well.',
+  screens:      'The signage screens are cut off as well.',
 }
 
 /** An area's switch: off asks first, on is one tap. */

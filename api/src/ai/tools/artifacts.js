@@ -60,7 +60,7 @@ const MEDIA_MODULES = PICTURE_MODULES
 async function requireMediaManage(ctx) {
   const levels = await staffPermissionLevels(ctx, MEDIA_MODULES)
   if (!MEDIA_MODULES.some(m => permissionAtLeast(levels[m], 'manage'))) {
-    throw new ToolError('You don\'t have permission to add pictures to the Media library (Manage on Website, Menus, Menu screens, Till setup or Gift vouchers). Ask an owner or admin.', 403)
+    throw new ToolError('You don\'t have permission to add pictures to the Media library (Manage on Website, Menus, Digital signage, Till setup or Gift vouchers). Ask an owner or admin.', 403)
   }
 }
 

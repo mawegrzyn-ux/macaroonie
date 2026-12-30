@@ -42,7 +42,7 @@ export const TASK_AREAS = {
   food_safety: 'Food safety checks', checklists: 'Checklists', hs_actions: 'H&S actions',
   purchasing: 'Supplier orders', cash: 'Cash-ups', wages: 'Wages', online_orders: 'Online orders',
   report_alerts: 'Report alerts', failed_emails: 'Failed booking emails', reviews: 'Reviews to check',
-  screens: 'Menu screens offline', devices: 'Tills and devices offline', sold_out: 'Sold out dishes',
+  screens: 'Signage screens offline', devices: 'Tills and devices offline', sold_out: 'Sold out dishes',
   rota: 'Next week\'s rota', stock: 'Stock counts, transfers and variance', costing: 'Dishes over their cost target',
   allergen_checks: 'Allergen checks to review', vouchers: 'Gift vouchers',
 }

@@ -80,7 +80,7 @@ export function Section() {
         supplier order&apos;s Add an item). Turn notices on in its Notices page as above. Only Macaroonie&apos;s
         own pages open inside the app: a link to anywhere else, even one made to look like a Macaroonie address,
         opens in the phone&apos;s browser, which never gets your sign-in from the app. It is a different
-        app from Macaroonie Player, the app on tills, kitchen screens, kiosks and menu screens. Uninstalling the app
+        app from Macaroonie Player, the app on tills, kitchen screens, kiosks and signage screens. Uninstalling the app
         doesn&apos;t delete your account: <strong>Delete your account</strong> in the three-dot menu (or
         macaroonie.com/delete-account in any browser) says how, without the app.
       </P>

@@ -41,7 +41,7 @@ export function Section() {
           ['Menu', 'Read a menu from photos or a PDF (see Menus, A menu from a photo or PDF), or tick menus the group already has for this venue\'s online ordering. Menus made here can be kept for this venue only.'],
           ['Opening hours', 'Each day open or closed with its first and last booking, the guests at each time (no limit unless you set one) and a name if you use one. Open every day starts them all; Same every day copies one day to the rest, and asks first when that replaces times you set. Or copy them from the venue you started from, or choose Later and set them in Booking hours. A last booking has to be on the same day as the first.'],
           ['Tables and bookings', 'Rooms and their tables with seats (Add 6 tables of 4 seats adds several at once; each table needs a name of its own), and the booking rules as sentences: how long a booking lasts, the smallest and biggest party, how far ahead, when online booking closes. Counter service only? Choose Later for the tables.'],
-          ['Everything else', 'It is all filled in: change only what you want to. How many tills, kitchen screens, kiosks and menu screens to get ready (leave them at 0 if you don\'t know), and for each area Copy, Set up or Later. From scratch, the areas that can only wait are named in one line. Take online orders straight away is off until you tick it.'],
+          ['Everything else', 'It is all filled in: change only what you want to. How many tills, kitchen screens, kiosks and signage screens to get ready (leave them at 0 if you don\'t know), and for each area Copy, Set up or Later. From scratch, the areas that can only wait are named in one line. Take online orders straight away is off until you tick it.'],
           ['Check and create', 'What will be set up, what is left for later, and anything to fix first. Create asks once more, then makes it all.'],
         ]}
       />
@@ -65,7 +65,7 @@ export function Section() {
           ['Tax rates', 'Rates of its own that differ from the company\'s', ''],
           ['Store tech', 'Settings, receipts (with the new name and address), revenue streams, floor areas, printers and where tickets print', 'Settings, receipts, revenue streams'],
           ['Kitchen screens', 'Stations and kitchen flows, the flow in use', ''],
-          ['Devices to link', 'The same tills, kitchen screens, kiosks and menu screens, with their settings, waiting to be linked', 'As many as you said'],
+          ['Devices to link', 'The same tills, kitchen screens, kiosks and signage screens, with their settings, waiting to be linked', 'As many as you said'],
           ['Cash-up', 'Income sources, payment channels, tips sources, expense categories', 'A standard set'],
           ['Food safety', 'Fridges and freezers, hold stations, check times, cooking sessions and dishes', 'The equipment and check times Pepper wrote down, or a starting set: Fridge 1, Freezer 1, checks at 09:00 and 16:00'],
           ['Checklists', 'Every checklist with its tasks', 'The lists Pepper wrote down, or a starting set: Opening (5 tasks) and Closing (6 tasks), daily'],

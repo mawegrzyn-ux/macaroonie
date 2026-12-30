@@ -32,6 +32,9 @@
     .pair { flex-direction: column; text-align: center; }
     .qr { width: 52vmin; height: 52vmin; }
   }
+  /* A message over the board; under the settings and Which one is it, over the panel that says nothing is picked. */
+  #message { position: fixed; left: 50%; top: 50%; z-index: 12; display: none; pointer-events: none; }
+  #message.on { display: block; }
   #identify { position: fixed; inset: 0; z-index: 20; display: none; align-items: center; justify-content: center;
     background: rgba(0, 0, 0, 0.72); }
   #identify.on { display: flex; }
@@ -63,6 +66,7 @@
 </head>
 <body>
 <div id="stage"></div>
+<div id="message" role="status"></div>
 <div id="identify"><div class="box"><div class="id"></div><div class="name"></div><div class="meta"></div></div></div>
 <div id="hint">Tap the screen for full screen</div>
 <div id="settings" role="dialog" aria-label="This screen"><div class="box"></div></div>

@@ -21,11 +21,11 @@
 // out at that size, as a kitchen screen of that size would. &full=<screen>
 // in the address opens with that screen filling the window.
 //
-// Below them, the venue's order ready boards: each the real menu screen
+// Below them, the venue's order ready boards: each the real signage screen
 // player (screen/player.js in live mode) in a frame on the screens' address,
-// ?board_live=<this link>&screen=<id> for a menu screen that shows an Order
+// ?board_live=<this link>&screen=<id> for a signage screen that shows an Order
 // status block, as it shows now, or &board=<board station | all> for a plain
-// board of those numbers. As set up: the menu screens (plain boards when
+// board of those numbers. As set up: the signage screens (plain boards when
 // there are none); One per station: a plain board per board station. The
 // frames follow the numbers themselves (/screen-api/live/*, their own
 // socket); full screen works as for the kitchen screens.
@@ -725,7 +725,7 @@ function LivePage({ data, token, reloadSetup, onGone, setupError }) {
 }
 
 /**
- * The order ready boards to show: As set up, the venue's menu screens with an
+ * The order ready boards to show: As set up, the venue's signage screens with an
  * Order status block (plain boards when there are none); One per station, a
  * plain board per board station. A plain board with no board station shows
  * every counter and online order, as an Order status block with no board picked.
@@ -765,7 +765,7 @@ function BoardsSection({ boards, data, token, gridW, gap, full, pseudo, cards, o
             ? 'No order ready board set up at this venue yet: this is every counter and online order, as a board shows them.'
             : plainOnly
               ? 'The numbers each board station gets, on a plain board.'
-              : 'The menu screens showing order numbers, as they show now.'}
+              : 'The signage screens showing order numbers, as they show now.'}
         </span>
       </div>
       {/* Each card keeps its own height: a wide board beside an upright one isn't stretched. */}

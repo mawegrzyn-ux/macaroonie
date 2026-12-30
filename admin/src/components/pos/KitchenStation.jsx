@@ -265,7 +265,7 @@ export function StationModal({ venueId, setup, station, kind: newKind, onClose }
       )}
       {lost && <Note>{lost}</Note>}
 
-      <Field label={setter ? 'The status' : 'Name'} hint={board ? 'Menu screens find a board by its name, so call it the same at every venue.'
+      <Field label={setter ? 'The status' : 'Name'} hint={board ? 'Signage screens find a board by its name, so call it the same at every venue.'
         : setter ? 'What guests read. Each Setter at a venue needs its own, called the same at every venue.' : undefined}>
         <input className={inputCls} value={form.name} maxLength={40} onChange={e => set({ name: e.target.value })} placeholder={NAME_FOR[kind]} data-testid="station-name" />
       </Field>
@@ -355,7 +355,7 @@ export function StationModal({ venueId, setup, station, kind: newKind, onClose }
       )}
 
       {setter && (
-        <Section title="How guests see it" hint="On the order ready boards. A menu screen can change this for each status.">
+        <Section title="How guests see it" hint="On the order ready boards. A signage screen can change this for each status.">
           <div className="space-y-3" data-testid="setter-look">
             <Field group label="Shown as">
               <Segmented value={form.status_look} label="Shown as" options={STATUS_LOOKS.map(x => ({ value: x.key, label: x.label }))} onChange={v => set({ status_look: v })} />

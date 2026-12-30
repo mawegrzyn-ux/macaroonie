@@ -108,7 +108,7 @@ Rules for the plan:
 - An area set to copy or skip leaves its settings empty ([] or 0); an area set to new has them filled in fully.
 - hours.days: day 0 is Sunday to 6 Saturday; times are HH:MM, 24-hour; max_covers 0 means no limit; slot_interval_mins is 15, 30 or 60.
 - tables: real labels (T1, T2 ...) and sizes, grouped into rooms; seats should add up to about what they said.
-- devices: how many tills, kitchen screens, kiosks and menu screens to make ready to link (new), or 0.
+- devices: how many tills, kitchen screens, kiosks and signage screens to make ready to link (new), or 0.
 - food_safety (new): fridges and freezers by name, check times, hot or cold hold stations, cooking sessions.
 - checklists (new): short, practical lists for a UK restaurant (opening, closing, cleaning) with short tasks.
 - staff (new): only people the person named; role as they said it.

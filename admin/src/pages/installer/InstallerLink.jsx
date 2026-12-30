@@ -1,12 +1,12 @@
 // src/pages/installer/InstallerLink.jsx
 //
 // Link a device showing a code (/install/link, /install/link/:code; the QR
-// code on a till, kitchen screen, kiosk or menu screen opens
+// code on a till, kitchen screen, kiosk or signage screen opens
 // installer.<domain>/link/<code>, which lands here). Looks the code up
 // (POST /api/installer/lookup), then links it at the venue being set up as
 // a new device or as a new device for one already there:
 // POST /api/pos/venues/:id/link (tills, kitchen screens, kiosks) or
-// POST /api/screens/screens/claim (menu screens). Explicit Link button.
+// POST /api/screens/screens/claim (signage screens). Explicit Link button.
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -81,19 +81,19 @@ export default function InstallerLink() {
             </BigButton>
           )}
           <p className="text-xs text-muted-foreground">
-            A till, kitchen screen or kiosk that isn't set up shows a code and a QR code; so does a menu screen.
+            A till, kitchen screen or kiosk that isn't set up shows a code and a QR code; so does a signage screen.
             {!CAN_SCAN && ' Scan the QR code with the phone\'s camera, or type the code here.'}
           </p>
         </div>
       </Card>
 
       {code && look.isLoading && <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="w-4 h-4 animate-spin" /> Looking the code up…</div>}
-      {code && look.error && <ErrorNote>{look.error.status === 403 ? 'Linking devices needs Manage on Store tech or Menu screens.' : look.error.message}</ErrorNote>}
+      {code && look.error && <ErrorNote>{look.error.status === 403 ? 'Linking devices needs Manage on Store tech or Digital signage.' : look.error.message}</ErrorNote>}
 
       {found && found.status === 'linked' && <ErrorNote>That device is already linked. If it still shows a code, it has made a new one: type that.</ErrorNote>}
       {found && found.status === 'expired' && <ErrorNote>That code ran out. The device shows a new one by itself: type that.</ErrorNote>}
       {found && found.status === 'waiting' && !found.can_link && (
-        <ErrorNote>That is {found.kind ? KINDS[found.kind].a : 'a till, kitchen screen or kiosk'}: linking it needs Manage on {found.kind === 'screen' ? 'Menu screens' : 'Store tech'}.</ErrorNote>
+        <ErrorNote>That is {found.kind ? KINDS[found.kind].a : 'a till, kitchen screen or kiosk'}: linking it needs Manage on {found.kind === 'screen' ? 'Digital signage' : 'Store tech'}.</ErrorNote>
       )}
       {found && found.status === 'waiting' && found.can_link && o && venue && (
         <LinkForm key={code} code={code} found={found} overview={o} venueId={venueId}
@@ -229,7 +229,7 @@ function LinkForm({ code, found, overview, venueId, preset, onLinked }) {
           </>
         )}
 
-        {!canLink && <ErrorNote>Linking {KINDS[kind].plural.toLowerCase()} needs Manage on {kind === 'screen' ? 'Menu screens' : 'Store tech'}.</ErrorNote>}
+        {!canLink && <ErrorNote>Linking {KINDS[kind].plural.toLowerCase()} needs Manage on {kind === 'screen' ? 'Digital signage' : 'Store tech'}.</ErrorNote>}
         <ErrorNote>{link.error?.message}</ErrorNote>
         <BigButton primary disabled={!canLink || !ready || link.isPending} onClick={() => link.mutate()} data-testid="link-submit">
           <Link2 className="w-5 h-5" /> {link.isPending ? 'Linking…' : mode === 'replace' ? (picked ? (picked.revoked_at ? 'Bring back ' : 'Link as ') + picked.name : 'Pick one') : 'Link ' + (name.trim() || 'it')}

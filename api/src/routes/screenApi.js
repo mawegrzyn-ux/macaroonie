@@ -1,6 +1,6 @@
 // src/routes/screenApi.js
 //
-// The menu screens' player API, /screen-api (migration 166). A screen is a
+// The signage screens' player API, /screen-api (migration 166). A screen is a
 // paired device, not a person (services/screenAuth.js).
 //
 //   POST /pairings              (no auth) a new pairing code for the screen
@@ -30,7 +30,7 @@
 //                               boards has the block (404 no_block otherwise); the
 //                               tills and other kit only when a block's kit stamp
 //                               says its placer has Store tech view, else the
-//                               menu screens alone
+//                               signage screens alone
 //   GET  /time                  (no auth) { now } in ms: screens set their clock
 //                               from a few of these (lowest round trip wins), so
 //                               a wall's screens change boards together
@@ -39,7 +39,7 @@
 //                               tech > Kitchen screens > Live view): the player in
 //                               live mode in a frame, its data by the view's signed
 //                               link (kitchenSvc.js kitchenLiveToken()), never a
-//                               screen's pairing. A venue's menu screen (its config,
+//                               screen's pairing. A venue's signage screen (its config,
 //                               no venue hub) or a plain board (screenSvc.js
 //                               liveBoardConfig()); the orders as boardFor() gives
 //                               every screen.
@@ -61,6 +61,7 @@ import { screenConfig, liveScreenConfig, liveBoardConfig, screenBlocks } from '.
 import { loadTechBoard } from '../services/techBoardSvc.js'
 import { lightStatus } from '../services/platformStatus.js'
 import { blockTech } from '../../../shared/screenLayout.js'
+import { savePlays } from '../services/signageSvc.js'
 import { hubFor } from '../services/hubFirstSvc.js'
 import { linkCodeTaken, linkUrl } from '../services/linkCodes.js'
 import { boardFor, readKitchenLiveToken } from '../services/kitchenSvc.js'
@@ -77,13 +78,14 @@ const DeviceInfo = z.object({
 }).partial()
 
 const lastSeen = new Map()
+const lastMessages = new Map()
 
 async function requireScreen(req, reply) {
   const m = /^Screen ([0-9a-f-]{36})\.([A-Za-z0-9_-]{20,})$/i.exec(req.headers.authorization || '')
   if (!m) return reply.code(401).send({ error: 'This screen isn\'t linked', code: 'not_paired' })
   const s = await verifyScreen(m[1], m[2])
   if (!s) return reply.code(401).send({ error: 'This screen isn\'t linked (or was removed)', code: 'not_paired' })
-  if (!s.screens_enabled) return reply.code(403).send({ error: 'Menu screens are switched off for this restaurant', code: 'screens_off' })
+  if (!s.screens_enabled) return reply.code(403).send({ error: 'Digital signage is switched off for this restaurant', code: 'screens_off' })
   req.screen = s
   req.tenantId = s.tenant_id
   req.practiceVenue = s.practice ? s.venue_id : null
@@ -196,7 +198,7 @@ export default async function screenApiRoutes(app) {
     // words the block draws only (no ids, addresses, serials or errors). The
     // tills and other kit only when a block was placed by someone who can see
     // them (Store tech view: the block's kit stamp, stampTechBlocks()), as the
-    // Tech board shows them only to Store tech; the menu screens always.
+    // Tech board shows them only to Store tech; the signage screens always.
     scoped.get('/tech', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (req, reply) => {
       const s = req.screen
       reply.header('Cache-Control', 'no-store')
@@ -221,6 +223,8 @@ export default async function screenApiRoutes(app) {
           playlist_item_id: UUID.nullable().optional(),
         }).nullable().optional(),
         viewport: z.object({ w: z.number().int().min(0).max(20000), h: z.number().int().min(0).max(20000) }).nullable().optional(),
+        // The messages over its board now, so the office can say which screens have one.
+        messages: z.array(UUID).max(20).optional(),
         error: z.string().max(300).nullable().optional(),
         config_version: z.string().max(40).nullable().optional(),
         offline_secs: z.number().int().min(0).max(10_000_000).optional(),
@@ -231,10 +235,12 @@ export default async function screenApiRoutes(app) {
       }).parse(req.body || {})
       // At most one write a minute per screen (several processes may each allow one).
       const seen = lastSeen.get(s.id) || 0
-      if (Date.now() - seen > 50_000) {
+      const messages = b.messages || []
+      if (Date.now() - seen > 50_000 || (lastMessages.get(s.id) ?? '') !== messages.join()) {
         lastSeen.set(s.id, Date.now())
+        lastMessages.set(s.id, messages.join())
         const status = {
-          showing: b.showing || null, viewport: b.viewport || null, error: b.error || null,
+          showing: b.showing || null, messages, viewport: b.viewport || null, error: b.error || null,
           config_version: b.config_version || null, offline_secs: b.offline_secs ?? 0, clock: b.clock || null,
           at: new Date().toISOString(),
         }
@@ -244,6 +250,23 @@ export default async function screenApiRoutes(app) {
            WHERE id = ${s.id} AND tenant_id = ${s.tenant_id}`
       }
       return { ok: true, server_time: new Date().toISOString() }
+    })
+
+    // How long it showed each thing each day, as it counted it (also while offline).
+    scoped.post('/plays', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async req => {
+      const s = req.screen
+      const b = z.object({
+        run: z.string().regex(/^[A-Za-z0-9-]{8,40}$/),
+        rows: z.array(z.object({
+          day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+          design_id: UUID,
+          name: z.string().max(120).nullable().optional(),
+          seconds: z.number().int().min(0).max(90000),
+          times: z.number().int().min(0).max(100000),
+        })).max(400),
+      }).parse(req.body)
+      await withTenant(s.tenant_id, tx => savePlays(tx, s, b.run, b.rows))
+      return { ok: true }
     })
   })
 }

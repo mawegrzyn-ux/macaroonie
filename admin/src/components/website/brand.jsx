@@ -415,7 +415,7 @@ export function BrandThemeSection({ venueId = null, onSaved, onDirty, onDraft, b
         </Section>
       )}
       {!beside && look}
-      <Section title="Colours" hint={isVenue ? 'This venue\'s own, apart from the group\'s brand.' : 'The website uses them, and kiosks, menu screens and printed menus offer them.'}>
+      <Section title="Colours" hint={isVenue ? 'This venue\'s own, apart from the group\'s brand.' : 'The website uses them, and kiosks, signage screens and printed menus offer them.'}>
         <div className="grid sm:grid-cols-2 gap-x-6 gap-y-4">
           {BRAND_COLOURS.map(c => (
             <ColourPicker key={c.key} label={c.label} hint={c.hint} warning={problems[c.key]} themeSwatches={false}

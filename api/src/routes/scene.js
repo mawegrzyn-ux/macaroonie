@@ -100,7 +100,7 @@ const Show = z.union([
 /** What a screen set up here is to show, a board made for it where it needs one: { design_id | playlist_id, left_out }. */
 async function toShow(tx, req, venueId, show, size) {
   if (show.design_id || show.playlist_id) {
-    await checkContent(tx, req.tenantId, show)
+    await checkContent(tx, req.tenantId, show, venueId)
     return { design_id: null, playlist_id: null, ...show, left_out: [] }
   }
   let [made, name] = [ordersBoard(size), 'Order numbers']
@@ -320,7 +320,7 @@ export default async function sceneRoutes(app) {
         const p = places.get(l.place)
         if (!p) throw httpError(422, 'The floor plan has changed: open the page again')
         // Someone who can't see the menu screens can't move them either.
-        if (p.takes === 'screen' && !canScreens) throw httpError(403, 'You need Menu screens access to link a menu screen')
+        if (p.takes === 'screen' && !canScreens) throw httpError(403, 'You need Digital signage access to link a screen')
         const id = l.device_id || l.screen_id
         if (!id) continue
         if (!kinds.has(id)) throw httpError(404, l.screen_id ? 'Screen not found' : 'Device not found')
@@ -349,8 +349,8 @@ export default async function sceneRoutes(app) {
   app.get('/venues/:venueId/screen-choices', { preHandler: canScreen }, async req => {
     const venueId = UUID.parse(req.params.venueId)
     return withTenant(req.tenantId, async tx => ({
-      boards: await tx`SELECT id, name FROM screen_designs WHERE tenant_id = ${req.tenantId} ORDER BY name, created_at`,
-      playlists: await tx`SELECT id, name FROM screen_playlists WHERE tenant_id = ${req.tenantId} ORDER BY name, created_at`,
+      boards: await tx`SELECT id, name FROM screen_designs WHERE tenant_id = ${req.tenantId} AND kind = 'board' AND (venue_id IS NULL OR venue_id = ${venueId}) ORDER BY name, created_at`,
+      playlists: await tx`SELECT id, name FROM screen_playlists WHERE tenant_id = ${req.tenantId} AND (venue_id IS NULL OR venue_id = ${venueId}) ORDER BY name, created_at`,
       menus: (await loadMenuVersions(tx, req.tenantId, { venueId })).map(m => ({
         id: m.id, name: m.name,
         parts: (m.sections || []).filter(s => (s.visibility || 'show') !== 'hidden' && s.items?.length).map(s => ({ id: s.id, title: s.title })),
@@ -385,8 +385,8 @@ export default async function sceneRoutes(app) {
         SELECT width, height, wall_id, secret_hash IS NOT NULL AS paired FROM screens
          WHERE id = ${id} AND venue_id = ${venueId} AND tenant_id = ${req.tenantId} FOR UPDATE`
       if (!s) throw httpError(404, 'Screen not found')
-      if (s.paired) throw httpError(409, 'This one is a real TV now: change what it shows on Menu screens', { code: 'has_tv' })
-      if (s.wall_id) throw httpError(409, 'This one is part of a wall: change what the wall shows on Menu screens, Walls', { code: 'in_wall' })
+      if (s.paired) throw httpError(409, 'This one is a real TV now: change what it shows on Digital signage', { code: 'has_tv' })
+      if (s.wall_id) throw httpError(409, 'This one is part of a wall: change what the wall shows on Digital signage, Walls', { code: 'in_wall' })
       const { left_out: left, ...content } = await toShow(tx, req, venueId, show, { width: s.width, height: s.height })
       await tx`UPDATE screens SET design_id = ${content.design_id}, playlist_id = ${content.playlist_id} WHERE id = ${id} AND tenant_id = ${req.tenantId}`
       return left

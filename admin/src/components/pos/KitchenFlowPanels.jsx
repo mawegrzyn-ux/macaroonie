@@ -613,7 +613,7 @@ export function NodePanel({ id, venueId, station, box, boxes, setup, links, name
           )}
           {kind === 'sleeper' && s.hold_mode !== 'together' && <p className="text-sm">Give the links into it a filter, like Delivery orders, so only those wait, and link Orders in straight to the stations for everything else. A dish made again doesn&apos;t wait again.</p>}
           {kind === 'setter' && <p className="text-sm">Put it before a station to say the dish is there, or after one to say it has left.</p>}
-          {kind === 'board' && <p className="text-sm">To show it, add an Order status part to a menu screen&apos;s board and pick {nameOf(id)}.</p>}
+          {kind === 'board' && <p className="text-sm">To show it, add an Order status part to a signage screen&apos;s board and pick {nameOf(id)}.</p>}
         </Fold>
       )}
     </Panel>

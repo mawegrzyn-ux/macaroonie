@@ -43,8 +43,10 @@ export function useFullDesigns(ids) {
  * onlyVenue: the company's one venue, for a playlist on no screen yet. The
  * preview shows the boards as at one of them (picked when several).
  */
-export function PlaylistPreview({ items, shownAt = [], onlyVenue = null, width = 360 }) {
+export function PlaylistPreview({ items: lines, shownAt = [], onlyVenue = null, width = 360 }) {
   useScreenCss()
+  // A venue's turn is drawn on its own playlist, not here.
+  const items = useMemo(() => lines.filter(i => i.design_id), [lines])
   const { data: designs, isLoading } = useFullDesigns(items.map(i => i.design_id))
   const choices = shownAt.length ? shownAt : onlyVenue ? [onlyVenue] : []
   const [picked, setPicked] = useState('')

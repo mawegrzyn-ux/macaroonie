@@ -153,7 +153,7 @@ export const subjects = [
     one: 'file',
     area: 'website',
     module: 'website',
-    about: 'The pictures, videos and PDFs in Media, shared by the website, menus, menu screens, kiosks and the rest.',
+    about: 'The pictures, videos and PDFs in Media, shared by the website, menus, signage screens, kiosks and the rest.',
     from: 'media_items',
     name: 'filename',
     fields: {

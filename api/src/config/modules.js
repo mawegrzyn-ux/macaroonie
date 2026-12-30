@@ -109,9 +109,10 @@ export const MODULES = [
   },
   {
     key:    'screens',
-    label:  'Menu screens',
+    label:  'Digital signage',
     group:  'screens',
-    description: 'The menu boards on your walls: what they show and when.',
+    description: 'The screens on your walls: menus, offers, notices and order numbers, and when they show.',
+    use: 'Show a message on the screens, take it off, and change which board or playlist a screen shows. Adding and setting up screens, and changing boards and playlists, need Manage.',
     default: { owner: 'manage', admin: 'manage', operator: 'view', viewer: 'none' },
   },
   {
@@ -502,8 +503,8 @@ export const MODULE_GROUPS = [
   },
   {
     key:    'screens',
-    label:  'Menu screens',
-    description: 'The menu boards on your walls.',
+    label:  'Digital signage',
+    description: 'The screens on your walls and what they show.',
     moduleKeys: ['screens'],
   },
   {

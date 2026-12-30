@@ -14,18 +14,18 @@ export function Section() {
       <H2>Installer app</H2>
       <P>
         The installer is a phone app for setting up a venue&apos;s devices while you stand next to them:
-        tills, kitchen screens, self-order kiosks and menu screens. Open{' '}
+        tills, kitchen screens, self-order kiosks and signage screens. Open{' '}
         <strong>installer.macaroonie.com</strong> on your phone and sign in as usual. In Chrome choose{' '}
         <strong>Install app</strong> (on an iPhone, Share then <strong>Add to Home Screen</strong>) so it
         opens like an app. It shows what you can see in Store tech (tills, kitchen screens, kiosks) and
-        Menu screens; linking and changing devices needs Manage on them.
+        Digital signage; linking and changing devices needs Manage on them.
       </P>
 
       <H3>Linking a device</H3>
       <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li>On the device, open its address in Chrome: <strong>pos.macaroonie.com</strong> for a till, <strong>kitchen.macaroonie.com</strong> for a kitchen screen, <strong>kiosk.macaroonie.com</strong> for a kiosk, <strong>screens.macaroonie.com</strong> for a menu screen. It shows a six-letter code and a QR code.</li>
+        <li>On the device, open its address in Chrome: <strong>pos.macaroonie.com</strong> for a till, <strong>kitchen.macaroonie.com</strong> for a kitchen screen, <strong>kiosk.macaroonie.com</strong> for a kiosk, <strong>screens.macaroonie.com</strong> for a signage screen. It shows a six-letter code and a QR code.</li>
         <li>Scan the QR code with your phone&apos;s camera. It opens the installer on that code. (In the installer, <strong>Link a device showing a code</strong> lets you type the code instead, or scan it with <strong>Scan the QR code</strong> where the phone offers it.)</li>
-        <li>Check the venue at the top (<strong>Change</strong> picks another). For a new device, give it a name and, for a kitchen screen, tick the stations it shows; for a menu screen, pick the board or playlist. To put the code on one already set up (it keeps its name and settings), choose <strong>One already here</strong> and pick it: one that isn&apos;t linked is picked for you, and removed ones are at the bottom of the list.</li>
+        <li>Check the venue at the top (<strong>Change</strong> picks another). For a new device, give it a name and, for a kitchen screen, tick the stations it shows; for a signage screen, pick the board or playlist. To put the code on one already set up (it keeps its name and settings), choose <strong>One already here</strong> and pick it: one that isn&apos;t linked is picked for you, and removed ones are at the bottom of the list.</li>
         <li>Tap <strong>Link</strong>. The device sets itself up within a few seconds.</li>
       </ol>
       <P>
@@ -42,8 +42,8 @@ export function Section() {
 
       <H3>A device&apos;s page</H3>
       <P>
-        The home page lists every till, kitchen screen, kiosk and menu screen at the venue with its state:{' '}
-        <strong>Online</strong>, <strong>Offline</strong> or <strong>Not linked</strong>. Tap one to change its name and settings (then Save), to show a menu
+        The home page lists every till, kitchen screen, kiosk and signage screen at the venue with its state:{' '}
+        <strong>Online</strong>, <strong>Offline</strong> or <strong>Not linked</strong>. Tap one to change its name and settings (then Save), to show a signage
         screen&apos;s name on it (<strong>Show its name on the screen</strong>) or reload it, to move it
         to a new device, or to remove it.
       </P>

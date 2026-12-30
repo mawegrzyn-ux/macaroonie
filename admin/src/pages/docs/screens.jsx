@@ -1,21 +1,21 @@
 // src/pages/docs/screens.jsx
-// The Docs page's "Menu Screens" section. Docs.jsx gathers every file in this
+// The Docs page's "Signage screens" section. Docs.jsx gathers every file in this
 // folder (except parts.jsx) and shows them by order, then id.
 import { H2, H3, P, Mono, DataTable, InfoBox } from './parts.jsx'
 
 export const id = 'screens'
-export const label = 'Menu Screens'
+export const label = 'Digital signage'
 export const order = 420
 
 // ── WEBSITE CMS ─────────────────────────────────
 export function Section() {
   return (
     <section id="screens" data-doc="">
-      <H2>Menu Screens</H2>
+      <H2>Digital signage</H2>
       <P>
-        Digital menu boards (migration 166, module <Mono>screens</Mono>; four pages since migration
-        241, each with its own menu entry: <Mono>/screens</Mono> Menu screens,{' '}
-        <Mono>/screens/boards</Mono> Screen board designer, <Mono>/screens/playlists</Mono> and{' '}
+        Screens on the walls (migration 166, module <Mono>screens</Mono>; four pages since migration
+        241, each with its own menu entry: <Mono>/screens</Mono> Digital signage,{' '}
+        <Mono>/screens/boards</Mono> Signage boards, <Mono>/screens/playlists</Mono> and{' '}
         <Mono>/screens/walls</Mono>, all <Mono>pages/Screens.jsx</Mono> with a <Mono>page</Mono>{' '}
         prop). A <strong>board</strong> (<Mono>screen_designs</Mono>) is a canvas
         of a fixed size in pixels with positioned blocks; a <strong>playlist</strong> rotates boards
@@ -24,9 +24,9 @@ export function Section() {
         drawn by one renderer, <Mono>shared/screenLayout.js</Mono>, in the player and in the admin
         designer. Prices are the <strong>live</strong> menus (<Mono>menu_releases</Mono>), so a
         publish changes every screen; sold out comes from <Mono>ordering_item_availability</Mono>.
-        Boards and playlists are tenant-wide (every venue uses them; each screen shows its own
+        Boards and playlists are tenant-wide, or one venue&apos;s own since 441 (each screen shows its own
         venue&apos;s sold out dishes and order ready board); screens and walls have a{' '}
-        <Mono>venue_id</Mono>. Menu screens and Screen walls work at the venue of the bar at the top (
+        <Mono>venue_id</Mono>. Digital signage and Signage walls work at the venue of the bar at the top (
         <Mono>usePageVenue()</Mono>, Navigation), which filters what is shown and is where a new screen or wall
         is made; dragging one venue&apos;s screens sends the whole order with the others in place
         (<Mono>mergeOrder()</Mono>). The pages&apos; sentences are{' '}
@@ -48,6 +48,21 @@ export function Section() {
           ['screen_playlist_items.transition / transition_ms (167)', 'How the board comes on: none | fade | slide_left | slide_right | slide_up | slide_down | zoom | wipe (default fade), 0-5000 ms (default 800).'],
         ]}
       />
+      <H3>Signage (migration 441, docs/SIGNAGE.md)</H3>
+      <DataTable
+        head={['What', 'Where']}
+        rows={[
+          ['screen_designs.kind, venue_id', 'kind board | media (a picture or video put straight on a screen, left out of the Boards list). venue_id null = the group\'s, else one venue\'s own; RLS class every, so a limited login writes only its venues\' rows.'],
+          ['screen_playlists.venue_id, in_turn, fallback_design_id; screen_playlist_items.venue_turn', 'playlistItems() in screenSvc.js works out what a playlist shows at a venue: the venue\'s own in_turn playlists in place of a venue_turn line (their items get within: the line\'s schedule), and the fallback last (fallback: true). itemsOnAt() picks from those, so the player, the live restaurant and the live kitchen view need nothing more.'],
+          ['screens.place', 'Counter, Window or any words; compared by samePlace().'],
+          ['screen_messages', 'Words over a venue\'s screens. screenConfig().messages holds those for the screen\'s place, newest first; the player shows messageNow() by messageHtml() and says which in its heartbeat (status.messages, written at once when it changes).'],
+          ['screen_plays', 'Seconds and times for each screen, run, day and design. The player counts (countPlays()) and sends whole counts to POST /screen-api/plays every ten minutes; savePlays() keeps the greatest, so a resend adds nothing. Report subject screens.plays.'],
+          ['Parts filled in from the venue', 'qr, opening_times, venue_details, review, offer (LIVE_BLOCKS, shared/signage.js). venueInfo() in services/signageSvc.js reads what guests can read on the website; screenConfig() puts it in each block as opts.live (fillBlocks()), GET /menu-data sends it as info for the designer and the previews, and emptyBlocks() takes it off every save. With neither, an example marked as one.'],
+          ['Starting points', 'BOARD_STARTS and startBoard() in shared/screenBoards.js, drawn in the brand\'s look by components/screens/NewBoard.jsx.'],
+          ['Permission', 'screens has Use: messages and what a screen shows.'],
+        ]}
+      />
+
       <H3>Pairing and device auth</H3>
       <P>
         The screen asks for a code (<Mono>POST /screen-api/pairings</Mono>, no auth, 10 a minute):
@@ -82,7 +97,7 @@ export function Section() {
           ['POST /disconnect', 'The screen forgets its pairing (its settings panel): secret_hash = NULL; the row keeps its name, boards and wall place.'],
           ['POST /heartbeat', 'Every minute: app_version, showing { design_id, name, playlist_item_id }, viewport, error, config_version, offline_secs, clock { offset_ms, rtt_ms }. Written at most once per 50 s per screen; the admin shows a screen online when last_seen_at is under 150 s old.'],
           ['GET /time', '{ now } (server ms), no-store, no auth, 120 a minute. The player takes five samples and keeps the quickest round trip (offset = now + rtt / 2 - received), again every 10 minutes; a jump over 250 ms reschedules the boards.'],
-          ['GET /tech', 'The Store status block\'s data (28 Nov 2026): { tiles, light, kit, checked_at, server_time }, the first three blockTech(loadTechBoard(...), { light }) (shared/screenLayout.js), the same function the admin\'s previews draw with, for the screen\'s own venue (services/techBoardSvc.js, shared/techBoard.js techTiles() and screenTiles()): kind, name, tone, word, seen_at, count, ring { fresh, at }, linked, until and then { tone, word } (when the tile\'s state runs out with nothing new heard and what it becomes), nothing else (no ids, addresses, serials, errors, versions); light = lightStatus().state. Only for a screen one of whose boards (its own, its playlist\'s or its wall\'s: screenBlocks()) has a tech_status block, else 404 no_block. The tills, kitchen screens, kiosks, printers, card machines and hub only when one of those blocks has opts.kit true (stamped on save by stampTechBlocks(): its placer had Store tech view), as /api/tech-board shows kit only to Store tech; else the menu screens alone. no-store, 60 a minute. The config\'s needs_tech says to fetch it; the player does every 45 s (TECH_EVERY_MS, shared/screenLayout.js) and keeps { tiles, light, checked_at } (never kit), draws again after every try whether it got through or not and at the next until (nextTileChange(), its techAgeTimer; every redraw() also draws the next board again when it is already drawn, PREP_MS early, redrawPrepared(), so a board coming on in a playlist shows the kit as it is then), so the block ages the tiles on the screen\'s clock (ageTiles()) as the Device status page does and says Not updated since after TECH_STALE_MS (100 s, two missed reads); it forgets it when unpaired and never draws an answer for another venue than its config\'s (techVenue).'],
+          ['GET /tech', 'The Store status block\'s data (28 Nov 2026): { tiles, light, kit, checked_at, server_time }, the first three blockTech(loadTechBoard(...), { light }) (shared/screenLayout.js), the same function the admin\'s previews draw with, for the screen\'s own venue (services/techBoardSvc.js, shared/techBoard.js techTiles() and screenTiles()): kind, name, tone, word, seen_at, count, ring { fresh, at }, linked, until and then { tone, word } (when the tile\'s state runs out with nothing new heard and what it becomes), nothing else (no ids, addresses, serials, errors, versions); light = lightStatus().state. Only for a screen one of whose boards (its own, its playlist\'s or its wall\'s: screenBlocks()) has a tech_status block, else 404 no_block. The tills, kitchen screens, kiosks, printers, card machines and hub only when one of those blocks has opts.kit true (stamped on save by stampTechBlocks(): its placer had Store tech view), as /api/tech-board shows kit only to Store tech; else the signage screens alone. no-store, 60 a minute. The config\'s needs_tech says to fetch it; the player does every 45 s (TECH_EVERY_MS, shared/screenLayout.js) and keeps { tiles, light, checked_at } (never kit), draws again after every try whether it got through or not and at the next until (nextTileChange(), its techAgeTimer; every redraw() also draws the next board again when it is already drawn, PREP_MS early, redrawPrepared(), so a board coming on in a playlist shows the kit as it is then), so the block ages the tiles on the screen\'s clock (ageTiles()) as the Device status page does and says Not updated since after TECH_STALE_MS (100 s, two missed reads); it forgets it when unpaired and never draws an answer for another venue than its config\'s (techVenue).'],
           ['/ws?screen=<id>&secret=<secret>', 'Joins screen:<id> (screens.changed, screen.identify, screen.reload, screen.removed), screens:<venueId> (screens.sold_out with the item ids), screens-t:<tenantId> (screens.changed after a board or playlist save) and menus:<tenantId> (menus.live from publishing and the minute sweep). Everything except identify / reload / sold out makes the player fetch the config again; so does the socket reopening after a drop (changes meanwhile were pushed to nobody) and the browser coming back online; it also polls every 60 s. A wall change tells each screen it touched.'],
         ]}
       />
@@ -100,7 +115,11 @@ export function Section() {
           ['POST /screens/claim', '{ code, name, venue_id, design_id | playlist_id, width?, height?, rotation? } or { code, screen_id }. Size defaults to the device report (CSS px x devicePixelRatio). 20 a minute.'],
           ['PATCH /screens/:id, PATCH /screens/reorder, DELETE /screens/:id, POST /screens/:id/identify | reload', 'Showing a board clears the playlist and the other way round; both at once is a 422.'],
           ['GET / POST /designs, GET / PUT / DELETE /designs/:id', 'POST takes copy_from, or layout (normalised: the Walls tab sends the guide lines). PUT stores normalizeBoard(layout) (unknown block types dropped, positions clamped), at most 500 KB. The list adds wall_count and video_secs (longest video block, from opts.duration). Delete removes the board from playlists, screens and walls.'],
-          ['GET / POST /playlists, PUT / DELETE /playlists/:id', 'PUT replaces the items (transition from TRANSITION_KEYS, transition_ms 0-5000); a time must end after it starts and have days (no overnight times). The list adds wall_count.'],
+          ['GET / POST /playlists, PUT / DELETE /playlists/:id', 'PUT replaces the items (transition from TRANSITION_KEYS, transition_ms 0-5000); a time must end after it starts and have days (one that ends before it starts goes on past midnight, boardOnAt()). An item is a design_id or venue_turn. Also in_turn (a venue\'s own only) and fallback_design_id. The list adds wall_count.'],
+          ['POST /screens/show (Use)', '{ venue_id, place | screen_ids, design_id | playlist_id }: several screens at once; those in a wall are left and counted (in_walls).'],
+          ['GET /messages, POST /messages (Use), DELETE /messages/:messageId (Use)', 'POST { venue_ids, words, look strip | full, urgent, places | null, lasts 15 | 60 | day | off }: a row for each venue. DELETE sets ended_at; the row stays.'],
+          ['GET /screens/:id/plays?days=', 'What it showed: [{ day, name, seconds, times }].'],
+          ['POST /designs/media', '{ name, url, video, duration, fit, width, height, venue_id }: a board of kind media holding one picture or video. The same one again is that one; those nothing shows, real or practice, go a day after they were last picked, when the next one is (tidyMedia(), in both worlds). GET /designs leaves them out, ?media=true has them.'],
           ['GET / POST /walls, PUT / DELETE /walls/:id', 'PUT { name, venue_id, cols, rows, gap, design_id | playlist_id, places: [{ col, row, screen_id }] }: refuses a screen twice, two screens in one place, a screen at another venue or another tenant\'s; places outside the grid are dropped; screens taken off are cleared. Moving a screen to another venue (PATCH /screens/:id) takes it off its wall. Delete clears its screens\' places.'],
           ['GET /menu-data?version=live|draft&venue_id=', 'designerData(): every menu (live, or the drafts), unpublished (menus with no live version), tags, notice, and the venue\'s sold out ids.'],
         ]}
@@ -159,7 +178,7 @@ export function Section() {
         a <Mono>checked_at</Mono> older than <Mono>TECH_STALE_MS</Mono> adds a <Mono>.sl-tech-note</Mono> &ldquo;Not
         updated since 14:05&rdquo; (the venue&apos;s time). Example kit (<Mono>sampleTechTiles()</Mono>, class{' '}
         <Mono>is-sample</Mono>) is drawn with no tiles, and when <Mono>kit</Mono> is false (the viewer has no Store
-        tech view) for a block that would show kinds other than menu screens: never a part of the real kit. That
+        tech view) for a block that would show kinds other than signage screens: never a part of the real kit. That
         rule is <Mono>techBlockShows(opts, tech)</Mono> (<Mono>{'{ wanted, shows, hidden, example, why }'}</Mono>;
         example null, &apos;none&apos; or &apos;kit&apos;), which <Mono>techStatusHtml()</Mono> draws by and the
         designer&apos;s panel words follow. It is
@@ -188,13 +207,13 @@ export function Section() {
         person saving has Store tech (<Mono>pos_setup</Mono>) view, else what the same block id had before, else
         false; what the browser sends is ignored, and a copy (<Mono>copy_from</Mono>) keeps its board&apos;s stamps.
         A block whose <Mono>kit</Mono> isn&apos;t true (false, or a board saved before the stamp: GET
-        /screen-api/tech treats both alike) draws the menu screens only, the example kit too, says so in a{' '}
+        /screen-api/tech treats both alike) draws the signage screens only, the example kit too, says so in a{' '}
         <Mono>.sl-tech-note</Mono> (&ldquo;Tills and other kit hidden: someone with Store tech access must save this
         board&rdquo;) and in its panel. The designer draws each block as saving would stamp it (
         <Mono>stampTechBlocks(layout, design.layout, canSeeKit)</Mono>, <Mono>kitOf</Mono>), so a block just added by an
         owner shows the kit; where that differs from the stamp saved (<Mono>savedKit</Mono>: an owner on a block placed
         by a Screens-only editor) the board counts as changed (<Mono>kitUnsaved</Mono>), Save is on and a note
-        (<Mono>tech-kit-unsaved</Mono>) says its screens show the menu screens only until it is saved.
+        (<Mono>tech-kit-unsaved</Mono>) says its screens show the signage screens only until it is saved.
       </P>
       <P>
         Previews (28 Nov 2026): <Mono>usePreviewTech(venueId, {'{ example }'})</Mono> in{' '}
@@ -210,8 +229,8 @@ export function Section() {
         screens and walls showing it (<Mono>venuesShowing()</Mono> in <Mono>shared/screenLayout.js</Mono>, an As at select when
         several, defaulting to <Mono>useSeenAt()</Mono>&apos;s, else the first by name; the
         company&apos;s only venue when on none); the designer its As at pick (the only venue, or the one venue
-        showing the board, until someone picks); the Menu screens page the venue&apos;s own, each screen&apos;s board from{' '}
-        <Mono>boardToDraw()</Mono> cut to its part of a wall (<Mono>BoardPreview</Mono>&apos;s <Mono>wall</Mono>, by <Mono>wallRegion()</Mono>); Screen board designer&apos;s cards the venue the office works at
+        showing the board, until someone picks); the Digital signage page the venue&apos;s own, each screen&apos;s board from{' '}
+        <Mono>boardToDraw()</Mono> cut to its part of a wall (<Mono>BoardPreview</Mono>&apos;s <Mono>wall</Mono>, by <Mono>wallRegion()</Mono>); Signage boards&apos;s cards the venue the office works at
         (<Mono>useSeenAt()</Mono>: the bar&apos;s, else the only one). Only boards with a Store status block read it (<Mono>hasTechBlock()</Mono>).
       </P>
       <H3>Player (screen/, routes/screenSite.js)</H3>
@@ -239,7 +258,7 @@ export function Section() {
         in <Mono>utils/importClosure.js</Mono>, shared with <Mono>hubRelease()</Mono>), nested paths kept
         (<Mono>/lib/pos/orderFlows.js</Mono>). It replaced a list kept by hand, which missed the two files{' '}
         <Mono>orderPricing.js</Mono> started importing in #431 (<Mono>pos/orderFlows.js</Mono>,{' '}
-        <Mono>pos/charges.js</Mono>): they were 404, the player&apos;s module never ran, and every menu screen
+        <Mono>pos/charges.js</Mono>): they were 404, the player&apos;s module never ran, and every signage screen
         stayed black. <Mono>sw.js</Mono> gets the same list at serve time (the{' '}
         <Mono>__PLAYER_LIBS__</Mono> placeholder, so <Mono>SHELL_FILES</Mono> keeps what the player loads).{' '}
         <Mono>index.html</Mono> carries a watchdog before the module: <Mono>window.__screenRetry(ms)</Mono>{' '}
@@ -346,7 +365,7 @@ export function Section() {
         head={['Part', 'Notes']}
         rows={[
           ['POST /api/ai/screen-designs/:id/words', 'routes/screenAssistAi.js, mounted from areas/screens.js. screens manage and ai_assistant view, 10 a minute. Body { name, width, height, layout (the draft, up to 500 KB), version live|draft, scope board|block, block_id (block scope), brief (1 to BRIEF_MAX characters), fill_empty }. The board must be the tenant\'s (404). Reads the menu blocks\' menus with loadMenuVersions() (only uuids the tenant has; the version the designer shows), the brand name (loadBusinessNames()) and the dietary tag labels for claimWords(). Answers { proposal: { layout }, changed: [{ ref, kind, block, key, name }], notes, problems: [] }; 422 with the reason for a block with no words, nothing to write, every box empty, too many words (tokenBudget()) or an answer that changes nothing.'],
-          ['services/screenAssistAi.js', 'writeBoardWords(): one askForJson() call, use screen_designer (the AI usage page and the pepper.requests report: Pepper in the menu screen designer). One block: the fast model at low effort; the board: the main model at medium. The board goes to the model as data with refs (H1, T1, K1, M1, O1p, O1r), never block, menu or dish ids or prices.'],
+          ['services/screenAssistAi.js', 'writeBoardWords(): one askForJson() call, use screen_designer (the AI usage page and the pepper.requests report: Pepper in the signage screen designer). One block: the fast model at low effort; the board: the main model at medium. The board goes to the model as data with refs (H1, T1, K1, M1, O1p, O1r), never block, menu or dish ids or prices.'],
           ['boardBoxes(layout, { menus })', 'The boxes: heading, text and ticker text; a menu block\'s title (when show_title is not false); an order status block\'s preparing_title and ready_title, for the columns orderShow() gives. words is what the screen shows (an empty menu title shows its section\'s name, a missing column title Preparing or Ready), old what is stored. Each box carries its limit (WORD_LIMITS), size, font and a rough fit (characters per line and lines), and a menu block lists its section or up to 12 dish names (menuBlockItems()).'],
           ['assistBoxes(layout, { scope, blockId, fillEmpty, menus })', 'The refs Pepper may write: an empty box only for a block asked for on its own with one box, or with fill_empty (emptyAllowed()).'],
           ['applyWords(layout, answer, input, opts)', 'The keep rule (applyBoxes()): facts from the boxes\' words, the listed names, the board\'s name, the brand and the brief; allergen and diet words from the box and the brief. Sets only the changed keys on a copy of normalizeBoard(draft), then wordsOnly() checks nothing else differs. wroteWords(changed) is the strip\'s line.'],
