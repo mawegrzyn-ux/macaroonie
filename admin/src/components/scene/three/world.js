@@ -8,7 +8,7 @@
 
 import * as THREE from 'three'
 import { makeCamera } from '@shared/scene/camera.js'
-import { screenMatrix } from '@shared/scene/frame.js'
+import { screenMatrix, sideSeen } from '@shared/scene/frame.js'
 import { groundOf } from '@shared/scene/levels.js'
 import { inside } from '@shared/scene/shape.js'
 import { BACK, makeMaterials } from './materials.js'
@@ -301,6 +301,8 @@ export function makeWorld(canvas, first, brand = null) {
     spot: (x, y) => [x / W * 2 - 1, 1 - y / H * 2],
     /** The thing at a spot of the picture: { item, screen } or null. */
     pick(x, y) { return found(x, y)?.object.userData || null },
+    /** The screen on the side of a two sided thing that is seen from here, or null (frame.js). */
+    sideOf: item => sideSeen(house.slots, item, [camera.position.x, camera.position.z, camera.position.y]),
     // For the store designer, in the plan's metres with z as high as it is in the picture:
     /** The thing at a spot of the picture and where it was touched: { item, at: [x, y, z] } or null. */
     grab(x, y) { const hit = found(x, y); return hit ? { item: hit.object.userData.item, at: [hit.point.x, hit.point.z, hit.point.y] } : null },

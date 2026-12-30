@@ -202,6 +202,17 @@ export function slotsOf(plan) {
 }
 
 /**
+ * Which side of a thing with screens on two sides looks at `eye` ([x, y, z] in metres): the key of its
+ * screen, null for any other thing. A tap on its body means that one, not always its front.
+ */
+export function sideSeen(slots, item, eye) {
+  const own = slots.filter(s => s.item === item)
+  const ahead = s => s.n.reduce((d, v, i) => d + v * (eye[i] - s.o[i]), 0)
+  if (!own.some(s => s.n.reduce((d, v, i) => d + v * own[0].n[i], 0) < 0)) return null
+  return own.reduce((a, b) => (ahead(b) > ahead(a) ? b : a)).key
+}
+
+/**
  * The CSS matrix3d that lays a page of w x h pixels exactly on a slot as the
  * camera sees it. `m` is the camera's projection times its view, 16 numbers by
  * column (as three.js keeps them) for points [x, z, y]; W x H is the picture.

@@ -255,6 +255,9 @@ export default function Stage({ plan, brand, level, onLevel, orders, taken, aski
     })
     if (person && !hit?.screen) return onPick(person.asks ? { asks: person.id.slice(4) } : { order: person.id })
     if (hit?.screen) return onPick({ screen: hit.screen })
+    // Its body is in the way of both its screens: the side towards us is meant.
+    const side = hit && w.sideOf(hit.item)
+    if (side) return onPick({ screen: side })
     // A tap close to a screen means the screen: they are small in the picture.
     let best = null
     for (const s of w.slots.filter(v => v.seen)) {

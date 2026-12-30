@@ -3,7 +3,7 @@
 // walking, and the guests real orders bring.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { fitView, footprintOf, frameOf, screenMatrix, slotsOf } from '../scene/frame.js'
+import { fitView, footprintOf, frameOf, screenMatrix, sideSeen, slotsOf } from '../scene/frame.js'
 import { makeWalk } from '../scene/walk.js'
 import { lookOf, makeCast, standAt } from '../scene/people.js'
 import { APART, makeCrowd } from '../scene/crowd.js'
@@ -207,6 +207,17 @@ test('every ready made plan is sound, has places for devices, and people can get
     for (const to of [collect, ...wait]) for (const p of walk.path(door.map(v => v / 1000), to.map(v => v / 1000))) assert.ok(walk.isFree(...p), plan.name + ': never through a thing: ' + p)
   }
   assert.equal(new Set(READY_PLANS.map(p => p.name)).size, READY_PLANS.length)
+})
+
+test('tapped on its body, a two sided kiosk means the side seen from there; any other thing says nothing', () => {
+  for (const faces of ['south', 'east', 40]) {
+    const plan = { items: [{ id: 'k', kind: 'kiosk', level: 'g', spot: [3000, 3000], size: [450, 250], z: [0, 1750], faces, options: { sides: 2 } }, { id: 'one', kind: 'kiosk', level: 'g', spot: [5000, 3000], size: [450, 200], z: [0, 1750], faces }, { id: 'row', kind: 'menuScreens', level: 'g', spot: [3000, 100], size: [3000, 80], z: [2000, 2700], faces }] }
+    const slots = slotsOf(plan)
+    const { mid, n } = frameOf(plan.items[0])
+    const from = (far, up) => [mid[0] + n[0] * far, mid[1] + n[1] * far, up]
+    for (const up of [1.6, 14]) assert.deepEqual([sideSeen(slots, 'k', from(8, up)), sideSeen(slots, 'k', from(-8, up)), sideSeen(slots, 'k', from(0.05, up)), sideSeen(slots, 'k', from(-0.05, up))], ['k', 'k:back', 'k', 'k:back'], faces + ' from ' + up)
+    assert.deepEqual([sideSeen(slots, 'one', from(-8, 2)), sideSeen(slots, 'row', from(8, 2)), sideSeen(slots, 'none', from(8, 2))], [null, null, null])
+  }
 })
 
 test('a two sided kiosk is two kiosks: a place and a screen on each side, and the front keeps its link', () => {
