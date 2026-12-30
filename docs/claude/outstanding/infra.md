@@ -48,7 +48,14 @@ CI (`.github/workflows/ci.yml`) builds an empty database from every migration, s
 - With no PC, two test streams a machine would take about a third off the API tests' minutes: six files took 70 s one at a time on two cores and 47 s in two streams, each with its own database.
 - Nothing tells the owner that the PC is off: a check just waits. The Testing page could say so.
 
-**797. The hot patch route is written down and not tried** (28 Dec 2026, `docs/HOT_PATCH.md`)
+**797. The hot patch route has been used once, not timed from end to end** (28 Dec 2026, `docs/HOT_PATCH.md`)
+- Used on 30 Dec for booking times near midnight (#824): written, checked and its pull request open by 17:07Z, the six quick checks green by 17:10Z. It waited for the stuck query to be stopped and for the owner's yes, and the full checks were green (17:32Z) before that came, so nothing went live untested and the short route's own time from yes to live is the release's.
 - Before the first real customer: the server's daily snapshots switched on (the owner, in Lightsail), and one harmless change taken through the route from start to end, with the times written in the document.
 - It was begun once, on 29 Dec, for a page of the store designer that stopped, and not used: the fix went live with the ordinary pull request that was already being checked (#812), so the route's times are still not known.
 - There is no button that puts the last release back. Undoing one is a pull request like any other, and only works when the code before it can read what the release's migrations left.
+
+**839. A release depends on how fast the server is that minute** (30 Dec 2026)
+- The four builds run on the live server. On 30 Dec, with its processor allowance used up (838), they took about ten times as long, and the releases of #817 and #819 were cut off at `deploy.yml`'s 20 minutes. The new builds, code and migrations were in place; both API processes had reloaded; the nginx steps, the health check and `pm2 save` did not run until the next release (#824, 7 minutes, once the query was stopped).
+- Options, none asked for: build on GitHub's machines and copy the result over (no build load on the live server, and its speed stops mattering), or a longer limit. A cut-off release looks like a failed one on GitHub: read its log to see how far it came.
+- The alert emails to platform admins are for an API that is down or slow; none is for a disk that fills or a processor that is busy for hours. In 19 hours nobody was told.
+- The server says "System restart required" (97 days up): a restart at a quiet hour, after a snapshot, by the owner.

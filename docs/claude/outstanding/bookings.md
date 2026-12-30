@@ -253,3 +253,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 
 **754. Booking rules shows nothing after Save on four of its five buttons** *(done 23 Dec 2026, Counter step 2; noted the same day, the office UX deep dive; goes with its page in the office redesign, `docs/OFFICE_UI.md`)*
 - ~~`admin/src/pages/Rules.jsx`: four of the five sections give no sign that Save worked.~~ Each section's Save is the kit's `SaveRow`: Not saved yet, Saved, or why not. The words of the rules themselves are still the system's (their page's step).
+
+**838. A day that takes bookings up to midnight left a query without end** *(done 30 Dec 2026, migration 442, #824 as a hot patch; a time limit on every statement of the API, `docs/claude/areas/core.md`)*
+- ~~`get_available_slots()` never passed a last booking time less than one step from midnight.~~ It ends, and such a day shows its times. Why the tests let it through: none had a last time near midnight (the latest was hours before it).
+- Left: a last booking time after midnight (a bar open until 01:00) can't be set at all, `sittings_hours_check` wants the end after the start on the same day. Not asked for.
