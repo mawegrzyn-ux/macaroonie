@@ -28,6 +28,7 @@ import { CHECK_STATUS, PRINT_STATUS, dayWords, tillSentence } from '@/components
 import { Btn, Chip, DateButton, EmptyPage, ErrorNote, Note, PageHeader, Pick, Section, Segmented, Tabs, ViewOnly, inputCls } from '@/components/kit'
 import { useLinked } from '@/lib/linked'
 import { inRole } from '@/components/InRole'
+import { GuestEntries } from '@/components/pos/GuestEntries'
 
 const TABS = [
   { key: 'days', label: 'Days' },
@@ -297,6 +298,7 @@ function eventText(e, lines, names, lookups = {}) {
     case 'payment.added': return 'Paid ' + money(p.payment.amount) + ' ' + tenderLabel(p.payment.tender) + (p.payment.tip ? ' + ' + money(p.payment.tip) + ' tip' : '')
     case 'payment.voided': return 'Payment taken back: ' + p.reason
     case 'check.closed': return p.cancel_reason ? 'Order cancelled: ' + p.cancel_reason : 'Closed' + (p.print_receipt ? ', receipt printed' : '')
+    case 'check.guest_entry': return p.kind === 'answer' ? 'Customer display: ' + p.question + ' ' + p.answer : p.kind === 'signature' ? 'Customer signed on the display' : 'Customer asked for the receipt by email'
     case 'check.reopened': return 'Reopened: ' + p.reason
     case 'refund.added': return 'Refund ' + money(p.refund.amount) + ' ' + tenderLabel(p.refund.tender) + ': ' + p.refund.reason
     default: return e.type
@@ -369,6 +371,7 @@ function CheckDetail({ checkId, onBack, staffNames, onDay = null }) {
             ]} />
           </div>
         </Section>
+        <GuestEntries checkId={checkId} />
         <Section title="History">
           <ol className="space-y-2 text-sm">
             {data.events.map(e => (

@@ -79,6 +79,7 @@ export const EVENT_LABELS = {
   'refund.added': 'Refund given',
   'voucher.added': 'Gift voucher sold',
   'voucher.removed': 'Gift voucher taken off',
+  'check.guest_entry': 'Guest used the customer display',
   'drawer.opened': 'Drawer opened (no sale)',
   'day.closed': 'Trading day closed',
 }
@@ -117,8 +118,10 @@ export const decisions = {
   ],
   out: {
     'Tokens, codes and sessions': ['pos_pairings', 'remote_pairings'],
-    'Layouts and designs with nothing to count': ['print_design_variations'],
-    'Working state that changes from minute to minute': ['pos_venue_state'],
+    'Layouts and designs with nothing to count': ['print_design_variations', 'display_designs'],
+    // Customer displays (migration 440): what a guest did is in Till activity, as check.guest_entry.
+    'What guests entered on a customer display is personal, and is shown beside its check': ['display_entries'],
+    'Working state that changes from minute to minute': ['pos_venue_state', 'display_now'],
     // Remote access (migration 239): its devices and its record of sessions
     // are on Store tech > Remote access.
     'Remote access devices and their record, shown on their own page': ['remote_agents', 'remote_sessions'],

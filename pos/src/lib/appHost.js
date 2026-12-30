@@ -1,6 +1,7 @@
 // Which device app this address runs. One build is served on three addresses
 // (api/src/routes/posSite.js): pos.{root} the till, kitchen.{root} the kitchen
-// screens (kds.{root} forwards there), kiosk.{root} the self-order kiosks.
+// screens (kds.{root} forwards there), kiosk.{root} the self-order kiosks,
+// customerdisplay.{root} the customer displays.
 // Each address keeps its own pairing (browser storage is per address) and
 // installs as its own app. Any other address (local, tests) takes any kind.
 //
@@ -14,11 +15,11 @@ const HOST = location.hostname.toLowerCase()
 const LABEL = HOST.split('.')[0]
 const ROOT = HOST.split('.').slice(1).join('.')
 
-/** 'terminal' | 'kds' | 'kiosk', or null where any kind may be paired. */
-export const HOST_APP = { pos: 'terminal', kitchen: 'kds', kds: 'kds', kiosk: 'kiosk' }[LABEL] || null
+/** 'terminal' | 'kds' | 'kiosk' | 'display', or null where any kind may be paired. */
+export const HOST_APP = { pos: 'terminal', kitchen: 'kds', kds: 'kds', kiosk: 'kiosk', customerdisplay: 'display' }[LABEL] || null
 
-const SUBDOMAIN = { terminal: 'pos', kds: 'kitchen', kiosk: 'kiosk' }
-export const APP_NAMES = { terminal: 'till', kds: 'kitchen screen', kiosk: 'kiosk' }
+const SUBDOMAIN = { terminal: 'pos', kds: 'kitchen', kiosk: 'kiosk', display: 'customerdisplay' }
+export const APP_NAMES = { terminal: 'till', kds: 'kitchen screen', kiosk: 'kiosk', display: 'customer display' }
 
 /** The address a device of this kind opens (same scheme and port), or null off the platform's hosts. */
 export function addressFor(kind) {
@@ -35,9 +36,10 @@ export const belongsHere = kind => !HOST_APP || HOST_APP === (kind || 'terminal'
 // Set the page title for the address (the build's own is the till's).
 if (HOST_APP === 'kds') document.title = 'Macaroonie Kitchen'
 else if (HOST_APP === 'kiosk') document.title = 'Macaroonie Kiosk'
+else if (HOST_APP === 'display') document.title = 'Macaroonie Customer Display'
 if (HOST_APP && HOST_APP !== 'terminal') {
   const meta = document.querySelector('meta[name="apple-mobile-web-app-title"]')
-  if (meta) meta.setAttribute('content', HOST_APP === 'kds' ? 'Kitchen' : 'Kiosk')
+  if (meta) meta.setAttribute('content', { kds: 'Kitchen', kiosk: 'Kiosk', display: 'Display' }[HOST_APP])
 }
 
 /**

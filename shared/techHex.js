@@ -157,6 +157,7 @@ export const TECH_ICONS = {
   hub: [['rect', { width: 20, height: 8, x: 2, y: 2, rx: 2 }], ['rect', { width: 20, height: 8, x: 2, y: 14, rx: 2 }], ['path', { d: 'M6 6h.01M6 18h.01' }]],
   till: [['path', { d: 'M18 8V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h8' }], ['path', { d: 'M10 19v-3.96 3.15' }], ['path', { d: 'M7 19h5' }], ['rect', { width: 6, height: 10, x: 16, y: 12, rx: 2 }]],
   kitchen: [['path', { d: 'M2 12h20' }], ['path', { d: 'M20 12v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8' }], ['path', { d: 'm4 8 16-4' }], ['path', { d: 'm8.86 6.78-.45-1.81a2 2 0 0 1 1.45-2.43l1.94-.48a2 2 0 0 1 2.43 1.46l.45 1.8' }]],
+  display: [['rect', { width: 20, height: 13, x: 2, y: 3, rx: 2 }], ['path', { d: 'M8 21h8M12 16v5' }], ['path', { d: 'M12 11.5c-1.6-1.3-2.6-2-2.6-3a1.4 1.4 0 0 1 2.6-.7 1.4 1.4 0 0 1 2.6.7c0 1-1 1.7-2.6 3z' }]],
   kiosk: [['rect', { width: 10, height: 14, x: 3, y: 8, rx: 2 }], ['path', { d: 'M5 4a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2h-2.4' }], ['path', { d: 'M8 18h.01' }]],
   printer: [['path', { d: 'M6 9V2h12v7' }], ['path', { d: 'M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2' }], ['rect', { width: 12, height: 8, x: 6, y: 14 }]],
   card: [['rect', { width: 20, height: 14, x: 2, y: 5, rx: 2 }], ['path', { d: 'M2 10h20' }]],
@@ -193,7 +194,7 @@ const poly = (cls, r, extra = '') => '<polygon class="' + cls + '" points="' + h
 export function ringSvg(line, k = 1) {
   const n = v => Math.round(v * k * 10) / 10
   if (line === 'double') return poly('hx-ring', 100 - n(3), ' stroke-width="' + n(3.5) + '"') + poly('hx-ring', 100 - n(10.5), ' stroke-width="' + n(3.5) + '"')
-  const dash = { dash: [24, 11], dot: [0.1, 12], dashdot: [22, 8, 2, 8], short: [9, 8] }[line]
+  const dash = { dash: [24, 11], dot: [0.1, 12], dashdot: [22, 8, 2, 8], short: [9, 8], long: [40, 8] }[line]
   const width = line === 'thick' ? 10 : line === 'dot' ? 8 : 6
   return poly('hx-ring', 100 - n(line === 'thick' ? 7 : 6), ' stroke-width="' + n(width) + '"' + (dash ? ' stroke-dasharray="' + dash.map(n).join(' ') + '"' : '') +
     (line === 'dot' ? ' stroke-linecap="round"' : ''))

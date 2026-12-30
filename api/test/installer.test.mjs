@@ -107,7 +107,7 @@ test('a kitchen screen shows a code, someone links it from the installer, the sc
   assert.ok(listed, 'the overview lists it')
   assert.equal(listed.paired, true)
   assert.equal(listed.app_version, '1.2.3')
-  assert.deepEqual(overview.addresses, { terminal: ORIGIN('pos'), kds: ORIGIN('kitchen'), kiosk: ORIGIN('kiosk'), screen: ORIGIN('screens') })
+  assert.deepEqual(overview.addresses, { terminal: ORIGIN('pos'), kds: ORIGIN('kitchen'), kiosk: ORIGIN('kiosk'), display: ORIGIN('customerdisplay'), screen: ORIGIN('screens') })
   assert.ok(Array.isArray(overview.stations) && overview.stations.every(s => s.id && s.name))
   assert.equal(overview.can.devices, 'manage')
   // Store tech names the installer's address.

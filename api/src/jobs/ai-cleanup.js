@@ -40,6 +40,10 @@ export function start(log) {
     const { cleanUpReceipts } = await import('../services/receiptSvc.js')
     const rc = await cleanUpReceipts(log)
     if (rc.removed) log.info(rc, 'Kiosk receipt clean-up')
+    // What guests entered on customer displays (migration 440): signatures after 90 days, the rest after 400.
+    const { cleanUpEntries } = await import('../services/displaySvc.js')
+    const de = await cleanUpEntries()
+    if (de.removed) log.info(de, 'Customer display clean-up')
     // Local info items (migration 240) after 400 days.
     const { cleanUpLocalInfo } = await import('../services/localInfoSvc.js')
     await cleanUpLocalInfo()

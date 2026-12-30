@@ -31,7 +31,7 @@ import { dayFigures, checkBreakdowns, CHECK_BREAKDOWNS_V } from '../../../shared
 import { normalisePermissions, normaliseApprovals, DEFAULT_POS_ROLES } from '../../../shared/pos/permissions.js'
 import { normaliseDiscount } from '../../../shared/pos/discounts.js'
 import { normaliseCharge } from '../../../shared/pos/charges.js'
-import { VENUE_TENDERS, GIFT_VOUCHER, withoutVoucherCode } from '../../../shared/pos/checks.js'
+import { VENUE_TENDERS, GIFT_VOUCHER, withoutVoucherCode, displayStaff } from '../../../shared/pos/checks.js'
 import { printJobKey } from '../../../shared/pos/printing.js'
 import { joinedTables } from '../../../shared/pos/tables.js'
 import { STALE_HOURS } from '../../../shared/pos/kitchen.js'
@@ -796,10 +796,11 @@ export async function sequencerContext(tx, tenantId, venueId) {
      WHERE tenant_id = ${tenantId} AND venue_id = ${venueId}
      ORDER BY created_at, id`
   const kiosks = devices.filter(d => d.kind === 'kiosk' && !d.revoked_at)
+  const displays = devices.filter(d => d.kind === 'display' && !d.revoked_at)
   const print = await printConfig(tx, tenantId, venueId)
   const settings = print.settings
   return {
-    staffById: Object.fromEntries([...kiosks.map(kioskStaff), ...staff].map(s => [s.id, s])),
+    staffById: Object.fromEntries([...kiosks.map(kioskStaff), ...displays.map(displayStaff), ...staff].map(s => [s.id, s])),
     print, settings, timezone: print.timezone,
     kitchen: await loadKitchenConfig(tx, tenantId, venueId),
     // Each device's code, stamped on the checks it opens (shared/pos/numbers.js);

@@ -299,6 +299,10 @@ const DeviceSettings = z.object({
   // Kitchen screens (kind 'kds', migration 355): the screen design it draws
   // (null = the group's default). A key of its own: design_id is a kiosk design.
   kds_design_id:      UUID.nullable().optional(),
+  // Customer displays (kind 'display', migration 440): its design (null = the
+  // group's first) and the till or kiosk whose order it shows (null = on its own).
+  display_design_id:  UUID.nullable().optional(),
+  source_id:          UUID.nullable().optional(),
   // A till's or kiosk's card machine (migration 193): a pos_card_readers id
   // at its venue, or 'none'.
   card_reader:        z.union([z.literal('none'), UUID]).optional(),
@@ -356,10 +360,10 @@ const DeviceSettings = z.object({
 const NUMBERED_KINDS = ['terminal', 'kiosk']
 
 // What a device showing a link code can become, in the words the refusals use.
-const LINK_KINDS = ['terminal', 'kds', 'kiosk', 'hub']
+const LINK_KINDS = ['terminal', 'kds', 'kiosk', 'display', 'hub']
 // The kinds that can be added before there is a device to link. A hub is made by its installer on the PC.
-const WAITING_KINDS = ['terminal', 'kds', 'kiosk']
-const LINK_KIND_NAME = { terminal: 'a till', kds: 'a kitchen screen', kiosk: 'a self-order kiosk', hub: 'a venue hub' }
+const WAITING_KINDS = ['terminal', 'kds', 'kiosk', 'display']
+const LINK_KIND_NAME = { terminal: 'a till', kds: 'a kitchen screen', kiosk: 'a self-order kiosk', display: 'a customer display', hub: 'a venue hub' }
 
 const KioskDesignBody = z.object({
   name:     z.string().trim().min(1).max(80),
@@ -844,6 +848,8 @@ export function deviceView(d) {
       info: d.info || null, info_at: d.info_at || null, update_requested_at: d.update_requested_at || null,
       hub_first_from: wait?.from || null, hub_first_for: wait?.why || null,
     } : {}),
+    // A customer display's own screen, as it last said ({ width, height }).
+    ...(d.kind === 'display' ? { info: d.info || null } : {}),
   }
 }
 
@@ -874,7 +880,7 @@ function latestHub() {
 async function nextShortCode(tx, tenantId, venueId, kind) {
   const rows = await tx`SELECT short_code FROM pos_devices WHERE tenant_id = ${tenantId} AND venue_id = ${venueId}`
   const used = new Set(rows.map(r => r.short_code))
-  const prefix = kind === 'hub' ? 'H' : kind === 'kds' ? 'K' : kind === 'kiosk' ? 'KS' : 'T'
+  const prefix = kind === 'hub' ? 'H' : kind === 'kds' ? 'K' : kind === 'kiosk' ? 'KS' : kind === 'display' ? 'D' : 'T'
   for (let n = 1; n < 1000; n++) if (!used.has(prefix + n)) return prefix + n
   return prefix + rows.length + 1
 }
@@ -963,7 +969,7 @@ export default async function posSetupRoutes(app) {
         gloriafood,
         till_url: deviceOrigin('terminal'),
         installer_url: installerOrigin(),
-        device_urls: { terminal: deviceOrigin('terminal'), kds: deviceOrigin('kds'), kiosk: deviceOrigin('kiosk') },
+        device_urls: { terminal: deviceOrigin('terminal'), kds: deviceOrigin('kds'), kiosk: deviceOrigin('kiosk'), display: deviceOrigin('display') },
         // The venue hub's latest version (migration 195), to say whether a hub is up to date.
         hub_release: latestHub(),
       }
@@ -1242,6 +1248,15 @@ export default async function posSetupRoutes(app) {
     }
     if (s.design_id) await checkDesign(tx, tenantId, s.design_id)
     if (s.kds_design_id) await checkKdsDesign(tx, tenantId, s.kds_design_id)
+    if (s.display_design_id) {
+      const [d] = await tx`SELECT id FROM display_designs WHERE id = ${s.display_design_id} AND tenant_id = ${tenantId}`
+      if (!d) throw httpError(422, 'Customer display design not found')
+    }
+    if (s.source_id) {
+      const [d] = await tx`
+        SELECT id FROM pos_devices WHERE id = ${s.source_id} AND tenant_id = ${tenantId} AND venue_id = ${venueId} AND kind IN ('terminal', 'kiosk') AND revoked_at IS NULL`
+      if (!d) throw httpError(422, 'A customer display follows a till or a kiosk of its own venue: pick another')
+    }
     if (s.till_layout && !['venue', 'standard'].includes(s.till_layout)) {
       const [l] = await tx`SELECT id FROM pos_till_layouts WHERE id = ${s.till_layout} AND tenant_id = ${tenantId}`
       if (!l) throw httpError(422, 'Till layout not found')
@@ -1284,6 +1299,8 @@ export default async function posSetupRoutes(app) {
     }
     if (s.design_id && !await has(tx`SELECT 1 FROM kiosk_designs WHERE id = ${s.design_id} AND tenant_id = ${tenantId}`)) s.design_id = null
     if (s.kds_design_id && !await has(tx`SELECT 1 FROM kds_designs WHERE id = ${s.kds_design_id} AND tenant_id = ${tenantId}`)) s.kds_design_id = null
+    if (s.display_design_id && !await has(tx`SELECT 1 FROM display_designs WHERE id = ${s.display_design_id} AND tenant_id = ${tenantId}`)) s.display_design_id = null
+    if (s.source_id && !await has(tx`SELECT 1 FROM pos_devices WHERE id = ${s.source_id} AND tenant_id = ${tenantId} AND venue_id = ${venueId} AND kind IN ('terminal', 'kiosk') AND revoked_at IS NULL`)) s.source_id = null
     if (s.till_layout && !['venue', 'standard'].includes(s.till_layout) && !await has(tx`SELECT 1 FROM pos_till_layouts WHERE id = ${s.till_layout} AND tenant_id = ${tenantId}`)) s.till_layout = 'venue'
     if (s.card_reader && s.card_reader !== 'none' && !await has(tx`SELECT 1 FROM pos_card_readers WHERE id = ${s.card_reader} AND tenant_id = ${tenantId} AND venue_id = ${venueId} AND removed_at IS NULL`)) s.card_reader = 'none'
     return s
@@ -2641,7 +2658,7 @@ export default async function posSetupRoutes(app) {
                COALESCE(s.name, k.name) AS staff_name, a.name AS approver_name
           FROM pos_events e
           LEFT JOIN cash_staff s ON s.id = e.staff_id AND s.tenant_id = e.tenant_id
-          LEFT JOIN pos_devices k ON k.id = e.staff_id AND k.tenant_id = e.tenant_id AND k.kind = 'kiosk'
+          LEFT JOIN pos_devices k ON k.id = e.staff_id AND k.tenant_id = e.tenant_id AND k.kind IN ('kiosk', 'display')
           LEFT JOIN cash_staff a ON a.id = e.approved_by AND a.tenant_id = e.tenant_id
          WHERE e.tenant_id = ${req.tenantId}
            AND (e.check_id = ${id} OR e.payload->>'to_check_id' = ${id} OR e.payload->>'into_check_id' = ${id})

@@ -48,6 +48,8 @@ export const CHECK_EVENTS = [
   // Gift vouchers sold on the check (docs/VOUCHERS.md 6.1): each names the
   // sale the server reserved (voucher_issues), checked by the sequencer.
   'voucher.added', 'voucher.removed',
+  // What a guest entered on a customer display (docs/CUSTOMER_DISPLAY.md 4).
+  'check.guest_entry',
 ]
 export const VENUE_EVENTS = ['drawer.opened', 'day.closed']
 export const EVENT_TYPES = [...CHECK_EVENTS, ...VENUE_EVENTS]
@@ -149,6 +151,12 @@ function kioskProblem(checks, e) {
   }
   return null
 }
+
+// What a guest may enter on a customer display that goes on the check.
+export const GUEST_ENTRIES = ['receipt', 'signature', 'answer']
+const GUEST_ENTRIES_MAX = 30
+/** A customer display as the rules know it: no permissions, and one event of its own. */
+export const displayStaff = d => ({ id: d.id, name: d.name || 'Customer display', is_active: true, permissions: {}, display: true })
 
 // ── Shape checks ───────────────────────────────────────────────
 
@@ -305,6 +313,13 @@ export function eventProblem(e) {
       if (!['added', 'declined'].includes(p.answer)) return bad('answer')
       if (p.item_ids != null && !(Array.isArray(p.item_ids) && p.item_ids.length <= 24 && p.item_ids.every(isUuid))) return bad('item_ids')
       return null
+    case 'check.guest_entry':
+      // What kind of entry and its id, never what was typed or drawn: events are kept for good.
+      if (!isUuid(p.entry_id)) return bad('entry_id')
+      if (!GUEST_ENTRIES.includes(p.kind)) return bad('kind')
+      if (Object.keys(p).some(k => !['entry_id', 'kind', 'question', 'answer'].includes(k))) return bad('more than it may hold')
+      return p.kind === 'answer' ? (isText(p.question, 200) && isText(p.answer, 40) ? null : bad('answer'))
+        : p.question == null && p.answer == null ? null : bad('answer')
     case 'line.added': {
       const why = lineProblem(p.line)
       return why ? bad(why) : null
@@ -697,6 +712,10 @@ export function applyEvent(checks, e, ctx = {}) {
     const why = kioskProblem(checks, e)
     if (why) return fail(why, 'kiosk')
   }
+  // A customer display puts what its guest entered on the check, and does nothing else; nobody else does that.
+  if (!!staffById[e.staff_id].display !== (e.type === 'check.guest_entry')) {
+    return fail(e.type === 'check.guest_entry' ? 'Only a customer display can do this' : 'A customer display can\'t do this', 'display')
+  }
   const p = e.payload || {}
   const need = (key, amount) => {
     const why = permissionProblem(staffById, e, key, amount)
@@ -850,6 +869,18 @@ export function applyEvent(checks, e, ctx = {}) {
         return fail('Take the reward off the check first', 'loyalty')
       }
       c.loyalty = m ? { member_id: m.id, no: m.no || null, name: (m.name || '').trim() || null, by: e.staff_id, at: e.client_at ?? null } : null
+      break
+    }
+
+    case 'check.guest_entry': {
+      // Open or closed: a guest gives an email address for the receipt after paying.
+      if (current.status === 'void') return fail('This check was voided', 'closed')
+      const list = c.guest_entries || []
+      if (list.length >= GUEST_ENTRIES_MAX) return fail('This check has enough of these', 'full')
+      c.guest_entries = [...list, {
+        id: p.entry_id, kind: p.kind, at: e.client_at ?? null, display_id: e.staff_id,
+        ...(p.kind === 'answer' ? { question: p.question, answer: p.answer } : {}),
+      }]
       break
     }
 

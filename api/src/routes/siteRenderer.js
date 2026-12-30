@@ -81,6 +81,8 @@ export const RESERVED_SUBDOMAINS = new Set([
   'office', 'ops',
   // The till, kitchen screen and kiosk apps (routes/posSite.js) and venue hubs (docs/POS.md).
   'pos', 'kitchen', 'kds', 'kiosk', 'hub',
+  // The customer displays (routes/posSite.js); display. forwards there.
+  'customerdisplay', 'display',
   // The menu screens' player (routes/screenSite.js).
   'screens',
   // The installer app (routes/installerSite.js).

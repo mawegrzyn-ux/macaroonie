@@ -273,7 +273,7 @@ export async function venueSummary(tx, tenantId, venueId) {
     tax: { count: n(tax), text: n(tax) ? plural(n(tax), 'rate') + ' of its own' : '' },
     till: { count: pos.length + streams.length, text: pos.length || streams.length ? words(streams.length && 'revenue streams ' + streams.map(x => x.name).join(', '), n(floorAreas) && plural(n(floorAreas), 'floor area'), n(printers) && plural(n(printers), 'printer')) : '' },
     kitchen: { count: stations.length, text: stations.length ? words(plural(stations.length, 'station') + ' (' + stations.map(x => x.name).join(', ') + ')', flows.length && plural(flows.length, 'kitchen flow')) : '' },
-    devices: { count: (dev.terminal || 0) + (dev.kds || 0) + (dev.kiosk || 0) + n(screens), text: words(dev.terminal && plural(dev.terminal, 'till'), dev.kds && plural(dev.kds, 'kitchen screen'), dev.kiosk && plural(dev.kiosk, 'kiosk'), n(screens) && plural(n(screens), 'menu screen')) },
+    devices: { count: (dev.terminal || 0) + (dev.kds || 0) + (dev.kiosk || 0) + (dev.display || 0) + n(screens), text: words(dev.terminal && plural(dev.terminal, 'till'), dev.kds && plural(dev.kds, 'kitchen screen'), dev.kiosk && plural(dev.kiosk, 'kiosk'), dev.display && plural(dev.display, 'customer display'), n(screens) && plural(n(screens), 'menu screen')) },
     cash: { count: n(income) + n(channels), text: n(income) + n(channels) ? words(plural(n(income), 'income source'), plural(n(channels), 'payment channel'), n(sc) && plural(n(sc), 'tips source'), n(cats) && plural(n(cats), 'expense category', 'expense categories')) : '' },
     food_safety: { count: equipment.length + n(holds) + n(sessions), text: words(fr && plural(fr, 'fridge'), fz && plural(fz, 'freezer'), times.length && 'checks at ' + times.map(t => hhmm(t.time_of_day)).join(', '), n(holds) && plural(n(holds), 'hold station'), n(sessions) && plural(n(sessions), 'cooking session'), n(cookItems) && plural(n(cookItems), 'cooking dish', 'cooking dishes')) },
     checklists: { count: checklists.length, text: checklists.length ? checklists.map(c => c.name).join(', ') : '' },
@@ -574,7 +574,7 @@ const AREAS = {
         edit: row => { if (row.settings?.card_reader) row.settings = { ...row.settings, card_reader: 'none' } },
       })
       const count = k => devs.filter(d => d.kind === k).length
-      if (devs.length) lines.push([count('terminal') && plural(count('terminal'), 'till'), count('kds') && plural(count('kds'), 'kitchen screen'), count('kiosk') && plural(count('kiosk'), 'kiosk')].filter(Boolean).join(', ') + ' with the same settings, ready to link')
+      if (devs.length) lines.push([count('terminal') && plural(count('terminal'), 'till'), count('kds') && plural(count('kds'), 'kitchen screen'), count('kiosk') && plural(count('kiosk'), 'kiosk'), count('display') && plural(count('display'), 'customer display')].filter(Boolean).join(', ') + ' with the same settings, ready to link')
       if (s.allowedModule('screens')) {
         const tplScreens = await tx`SELECT short_code FROM screens WHERE tenant_id = ${tenantId} AND venue_id = ${s.from} ORDER BY sort_order`
         const codes = []

@@ -7,7 +7,7 @@
 
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { Lock, RefreshCw, WifiOff } from 'lucide-react'
-import { useTill, boot, signOut, touch, loadConfig, getState, moveTill, stayHere } from './lib/store.js'
+import { useTill, boot, signOut, touch, loadConfig, getState, moveTill, stayHere, beginGuestDisplay } from './lib/store.js'
 import { belongsHere } from './lib/appHost.js'
 import { MoveNotice, MovedAway } from './components/MoveNotice.jsx'
 import { whenSafeToReload, idleFor } from './lib/appUpdate.js'
@@ -31,6 +31,8 @@ const KitchenApp = lazy(() => import('./kitchen/KitchenApp.jsx'))
 // A self-order kiosk (and the kiosk design editor's preview) runs the kiosk
 // app (src/kiosk), loaded only there.
 const KioskApp = lazy(() => import('./kiosk/KioskApp.jsx'))
+// A customer display (docs/CUSTOMER_DISPLAY.md) runs the display app (src/display), loaded only there.
+const DisplayApp = lazy(() => import('./display/DisplayApp.jsx'))
 // The kitchen test bench (Store tech > Kitchen screens > Test the kitchen):
 // ?kitchen_test= opens the bench, &screen= one of its scaled-down screens.
 const Bench = lazy(() => import('./kitchen/Bench.jsx'))
@@ -92,9 +94,12 @@ function TillApp() {
     return !t.staff && idleFor(10000)
   }), [])
   const s = useTill()
+  const displays = !!s.config?.displays
+  useEffect(() => { if (displays) beginGuestDisplay() }, [displays])
   let body
   if (s.phase === 'kitchen') return <Suspense fallback={<div className="h-full bg-black" />}><KitchenApp device={s.device} /></Suspense>
   if (s.phase === 'kiosk') return <Suspense fallback={<div className="h-full bg-black" />}><KioskApp device={s.device} /></Suspense>
+  if (s.phase === 'display') return <Suspense fallback={<div className="h-full" />}><DisplayApp device={s.device} /></Suspense>
   if (s.phase === 'update') body = <NeedsUpdate />
   else if (s.phase === 'moved') body = <MovedAway to={s.movedTo} onStay={stayHere} />
   else if (s.phase === 'pair') body = <Pair />

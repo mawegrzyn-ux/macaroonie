@@ -152,7 +152,8 @@ export function createSequencer(store) {
       // The kitchen as it is for this event: the links of the flow in use now.
       const kitchenNow = withFlowInUse(ctx.kitchen, vs.flow)
       let day = vs.day
-      if (!day && !isKitchen) {
+      // What a guest enters on a customer display is no sale: after the Z it opens no new day.
+      if (!day && !isKitchen && event.type !== 'check.guest_entry') {
         const settings = ctx.settings || {}
         day = await store.openDay({ business_date: businessDate(now, ctx.timezone, settings.day_starts_at), at: now })
       }

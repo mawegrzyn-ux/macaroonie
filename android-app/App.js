@@ -1,6 +1,6 @@
 // Macaroonie Player: one Android app for the till, the kitchen screen, the
-// self-order kiosk and menu screens. The apps themselves are the web apps on
-// pos., kitchen., kiosk. (pos/ in the repository) and screens.<root domain>
+// self-order kiosk, customer display and menu screens. The apps themselves are the web apps on
+// pos., kitchen., kiosk., customerdisplay. (pos/ in the repository) and screens.<root domain>
 // (screen/), so they change with every deploy and never need a new build of
 // this app. This shell asks once what the device is, then shows that web app
 // full screen in a WebView: screen kept on, system bars hidden, the back

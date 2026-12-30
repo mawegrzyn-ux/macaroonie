@@ -576,6 +576,9 @@ export default async function customersRoutes(app) {
       // Pepper: chats that mention them are redacted and closed, the audit redacted.
       const made = await tx`SELECT id FROM bookings WHERE customer_id = ${req.params.id} AND tenant_id = ${req.tenantId}`
       await eraseFromAi(tx, req.tenantId, identifiers, { bookingIds: made.map(b => b.id) })
+      // Customer displays (migration 440): signatures and answers, found by their memberships, so before those go.
+      const { eraseEntriesOfCustomer } = await import('../services/displaySvc.js')
+      await eraseEntriesOfCustomer(tx, req.tenantId, req.params.id, [customer.email, ...linked.map(l => l.email)])
       // Loyalty (migration 211): their memberships are erased too.
       const { eraseMembersOfCustomer } = await import('../services/loyaltySvc.js')
       await eraseMembersOfCustomer(tx, req.tenantId, req.params.id, [customer.email, ...linked.map(l => l.email)])

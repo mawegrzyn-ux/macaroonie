@@ -2,7 +2,8 @@
 //
 // Serves the till app (pos/, built to pos/dist) on pos.{root}, and the same
 // build on kitchen.{root} (kitchen screens) and kiosk.{root} (self-order
-// kiosks) (services/platformHost.js); the app opens the till, kitchen or
+// kiosks) and customerdisplay.{root} (customer displays; display.{root}
+// forwards there) (services/platformHost.js); the app opens the till, kitchen or
 // kiosk app from the address (pos/src/lib/appHost.js). kds.{root} forwards to
 // kitchen.{root}. The *.{root} wildcard server block already sends these
 // hosts to the API, so they need no server setup of their own.
@@ -15,7 +16,7 @@
 //                             migration 213), or a page saying there isn't one yet
 //   /receipt/<token>          a guest's receipt from a kiosk (the route below, migration 209)
 //   /manifest.webmanifest     the build's manifest named for the host (Till,
-//                             Kitchen, Kiosk), so each installs as its own app
+//                             Kitchen, Kiosk, Display), so each installs as its own app
 //   a file in pos/dist        that file (hashed assets cached for a year;
 //                             index.html, sw.js and the manifest never cached)
 //   anything else (GET)       index.html (the app has its own screens)
@@ -27,7 +28,7 @@ import fp from 'fastify-plugin'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { platformHostKind, KITCHEN_SUBDOMAIN } from '../services/platformHost.js'
+import { platformHostKind, KITCHEN_SUBDOMAIN, DISPLAY_SUBDOMAIN } from '../services/platformHost.js'
 import { env } from '../config/env.js'
 import { receiptPage } from '../services/receiptSvc.js'
 import { androidApp, APK_MIME } from '../services/androidAppSvc.js'
@@ -44,12 +45,15 @@ const MIME = {
   '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8',
 }
 
-const APP_HOSTS = new Set(['pos', 'kitchen', 'kiosk'])
+const APP_HOSTS = new Set(['pos', 'kitchen', 'kiosk', 'customerdisplay'])
+// A shorter name people try, and where it goes.
+const FORWARDS = { kds: KITCHEN_SUBDOMAIN, display: DISPLAY_SUBDOMAIN }
 
 // The install name of each host's app (the build's own manifest is the till's).
 const APP_NAMES = {
   kitchen: { name: 'Macaroonie Kitchen', short_name: 'Kitchen', description: 'Macaroonie kitchen screen' },
   kiosk: { name: 'Macaroonie Kiosk', short_name: 'Kiosk', description: 'Macaroonie self-order kiosk' },
+  customerdisplay: { name: 'Macaroonie Customer Display', short_name: 'Display', description: 'Macaroonie customer display' },
 }
 
 let manifestCache = null
@@ -153,12 +157,12 @@ async function posSite(app) {
 
   app.addHook('onRequest', async (req, reply) => {
     const host = platformHostKind(req.hostname || req.headers.host)
-    if (!APP_HOSTS.has(host) && host !== 'kds') return
+    if (!APP_HOSTS.has(host) && !FORWARDS[host]) return
     if (req.method !== 'GET' && req.method !== 'HEAD') return
     const urlPath = req.url.split('?')[0]
     if (PASS_PREFIXES.some(p => urlPath === p.replace(/\/$/, '') || urlPath.startsWith(p))) return
-    if (host === 'kds') {
-      const to = String(req.hostname || req.headers.host).replace(/^kds\./i, KITCHEN_SUBDOMAIN + '.')
+    if (FORWARDS[host]) {
+      const to = String(req.hostname || req.headers.host).replace(/^[^.]+\./, FORWARDS[host] + '.')
       reply.code(301).header('location', 'https://' + to + req.url).send()
       return reply
     }

@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react'
 import { ArrowRight } from 'lucide-react'
 import { addressFor, shortAddress, APP_NAMES } from '../lib/appHost.js'
 
-const PLURAL = { terminal: 'Tills', kds: 'Kitchen screens', kiosk: 'Kiosks' }
+const PLURAL = { terminal: 'Tills', kds: 'Kitchen screens', kiosk: 'Kiosks', display: 'Customer displays' }
 
 /** A bar across the top: `onMove()` resolves { ok } or { ok: false, error }. */
 export function MoveNotice({ kind, onMove, className = '' }) {

@@ -45,6 +45,7 @@ import { savePhotos, saveVideos, loadKeptVideos } from './photos.js'
 import { demoConfig, onDemoConfig } from './demoSource.js'
 import { withLive, pricesChanged, keepStorage, createPullTimers } from '../lib/livePull.js'
 import { takeNumbers, keepServerNumbers } from '../lib/numbers.js'
+import { createGuestDisplay } from '../lib/guestDisplay.js'
 
 const CONFIG_KEY = 'kiosk_config'
 const OUTBOX_KEY = 'kiosk_outbox'
@@ -300,7 +301,12 @@ async function fetchConfig(opts) {
     } else {
       // Unchanged, but sold out and the prices stamp travel with every reply.
       await applyLive(res, { prices: true })
-      // So does the venue hub's address (hub first).
+      // So do its customer displays, and the venue hub's address (hub first).
+      if (raw && 'displays' in res && JSON.stringify(res.displays ?? null) !== JSON.stringify(raw.displays ?? null)) {
+        raw = { ...raw, displays: res.displays ?? null }
+        if (state.config) setState({ config: { ...state.config, displays: raw.displays } })
+        await idb.set(CONFIG_KEY, raw)
+      }
       if (raw && 'hub' in res && JSON.stringify(res.hub ?? null) !== JSON.stringify(raw.hub ?? null)) {
         raw = { ...raw, hub: res.hub ?? null }
         await idb.set(CONFIG_KEY, raw)
@@ -368,6 +374,12 @@ async function forget() {
   await Promise.all([idb.del('device'), idb.del(CONFIG_KEY)])
   setTimeout(() => location.reload(), 2000)
 }
+
+// Its customer displays (docs/CUSTOMER_DISPLAY.md): what the guest sees on them.
+const guestDisplay = createGuestDisplay({
+  post: (p, b) => api.post(p, b, { timeoutMs: 8000, via: 'cloud' }), on: () => !state.preview && !!state.config?.displays && state.online,
+})
+export const showGuest = view => guestDisplay.show(view)
 
 // ── Disconnect, move (lib/appHost.js) ────────────────────────────
 
