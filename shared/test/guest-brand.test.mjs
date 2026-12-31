@@ -15,7 +15,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { boardFromKit, contrast, kitFromBrand } from '../themeKit.js'
+import { boardFromKit, contrast, displayFromKit, inkOn, kitFromBrand } from '../themeKit.js'
 import { BOARD_STARTS, startBoard } from '../screenBoards.js'
 import { cardColours } from '../loyalty.js'
 import { tokenColours } from '../emailDesign.js'
@@ -65,8 +65,9 @@ const GUEST = {
   },
   'Customer display': {
     is: ['DisplayDesigner', 'display', 'display_designs'],
-    start: () => templateDisplay('tablet'),
-    later: 840,
+    start: site => displayFromKit(kitFromBrand(site), templateDisplay('tablet')),
+    words: (site, d) => [[d.text, d.background, 4.5], [inkOn(d.accent), d.accent, 4.5],
+      ...Object.values(d.pages).flatMap(p => p.zones.filter(z => z.background).map(z => [z.colour, z.background, 4.5]))],
   },
   'Gift voucher card': {
     is: ['VoucherDesigner', 'voucher_designs'],

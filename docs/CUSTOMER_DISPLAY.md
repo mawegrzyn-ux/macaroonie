@@ -27,6 +27,9 @@ the group's first). It has a **size in pixels** (240 to 7680 a side), from a lis
 proportion (16:9, 4:3, 1:1...) or typed, and an orientation (Turn it swaps the two sides). On a screen of another size the
 design is scaled to fit whole, never stretched; bars are in its background colour.
 
+Its colours and fonts come from the group's brand (Brand & theme): a new design starts in them, and Use the brand puts them on
+one there is already (`displayFromKit()`, `shared/themeKit.js`). The group's own font files work too.
+
 It has four **pages**, each laid out on the same grid of cells, as a till layout is:
 
 | Page | When |

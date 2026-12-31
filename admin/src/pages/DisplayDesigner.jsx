@@ -22,6 +22,7 @@ import {
   sampleView, sizeFor, zoneFitsPage,
 } from '@shared/customerDisplay.js'
 import { SCREEN_FONT_OPTIONS } from '@shared/screenLayout.js'
+import { DISPLAY_INK, displayFromKit } from '@shared/themeKit.js'
 import { canRedo, canUndo, change, redo, startHistory, undo } from '@shared/editHistory.js'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -31,18 +32,25 @@ import { ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import { Btn, Check, ErrorNote, Field, IconBtn, Modal, Note, NumberBox, PageHeader, Pick, Section, Segmented, Tabs, inputCls } from '@/components/kit'
 import { ColourPick, Fold, usePosVenue } from '@/components/pos/shared'
 import { DisplayStage, stageScale } from '@/components/pos/DisplayStage'
+import { KitSwatches, useBrandKit } from '@/components/themes/ThemeMaker'
+import { FontPicker } from '@/components/website-builder/FontPicker'
 import { PicturePick } from '@/components/media/PicturePick'
 import { DesignerBar, othersSaved } from '@/components/layout/designer'
 import { useGridDrag } from '@/components/layout/gridDrag'
 import { useUnsavedWork } from '@/components/layout/leaveGuard'
 
-
+/** The colours offered: the brand's first. */
 const SWATCHES = ['#ffffff', '#f1f5f9', '#fef3c7', '#dcfce7', '#e0f2fe', '#1f2a44', '#0f172a', '#7f1d1d']
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
 const freshOf = d => ({ name: d.name, design: normaliseDisplay(d.design) })
 const asOptions = l => l.map(o => ({ value: o.key, label: o.label }))
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v))
 const freshId = (taken, base) => { if (!taken.includes(base)) return base; let n = 2; while (taken.includes(base + n)) n++; return base + n }
+
+function useSwatches() {
+  const c = useBrandKit()?.colors
+  return c ? [...new Set([c.primary, c.accent, c.background, c.surface, c.text, ...SWATCHES])].slice(0, 11) : SWATCHES
+}
 
 function useBox(ref) {
   const [box, setBox] = useState({ w: 0, h: 0 })
@@ -127,6 +135,7 @@ function Notes({ problems, warnings = [], onPick }) {
 
 /** One zone's settings. */
 function ZonePanel({ zone, page, design, onBack, onChange, onRemove }) {
+  const swatches = useSwatches()
   const kind = displayZone(zone.type)
   const pictures = zone.pictures || []
   return (
@@ -187,8 +196,8 @@ function ZonePanel({ zone, page, design, onBack, onChange, onRemove }) {
         {kind.font && <Check label="Bold" checked={zone.bold} onChange={v => onChange({ bold: v })} />}
       </Section>
       <Fold id="dd-look" title="Colours and border">
-        <Field group label="Background"><ColourPick custom swatches={SWATCHES} value={zone.background} onChange={v => onChange({ background: v }, 'background')} testid="dd-zone-background" /></Field>
-        {kind.font && <Field group label="Words"><ColourPick custom swatches={SWATCHES} value={zone.colour} onChange={v => onChange({ colour: v }, 'colour')} /></Field>}
+        <Field group label="Background"><ColourPick custom swatches={swatches} value={zone.background} onChange={v => onChange({ background: v }, 'background')} testid="dd-zone-background" /></Field>
+        {kind.font && <Field group label="Words"><ColourPick custom swatches={swatches} value={zone.colour} onChange={v => onChange({ colour: v }, 'colour')} /></Field>}
         <Field group label="Border"><Segmented value={zone.border.style} options={asOptions(BORDER_STYLES)} onChange={v => onChange({ border: { ...zone.border, style: v } })} /></Field>
       </Fold>
       <Fold id="dd-place" title="Place and size" says={zone.w + ' by ' + zone.h + ' squares'}>
@@ -271,6 +280,8 @@ function DisplayDesigner() {
   const navigate = useNavigate()
   const perm = usePermission('pos_setup')
   const { canManage } = perm
+  const kit = useBrandKit()
+  const swatches = useSwatches()
   const { venues, venueId } = usePosVenue({ keepsWork: true })
   const venue = { name: venues.find(v => v.id === venueId)?.name || 'Your venue', timezone: 'Europe/London' }
   const { data: saved, error, isLoading } = useQuery({ queryKey: ['display-design', id], queryFn: () => api.get('/customer-displays/designs/' + id) })
@@ -382,10 +393,16 @@ function DisplayDesigner() {
                 <SizeSection design={design} setDesign={setDesign} venueScreens={screens} />
                 <Section title="This design">
                   <Field label="Name"><input className={inputCls} value={draft.name} maxLength={60} data-testid="dd-name" onChange={e => { const name = e.target.value; setHist(h => change(h, { ...h.present, name }, { merge: 'name' })) }} /></Field>
-                  <Field group label="Behind everything"><ColourPick custom swatches={SWATCHES} noneLabel="White" value={design.background === '#ffffff' ? null : design.background} onChange={v => setDesign(d => ({ ...d, background: v || '#ffffff' }), 'background')} testid="dd-background" /></Field>
-                  <Field group label="Words"><ColourPick custom swatches={SWATCHES} noneLabel="Black" value={design.text === '#111827' ? null : design.text} onChange={v => setDesign(d => ({ ...d, text: v || '#111827' }), 'textcolour')} /></Field>
-                  <Field group label="Buttons"><ColourPick custom swatches={SWATCHES} noneLabel="Navy" value={design.accent === '#1f2a44' ? null : design.accent} onChange={v => setDesign(d => ({ ...d, accent: v || '#1f2a44' }), 'accent')} /></Field>
-                  <Field label="Typeface"><Pick value={design.font} onChange={v => setDesign(d => ({ ...d, font: v }))} className="w-full" options={SCREEN_FONT_OPTIONS.map(f => ({ value: f, label: f }))} /></Field>
+                  {kit && canManage && (
+                    <Field group label="Brand" hint="Your colours and fonts from Brand &amp; theme. Check it, then save.">
+                      <Btn onClick={() => setDesign(d => displayFromKit(kit, d))} data-testid="dd-brand"><KitSwatches kit={kit} className="shrink-0" /> Use the brand</Btn>
+                    </Field>
+                  )}
+                  <Field group label="Behind everything"><ColourPick custom swatches={swatches} noneLabel="White" value={design.background === '#ffffff' ? null : design.background} onChange={v => setDesign(d => ({ ...d, background: v || '#ffffff' }), 'background')} testid="dd-background" /></Field>
+                  <Field group label="Words"><ColourPick custom swatches={swatches} noneLabel="Black" value={design.text === '#111827' ? null : design.text} onChange={v => setDesign(d => ({ ...d, text: v || '#111827' }), 'textcolour')} /></Field>
+                  <Field group label="Buttons"><ColourPick custom swatches={swatches} noneLabel="Navy" value={design.accent === DISPLAY_INK ? null : design.accent} onChange={v => setDesign(d => ({ ...d, accent: v || DISPLAY_INK }), 'accent')} /></Field>
+                  <Field group label="Font for headings and big amounts"><FontPicker label="Font for headings" fonts={SCREEN_FONT_OPTIONS} value={design.font_heading} onChange={v => setDesign(d => ({ ...d, font_heading: v }))} /></Field>
+                  <Field group label="Font for everything else"><FontPicker label="Font for text" fonts={SCREEN_FONT_OPTIONS} value={design.font} onChange={v => setDesign(d => ({ ...d, font: v }))} /></Field>
                   <Stepper label="Thank you stays, seconds" value={design.thanks_secs} min={3} max={120} step={design.thanks_secs >= 30 ? 10 : 1} onChange={v => setDesign(d => ({ ...d, thanks_secs: v }), 'thanks')} testid="dd-thanks" />
                 </Section>
                 <Questions design={design} setDesign={setDesign} />

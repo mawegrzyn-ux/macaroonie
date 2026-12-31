@@ -8,10 +8,11 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   contrast, inkOn, readableOn, hslOf, extractPalette, normaliseKit, kitsFromPalette, KIT_COLORS,
-  websiteThemeFromKit, kioskBrandFromKit, boardFromKit, printFromKit, kitFromWebsiteTheme, kitFromKioskBrand,
+  websiteThemeFromKit, kioskBrandFromKit, boardFromKit, printFromKit, displayFromKit, DISPLAY_INK, kitFromWebsiteTheme, kitFromKioskBrand,
   kitFromBoard, kitFromPrint, kitFontsUrl, isDarkKit, PRINT_PAPER, luminance,
 } from '../themeKit.js'
 import { normaliseDesign } from '../kiosk.js'
+import { normaliseDisplay, templateDisplay, DISPLAY_TEMPLATES } from '../customerDisplay.js'
 import { normalizeBoard } from '../screenLayout.js'
 import { normalizeLayout, pageStyle } from '../menuLayout.js'
 
@@ -204,4 +205,22 @@ test('fonts url: website and display faces, unknown ones left out', () => {
   assert.match(url, /family=Oswald:wght@300;400;500;600;700/)
   assert.match(url, /family=Bebas\+Neue:wght@400/)
   assert.equal(kitFontsUrl([]), null)
+})
+
+test('a customer display takes the brand: its colours, fonts and the zones that stood on them; a colour of a zone\'s own stays while it can be read', () => {
+  const kit = normaliseKit({ colors: { background: '#fff8ee', text: '#2a1c1a', primary: '#7a0c1c', accent: '#e8a87c' }, fonts: { heading: 'Acme Display', body: 'Lora' } })
+  for (const { key } of DISPLAY_TEMPLATES) {
+    const d = displayFromKit(kit, templateDisplay(key))
+    assert.deepEqual(normaliseDisplay(d), d, key + ' is a whole design')
+    assert.deepEqual([d.background, d.accent, d.font, d.font_heading], [kit.colors.background, kit.colors.primary, 'Lora', 'Acme Display'])
+    assert.ok(!JSON.stringify(d).includes(DISPLAY_INK), key)
+  }
+  const mine = templateDisplay('tablet')
+  Object.assign(mine.pages.order.zones[0], { background: '#fef3c7', colour: '#000000' })
+  Object.assign(mine.pages.order.zones[2], { colour: '#ffffff' })
+  const [order, , totals] = displayFromKit(kit, mine).pages.order.zones
+  assert.deepEqual([order.background, order.colour], ['#fef3c7', '#000000'])
+  assert.equal(totals.colour, null, 'white words on a light brand go')
+  assert.equal(templateDisplay('tablet').font_heading, 'Inter')
+  assert.equal(normaliseDisplay({ font: 'Lora' }).font_heading, 'Lora')
 })

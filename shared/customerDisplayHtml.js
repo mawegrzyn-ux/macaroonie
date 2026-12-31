@@ -16,8 +16,10 @@
 import { esc } from './screenLayout.js'
 import { money } from './pos/pricing.js'
 import { emailTitle } from './customerDisplay.js'
-import { zoneBoxStyle, inkOnColour } from './pos/tillLayout.js'
+import { zoneBoxStyle } from './pos/tillLayout.js'
+import { inkOn } from './themeKit.js'
 import { qrSvg } from './qr.js'
+import { screenFontStack } from './screenLayout.js'
 
 const FLEX = { left: 'flex-start', center: 'center', right: 'flex-end', top: 'flex-start', middle: 'center', bottom: 'flex-end' }
 
@@ -29,15 +31,19 @@ export function zoneStyle(zone, design) {
   return {
     left: zone.x * cw + 'px', top: zone.y * rh + 'px', width: zone.w * cw + 'px', height: zone.h * rh + 'px',
     ...box,
-    ...(zone.colour ? { color: zone.colour } : {}),
+    ...(zone.colour || zone.background ? { color: zone.colour || inkOn(zone.background) } : {}),
     ...(zone.font ? { fontSize: zone.font + 'px', fontWeight: zone.bold ? 700 : 400 } : {}),
   }
 }
 
+/** The fonts a design uses: the lists' come from Google, a group's own with the config. */
+export const displayFonts = design => [...new Set([design.font, design.font_heading])]
+
 /** The stage's own style: its size, colours and font. */
-export const stageStyle = (design, fontStack) => ({
-  width: design.width + 'px', height: design.height + 'px', background: design.background, color: design.text, fontFamily: fontStack,
-  '--cd-accent': design.accent, '--cd-accent-ink': inkOnColour(design.accent),
+export const stageStyle = design => ({
+  width: design.width + 'px', height: design.height + 'px', background: design.background, color: design.text, fontFamily: screenFontStack(design.font),
+  '--cd-heading': screenFontStack(design.font_heading),
+  '--cd-accent': design.accent, '--cd-accent-ink': inkOn(design.accent),
 })
 
 export const fillWords = (text, { venue, view }) => String(text || '')
@@ -119,6 +125,7 @@ export function zoneHtml(zone, ctx) {
 export const DISPLAY_CSS = `
 .cd { position: absolute; overflow: hidden; transform-origin: 0 0; line-height: 1.25; }
 .cd * { box-sizing: border-box; }
+.cd-words, .cd-amount, .cd-total, .cd-ask, .cd-sheet-said { font-family: var(--cd-heading); }
 .cd-zone { position: absolute; overflow: hidden; }
 .cd-in { width: 100%; height: 100%; display: flex; flex-direction: column; padding: .6em; position: relative; min-height: 0; }
 .cd-num { font-variant-numeric: tabular-nums; white-space: nowrap; }
