@@ -32,6 +32,7 @@ import NewBookingModal from '@/components/bookings/NewBookingModal'
 import { tableRuns } from '@/components/bookings/tableRuns'
 import { DRAG_AUTO_SCROLL, dragMinutes, dropOf, dropWords, movedWords, sameDrop, sideScroll, undoMove } from '@/components/bookings/timelineDrag'
 import { WalkInChip } from '@/components/bookings/walkIn'
+import { GuestAnswerChip } from '@/components/bookings/guestAnswer'
 import { venueDay, venueHours, venueTime, venueToday } from '@/components/bookings/venueTime'
 import { useTimelineSettings } from '@/contexts/TimelineSettingsContext'
 import { useSettings, hexToRgba } from '@/contexts/SettingsContext'
@@ -219,6 +220,7 @@ function BookingCard({ booking, onClick, onLongPress, isDragging, resizePreviewM
             </span>
             {late != null && <LateMark mins={late} />}
             <WalkInChip booking={booking} className="px-1 py-px text-[9px]" />
+            <GuestAnswerChip booking={booking} className="px-1 py-px text-[9px]" />
             {hasNotes && (
               <Info className="w-3 h-3 shrink-0 opacity-50" />
             )}
@@ -256,6 +258,7 @@ function BookingCard({ booking, onClick, onLongPress, isDragging, resizePreviewM
           </span>
           {late != null && <LateMark mins={late} />}
           <WalkInChip booking={booking} className="px-1 py-px text-[9px]" />
+          <GuestAnswerChip booking={booking} className="px-1 py-px text-[9px]" />
           {showConfirmBtn && (
             <button
               onClick={(e) => { e.stopPropagation(); onConfirm(booking.id) }}

@@ -1113,6 +1113,7 @@
     "api/src/jobs/orderEmailWorker.js",
     "api/src/services/cardSvc.js",
     "api/src/services/onlineSalesSvc.js",
+    "api/src/services/postcodeCheck.js",
     "api/src/services/orderVouchers.js",
     "api/src/services/promoSvc.js",
     "api/src/services/stripeConnect.js",
@@ -2039,6 +2040,32 @@
     "shared/stock.js",
     "shared/stockItems.js",
     "shared/variance.js"
+   ]
+  },
+  "texts": {
+   "paths": [
+    "admin/src/components/texts/**",
+    "admin/src/pages/Texts.jsx",
+    "admin/src/pages/docs/texts.jsx",
+    "admin/src/pages/help/texts.jsx",
+    "api/src/jobs/text-messages.js",
+    "api/src/routes/texts.js",
+    "api/src/services/bookingTexts.js",
+    "api/src/services/textLinks.js",
+    "api/src/services/textProviders/**",
+    "api/src/services/textSvc.js",
+    "api/test/support/fake-twilio.mjs",
+    "api/test/texts-*.test.mjs",
+    "docs/TEXT_MESSAGES.md",
+    "shared/test/texts.test.mjs",
+    "shared/texts.js"
+   ],
+   "public": [
+    "api/src/services/bookingTexts.js",
+    "api/src/services/textLinks.js",
+    "api/src/services/textSvc.js",
+    "shared/nav/texts.js",
+    "shared/texts.js"
    ]
   },
   "testing": {

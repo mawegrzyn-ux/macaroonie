@@ -702,7 +702,7 @@ export default async function widgetApiRoutes(app) {
                       '/manage/' + bk.manage_token
 
     // Customer record, emails, timeline (best effort).
-    afterNewBooking(venue.tenant_id, bk)
+    afterNewBooking(venue.tenant_id, bk, { ip: req.ip })
     for (const row of displaced || []) broadcastBooking('booking.updated', row)
 
     const dateLabel = new Intl.DateTimeFormat('en-GB', {
@@ -906,7 +906,7 @@ export default async function widgetApiRoutes(app) {
       })
     })
 
-    afterNewBooking(venue.tenant_id, booking)
+    afterNewBooking(venue.tenant_id, booking, { ip: req.ip })
     return reply.code(201).send(widgetBooking(booking))
   })
 

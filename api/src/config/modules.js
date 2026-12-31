@@ -138,6 +138,13 @@ export const MODULES = [
     default: { owner: 'manage', admin: 'manage', operator: 'none', viewer: 'none' },
   },
   {
+    key:    'texts',
+    label:  'Texts',
+    group:  'texts',
+    description: 'Text messages to guests about their bookings: what was sent, to which numbers, the words and the account.',
+    default: { owner: 'manage', admin: 'manage', operator: 'none', viewer: 'none' },
+  },
+  {
     key:    'cash_recon',
     label:  'Cash-up',
     group:  'cash_recon',
@@ -488,6 +495,12 @@ export const MODULE_GROUPS = [
     label:  'Guest emails',
     description: 'Every email guests get.',
     moduleKeys: ['email_templates'],
+  },
+  {
+    key:    'texts',
+    label:  'Texts',
+    description: 'Text messages to guests about their bookings.',
+    moduleKeys: ['texts'],
   },
   {
     key:    'website',

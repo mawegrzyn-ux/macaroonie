@@ -36,6 +36,7 @@ import {
 import { tableRuns, tableIdsOf } from '@/components/bookings/tableRuns'
 import { venueHours, venueTime } from '@/components/bookings/venueTime'
 import { WalkInChip } from '@/components/bookings/walkIn'
+import { GuestAnswerChip } from '@/components/bookings/guestAnswer'
 
 const HOUR_W = 120     // px per hour: a 90 minute booking is 180 px, room for a name
 const LABEL_W = 64     // the table column
@@ -197,6 +198,7 @@ export default function MobileTimeline() {
                         {split && <Link2 className="w-3 h-3 shrink-0" aria-hidden="true" data-testid="mtl-linked" />}
                         <span className="truncate">{b.guest_name}</span>
                         <WalkInChip booking={b} className="px-1 py-0" />
+                        <GuestAnswerChip booking={b} className="px-1 py-0" />
                         {allergyIn(b) && <TriangleAlert className="w-3 h-3 shrink-0 text-red-700" aria-label="Allergy" />}
                       </span>
                       <span className="block max-w-full text-[11px] leading-tight tabular-nums truncate">
