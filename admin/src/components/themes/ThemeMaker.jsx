@@ -196,6 +196,22 @@ function BoardPreview({ kit }) {
   )
 }
 
+function DisplayPreview({ kit }) {
+  const k = normaliseKit(kit, { source: kit?.source })
+  const c = k.colors
+  const heading = stack(k.fonts.display || k.fonts.heading)
+  return (
+    <div className="h-full flex" style={{ background: c.background, color: c.text, fontFamily: stack(k.fonts.body) }}>
+      <div className="flex-1 min-w-0 p-3 space-y-1.5 text-xs">
+        {[['Green curry', '£11.50'], ['Lemonade', '£3.50']].map(([n, p]) => <div key={n} className="flex justify-between gap-2"><span className="truncate">{n}</span><span>{p}</span></div>)}
+      </div>
+      <div className="w-24 h-16 shrink-0 flex flex-col items-center justify-center" style={{ background: c.primary, color: c.primary_text, fontFamily: heading }}>
+        <span className="text-[11px]">Total</span><span className="text-lg font-bold leading-none">£15.00</span>
+      </div>
+    </div>
+  )
+}
+
 function PrintPreview({ kit }) {
   const p = printFromKit(kit, {})
   return (
@@ -219,6 +235,7 @@ export function KitPreview({ kit, target, name = 'Your restaurant', className })
   return (
     <div className={cn('h-40 overflow-hidden rounded-md border', className)} data-preview={target}>
       {target === 'kiosk' ? <KioskPreview kit={kit} />
+        : target === 'display' ? <DisplayPreview kit={kit} />
         : target === 'board' ? <BoardPreview kit={kit} />
         : target === 'print' ? <PrintPreview kit={kit} />
         : <WebsitePreview kit={kit} name={name} />}

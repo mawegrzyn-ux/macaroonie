@@ -278,6 +278,25 @@ test('a paid order is gone after four minutes, a till whose clock went back is t
   assert.ok(said.behind > 7)
 })
 
+test('a new design starts in the group\'s brand, and a display is given the brand\'s own font files', async () => {
+  const theme = { colors: { background: '#fff8ee', surface: '#f6ead8', text: '#2a1c1a', muted: '#6b5a50', border: '#e0d0c0', primary: '#7a0c1c', accent: '#e8a87c' }, typography: { heading_font: 'Acme Sans', body_font: 'Lora' } }
+  const [was] = await sql`SELECT theme FROM tenant_site WHERE tenant_id = ${ids.a}`
+  if (was) await sql`UPDATE tenant_site SET theme = ${sql.json(theme)} WHERE tenant_id = ${ids.a}`
+  else await sql`INSERT INTO tenant_site (tenant_id, theme) VALUES (${ids.a}, ${sql.json(theme)})`
+  await sql`INSERT INTO brand_fonts (tenant_id, family, weight, style, format, url, storage_key, bytes, licence_by) VALUES (${ids.a}, 'Acme Sans', 400, 'normal', 'woff2', '/uploads/acme.woff2', 'acme', 10, 'Anna'), (${ids.a}, 'Not Used', 400, 'normal', 'woff2', '/uploads/no.woff2', 'no', 10, 'Anna')`
+  const made = await ok(owner.post('/api/customer-displays/designs', { name: 'Branded', template: 'tablet' }), 'made')
+  assert.deepEqual([made.design.background, made.design.accent, made.design.font, made.design.font_heading], ['#fff8ee', '#7a0c1c', 'Lora', 'Acme Sans'])
+  assert.equal(made.design.pages.order.zones.find(z => z.type === 'amount').background, '#7a0c1c')
+  const mine = await linkDevice(owner, V, { kind: 'display', name: 'Branded display', settings: { display_design_id: made.id } })
+  const c = await good(call(mine, 'GET', '/pos-api/config'))
+  assert.deepEqual(c.fonts.map(f => f.family), ['Acme Sans'])
+  await ok(owner.delete('/api/pos/devices/' + mine.id), 'off')
+  await ok(owner.delete('/api/customer-displays/designs/' + made.id), 'gone')
+  await sql`DELETE FROM brand_fonts WHERE tenant_id = ${ids.a}`
+  if (was) await sql`UPDATE tenant_site SET theme = ${was.theme ? sql.json(was.theme) : null} WHERE tenant_id = ${ids.a}`
+  else await sql`DELETE FROM tenant_site WHERE tenant_id = ${ids.a}`
+})
+
 test('a question of the design, on the page or asked by staff: only its own answers, and they reach the till', async () => {
   const check = await order(till)
   const say = b => call(display, 'POST', '/pos-api/display/entries', { kind: 'answer', check_id: check.id, ...b })

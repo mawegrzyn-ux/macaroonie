@@ -17,9 +17,9 @@ import { withTenant } from '../config/db.js'
 import { requireAuth, requirePermission } from '../middleware/auth.js'
 import { httpError } from '../middleware/error.js'
 import { broadcast } from '../config/ws.js'
-import { designView, checkEntries } from '../services/displaySvc.js'
+import { designView, checkEntries, brandedTemplate } from '../services/displaySvc.js'
 import {
-  DISPLAY_TEMPLATES, templateDisplay, normaliseDisplay, displayProblems, displayWarnings,
+  DISPLAY_TEMPLATES, normaliseDisplay, displayProblems, displayWarnings,
 } from '../../../shared/customerDisplay.js'
 
 const canView = requirePermission('pos_setup', 'view')
@@ -74,7 +74,7 @@ export default async function displayRoutes(app) {
     const out = await withTenant(req.tenantId, async tx => {
       const [{ n }] = await tx`SELECT count(*)::int AS n FROM display_designs WHERE tenant_id = ${req.tenantId}`
       if (n >= MAX_DESIGNS) throw httpError(422, 'A group can have up to ' + MAX_DESIGNS + ' customer display designs')
-      const design = b.copy_from ? normaliseDisplay((await ownDesign(tx, req.tenantId, b.copy_from)).design) : templateDisplay(b.template || 'tablet')
+      const design = b.copy_from ? normaliseDisplay((await ownDesign(tx, req.tenantId, b.copy_from)).design) : await brandedTemplate(tx, req.tenantId, b.template || 'tablet')
       const [row] = await tx`
         INSERT INTO display_designs (tenant_id, name, design, updated_by) VALUES (${req.tenantId}, ${b.name}, ${tx.json(design)}, ${by(req)}) RETURNING *`
       return { row, venues: n ? [] : await venuesWith(tx, req.tenantId) }

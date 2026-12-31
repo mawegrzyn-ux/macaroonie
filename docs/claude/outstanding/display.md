@@ -20,4 +20,5 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 **829. Smaller limits of the designer** *(30 Dec 2026)*
 - On an 800 x 480 display the keys for typing an email address are about 28 px high once the newsletter tick is there too.
 - The till offers the questions of the first of its displays only.
-- The designer has its own list of typefaces, not the group's own fonts.
+- A new design doesn't have the brand's logo on it: put it in a Pictures zone from Media.
+- A design holds the brand's colours as they were when they were put on it: a later change of the brand needs Use the brand again, as on kiosks and boards.

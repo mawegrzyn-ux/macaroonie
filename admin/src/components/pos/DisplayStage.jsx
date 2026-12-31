@@ -3,8 +3,9 @@
 // the small pictures in the list of designs.
 
 import { useLayoutEffect, useRef } from 'react'
-import { DISPLAY_CSS, stageStyle, zoneHtml, zoneStyle } from '@shared/customerDisplayHtml.js'
-import { screenFontStack, screenFontsUrl } from '@shared/screenLayout.js'
+import { DISPLAY_CSS, displayFonts, stageStyle, zoneHtml, zoneStyle } from '@shared/customerDisplayHtml.js'
+import { screenFontsUrl } from '@shared/screenLayout.js'
+import { useBrandFonts } from '@/components/website-builder/useBrandFonts'
 
 function Zone({ zone, ctx }) {
   const ref = useRef(null)
@@ -22,13 +23,14 @@ export function stageScale(design, maxWidth, maxHeight) {
 
 export function DisplayStage({ design, page, view, venue, maxWidth, maxHeight, at = z => z, children }) {
   const scale = stageScale(design, maxWidth, maxHeight)
-  const fonts = screenFontsUrl([design.font])
+  useBrandFonts()   // the group's own fonts, on the page
+  const fonts = screenFontsUrl(displayFonts(design))
   const ctx = { design, page, view, venue }
   return (
     <div className="own-look relative overflow-hidden rounded-md border shrink-0" style={{ width: design.width * scale, height: design.height * scale }}>
       <style>{DISPLAY_CSS}</style>
       {fonts && <link rel="stylesheet" href={fonts} />}
-      <div className="cd" style={{ ...stageStyle(design, screenFontStack(design.font)), left: 0, top: 0, transform: `scale(${scale})`, pointerEvents: 'none' }}>
+      <div className="cd" style={{ ...stageStyle(design), left: 0, top: 0, transform: `scale(${scale})`, pointerEvents: 'none' }}>
         {design.pages[page].zones.map(z => (
           <div key={page + z.id} className="cd-zone" style={zoneStyle(at(z), design)}><Zone zone={at(z)} ctx={ctx} /></div>
         ))}
