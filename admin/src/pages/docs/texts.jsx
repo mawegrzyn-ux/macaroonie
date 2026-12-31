@@ -22,7 +22,7 @@ export function Section() {
         rows={[
           ['shared/texts.js', 'Pure: KINDS (standard words), fillWords(), plainWords(), measure() (characters and texts charged), nameForText(), wordsProblem(), senderProblem(). ukMobile() is in shared/phone.js.'],
           ['services/textSvc.js', 'queueText() writes the row, wake() asks the job, sendText() claims and sends one, sweepTexts() every minute, readReport(), the account, the numbers that get none, eraseTexts() and textsOf().'],
-          ['services/bookingTexts.js', 'textNewBooking() after a booking\'s commit, askToConfirm() on the day, stillRight() as a text leaves, afterText() (the booking's mark follows the text).'],
+          ['services/bookingTexts.js', 'textNewBooking() after a booking\'s commit, askToConfirm() on the day, stillRight() as a text leaves, afterText() (the booking\'s mark follows the text).'],
           ['services/textLinks.js', 'The 12 character link: only its hash is kept; it ends two days after the booking.'],
           ['services/textProviders/', 'problem(), check(), send(), readReport(). twilio.js; TWILIO_API_URL points at a stand-in in tests (api/test/support/fake-twilio.mjs).'],
           ['jobs/text-messages.js', 'The queue: send (one text, now) and minute (who is asked now, then all that waits).'],
