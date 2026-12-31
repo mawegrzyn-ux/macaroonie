@@ -19,10 +19,12 @@
 // before the provider is called. When nobody can say whether it was taken the
 // row is `unsure` and stays so.
 
-import { createHmac, randomBytes, randomUUID } from 'node:crypto'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { withTenant, systemSql } from '../config/db.js'
 import { httpError } from '../middleware/error.js'
-import { seal, unseal, deriveKey } from './vault.js'
+import { wholeGroup } from '../config/venueLimit.js'
+import { seal, unseal } from './vault.js'
+import { keptNumber } from './textLinks.js'
 import { isPractice } from './practice.js'
 import { officeOrigin } from './platformHost.js'
 import { providerOf } from './textProviders/index.js'
@@ -41,7 +43,11 @@ export const DEFAULT_LIMIT = 100
 
 // The day the limit counts by: only UK numbers are sent to.
 const ukDay = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date())
-const hashOf = phone => createHmac('sha256', deriveKey('text-stops')).update(phoneKey(phone)).digest('base64url')
+
+/** The group's account while texts may go: switched on, and the area not switched off on Roles and access. */
+const settingsOn = async (tx, tenantId) => (await tx`
+  SELECT s.* FROM text_settings s WHERE s.tenant_id = ${tenantId} AND s.is_on
+     AND NOT EXISTS (SELECT 1 FROM tenant_modules m WHERE m.tenant_id = s.tenant_id AND m.module_key = 'texts' AND NOT m.is_enabled)`)[0]
 
 // What a kind asks again as it leaves, and does once it is gone. Loaded when needed: bookings' own file imports this one.
 const about = async kind => (kind === 'test' ? {} : import('./bookingTexts.js'))
@@ -57,8 +63,7 @@ export async function queueText(tx, { tenantId, venueId, kind, onceKey, to, word
   const phone = ukMobile(to)
   if (!phone) return null
   const practice = await isPractice(tenantId)
-  const [s] = await tx`SELECT is_on FROM text_settings WHERE tenant_id = ${tenantId}`
-  if (!practice && !s?.is_on) return null
+  if (!practice && !(await settingsOn(tx, tenantId))) return null
   const text = words || KINDS[kind].words
   const { parts } = measure(fillWords(text, { ...values, link }))
   const body = fillWords(text, { ...values, link: LINK })
@@ -97,10 +102,10 @@ async function claim(tenantId, id) {
       SELECT * FROM text_messages WHERE id = ${id} AND tenant_id = ${tenantId} AND status = 'queued'
          AND (next_try_at IS NULL OR next_try_at <= now()) FOR UPDATE`
     if (!row) return null
-    const [s] = await tx`SELECT * FROM text_settings WHERE tenant_id = ${tenantId}`
-    if (!s?.is_on) return skipIt(tx, row, 'off')
+    const s = await settingsOn(tx, tenantId)
+    if (!s) return skipIt(tx, row, 'off')
     if (Date.now() - new Date(row.created_at).getTime() > LATE_HOURS * 3600_000) return skipIt(tx, row, 'late')
-    const [stop] = await tx`SELECT 1 FROM text_stops WHERE tenant_id = ${tenantId} AND phone_hash = ${hashOf(row.to_phone)}`
+    const [stop] = await tx`SELECT 1 FROM text_stops WHERE tenant_id = ${tenantId} AND phone_hash = ${keptNumber(row.to_phone).phone_hash}`
     if (stop) return skipIt(tx, row, 'stopped')
     const wrong = stillRight ? await stillRight(tx, row) : null
     if (wrong) return skipIt(tx, row, wrong)
@@ -134,7 +139,6 @@ export async function sendText(tenantId, id) {
       to: row.to_phone, body: row.body.replaceAll(LINK, () => link), report_url: reportUrl(settings, row.id),
     })
   } catch { r = { unsure: true } }
-  const { afterSent } = await about(row.kind)
   const again = r.later && row.tries < TRIES
   const out = await withTenant(tenantId, async tx => {
     const status = 'id' in r ? 'sent' : r.unsure ? 'unsure' : again ? 'queued' : 'failed'
@@ -149,12 +153,15 @@ export async function sendText(tenantId, id) {
     if (r.problem) await tx`UPDATE text_settings SET problem = ${r.problem}, problem_at = now() WHERE tenant_id = ${tenantId} AND auth_token = ${settings.auth_token} AND sender = ${settings.sender}`
     else if ('id' in r) await tx`UPDATE text_settings SET problem = NULL, problem_at = NULL WHERE tenant_id = ${tenantId} AND auth_token = ${settings.auth_token} AND problem IS NOT NULL`
     const now = u || (await tx`SELECT * FROM text_messages WHERE id = ${row.id} AND tenant_id = ${tenantId}`)[0]
-    // A guest may have had one nobody is sure of.
-    if (now && ['sent', 'unsure', 'delivered'].includes(now.status) && afterSent) await afterSent(tx, now)
     return now
   })
-  if (out && ['sent', 'unsure', 'delivered'].includes(out.status)) (await about(out.kind)).tellStaff?.(tenantId, out)
+  if (out && out.status !== 'queued') await settled(out)
   return out
+}
+
+/** What a text was about is told how it ended, whoever finds out: the send, the sweep or the report. Safe to run twice. */
+async function settled(row) {
+  await (await about(row.kind)).afterText?.(row)
 }
 
 /** The job, every minute and across groups. Never throws. */
@@ -162,9 +169,11 @@ export async function sweepTexts(log = console) {
   const out = { sent: 0, cut: 0, forgotten: 0 }
   try {
     // A process that ended while the provider was asked: nobody knows, so it isn't sent again.
-    out.cut = (await systemSql`
+    const cut = await systemSql`
       UPDATE text_messages SET status = 'unsure', link_secret = NULL
-       WHERE status = 'sending' AND claimed_at < now() - make_interval(mins => ${CUT_OFF_MINUTES})`).count
+       WHERE status = 'sending' AND claimed_at < now() - make_interval(mins => ${CUT_OFF_MINUTES}) RETURNING *`
+    out.cut = cut.length
+    for (const row of cut) await settled(row).catch(err => log.warn({ err: err?.message, text: row.id }, 'A cut off text was not marked'))
     const waiting = await systemSql`
       SELECT id, tenant_id FROM text_messages
        WHERE status = 'queued' AND (next_try_at IS NULL OR next_try_at <= now()) ORDER BY created_at LIMIT 300`
@@ -186,9 +195,10 @@ export async function readReport(token, id, { headers, body }) {
   if (!r) return 403
   // Delivered is the last word: a late report never takes it back.
   if (r.status && /^[0-9a-f-]{36}$/i.test(id)) {
-    await withTenant(s.tenant_id, tx => tx`
+    const [row] = await withTenant(s.tenant_id, tx => tx`
       UPDATE text_messages SET status = ${r.status}, reason = ${r.reason ?? null}, sent_at = COALESCE(sent_at, now()), link_secret = NULL
-       WHERE id = ${id} AND tenant_id = ${s.tenant_id} AND status IN ('sending', 'sent', 'unsure', 'failed')`)
+       WHERE id = ${id} AND tenant_id = ${s.tenant_id} AND status IN ('sending', 'sent', 'unsure', 'failed') RETURNING *`)
+    if (row) await settled(row)
   }
   return 200
 }
@@ -200,11 +210,12 @@ export async function accountView(tx, tenantId) {
   const [s] = await tx`SELECT * FROM text_settings WHERE tenant_id = ${tenantId}`
   if (!s) return { saved: false }
   const today = ukDay()
-  const [used] = await tx`
+  // Every venue's, for someone limited to some too: the limit and the bill are the group's.
+  const [used] = await wholeGroup(tx, () => tx`
     SELECT COALESCE(sum(parts) FILTER (WHERE sent_day = ${today}::date), 0)::int AS today,
            COALESCE(sum(parts) FILTER (WHERE sent_day >= date_trunc('month', ${today}::date)), 0)::int AS month,
            COALESCE(sum(parts) FILTER (WHERE sent_day < date_trunc('month', ${today}::date)), 0)::int AS last_month
-      FROM text_messages WHERE tenant_id = ${tenantId} AND sent_day >= date_trunc('month', ${today}::date) - interval '1 month'`
+      FROM text_messages WHERE tenant_id = ${tenantId} AND sent_day >= date_trunc('month', ${today}::date) - interval '1 month'`)
   return {
     saved: true, provider: s.provider, account_hint: s.account_id.slice(-4), sender: s.sender, is_on: s.is_on, is_trial: s.is_trial,
     daily_limit: s.daily_limit, pence_each: Number(s.pence_each), problem: s.problem, used,
@@ -244,7 +255,14 @@ export async function sendTest(tenantId, venue, to) {
   if (!ukMobile(to)) throw httpError(422, 'Type a UK mobile number, like 07700 900123.')
   const row = await withTenant(tenantId, tx => queueText(tx, { tenantId, venueId: venue.id, kind: 'test', onceKey: 'test:' + randomUUID(), to, values: { venue: venue.name } }))
   if (!row) throw httpError(409, 'Texts are switched off, or no account is connected.')
-  return row.status === 'queued' ? sendText(tenantId, row.id) : row
+  const done = row.status === 'queued' ? await sendText(tenantId, row.id) : row
+  // A card added at the provider ends a trial there: looked at again, or the page would go on saying it.
+  const [s] = await withTenant(tenantId, tx => tx`SELECT * FROM text_settings WHERE tenant_id = ${tenantId}`)
+  if (s?.is_trial) {
+    const r = await providerOf(s.provider).check(accountOf(s))
+    if (r.ok && !r.trial) await withTenant(tenantId, tx => tx`UPDATE text_settings SET is_trial = false WHERE tenant_id = ${tenantId} AND auth_token = ${s.auth_token}`)
+  }
+  return done
 }
 
 // ── What a venue sends ───────────────────────────────────────
@@ -268,11 +286,10 @@ export async function saveVenueTexts(tx, tenantId, venueId, v, by) {
 
 // ── Numbers that get none ────────────────────────────────────
 
-export async function stopTexts(tx, tenantId, phone, { byGuest = false } = {}) {
-  const to = ukMobile(phone)
-  if (!to) return false
-  await tx`INSERT INTO text_stops (tenant_id, phone_hash, ends, by_guest) VALUES (${tenantId}, ${hashOf(to)}, ${to.slice(-3)}, ${byGuest}) ON CONFLICT DO NOTHING`
-  return true
+export async function stopTexts(tx, tenantId, phone) {
+  const n = keptNumber(phone)
+  if (n) await tx`INSERT INTO text_stops (tenant_id, phone_hash, ends) VALUES (${tenantId}, ${n.phone_hash}, ${n.ends}) ON CONFLICT DO NOTHING`
+  return !!n
 }
 export const stopsView = (tx, tenantId) => tx`SELECT id, ends, by_guest, created_at FROM text_stops WHERE tenant_id = ${tenantId} ORDER BY created_at DESC, id LIMIT 500`
 export const allowTexts = (tx, tenantId, id) => tx`DELETE FROM text_stops WHERE id = ${id} AND tenant_id = ${tenantId}`

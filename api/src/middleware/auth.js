@@ -112,6 +112,14 @@ const CHECK_FAILED = 'We couldn\'t check your sign-in just now. Try again in a m
 export const ACCESS_TOKEN_PREFIX = 'mcp_'
 export const INTERNAL_CALL_HEADER = 'x-maca-internal'
 export const INTERNAL_CALL_SECRET = randomBytes(24).toString('hex')
+
+/**
+ * Who a guest is, for counting what one visitor may do: their address, or for a
+ * booking made for them by the chat (an in-process call, whose address is this
+ * server's) the visitor the chat names. Null when nobody knows.
+ */
+export const VISITOR_HEADER = 'x-maca-visitor'
+export const visitorOf = req => (req.headers[INTERNAL_CALL_HEADER] === INTERNAL_CALL_SECRET ? req.headers[VISITOR_HEADER] || null : req.ip)
 // Background work acting as one person (the task notices, migration 262):
 // "Bearer internal-as:<users.id>" with X-Tenant-Id, accepted only on the
 // server's own in-process calls (INTERNAL_CALL_SECRET, random per process,

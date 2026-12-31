@@ -7,7 +7,7 @@
 //   askToConfirm()                             the job, every minute: bookings whose
 //                                              venue asks at this time of its day
 //   stillRight(tx, row)                        a reason not to send it after all, or null
-//   afterSent(tx, row)                         marks the booking as asked
+//   afterText(row)                             the booking's Asked to confirm mark follows the text
 
 import { withTenant, systemSql } from '../config/db.js'
 import { mayAsk } from './postcodeCheck.js'
@@ -104,14 +104,18 @@ export async function stillRight(tx, row) {
   return row.kind === 'booking_day' && b.guest_confirmed_at ? 'confirmed' : null
 }
 
-export async function afterSent(tx, row) {
+/**
+ * The mark on the booking follows the text that asked: there once the guest has
+ * it or may have, gone again when it didn't arrive, so that staff ring them.
+ * The lists open at the venue show it at once.
+ */
+export async function afterText(row) {
   if (row.kind !== 'booking_day') return
-  await tx`UPDATE bookings SET confirm_asked_at = now() WHERE id = ${row.booking_id} AND tenant_id = ${row.tenant_id} AND starts_at = ${row.for_start} AND confirm_asked_at IS NULL`
-}
-
-/** The lists open at the venue show the mark. */
-export function tellStaff(tenantId, row) {
-  if (row.kind !== 'booking_day') return
-  withTenant(tenantId, tx => tx`SELECT * FROM bookings WHERE id = ${row.booking_id} AND tenant_id = ${tenantId}`)
-    .then(([b]) => { if (b) broadcastBooking('booking.updated', b) }).catch(() => {})
+  const has = ['sent', 'delivered', 'unsure'].includes(row.status)
+  if (!has && row.status !== 'failed') return
+  const [b] = await withTenant(row.tenant_id, tx => tx`
+    UPDATE bookings SET confirm_asked_at = ${has ? new Date() : null}
+     WHERE id = ${row.booking_id} AND tenant_id = ${row.tenant_id} AND starts_at = ${row.for_start}
+       AND guest_confirmed_at IS NULL AND (confirm_asked_at IS NULL) = ${has} RETURNING *`)
+  if (b) broadcastBooking('booking.updated', b)
 }

@@ -42,6 +42,7 @@ function Test({ venueId, venueName }) {
   const [to, setTo] = useState('')
   const send = useMutation({ mutationFn: () => api.post('/texts/test', { venue_id: venueId, to }), onSettled: () => { qc.invalidateQueries({ queryKey: ACCOUNT }); qc.invalidateQueries({ queryKey: ['texts-log'] }) } })
   const r = send.data
+  const went = r?.status === 'sent' && r.provider !== 'practice'
   return (
     <Section title="Send a test" hint={'One text from ' + venueName + ' to a phone of yours. It costs the same as any other.'}>
       <div className="flex flex-wrap items-end gap-3">
@@ -49,7 +50,7 @@ function Test({ venueId, venueName }) {
         <Btn busy={send.isPending} disabled={!to.trim() || send.isPending} onClick={() => send.mutate()}>Send the test</Btn>
       </div>
       <ErrorNote error={send.error} />
-      {r && <Note tone={r.status === 'sent' ? 'done' : 'due'} testid="texts-test-result">{r.status === 'sent' ? 'Sent. Under Sent it changes to Arrived once it is on the phone.' : STATUS[r.status].label + '. ' + (why(r) || '')}</Note>}
+      {r && <Note tone={went ? 'done' : 'due'} testid="texts-test-result">{went ? 'Sent. Under Sent it changes to Arrived once it is on the phone.' : r.provider === 'practice' ? why(r) : STATUS[r.status].label + '. ' + (why(r) || '')}</Note>}
     </Section>
   )
 }
@@ -91,10 +92,11 @@ export function Account({ account: a, canManage, venueId, venueName }) {
   const qc = useQueryClient()
   const [changing, setChanging] = useState(false)
   const [mine, setMine] = useState({})
-  const done = d => { qc.setQueryData(ACCOUNT, d); setChanging(false); setMine({}) }
-  const connect = useMutation({ mutationFn: b => api.put('/texts/account', b), onSuccess: done })
-  const change = useMutation({ mutationFn: b => api.patch('/texts/account', b), onSuccess: done })
-  const remove = useMutation({ mutationFn: () => api.delete('/texts/account'), onSuccess: d => { connect.reset(); done(d) } })
+  const got = d => qc.setQueryData(ACCOUNT, d)
+  // Two forms, each with its own Save: one never throws away what is typed in the other.
+  const connect = useMutation({ mutationFn: b => api.put('/texts/account', b), onSuccess: d => { got(d); setChanging(false); setMine(({ sender: _, ...m }) => m) } })
+  const change = useMutation({ mutationFn: b => api.patch('/texts/account', b), onSuccess: d => { got(d); setMine({}) } })
+  const remove = useMutation({ mutationFn: () => api.delete('/texts/account'), onSuccess: d => { connect.reset(); got(d); setChanging(false); setMine({}) } })
   const v = { ...a, ...mine }
   const dirty = Object.keys(mine).some(k => mine[k] !== a[k])
   const wrong = senderProblem(v.sender || 'abc')

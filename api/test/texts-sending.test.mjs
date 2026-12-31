@@ -225,7 +225,7 @@ test('on the day: asked once, at the venue\'s time, and only those booked before
   await sweepTexts(quiet)
   assert.equal(fake.sent.length, 2)
   const text = fake.sent.find(m => m.Body.includes('19:00'))
-  assert.match(text.Body, /please confirm your table for 4, \w{3} \d+ \w+ at 19:00, or cancel it here/)
+  assert.match(text.Body, /are you still coming\? Your table for 4, \w{3} \d+ \w+ at 19:00\. Please answer here/)
   const row = async id => (await ok(owner.get('/api/bookings/' + id)))
   assert.ok((await row(b.id)).confirm_asked_at)
 
@@ -270,6 +270,66 @@ test('through the doors: staff\'s booking and the guest\'s', async () => {
   const s = await ok(owner.post('/api/bookings/admin-override', { venue_id: V, date: openDay(9), time: '13:00', covers: 2, table_ids: [], guest_name: 'Zqs', guest_phone: '07700 900701' }))
   assert.equal((await wait(s.id))?.kind, 'booking_made')
   await sql`UPDATE text_messages SET status = 'skipped' WHERE status = 'queued'`
+})
+
+test('chat guests are counted apart, not as this server', async () => {
+  const { visitorOf, VISITOR_HEADER } = await import('../src/middleware/auth.js')
+  const { callApi, makeContext } = await import('../src/ai/context.js')
+  const inside = { [INTERNAL_CALL_HEADER]: INTERNAL_CALL_SECRET }
+  assert.equal(visitorOf({ ip: '127.0.0.1', headers: { ...inside, [VISITOR_HEADER]: 'someone' } }), 'someone')
+  assert.equal(visitorOf({ ip: '127.0.0.1', headers: inside }), null)
+  assert.equal(visitorOf({ ip: '203.0.113.7', headers: { [VISITOR_HEADER]: 'forged' } }), '203.0.113.7')
+  let got
+  const app = { inject: async r => { got = r.headers; return { statusCode: 200, json: () => ({}) } } }
+  await callApi(makeContext({ app, channel: 'guest_whatsapp', visitor: '+447700900111' }), 'GET', '/x')
+  assert.equal(got[VISITOR_HEADER], '%2B447700900111')
+})
+
+test('a text that didn\'t arrive takes the mark off; one cut off half way puts it on', async () => {
+  const row = over => sql`INSERT INTO text_messages (tenant_id, venue_id, kind, once_key, booking_id, for_start, to_phone, to_key, body, status, claimed_at)
+    VALUES (${ids.a}, ${V}, 'booking_day', ${'zq' + ++n}, ${over.b.id}, ${over.b.starts_at}, '+447700900601', '7700900601', 'x', ${over.status}, now() - interval '20 minutes') RETURNING *`
+  const mark = async b => !!(await sql`SELECT confirm_asked_at FROM bookings WHERE id = ${b.id}`)[0].confirm_asked_at
+  const b = await booking()
+  const [m] = await row({ b, status: 'sending' })
+  await sweepTexts(quiet)
+  assert.equal(await mark(b), true)
+  const [{ hook_token }] = await sql`SELECT hook_token FROM text_settings WHERE tenant_id = ${ids.a}`
+  const { officeOrigin } = await import('../src/services/platformHost.js')
+  const path = '/webhooks/texts/' + hook_token + '/' + m.id
+  const body = { MessageStatus: 'undelivered', ErrorCode: '30006' }
+  assert.equal((await form(path, body, { 'x-twilio-signature': sign(officeOrigin() + path, body) })).status, 200)
+  assert.equal(await mark(b), false, 'staff ring them')
+})
+
+test('moved a little after the text: its page still asks; no more texts goes to the number that got it', async () => {
+  const b = await booking({ guest_phone: '07700 900611' })
+  const [m] = await sql`INSERT INTO text_messages (tenant_id, venue_id, kind, once_key, booking_id, for_start, to_phone, to_key, body, link_secret)
+    SELECT ${ids.a}, ${V}, 'booking_day', ${'zq' + ++n}, ${b.id}, ${b.starts_at}, '+447700900611', '7700900611', 'x', NULL RETURNING *`
+  assert.equal((await sendText(ids.a, m.id)).status, 'sent')
+  const { newBookingLink } = await import('../src/services/textLinks.js')
+  const { withTenant } = await import('../src/config/db.js')
+  const url = '/manage/' + await withTenant(ids.a, tx => newBookingLink(tx, b))
+  await sql`UPDATE bookings SET starts_at = starts_at + interval '15 minutes', ends_at = ends_at + interval '15 minutes', guest_phone = '07700 900622' WHERE id = ${b.id}`
+  assert.match((await page(url)).body, /Are you still coming/)
+  await form(url + '/no-texts')
+  const stops = (await ok(owner.get('/api/texts/stops'))).filter(s => s.by_guest).map(s => s.ends)
+  assert.ok(stops.includes('611') && !stops.includes('622'), stops.join())
+})
+
+test('the area switched off on Roles and access: nothing is written or sent', async () => {
+  const waiting = (await made()).row
+  await sql`INSERT INTO tenant_modules (tenant_id, module_key, is_enabled) VALUES (${ids.a}, 'texts', false) ON CONFLICT (tenant_id, module_key) DO UPDATE SET is_enabled = false`
+  assert.equal((await made()).row, null)
+  assert.equal((await sendText(ids.a, waiting.id)).reason, 'off')
+  await sql`UPDATE tenant_modules SET is_enabled = true WHERE tenant_id = ${ids.a} AND module_key = 'texts'`
+})
+
+test('a trial that ended is no trial after a test', async () => {
+  fake.account.type = 'Trial'
+  assert.equal((await ok(owner.put('/api/texts/account', account))).is_trial, true)
+  fake.account.type = 'Full'
+  await ok(owner.post('/api/texts/test', { venue_id: V, to: '07700 900112' }))
+  assert.equal((await ok(owner.get('/api/texts/account'))).is_trial, false)
 })
 
 test('a practice group sends nothing, and says so', async () => {

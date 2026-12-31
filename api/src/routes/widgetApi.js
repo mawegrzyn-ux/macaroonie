@@ -39,6 +39,7 @@ import {
   depositAt, depositQuote,
 } from '../services/depositSvc.js'
 import { loadBusinessNames } from '../services/businessNamesSvc.js'
+import { visitorOf } from '../middleware/auth.js'
 import { bookingInstant, assertGuestSlot } from '../services/guestBookingSvc.js'
 
 // The moves engine's 409 moves_changed (others' bookings changed as they
@@ -702,7 +703,7 @@ export default async function widgetApiRoutes(app) {
                       '/manage/' + bk.manage_token
 
     // Customer record, emails, timeline (best effort).
-    afterNewBooking(venue.tenant_id, bk, { ip: req.ip })
+    afterNewBooking(venue.tenant_id, bk, { ip: visitorOf(req) })
     for (const row of displaced || []) broadcastBooking('booking.updated', row)
 
     const dateLabel = new Intl.DateTimeFormat('en-GB', {
@@ -906,7 +907,7 @@ export default async function widgetApiRoutes(app) {
       })
     })
 
-    afterNewBooking(venue.tenant_id, booking, { ip: req.ip })
+    afterNewBooking(venue.tenant_id, booking, { ip: visitorOf(req) })
     return reply.code(201).send(widgetBooking(booking))
   })
 

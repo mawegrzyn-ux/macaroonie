@@ -45,8 +45,8 @@ export const FIELDS = [
 
 /** Each kind of booking text: its words until a venue writes its own. */
 export const KINDS = {
-  booking_made: { label: 'Booking made', words: '{venue}: your table for {guests} is booked, {date} at {time}. See, change or cancel it: {link}' },
-  booking_day:  { label: 'Please confirm', words: '{venue}: please confirm your table for {guests}, {date} at {time}, or cancel it here: {link}' },
+  booking_made: { label: 'Booking made', words: '{venue}: your table for {guests} is booked, {date} at {time}. Your booking: {link}' },
+  booking_day:  { label: 'Please confirm', words: '{venue}: are you still coming? Your table for {guests}, {date} at {time}. Please answer here: {link}' },
   test:         { label: 'Test', words: '{venue}: this is a test text from Macaroonie. Your texts work.' },
 }
 

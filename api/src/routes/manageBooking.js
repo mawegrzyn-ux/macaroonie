@@ -24,8 +24,7 @@ import {
 } from '../services/guestBookingSvc.js'
 import { bookingDeposit, refundRule, money } from '../services/depositSvc.js'
 import { loadBusinessNames } from '../services/businessNamesSvc.js'
-import { isTextLink } from '../services/textLinks.js'
-import { stopTexts } from '../services/textSvc.js'
+import { isTextLink, stopByLink } from '../services/textLinks.js'
 
 // The change / cancel rules live in services/guestBookingSvc.js, shared
 // with the AI booking tools.
@@ -157,9 +156,7 @@ export default async function manageBookingRoutes(app) {
   })
 
   app.post('/:token/no-texts', async (req, reply) => {
-    const booking = isTextLink(req.params.token) ? await loadBookingByToken(req.params.token) : null
-    if (!booking) throw httpError(404, 'Booking not found')
-    await withTenant(booking.t_tenant_id, tx => stopTexts(tx, booking.t_tenant_id, booking.guest_phone, { byGuest: true }))
+    if (!(await stopByLink(req.params.token))) throw httpError(404, 'Booking not found')
     reply.redirect(`/manage/${req.params.token}?flash=no-texts`)
   })
 

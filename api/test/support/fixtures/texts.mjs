@@ -19,5 +19,5 @@ export async function fill(ctx) {
   if (!b) return
   await sql`INSERT INTO text_messages (tenant_id, venue_id, kind, once_key, booking_id, for_start, to_phone, to_key, body, status, provider, sent_at)
     VALUES (${tenantId}, ${V}, 'booking_made', ${mark + ':fixture'}, ${b.id}, ${b.starts_at}, '+447700900999', '7700900999', ${mark + ' your table is booked: [link]'}, 'delivered', 'twilio', now()) ON CONFLICT DO NOTHING`
-  await sql`INSERT INTO text_links (token_hash, tenant_id, venue_id, booking_id) VALUES (${mark + '-hash'}, ${tenantId}, ${V}, ${b.id}) ON CONFLICT DO NOTHING`
+  await sql`INSERT INTO text_links (token_hash, tenant_id, venue_id, booking_id, phone_hash, ends) VALUES (${mark + '-hash'}, ${tenantId}, ${V}, ${b.id}, ${mark + '-number'}, '999') ON CONFLICT DO NOTHING`
 }

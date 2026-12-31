@@ -69,7 +69,7 @@ fields). First real use: save the account, send one test text to your own phone,
 To everyone, or only to guests with no email address, so that nobody has to be told twice.
 
 **On the day**, at a time the venue sets (10:00 to begin with), on the venue's clock:
-"your table for 4 is today at 19:00. Please confirm or cancel here". Not to a booking made or moved that same day (they have
+"are you still coming? Your table for 4, Fri 2 Jan at 19:00. Please answer here". Not to a booking made or moved that same day (they have
 just heard), one within an hour, or one already confirmed by the guest. A text that couldn't go within two hours of
 its time doesn't go: a job that was down all morning must not text everyone at 17:00.
 

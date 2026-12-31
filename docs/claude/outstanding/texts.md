@@ -23,5 +23,6 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - The words of a group's own privacy page (Make legal pages) don't mention texts yet. The platform's privacy page names Twilio.
 
 **849. Limits of the limits** *(31 Dec 2026)*
+- A booking made through the public AI connector isn't counted by visitor: nobody knows who asks. The number's limit and the day's hold.
 - The visitor's limit is by address: guests behind one office network share it. With Redis down a guest's own booking gets no text.
 - Numbers of the Channel Islands and the Isle of Man that look like UK mobiles may cost more. Twilio's own country switch is the guard.

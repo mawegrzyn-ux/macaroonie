@@ -3,8 +3,10 @@
 // kept. It opens /manage/<token>, the page the emails open by the booking's own
 // token. Imports little: services/guestBookingSvc.js reads it.
 
-import { createHash, randomInt } from 'node:crypto'
+import { createHash, createHmac, randomInt } from 'node:crypto'
 import { systemSql } from '../config/db.js'
+import { deriveKey } from './vault.js'
+import { phoneKey, ukMobile } from '../../../shared/phone.js'
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'
 const SHORT = /^[A-Za-z0-9]{12}$/
@@ -14,10 +16,18 @@ const DAYS_AFTER = 2
 const hash = token => createHash('sha256').update('text-link:' + token).digest('hex')
 export const isTextLink = token => SHORT.test(String(token ?? ''))
 
-/** A new link's token for a booking, in the caller's transaction. */
+/** A number as it is kept where the number itself isn't: { phone_hash, ends }, or null when it is no UK mobile. */
+export function keptNumber(phone) {
+  const to = ukMobile(phone)
+  return to && { phone_hash: createHmac('sha256', deriveKey('text-stops')).update(phoneKey(to)).digest('base64url'), ends: to.slice(-3) }
+}
+
+/** A new link's token for a booking, to its number as it is now, in the caller's transaction. */
 export async function newBookingLink(tx, booking) {
+  const to = keptNumber(booking.guest_phone)
   const token = Array.from({ length: 12 }, () => LETTERS[randomInt(LETTERS.length)]).join('')
-  await tx`INSERT INTO text_links (token_hash, tenant_id, venue_id, booking_id) VALUES (${hash(token)}, ${booking.tenant_id}, ${booking.venue_id}, ${booking.id})`
+  await tx`INSERT INTO text_links (token_hash, tenant_id, venue_id, booking_id, phone_hash, ends)
+           VALUES (${hash(token)}, ${booking.tenant_id}, ${booking.venue_id}, ${booking.id}, ${to.phone_hash}, ${to.ends})`
   return token
 }
 
@@ -28,4 +38,13 @@ export async function bookingOfLink(token) {
     SELECT b.id FROM text_links l JOIN bookings b ON b.id = l.booking_id AND b.tenant_id = l.tenant_id
      WHERE l.token_hash = ${hash(token)} AND b.starts_at > now() - make_interval(days => ${DAYS_AFTER})`
   return row?.id ?? null
+}
+
+/** Don't text me again, from a text: the number it was sent to, whatever the booking's is now. False when the link is over. */
+export async function stopByLink(token) {
+  if (!(await bookingOfLink(token))) return false
+  await systemSql`
+    INSERT INTO text_stops (tenant_id, phone_hash, ends, by_guest)
+    SELECT tenant_id, phone_hash, ends, true FROM text_links WHERE token_hash = ${hash(token)} ON CONFLICT DO NOTHING`
+  return true
 }

@@ -68,7 +68,7 @@ export default async function textRoutes(app) {
     const body = z.object({ venue_id: Uuid, to: z.string().trim().min(1).max(40) }).parse(req.body)
     const venue = await withTenant(req.tenantId, tx => venueOf(tx, req.tenantId, body.venue_id))
     const row = await sendTest(req.tenantId, venue, body.to)
-    return { status: row?.status ?? 'queued', reason: row?.reason ?? null }
+    return { status: row?.status ?? 'queued', reason: row?.reason ?? null, provider: row?.provider ?? null }
   })
 
   app.get('/venues/:venueId', { preHandler: PERM.view }, async req => withTenant(req.tenantId, async tx => {

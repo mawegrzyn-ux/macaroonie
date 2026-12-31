@@ -18,7 +18,9 @@
 --                        counts for, set as it leaves. The number and words go
 --                        after 90 days or when the guest is erased; the link is
 --                        sealed until the text has gone, then dropped
---   text_links           the short links in texts: only the token's hash
+--   text_links           the short links in texts: only the token's hash, and the
+--                        number it was sent to as text_stops keeps one (the
+--                        booking's own may be put right later)
 --   text_stops           numbers that get no texts: a keyed hash and the last
 --                        three digits, so it outlives the guest's erasure
 --   bookings             confirm_asked_at (a text asked the guest to confirm),
@@ -102,6 +104,8 @@ CREATE TABLE IF NOT EXISTS text_links (
   tenant_id   uuid        NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
   venue_id    uuid        NOT NULL REFERENCES venues(id) ON DELETE CASCADE,
   booking_id  uuid        NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
+  phone_hash  text        NOT NULL,
+  ends        text        NOT NULL,
   created_at  timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS text_links_booking ON text_links (booking_id);

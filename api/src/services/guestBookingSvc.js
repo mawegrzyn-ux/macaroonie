@@ -44,7 +44,10 @@ const bookingSelect = () => sql`
          tbl.label   AS table_label,
          ves.allow_guest_modify,
          ves.allow_guest_cancel,
-         ves.cancel_cutoff_hours
+         ves.cancel_cutoff_hours,
+         -- Whether a text asked them to confirm, also for the time before staff moved it.
+         EXISTS (SELECT 1 FROM text_messages m WHERE m.booking_id = b.id AND m.tenant_id = b.tenant_id
+                    AND m.kind = 'booking_day' AND m.status IN ('sent', 'delivered', 'unsure')) AS asked_by_text
     FROM bookings b
     JOIN tenants t ON t.id = b.tenant_id AND t.is_active = true
     JOIN venues  v ON v.id = b.venue_id  AND v.is_active = true
@@ -125,7 +128,7 @@ export function canCancel(booking) {
 }
 
 /** Whether the guest is asked to confirm on their page: a text asked them, they haven't, and it is still ahead. */
-export const canConfirm = b => !!b.confirm_asked_at && !b.guest_confirmed_at && ['unconfirmed', 'confirmed', 'reconfirmed'].includes(b.status) && new Date(b.starts_at).getTime() > Date.now()
+export const canConfirm = b => !!(b.confirm_asked_at || b.asked_by_text) && !b.guest_confirmed_at && ['unconfirmed', 'confirmed', 'reconfirmed'].includes(b.status) && new Date(b.starts_at).getTime() > Date.now()
 
 /**
  * The guest says they are coming (docs/TEXT_MESSAGES.md 4). `startsAt`: the time

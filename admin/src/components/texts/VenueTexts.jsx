@@ -45,7 +45,7 @@ function Words({ kind, value, onChange, venueName, disabled }) {
   )
 }
 
-export function VenueTexts({ venueId, venueName, canManage, ready }) {
+export function VenueTexts({ venueId, venueName, canManage, account }) {
   const api = useApi()
   const qc = useQueryClient()
   const key = ['texts-venue', venueId]
@@ -60,7 +60,7 @@ export function VenueTexts({ venueId, venueName, canManage, ready }) {
   const wrong = [v.made_words, v.day_words].map(w => w != null && wordsProblem(w)).find(Boolean)
   return (
     <div className="space-y-4">
-      {!ready && <Note testid="texts-not-ready">These start once a texting account is connected under Set up.</Note>}
+      {!(account.saved && account.is_on) && <Note testid="texts-not-ready">{account.saved ? 'Texts are switched off under Set up, so none of these go out.' : 'These start once a texting account is connected under Set up.'}</Note>}
       <Section title="When a booking is made" hint="However it was made: on your website, in the chat or by your team. Not for walk-ins."
         actions={<Switch words checked={v.made_on} disabled={!canManage} onChange={x => set({ made_on: x })} label="Text guests when a booking is made" testid="made-on" />}>
         {v.made_on && (

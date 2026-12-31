@@ -43,7 +43,7 @@ function Texts() {
           <Tabs value={tab} tabs={TABS} label="Texts" onChange={t => { if (t !== tab) leave(() => setParams({ tab: t }, { replace: true })) }} />
           <ErrorNote error={venuesError || account.error} />
           {(!a || !venue) && !venuesError && !account.error && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" aria-label="Loading" />}
-          {a && venue && tab === 'bookings' && <VenueTexts key={venueId} venueId={venueId} venueName={venue.name} canManage={perm.canManage} ready={a.saved && a.is_on} />}
+          {a && venue && tab === 'bookings' && <VenueTexts key={venueId} venueId={venueId} venueName={venue.name} canManage={perm.canManage} account={a} />}
           {a && venue && tab === 'sent' && <SentTexts key={venueId} venueId={venueId} />}
           {a && venue && tab === 'setup' && <Account account={a} canManage={perm.canManage} venueId={venueId} venueName={venue.name} />}
         </div>
