@@ -126,7 +126,7 @@ what order, what is not to be touched.
   then stop and ask the owner. One review round for a step; do what was
   asked and record the rest in `docs/claude/outstanding/`, not in the build. Ask before widening.
 - **Real floor plans**: only the Arena plan may be in the code (the owner: 25 Dec, with its cash machine; 30 Dec, its
-  guests' floor upstairs and the passage to the fire exit). The dry store, cold rooms and staff rooms stay out. Any other
+  guests' floor upstairs and the passage to the fire exit; its toilets are part of that floor). The dry store, cold rooms and staff rooms stay out. Any other
   needs the owner's yes for that plan (`docs/claude/areas/scene.md`).
 - **Never** try the live server, macaroonie.com or onethai.com from a session, call the real
   model from a test or check, or let an agent call GitHub's API (the lead uses `gh api` REST).

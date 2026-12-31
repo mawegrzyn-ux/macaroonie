@@ -207,7 +207,7 @@ export const GROUPS = [
     { key: 'green-wall', kind: 'greenWall', name: 'Green wall', words: 'plants moss living leaves', size: [1200, 150], z: [400, 2400], ...wall },
   ] },
   { name: 'Between levels', short: 'Levels', things: [
-    { key: 'stairs', kind: 'stairs', words: 'steps staircase', name: 'Stairs', size: [1200, 4760], z: [0, 3300], options: { shape: 'straight' } },
+    { key: 'stairs', kind: 'stairs', words: 'steps staircase', name: 'Stairs', size: [1200, 4760], z: [0, 3300], options: { shape: 'straight' }, parts: { steps: ['Steps', 'wood'], sides: ['Sides and rail', 'wood'] } },
     { key: 'escalator', kind: 'escalator', words: 'moving', name: 'Escalator', size: [1360, 10100], z: [0, 3300], options: { runs: 'up' } },
     { key: 'escalators', kind: 'escalator', words: 'moving', called: 'Escalators', name: 'Escalators, up and down', size: [2720, 10100], z: [0, 3300], options: { runs: 'pair' } },
     { key: 'lift', kind: 'lift', words: 'elevator', name: 'Lift', size: [1550, 1820], z: [0, 3300], options: {} },

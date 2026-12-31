@@ -635,3 +635,15 @@ assets based on images", then "extend pepper functionality to be able to generat
 - **Used at the live venue** by `useLayout()` (`api/src/services/sceneSvc.js`): the plan, then the places. A place this plan doesn't have loses its device; a copied
   device's real one is told by its id (`copiedId()`) and takes the place its copy has; what the copy doesn't say stays as it was.
 - **Taken back** by `undoLayout()`, as long as the live plan wasn't saved again since.
+
+## 30. Walls that lean, and the Arena's glass front
+
+31 Dec 2026, no migration. The owner: "there is an external glass elevation over both floors, but plan doesn't show it".
+
+- **A wall may lean**: `lean: [[dx, dy], [dx, dy]]` in millimetres, how far its top stands out from its foot at each end (5 m at most). `line` stays its foot, at the wall's own bottom,
+  so an upper floor's piece starts where the one below it ends. People, sides of rooms and what stands against it read `line` alone.
+- **It goes on leaning** when it is cut, moved, turned or follows a side of its room (`leanOn()`, `rooms.js`): to the same side of itself, each piece its own part of it. Two leaning walls aren't joined into one.
+- **Drawn** by `leant()` (`three/room.js`), which moves the finished wall's points. Glass that leans is seen from outside too, with clearer panes and a rail about every 3 m, as a front is;
+  while it is between you and the room it takes no taps. The first view takes in how far it stands out.
+- **An upper floor from below** has a colour of its own if its room has `under`. A ceiling is as high as the walls that face into its room.
+- **The Arena**: the front on both its sides from the street to the roof, first floor at 4.75 m, ceilings at 4.3 m downstairs, 2.6 m in the kitchen and about 4.95 m upstairs, and the guests' two toilets. What is a guess is in outstanding 821.

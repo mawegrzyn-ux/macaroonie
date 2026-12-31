@@ -47,7 +47,7 @@ export function Section() {
         head={['In shared/scene/', 'What it does']}
         rows={[
           ['levels.js, levelEdit.js', 'Looking levels up; adding, ordering, copying and removing them (the designer).'],
-          ['shape.js, rooms.js', 'Shapes on the floor (cutOut() cuts holes in a floor); changing rooms and walls by their corners and sides, and what goes along.'],
+          ['shape.js, rooms.js', 'Shapes on the floor (cutOut() cuts holes in a floor); changing rooms and walls by their corners and sides, and what goes along. A wall may have lean, [[dx, dy], [dx, dy]]: how far its top stands out from its foot, in millimetres; leanOn() keeps it.'],
           ['floor.js', 'onLevel(), holesOf() (holes in a floor), wallPieces() (a wall less its doors and windows).'],
           ['ways.js', 'Stairs, escalators and lifts: items with joins (the levels they serve). shapeOf() works out their size, steps and line; settleWays() keeps them right after a change; trouble() says what can\'t work. A food lift (isHoist()) goes through levels in the same way, with an opening\'s height a level (options.sills, sillOf()), but is no way people take: isWay() is for people, spans() for what is on more than one level.'],
           ['walk.js, rides.js', 'A grid a level, and route() between levels; people on stairs, escalators and in lifts, and how those move (cast.ways).'],
