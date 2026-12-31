@@ -312,3 +312,16 @@ test('what the sweep does for one order', () => {
   assert.deepEqual(steps({ status: 'ready', ready_due: true }).emails, ['order_ready'])
   assert.deepEqual(steps({ status: 'ready', ready_due: true, ready_logged: true }).emails, [])
 })
+
+test('an order paid twice at the same moment keeps one payment and gives the other back', async () => {
+  const { order, paymentId } = await cardOrder()
+  // A second try of the guest's, open on another tab.
+  const [second] = await sql`
+    INSERT INTO order_payments (tenant_id, order_id, gateway, amount_pence, status)
+    SELECT tenant_id, order_id, gateway, amount_pence, 'pending' FROM order_payments WHERE id = ${paymentId} RETURNING id`
+  await Promise.all([paymentId, second.id].map(id => applyPaymentResult(ids.a, id, { status: 'succeeded', raw: {} })))
+  const pays = async () => (await sql`SELECT status FROM order_payments WHERE order_id = ${order.id}`).map(p => p.status).sort().join()
+  await waitFor(async () => await pays() === 'refunded,succeeded', 'the second payment given back')
+  const [o] = await sql`SELECT paid_pence, total_pence FROM orders WHERE id = ${order.id}`
+  assert.equal(o.paid_pence, o.total_pence, 'paid once')
+})
