@@ -227,7 +227,7 @@ export function roleSays(p = {}) {
     return x.key === 'open_discount' ? words + (p.discount_max_pct ? ' up to ' + p.discount_max_pct + '%' : ' of nothing yet') : words
   })
   return on.length === POS_PERMISSIONS.length ? 'Can do everything on the till' + (p.discount_max_pct < 100 ? ', with a typed discount up to ' + (p.discount_max_pct || 0) + '%' : '') + '.'
-    : on.length ? 'Can take orders and payments, and ' + listWords(on) + '.' : 'Can take orders and payments, nothing more.'
+    : on.length ? 'Can take orders and payments, ' + (on.length === 1 ? 'and ' : '') + listWords(on) + '.' : 'Can take orders and payments, nothing more.'
 }
 
 export function rolesSentence(roles) {
