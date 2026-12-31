@@ -120,7 +120,7 @@ export function Section() {
 
       <H3>Tiles, panels or a floor from a photo</H3>
       <P>
-        Where you choose what a floor or a wall is made of, tap <strong>From a photo</strong> and take or choose a picture of the real thing.
+        Where you choose what a floor or a wall is made of, tap <strong>From a photo</strong> and take or choose a picture of the real thing. <strong>From Media</strong> takes one you have there already.
       </P>
       <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
         <li>Drag the four corners round a piece you have measured. The photo can be taken at a slant: it is laid flat. For tiles, take a few whole ones, from the middle of a joint to the middle of a joint.</li>
@@ -139,7 +139,7 @@ export function Section() {
         its real size, looks at what it built from four sides, and puts it right.
       </P>
       <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li>Add photos of the thing alone: from the front, from a side, and a little from above. If you have its maker&apos;s PDF with drawings and sizes, add that too. You can add several files.</li>
+        <li>Add photos of the thing alone: from the front, from a side, and a little from above. If you have its maker&apos;s PDF with drawings and sizes, add that too. You can add several files. <strong>From Media</strong> adds a picture you have there already.</li>
         <li>Of a PDF you see the pages. Tick those that show the thing, or tick none and let Pepper look through them. It is built from six pictures and pages at most.</li>
         <li>With a PDF, tap <strong>Find it and read its sizes</strong>. If there are several things in it, such as an equipment list, say which one: they are built one at a time. For photos of a label or a spec sheet there is <strong>Read its sizes</strong>.</li>
         <li>Check the sizes. Pepper only fills in what is written there, and shows the words it read. Type over any that is wrong: what you type always counts. Without a PDF, type at least one.</li>
@@ -162,7 +162,7 @@ export function Section() {
 
       <H3>A neon sign from a picture</H3>
       <P>
-        Under Things tap <strong>Your own</strong>, then <strong>A neon sign</strong>, and choose a logo, a drawing, or a photo of a neon sign that is on. It is ready in a moment and uses no AI allowance.
+        Under Things tap <strong>Your own</strong>, then <strong>A neon sign</strong>, and choose a logo, a drawing, or a photo of a neon sign that is on. If your logo is in Media already, tap <strong>From Media</strong>. It is ready in a moment and uses no AI allowance.
       </P>
       <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
         <li>For a photo, drag the four corners round the sign. It can be taken a little from the side: it is laid flat. Straight on, with a dark wall behind it, works best.</li>
@@ -172,7 +172,7 @@ export function Section() {
         <li>Tap <strong>Add it to the plan</strong>. It hangs on a wall. In its panel, <strong>It is on</strong> switches it off and on.</li>
       </ol>
       <P>
-        It stays under <strong>Your own</strong> for all your venues, and the sign itself, on nothing, is in your Media. The picture you chose is not kept. For plain words, <strong>Neon words</strong> under Signs is quicker.
+        It stays under <strong>Your own</strong> for all your venues, and the sign itself, on nothing, is in your Media. A picture from your computer or phone is not kept. For plain words, <strong>Neon words</strong> under Signs is quicker.
       </P>
 
       <H3>Your own 3D models</H3>
