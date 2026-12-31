@@ -1174,6 +1174,9 @@ export async function commitPaymentResult(tenantId, paymentId, { status, raw = {
   let updated = null
   let duplicate = null
   const res = await withTenant(tenantId, async tx => {
+    // One payment of an order at a time: two at the same moment would each find it unpaid, and both be kept.
+    // The order before the payment, as everything else that takes both does.
+    await tx`SELECT o.id FROM orders o JOIN order_payments p ON p.order_id = o.id WHERE p.id = ${paymentId} FOR NO KEY UPDATE OF o`
     const [p] = await tx`SELECT * FROM order_payments WHERE id = ${paymentId} FOR UPDATE`
     if (!p) throw httpError(404, 'Payment not found')
     if (p.status === 'succeeded' || p.status === 'refunded' || p.status === 'partially_refunded') {
