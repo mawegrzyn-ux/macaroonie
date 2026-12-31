@@ -384,7 +384,7 @@ export const ACROSS = [
   {
     id: 'recent.stale-assumptions', theme: 'recent',
     title: 'What the tools still assume: every online order is collected, a closed day closes online ordering too, and a briefing is about today only',
-    detail: 'Three assumptions were checked. Collection only: half put right. online_orders knows a delivery, but update_online_order still has the one action \'collected\' and its card reads \'Mark collected\' for an order the board would send out; a payment is \'at the counter\', retime is \'a new collection time\', pause_online_orders stops both kinds, online_orders_report has no figure for deliveries, and day_briefing drops the orders that are in for days to come. close_dates closes bookings only and says nothing of online orders, which keep days of their own. A screen is a menu screen: put right in #823, in words and in what screens_status tells. Every venue is real: it holds. A practice copy is hidden from every tool in the live view by the database, and a training venue is marked in list_venues and named as left out by reports, the sales calendar, recipe coverage and menu engineering.',
+    detail: 'Three assumptions were checked. Collection only: half put right. online_orders knows a delivery, but update_online_order still has the one action \'collected\' and its card reads \'Mark collected\' for an order the board would send out; a payment is \'at the counter\', retime is \'a new collection time\', pause_online_orders stops both kinds, online_orders_report has no figure for deliveries, and day_briefing drops the orders that are in for days to come. close_dates closes bookings only and says nothing of online orders, which keep days of their own. A screen is a menu screen: put right in pull request 823, in words and in what screens_status tells. Every venue is real: it holds. A practice copy is hidden from every tool in the live view by the database, and a training venue is marked in list_venues and named as left out by reports, the sales calendar, recipe coverage and menu engineering.',
     examples: [
       'update_online_order: its actions have \'collected\' and no \'sent out\'; the card\'s title is \'Mark collected #12?\' for a delivery too, and the answer says \'collected\' (tools/orders.js:37, :118-122, :305).',
       'paid_card reads \'taken by card at the counter\' for a payment the driver took (tools/orders.js:158).',
@@ -399,7 +399,7 @@ export const ACROSS = [
     buildOn: 'toHome() in tools/orders.js already tells a delivery from a collection: the action\'s word, the card\'s title and the answer can use it, as orderLine() does. closurePlan() in tools/venue.js can read the venue\'s ordering settings for the dates and add a line to the card.',
     size: 'small', worth: 'high', who: 'Every shift at a venue that delivers; every manager who closes a day.',
     risk: ['guests_see', 'money'], riskNote: 'A venue that Pepper \'closed\' and that still takes paid online orders is the costly case.',
-    proof: 'The files and lines in the examples. docs/claude/outstanding/ordering.md item 803: \'Online ordering doesn\'t read the closed days set for bookings\'. The diff of #823 in api/src/ai/ (words changed in 7 tool files). The diff of #827 (list_venues, forecast.js:279, recipes.js:749 and :947, context.js:121-123). docs/PRACTICE_LOCATION.md sections 1, 2 and 9.',
+    proof: 'The files and lines in the examples. docs/claude/outstanding/ordering.md item 803: \'Online ordering doesn\'t read the closed days set for bookings\'. The diff of pull request 823 in api/src/ai/ (words changed in 7 tool files). The diff of pull request 827 (list_venues, forecast.js:279, recipes.js:749 and :947, context.js:121-123). docs/PRACTICE_LOCATION.md sections 1, 2 and 9.',
   },
   {
     id: 'recent.devices-before', theme: 'recent',
@@ -455,8 +455,8 @@ export const ACROSS = [
   },
   {
     id: 'recent.brand-tools', theme: 'recent',
-    title: 'The brand tools of #776 cover the brand and the website\'s look; they leave the button and logo sizes, font files, the theme maker and putting the brand on other designs',
-    detail: '#776 added four tools. brand_look reads the name, tagline, pictures, the seven brand colours, fonts, sizes, corners, page width and spaces, and says which colours are hard to read and what waits for Publish. change_brand sets the name, tagline, logo, browser icon and sharing picture, from the Media library or a picture attached in the chat. change_look sets colours, fonts, text and heading size, corners, a picture behind the page, the width and the spaces, or starts from a ready-made look. set_own_look gives one venue a look of its own or takes it back. The three changes have Undo, and guests see nothing until publish_website. Left out: button padding and weight and the logo\'s height, adding a font file, making a look with the theme maker, and Use the brand on kiosks, customer displays, signage and printed menus. The last and the website\'s pages are the owner\'s choice; the small ones are not.',
+    title: 'The brand tools of 28 December cover the brand and the website\'s look; they leave the button and logo sizes, font files, the theme maker and putting the brand on other designs',
+    detail: 'pull request 776 added four tools. brand_look reads the name, tagline, pictures, the seven brand colours, fonts, sizes, corners, page width and spaces, and says which colours are hard to read and what waits for Publish. change_brand sets the name, tagline, logo, browser icon and sharing picture, from the Media library or a picture attached in the chat. change_look sets colours, fonts, text and heading size, corners, a picture behind the page, the width and the spaces, or starts from a ready-made look. set_own_look gives one venue a look of its own or takes it back. The three changes have Undo, and guests see nothing until publish_website. Left out: button padding and weight and the logo\'s height, adding a font file, making a look with the theme maker, and Use the brand on kiosks, customer displays, signage and printed menus. The last and the website\'s pages are the owner\'s choice; the small ones are not.',
     examples: [
       'Covered: \'make the site warmer\' gives one card with a whole set of colours and fonts (change_look).',
       'Left: \'make the logo bigger in the header\' and \'make the buttons bolder\'. The theme has both; the tools and the card\'s words name neither.',
@@ -524,7 +524,7 @@ export const ACROSS = [
   {
     id: 'recent.practice-training', theme: 'recent',
     title: 'The practice restaurant and training venues: Pepper compares and uses a practice layout, but can\'t make, update or remove a practice copy, give its PIN, or mark a venue for training',
-    detail: '#827 gave Pepper two tools: practice_layout says what is different in a practice copy\'s floor plan, and use_practice_layout makes it the live venue\'s, with Undo. list_venues marks a training venue, and reports, the sales calendar, recipe coverage and menu engineering name the venue they left out. The rest is on the Live restaurant page only: making a copy, Update practice, removing it and the till PIN. Marking a venue For training is on the Venues page. When a chat is opened in Practice view, every tool reads and writes at the copy, but nothing in the chat\'s own notes says so: Pepper sees one venue whose name ends in (practice). A menu, an item or a recipe changed there is the real one, for every venue; the page says so and a card does not.',
+    detail: 'pull request 827 gave Pepper two tools: practice_layout says what is different in a practice copy\'s floor plan, and use_practice_layout makes it the live venue\'s, with Undo. list_venues marks a training venue, and reports, the sales calendar, recipe coverage and menu engineering name the venue they left out. The rest is on the Live restaurant page only: making a copy, Update practice, removing it and the till PIN. Marking a venue For training is on the Venues page. When a chat is opened in Practice view, every tool reads and writes at the copy, but nothing in the chat\'s own notes says so: Pepper sees one venue whose name ends in (practice). A menu, an item or a recipe changed there is the real one, for every venue; the page says so and a card does not.',
     examples: [
       'POST /api/practice-location makes a copy or brings it up to date (owners and admins). No tool.',
       'GET /api/practice-location holds the practice PIN. practice_layout reads the same route and does not pass the PIN on.',
@@ -635,7 +635,7 @@ export const ACROSS = [
     buildOn: 'Whatever routes the two pull requests bring: for their builder to say.',
     worth: 'medium', who: 'Front of house, once the two are live.', waits: true,
     risk: [],
-    proof: 'Not on main at 27251fc (#830): no route and no tool for either.',
+    proof: 'Not on main at 27251fc (pull request 830): no route and no tool for either.',
   },
   {
     id: 'recent.approver-day', theme: 'recent',
@@ -699,7 +699,7 @@ export const ACROSS = [
     size: 'small', worth: 'low', who: 'A franchisee\'s owner or head chef when the franchisor publishes, a few times a year.',
     risk: ['allergens'], riskNote: 'Allergens never cross with a pack; they come from the franchisee\'s own products.',
     onPurpose: { why: 'A pack crosses from one group to another. The design keeps Pepper away from offers, so that words written in another group never reach it as something to act on.', where: 'docs/INVENTORY.md 5.7, How the wall is built (line 420): \'Pepper reads no offers and has no tool for packs\'; api/src/reports/catalogue/recipes.js (the pack tables\' decision)', again: 'Would a plain count be safe: \'a new version of 1 pack waits on the Packs tab\', with no words from the other group?' },
-    proof: 'the list of routes made from the code: 14 routes under /api/recipe-packs, none with a tool. api/src/ai/tools/recipes.js:191-192 (the recipe tool\'s line on text from another group, added by #763). api/src/config/venueTables.js (the six pack tables are hidden).',
+    proof: 'the list of routes made from the code: 14 routes under /api/recipe-packs, none with a tool. api/src/ai/tools/recipes.js:191-192 (the recipe tool\'s line on text from another group, added by pull request 763). api/src/config/venueTables.js (the six pack tables are hidden).',
   },
   {
     id: 'recent.signage-boards', theme: 'recent',

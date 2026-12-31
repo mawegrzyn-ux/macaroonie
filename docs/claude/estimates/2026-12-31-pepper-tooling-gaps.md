@@ -1,5 +1,5 @@
 ---
-estimate: 5 to 7 h
+estimate: 300 to 420 min
 estimated: 2026-12-31T17:34Z
 started: 2026-12-31T17:27Z
 built: 2026-12-31T18:45Z
