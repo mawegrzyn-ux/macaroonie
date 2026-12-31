@@ -51,7 +51,7 @@ lives in that area's file, which is read only when a task touches the area.
 | `areas.json` | Which files belong to which area; checked by `scripts/check-areas.mjs` (see Working in parallel). |
 | `docs/*.md` | Design documents: `POS.md`, `REPORTS.md`, `CHAT_FIRST.md`, `PEPPER_FIRST.md`, `ORDERING_APP.md`, `ANDROID_HUB.md`, `SALES_IMPORT.md`, `CATALOGUE.md`, `PARALLEL_WORK.md`, `INVENTORY.md`, `VOUCHERS.md`, `WEBSITE_BUILDER.md`, `FORECAST.md`, `SIMULATOR.md`, `RESTAURANT_SCENE.md`, `TESTING.md`, `VENUE_ACCESS.md`, `PRACTICE_LOCATION.md`, `HOT_PATCH.md`, `FOOD_SAFETY_MANUALS.md` (a plan, with its research in `docs/manuals-research/`), `CUSTOMER_DISPLAY.md`, `WHATSAPP.md` (a plan, with its research in `docs/whatsapp-research/`), `SIGNAGE.md`, `OFFICE_UI.md` (how the office looks and reads: read it before drawing any office screen). |
 | `docs/claude/backup/` | The whole CLAUDE.md as it was on 21 Nov 2026, before it was split. Never loaded; searches skip it (the root `.ignore`). |
-| `.claude/skills/<name>/SKILL.md` | How-tos Claude Code loads when a task matches: `macaroonie-feature-step` (building a step end to end), `macaroonie-test-db`, `macaroonie-browser-check` (with the harness scripts), `macaroonie-ci-lessons` (before every push), `macaroonie-pr-merge`, `frontend-design` (guest-facing designs, and the words on any screen). They point to the notes, never copy them. |
+| `.claude/skills/<name>/SKILL.md` | How-tos Claude Code loads when a task matches: `macaroonie-feature-step` (building a step end to end), `macaroonie-test-db`, `macaroonie-browser-check` (with the harness scripts), `macaroonie-ci-lessons` (before every push), `macaroonie-pr-merge`, `macaroonie-guest-design` (anything a guest sees: read it before drawing, reviewing or briefing it), `frontend-design` (the craft of a guest-facing design, and the words on any screen). They point to the notes, never copy them. |
 
 The areas:
 
@@ -283,6 +283,10 @@ The detail and the reasons are in the area files. These are the ones that bite i
 **Fix rounds**
 
 32. One fix round is the aim and two the limit for one piece of work, counting review rounds and CI rounds together. If a check or a finding still fails after the second, stop: no third round. Record what is left in `docs/claude/outstanding/<area>.md` and tell the owner what failed, what the two rounds tried, and the options. A third round only on the owner's say-so.
+
+**What guests see**
+
+33. **Anything a guest sees starts from the group's Brand & theme**: its colours, fonts and logo are on a new design before anyone touches it, and a colour or font of ours only stands in for what the group hasn't set. A new kind of guest screen counts from its first day, a screen on a till or kiosk included. Read the skill `macaroonie-guest-design` first, and name it in the brief when another session builds it. CI checks it: `scripts/check-brand.mjs` (fixed colours in a file may fall, never rise) and `shared/test/guest-brand.test.mjs` (a new design must differ for two brands).
 
 ## Environment variables
 

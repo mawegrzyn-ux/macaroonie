@@ -272,6 +272,10 @@ jobs:
       # file's count of hand-drawn ones may fall and never rise.
       - name: The office kit
         run: node scripts/check-kit.mjs
+      # What a guest sees starts from the group's Brand & theme (CLAUDE.md rule
+      # 33): a file's count of fixed colours may fall and never rise.
+      - name: The group's brand
+        run: node scripts/check-brand.mjs
       - name: Comment the areas on the pull request
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
         env:
