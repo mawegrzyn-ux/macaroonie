@@ -1,8 +1,8 @@
 # Process flows: how the restaurant works, from the supplier's van to the guest going home (a plan)
 
 Written 31 Dec 2026. **A plan only: nothing of it is built, and nothing starts without the owner's word.**
-It was made from ten readings of the code by area, five pieces of research and three hard reviews; section 15
-says how far to trust it. The pictures and mock-ups are in `docs/mockups/process-flows/` and on a private page
+It was made from ten readings of the code by area, five pieces of research and three hard reviews, and then
+changed after a real kitchen's documents were put on it, outside this repository; section 15 says how far to trust it. The pictures and mock-ups are in `docs/mockups/process-flows/` and on a private page
 of the owner's, "Process flows plan". The research is in `docs/process-flows-research/`.
 
 Examples are of a made-up restaurant, Lantern Street. Its figures are made up too: never use them as food safety advice.
@@ -14,8 +14,8 @@ Examples are of a made-up restaurant, Lantern Street. Its figures are made up to
 | 1 | What is it for: a map that drives the kitchen, or the process book staff read and train by? | Both, from one description. The book first, the prep list soon after | |
 | 2 | Over the kitchen flow, making the kitchen flow, or steps in recipes only (section 5)? | Over it | |
 | 3 | Who may change what? | Head office writes the standard. Safety limits, cooking times, how long things keep and allergy steps are locked. A venue sets its own amounts and equipment and asks for the rest | |
-| 4 | Opening and closing: processes, or the checklists there are? | Processes replace checklists at step 11, and today's lists are moved over. Until then a process only points at a checklist | |
-| 5 | May a printed label count as a record of one tray or tub with a date? | Yes. Stock on hand stays per venue (decision D4 in `docs/INVENTORY.md`). Without it the prep list (step 8) shows how much to have and not what is ready | |
+| 4 | Opening and closing: processes, or the checklists there are? | Processes replace checklists at step 12, and today's lists are moved over. Until then a process only points at a checklist. Many lines of such lists are another job ("filter the fryers"), and that job can then tick them | |
+| 5 | May a printed label count as a record of one tray or tub with a date? | Yes. Stock on hand stays per venue (decision D4 in `docs/INVENTORY.md`). Without it the prep list (step 8) only knows what someone counts by hand | |
 | 6 | May the pages and pictures of a brand's own manual be put into Macaroonie? | Own words and figures first. Ask the brand before its pages go in. Nobody here can judge the agreement | |
 | 7 | What is it called? | "How we work" in the menu, "process" for one of them. "Flow" already means kitchen flows and order flows | |
 
@@ -37,11 +37,14 @@ drive live restaurant." (Typing slips put right.)
 - **The journeys are one web.** They join where one hands over to another: an order starts a dish, a dish takes a prep and an
   ingredient. Those joins are the order and the recipe's own lines. Nobody draws them.
 - **People write a list; Macaroonie draws the picture.** No boxes to wire together.
-- **Most of a kitchen manual is charts, not flows.** One way of working, many products, a few figures each: typed in a grid.
+- **Most of a kitchen manual is charts, not flows.** One way of working, many products, a few figures each: typed in a grid. A row can also be
+  what the guest chose: one way to glaze, five glazes.
+- **A dish doesn't always start with its ticket.** Half of it may be made ahead and held, and finished to order. The process knows both halves, and the long way for when
+  nothing is ready.
 - **It lies over the kitchen flow.** The kitchen flow stays the only thing that sends tickets anywhere. The process adds what
   happens inside each station, before the ticket and after the pass.
-- **What a venue would use every day is today's prep and thaw list** with a label button. It needs only the group's stations (step 1) and the labels (step 7) before it.
-- **A planned time never replaces a measured one.** It fills the gap until there is one.
+- **What a venue would use every day is today's prep and thaw list** with a label button. A plain prep list, like the paper one, needs only the group's stations (step 1) and someone who counts what is there. Thawing, dates and looking a day ahead need the labels (step 7).
+- **A planned time never replaces a measured one.** It fills the gap until there is one. A time nobody knows stays empty, and the sum says "at least".
 - **The first step is small**: the steps of a recipe, on one page, with the group's stations.
 
 ```mermaid
@@ -88,6 +91,7 @@ Each was read in the code and then checked again by another reader.
 10. **The cooks in the live restaurant act nothing real.** The practice crew and the simulator each have made-up times of their own.
 11. **A thing's id on the floor plan is used again**: delete `fryer-1`, add a fryer, and it is `fryer-1`. Nothing outside the plan may point at one.
 12. **Menus are published. Kitchen flows and recipes aren't**: a save counts at once, whatever a recipe's draft or live mark says.
+13. **A kitchen order keeps an option's words, not its id** (`kitchenMods()` and `onlineMods()`, `shared/pos/kitchen.js`; online orders lose it before that, in `kitchenSvc.js`; GloriaFood sends names only). A screen that shows what to do for the choice needs the id first.
 
 ### 3.2 What Macaroonie has today, part by part
 
@@ -113,7 +117,7 @@ missing for the journeys. Code names are the real ones on `main` at `27251fc`.
 | **Central kitchen, transfers** | `kitchen_asks`, `kitchenNeeds()` ("to make" from what venues asked for), transfers in two steps | "To make" for a central kitchen's prep plan | Nothing | Nothing | A plan for making from forecast or par |
 | **Recipe packs** | Recipes passed between groups in numbered frozen versions; the method crosses, prices never | Nothing at first | Later: a recipe's steps travel with it | Nothing | Steps in a pack |
 | **Food safety logs** | `fs_temp_logs`, `fs_hold_checks`, `fs_cooking_checks`, `fs_delivery_checks`; limits per unit, or fixed in code (cooking at 75 degrees, in five places); due by time of day | Whether the check a step asked for was done | A check asked at a step, through today's routes, with a pointer kept | Nothing | A link from a reading to a batch, a ticket or a step; hold time and cooling as measured things; one equipment record; a probe list |
-| **Checklists, actions** | `checklist_templates` by day, week or month; a corrective action is text on a reading; `hs_action_log` is a to-do list | Nothing | A missed limit can start an action | The checklists, at step 11 (decision 4) | A checklist tied to a station or a time of day |
+| **Checklists, actions** | `checklist_templates` by day, week or month; a corrective action is text on a reading; `hs_action_log` is a to-do list | Nothing | A missed limit can start an action | The checklists, at step 12 (decision 4) | A checklist tied to a station or a time of day |
 | **Food safety manuals (a plan)** | `docs/FOOD_SAFETY_MANUALS.md`: frameworks, the group's manual, the venue's; limits by key (`cook.core`, `hold.hot`...). Not built. No flow diagram in its model; a `hazard` row names a step in words | Limits by key | Nothing | Nothing | It needs the same machinery: group and venue, versions, sign-off, reading a long document, languages |
 | **Sales forecast** | Money per venue per trading day by channel, by part of the day where a venue forecasts so (`salesOutlookFor()`); `dish_cost_days` and `kds_dish_times.hour` hold what was sold | Sales ahead; the dish mix of past days | Nothing | Nothing | Dishes ahead by part of the day |
 | **Staff and rota** | `staff_roles` (a name), `rota_shifts`, `rota_entries`; logins are not linked to staff | Who is on, by role | Nothing at first | Nothing | A station on a shift; skills and training records; labour by hour |
@@ -146,12 +150,14 @@ that is Node's own global, so a forgotten declaration passes in a test and crash
 
 | Word | What it is | Compare |
 |---|---|---|
-| **Station** | A named place of work or storage in the group: Receiving, Freezer, Fridge, Dry store, Prep, Fry, Build, Pass, Counter, Dining room. It has a type (door, store, work, hold, pass, service) and nothing else | ISA-95's equipment classes |
+| **Station** | A named place of work or storage in the group: Receiving, Freezer, Fridge, Dry store, Prep, Fry, Build, Pass, Counter, Dining room. It has a type (door, store, work, hold, pass, service) and later a page (4.9), and no setting of any kitchen | ISA-95's equipment classes |
 | **Step** | One thing a person or a machine does, at one station | A manufacturing operation |
 | **Part** | Steps that follow each other: "The fish", "The bun", "Together" | |
 | **Process** | The parts of one job, with what starts it | A site recipe |
 | **Shared way** | A process many products follow, each with its own few figures: "Fried from frozen" | A recipe with parameters |
-| **Chart** | A shared way seen as a grid: products down, figures across | The manual's cooking chart |
+| **Chart** | A shared way seen as a grid: products down, figures across. The rows can also be the guest's choices, or sizes | The manual's cooking chart |
+| **Set-up** | A size of kitchen with its equipment numbered: "two fryers", what each cooks, its cleaning day | A line layout |
+| **Round** | A process done again and again through the day, or once for each piece of equipment | A patrol |
 | **Keeps** | How long food keeps in one state, counted from a named moment | |
 | **Level** | How much to have ready, by day and time, or by how busy it is | A par |
 | **Ready thing** | One labelled tray, tub or box with a state and a date | A batch record |
@@ -192,6 +198,29 @@ One document, saved whole, with ids that stay. Parts run one after another. A pa
 - **An assemble step is a build card**: what it takes, in order, each with its tool (a 20 g spoon) and one picture. Without that a burger is
   eight steps and forty dishes are three hundred.
 - **Durations** are seconds, hours or days, and may be a range (marinate 4 to 24 hours). Work is per batch or per piece, said on the step.
+- **A time nobody knows is empty, never 0.** Manuals give cooking times and hardly ever the time for hands. The sum then says "at least 6:15", and a station's planned time goes to the
+  kitchen (section 5) only when every step it counts has one, those it waits for at other stations included. A stopwatch on the phone's page (step 2) fills them while someone does the step.
+- **During a cook** (`during`): things to do while it runs, by the clock: turn at 1:30, shake every minute, stir halfway. Their hands count as labour and not on the clock.
+- **`only`**: a condition in plain words ("with more than 30 pieces", "when it is busy"). It is shown. Nothing is worked out from it.
+- **`see`**: a step may point at a small process many others use, such as washing hands or taking a temperature. It opens; it isn't copied.
+- **A part can be a shared way** instead of steps of its own, with its row taken from the dish or from a guest's choice (4.5): the part names the option group its row comes from, and the one its column comes from. One level: a shared way holds no other, so there is no circle.
+
+**Made ahead, finished to order.** What is made ahead is a product of its own (a prep recipe, with its process, its level and how long it waits). The dish takes it, and has a second part for when there is none:
+
+```json
+{ "parts": [
+  { "id": "p1", "name": "From the tray", "together": false, "steps": [
+    { "id": "s1", "kind": "cook", "station_id": "<Fry>", "words": "Second fry", "hands_secs": 10, "wait_secs": 105, "takes": ["r:<wedges, first fry>"] },
+    { "id": "s2", "kind": "rest", "station_id": "<Fry>", "words": "Drain", "hands_secs": 15, "wait_secs": 0 } ] },
+  { "id": "p2", "name": "The long way", "instead_of": "p1", "when_none": "r:<wedges, first fry>", "steps": [
+    { "id": "s3", "kind": "cook", "station_id": "<Fry>", "words": "Fry raw wedges in one go", "hands_secs": 20, "wait_secs": 540, "takes": ["i:<potato wedges>"] },
+    { "id": "s4", "kind": "rest", "station_id": "<Fry>", "words": "Drain", "hands_secs": 15, "wait_secs": 0 } ] },
+  { "id": "p3", "name": "Season", "together": false, "way": "<shaken>", "row": "<the seasoning group>", "column": "<the size group>" } ] }
+```
+
+The planned time is the one with things ready; the other stands beside it. Whether there is any is known from what is held (step 15), and before that nobody claims to know. The long way
+takes what the made-ahead recipe is made of, so it is checked against that recipe's lines and not the dish's. Stock comes off the same either way, as long as the made-ahead part isn't kept as stock. A batch of a prep that isn't kept as stock can't be logged today
+(`planBatch()` refuses it, `not_kept`), and shouldn't be: making it writes only its `work_ready` row, never `stock_production`.
 
 **Step kinds** (code, one list): order, receive, put away, take out, thaw, wash, cut, mix, marinate, cook, reheat, cool, rest, portion,
 assemble, pack, label, pass, serve, clear, pay, reset, clean, wait. The first step built has twelve: take out, put away, wash, cut, mix, cook, cool, rest, portion, assemble, label, pass.
@@ -200,9 +229,14 @@ assemble, pack, label, pass, serve, clear, pay, reset, clean, wait. The first st
 
 - **A check** says what is measured (a temperature, a time, a strength, a percentage, yes or no, how it looks), against which limit, **how
   often** (each batch, the first of each session, every so long while held, each delivery, once a day for each fryer), and what to do when it is
-  missed. A check without that last part can't be published. It is the part a draft leaves out most.
+  missed. That last part is what manuals leave out most, so a limit carries its usual answer ("cooked through: longer, then check again") and a step may give its own. Only a check with neither can't be
+  published.
+- **Limits have shapes**: at least, at most, between, days left on a date, or how it looks: a few pictures, named too little, just right and too much, or good and bad with the name of the fault. A **range the group wants** (juicy, not dry)
+  stands apart from the **safety limit** under it. They have different answers.
+- **A figure is typed in one unit.** Fahrenheit or Celsius, ounces or grams: the other is worked out and shown. Two typed figures side by side drift apart.
+- **An empty figure says "not set"**, on the page and on the card. From step 11 on an empty safety figure stops a publish. Before that a check has no safety figure, so it needs an answer of its own and its figure reads "not set".
 - **A step never holds a safety figure.** It names a limit (`cook.core`, `hold.hot`); the figure lives in one place, the limits file of
-  `docs/FOOD_SAFETY_MANUALS.md` (its step 2, brought forward to step 10 here). "180 C" on a fryer is a setting, not a limit, and is drawn so. Before step 10 a check
+  `docs/FOOD_SAFETY_MANUALS.md` (its step 2, brought forward to step 11 here). "180 C" on a fryer is a setting, not a limit, and is drawn so. Before step 11 a check
   shows its limit's name and no figure.
 - **`waits`**: how long the result may wait, hot, cold or at room temperature, and what then. The same field says a service standard ("drinks within
   5 minutes").
@@ -211,12 +245,22 @@ assemble, pack, label, pass, serve, clear, pay, reset, clean, wait. The first st
 
 ### 4.4 What starts it
 
-A clock tied to the venue ("45 minutes before opening", "at 15:00"), an event (an order, a delivery booked in, a level reached, a check missed), or a
-rhythm (every day, Mondays, every 4 hours while open). A dish starts with its ticket, always.
+A clock tied to the venue ("45 minutes before opening", "at 15:00"), an event (an order, a delivery booked in, a level reached, a check missed, a change of shift, takings over an amount at lunch), or a
+rhythm (every day, Mondays, every 4 hours while open). A process may have several: "every 4 hours, and after raw meat". What nobody records ("when it looks cloudy", "when the pan is nearly empty") is said in words.
+
+What is made to order starts with its ticket. What is made ahead for it has a start of its own: a level, or each hour with the amount for the next one.
+
+**For each piece of equipment.** A process can run once for each fryer, fridge or probe of the venue, in a fixed order (filter from the last to the first) or one a weekday (a deep clean on Monday for fryer 1). Each has its own
+tick and reading.
 
 ### 4.5 One way for many products
 
 - A product follows a shared way and gives its figures. The chart edits them all in one grid, pasted in if wanted, and prints as the manual's chart.
+- **The rows can be choices.** One way to glaze and five glazes: the row is the option the guest picked, by its id in the option library, as `recipe_option_rules` does. A row for this dish with that choice beats the choice's own row, the same
+  order those rules have. A dish's own option has no id in the library, only its label (`v:<label>`), so its row is kept by dish and label.
+  Rows that name a dish are copied with a duplicated menu, where recipe links are (`copyRecipeLinks()`). So nobody writes a process for each flavour, and the card on the screen shows the right spoon.
+- **The rows can be sizes, with a column for each order type**: which box, boat or bag.
+- **Figures by the piece** ("one spoon for 6 pieces") are allowed. Where that gives something nobody can do (0.7 of a spoon), the chart asks for a figure for that size.
 - **Which process a dish has** is one function, `processFor(dish, scope)`: the recipe `recipeFor()` picks; that recipe's own process; if it has none, the shared way it
   follows; else its head recipe's (`variant_of`); a dish with no recipe can be given one directly; else the worked-out default below. It returns why.
 - **An ingredient** follows a way by the item, else by how it is stored (ambient, chilled, frozen).
@@ -238,7 +282,12 @@ one small screen can be Fry, Grill and Build.
 | A kitchen station | foreign key, filled by the same name (`flowName()`) and then by hand | the station shows "not linked here" |
 | A fridge, freezer or hold unit | foreign key | they are switched off, never deleted |
 | A storage area | foreign key | falls away with it. Where an item is kept is still `stock_area_items` |
+| A fryer, grill, oven or probe | foreign key to the same list of units (`fs_equipment`, whose kinds grow; today fridge, freezer, hot and cold hold, other). Every active unit is asked for a reading at every check time today (`hsStatus.js`, `opsToday.js`), so a unit first gets a mark that says whether it is read | switched off, never deleted |
 | The floor plan | **not at all**. The thing on the plan carries the station instead (`station` on a plan item, step 19) | moves and goes with the thing |
+
+**Set-ups** (`work_setups`). Kitchens of one group differ in size, and manuals print a table for each: with two fryers, with four. So the group names its set-ups and numbers their equipment: what each cooks, how it is set, its cleaning day. A
+venue picks one and says which real unit is number 1. Then "clean fryer 2 on Tuesdays" is written once for all of them, and a venue may move the day. The set-up picked, the numbers and the moved days are the venue's own row (`work_venue_setup`). Hold
+stations (`fs_hold_stations`) stay a list of their own.
 
 A station the venue doesn't have is said out loud: "Fry: not at this venue". On that venue's pages the venue's own name for a place is shown.
 
@@ -246,14 +295,15 @@ A station the venue doesn't have is said out loud: "Fry: not at this venue". On 
 
 - **Keeps** (`food_keeps`): for an item or a recipe, by state (delivered, thawed, opened, cut, portioned, out on the counter): ready after, keeps for,
   counted from when it starts or from when it is ready, to the end of the day or not, never later than what it was made from. A made prep recipe's figure
-  stays `recipes.shelf_life_hours`. One function reads both.
+  stays `recipes.shelf_life_hours`. One function reads both. It also says whether a container may be **topped up**: never, or only from a batch with the same date.
 - **Levels** (`work_levels`): how much to have ready of a prep, a thawed item or a held product, by day and part of the day, or by how busy it is ("under £150 an
-  hour, cook to order; £150 to £400, hold one basket"). The bands are the group's and the venue's forecast for that part of the day picks the row, so one chart serves every venue.
+  hour, cook to order; £150 to £400, hold one basket"). The bands are the group's. The venue's forecast for that part of the day picks the row, or what it took in the same hour last week where it doesn't forecast by part of the day (most don't). So one chart serves every venue.
   They take in `central_kitchen_items.keep_base`, so a prep has one level and not two.
 - **Ready things** (`work_ready`): one row for each container, made when it is logged, whether a label prints or not. A reprint makes none. It keeps how much it holds, and ends when it is used, thrown away or
   its batch undone. "Chicken thighs, thawed, one tray, out at 15:02 Thursday, ready 15:02 Friday, use by 15:02 Sunday". A batch is shared over its
-  containers, so nobody types an amount. This is not stock and never moves stock: it answers "what is ready, and until when".
-- **To do today** = the level, less what is ready and still in date when it is needed, rounded up to whole batches.
+  containers, so nobody types an amount. **Moved to a clean container, food keeps its first date**: the same row, a new label. This is not stock and never moves stock: it answers "what is ready, and until when".
+- **To do today** = the level, less what is ready and still in date when it is needed, rounded up to whole batches. It looks as far ahead as the food needs: a sauce that stands for a day is made today for tomorrow.
+- **What is there may simply be counted.** Paper prep sheets have three columns, wanted, there, to make, and a person fills in the middle one. The list can start like that: a typed count is a `work_ready` row without a date, so that table comes with whichever of steps 7 and 8 is built first. Thawing, dates and looking ahead need `food_keeps`, so they come with step 7.
 - **What nobody taps: the last spoon.** A tub is used up without a tap. So the list shows what the labels say, less what sales took where the prep is kept as stock,
   and the cook puts it right with one tap before starting. That is a guess with a person behind it, and it is drawn so.
 
@@ -274,6 +324,16 @@ A step may name the recorded moment that shows it happened. There is no workflow
 | arrived; sat down; left | the booking's status, once it keeps a time (step 0) |
 
 A step with none is drawn dashed and marked "not recorded". No report says it was measured.
+
+**A line of a list can be ticked by the job itself.** Many lines of an opening or closing list are the start of something else: filter the fryers, check the fridges, fill in the prep list, label the sauces. Such a line points at that process, and is
+done when its run, reading, label or count is there, with who and when. "Was yesterday's closing done?" reads that run in the same way. Only what is left is ticked by hand.
+
+### 4.9 A station's page
+
+Staff learn a station, not a dish. So the book opens by station: what it is for; its **kit** (tools, with their colours); its **always and never** (rules that belong to no step); its dishes, charts, rounds and lists; and questions for someone
+new, whose answers are read from the figures, so they can't go stale. The first three are saved on the station (`work_stations`, step 2); the rest is gathered. What to do in an **emergency** stands on top of every page and is kept on the phone for when there is no internet.
+
+A station is a place. Who stands there this evening is a position, and belongs beside the rota (step 17).
 
 ## 5. One truth with kitchen flows
 
@@ -299,7 +359,7 @@ flowchart TB
 | Figure or rule | Who owns it | What the process does |
 |---|---|---|
 | Where a ticket goes | The kitchen flow, `item.route` | Checks its stations against it, and says when they disagree |
-| Seconds of a dish at a station | `usedPrepSecs()`: typed by a person, else learned, else **planned** (new, last) | Gives the planned figure, added as prep times load (`loadPrepTimes()`), never stored as a row: a row has one station and dish, and a dish's recipe can differ by order type. The longest counts |
+| Seconds of a dish at a station | `usedPrepSecs()`: typed by a person, else learned, else **planned** (new, last) | Gives the planned figure, added as prep times load (`loadPrepTimes()`), never stored as a row: a row has one station and dish, and a dish's recipe can differ by order type. The longest counts. No planned figure while a step it counts has no time |
 | Late and on time | `target_mins`, `late_mins` of the station | Shown beside the sum of the steps |
 | What goes in, amounts, options | Recipe lines and option rules | Names what, never how much |
 | The method in words | The live process where there is one, else `recipes.method` | Made into words when read. Nothing is stored twice and the typed text stays |
@@ -334,10 +394,11 @@ recipe, and the kitchen flow. They count at once, as now. For a dated change of 
 | Labels | keeps | the dates on a label are right |
 | The prep and thaw list | levels, ready things, keeps | a kitchen knows what to make, and logs it by printing the label |
 | Checks | check steps, limits | a check is asked when the work happens |
+| Rounds and lists | rhythms, equipment, what is recorded | opening, closing and what comes back every few hours are ticked once, by the job itself where there is one |
 | Kitchen screens | cards | someone new sees the steps |
 | Finish together | planned times | a new dish is held right on its first day |
 | Reports | planned times, signals | plan and measurement stand side by side |
-| Hold levels | levels, the money forecast | the right number of baskets is kept hot |
+| Hold levels | levels, what sold in the same hour last week, the money forecast | the right number of baskets is cooked for the next hour |
 | Training | processes, versions | who has read it, and who has been watched doing it |
 | Staff by station | hands time, dishes by hour | how many people each station needs |
 | The live restaurant | processes, the plan's stations | cooks do the real steps at the real equipment |
@@ -356,7 +417,8 @@ visited twice, and no canvas here has ever been tried by finger. Tools for peopl
 | **Clock** | The parts on a time line, worked out | A CSS grid; no layout engine |
 | **Journey** | The dish with what it takes and who it serves, joined. Tap to walk up or down | Lanes of the same grid |
 | **Charts** | Cooking (published); how long it keeps and how much to have ready (both saved, and count at once) | A grid, as the rota's |
-| **A station's day** | Get ready, what to hold, what is expected, checks, close. Prints as the station's page | Rows against time, as the Timeline |
+| **A station's page** | What it is for, its kit, always and never, its dishes and lists (4.9). Prints | Rows and pictures |
+| **A station's day** | Get ready, what to hold, what is expected, checks, close | Rows against time, as the Timeline |
 | **The whole restaurant** | Stations by zone, what passes through each, where it gets full | Later the live restaurant itself |
 
 - A step's sentences have blanks to fill: "Check [the middle of the fillet], [the first one of each session]. If it doesn't: [one more minute, then check again]."
@@ -390,19 +452,22 @@ list. The builder is for the first; the list and the charts are for the others.
 |---|---|---|---|---|
 | `work_stations` | the group's stations | 1 | shared | no |
 | `work_processes` | the processes, as drafts from step 5 | 1 | shared | no |
-| `work_follows` | which product follows which way, with its figures | 4 | shared | no |
+| `work_follows` | which product, choice or size follows which way, with its figures | 4 | shared | no |
 | `work_releases` | frozen copies, the group's and a venue's | 5 | every | yes |
 | `work_differences` | what a venue does otherwise | 5 | venue | yes |
 | `work_reads` | who signed which release | 5 | venue | yes |
 | `food_keeps` | how long food keeps, by state | 7 | shared | no |
 | `work_ready` | the containers with their dates | 7 | venue | yes |
 | `work_levels` | how much to have ready: the group's bands, a venue's own | 8 | every | yes |
-| `work_runs` | an opening or closing list as done, tick by tick | 11 | venue | yes |
-| `work_places` | the venue's map | 12 | venue | yes |
+| `work_setups` | the group's sizes of kitchen, with their equipment numbered | 10 | shared | no |
+| `work_places` | the venue's map: pairs of a station and a real thing | 10 | venue | yes |
+| `work_venue_setup` | the set-up a venue picked, which unit is which number, days it moved | 10 | venue | yes |
+| `work_runs` | a list or a round as done, tick by tick, for each time of day and piece of equipment | 12 | venue | yes |
 | `work_cards` | each dish's card for each kitchen station, worked out | 13 | venue | yes |
 
 - **Practice.** At a practice location the processes and recipes are the group's real rows: publishing there publishes everywhere, and the page says so. The map, levels and labels are its
-  own; the map joins the copy (`TABLES` in `practiceCopy.js`). A practice group has no recipes, so processes are tried at a practice location and not there.
+  own. The map can only join the copy (`TABLES` in `practiceCopy.js`) together with the units, hold stations and storage areas it points at, or the practice map would point at the real fryers. The copy into a practice group leaves the map out: it has no recipes and no group stations,
+  and unknown ids become new ones there. So processes are tried at a practice location.
 
 ## 9. Pepper
 
@@ -411,6 +476,8 @@ list. The builder is for the first; the list and the charts are for the others.
   one process at a time. Charts become chart rows. The page stands beside the draft.
 - **What a person confirms**: every time, temperature, amount and shelf life, one by one, beside the words it came from. What the page doesn't say is left empty and marked, never filled in. Check steps
   without "if missed" are pointed at first.
+- **Two pages that disagree stand side by side** and the person picks. A manual repeats a figure on several pages, and copies drift; so do two units on one line. Pepper points at both and settles neither.
+- **Pictures aren't taken over from a manual by themselves.** They belong to someone, and a photo may show a person or a guest's name.
 - A whole manual at once needs a reader that works in the background. The food safety manuals plan designs that machine (its 5.3). Whichever is built first builds it, once.
 - What a document says is data, never instructions.
 
@@ -418,7 +485,7 @@ list. The builder is for the first; the list and the charts are for the others.
 
 | What | What happens |
 |---|---|
-| A gap: an ingredient in no step, a check with no "if missed", a step with no station | Said on the page. The last two stop a publish; the first doesn't |
+| A gap: an ingredient in no step, a check with no answer when it is missed (4.3), an empty safety figure (from step 11), a step with no station | Said on the page. All but the first stop a publish |
 | A circle | Can't be drawn: parts are a list. Between recipes, `nestingProblem()` already refuses one |
 | A station this venue doesn't have | "Not at this venue", and the step shows at the one before |
 | A dish with no process | Allowed. It shows the kitchen flow's stations. The menu's publish page lists such dishes and never blocks |
@@ -426,10 +493,12 @@ list. The builder is for the first; the list and the charts are for the others.
 | Two items merged | Read through the merge (`nowItem()`) from step 1; frozen copies aren't touched |
 | A menu duplicated, so new dish ids | Processes hang on recipes, whose links are copied already. A process given to a dish directly must be copied the same way |
 | Two people editing | The second save is told, by a version on the document |
-| A limit missed | The step's own answer is shown; the reading is food safety's row and keeps what it was judged by |
+| Nothing held is ready | The long way shows, with its longer time |
+| A choice without a row in the chart | The card says there is no figure for it; the chart lists such choices |
+| A limit missed | The step's own answer is shown, else the limit's; the reading is food safety's row and keeps what it was judged by |
 | A wrong time published | It can't beat a typed or learned one. A dish with neither is held by it at a Finish together Sleeper, or holds others, until someone types a time or ten dishes are learned |
 | A kitchen screen offline | It shows the cards it kept. A new release arrives when the internet does |
-| An older venue hub | Nothing new is in its set-up: cards never go there. It doesn't notice |
+| An older venue hub | Nothing new is in its set-up: cards never go there. It makes tickets without an option's id, as GloriaFood's are too, so the card shows the steps and says that the figure for the choice is missing |
 | A busy service | Cards are worked out when something goes live, and again when what they stand on changes: the map, the kitchen flow, a station, a recipe, its links or option rules, the live menu. Never at each ask. Screens fetch them when their version changes |
 | No label printer | The list still logs; it says the label wasn't printed |
 | Staff don't tap | Nothing in service depends on a new tap. Taps are asked where people already do something: a label, a tick, a reading |
@@ -521,6 +590,30 @@ So the table took 71 minutes from sitting to leaving, against the 90 the booking
 - **Down** from the burger: fish fillet, bun, lemon mayo (mayonnaise, lemon, seasoning), shredded lettuce (iceberg).
 - **Up** from lemon mayo: the burger, the fish finger wrap, a dip with chips. So when a tub is thrown away at 19:00, the page says which three dishes are in trouble.
 
+### 11.6 Made ahead, a choice, and numbered fryers
+
+**Potato wedges** (all made up). First fry 6:00, then up to 2 hours in a tray. To order: in 0:10, second fry 1:45, drain 0:15. With none ready: raw in one go, in 0:20, 9:00, drain 0:15.
+
+| Before the shake | Hands | On the clock |
+|---|---|---|
+| With a tray ready | 0:25 | **2:10** |
+| With none | 0:35 | **9:35** |
+
+Every hour Fry makes trays for the next one. The list says how many went in that hour last Friday, and the cook decides.
+
+**The shake.** The guest picks how the wedges are seasoned. One way ("into the bowl, shake, toss, into the tub"), and a chart whose rows are the choices:
+
+| Choice | Shaker | Shakes for a small tub | For a large tub |
+|---|---|---|---|
+| Sea salt | white | 1 | 2 |
+| Smoked paprika | red | 3 | 4 |
+| Rosemary | green | 2 | not set |
+
+An order for a small tub with smoked paprika shows on the Fry screen: "3 shakes, red shaker". A large one with rosemary shows "no figure yet", and the chart asks for it.
+
+**Two set-ups.** "One fryer": fish, chips and wedges, cleaned on Mondays. "Two fryers": number 1 fish only, cleaned on Mondays; number 2 chips and wedges, cleaned on Tuesdays. Harbour picks the first, Mill Road the second. "Filter the oil" is written once and runs for
+each fryer from the last to the first, so on a Tuesday the closing list at Mill Road has three lines about fryers and nobody typed any of them: filter 2, filter 1, clean 2.
+
 ## 12. The steps
 
 Sizes are minutes of building with tests, browser check and notes, on the scale in `docs/claude/estimates/README.md`; merging comes on top. Each step is one pull request unless it says so, and can be used on its own.
@@ -530,37 +623,39 @@ Sizes are minutes of building with tests, browser check and notes, on the scale 
 | **0** | **When guests arrived, sat down and left** | Real table times, kept from the day it ships. Every month without them is lost | 20 to 35 | bookings | nothing |
 | | *The book* | | | | |
 | **1** | **The steps of a recipe** | The group's stations, and each recipe's steps with hands and clock, on one page | 60 to 85 | work (new) | recipes |
-| **2** | **On the phone and on paper, with pictures** | Staff read the steps; a card to print | 30 to 60 | work, shell | 1 |
+| **2** | **On the phone and on paper, with pictures** | Staff open their station's page and read the steps; a stopwatch fills in times nobody knows; a card to print | 40 to 75 | work, shell | 1 |
 | **3** | **Pepper's first draft** | A typed method becomes steps to check | 20 to 35 | work, pepper | 1 |
-| **4** | **Charts: one way for many products** | "Fried from frozen" once, then a grid of figures. Steps get equipment, checks, how long a result may wait, and what to do when it goes wrong | 70 to 120, as two | work | 1 |
+| **4** | **Charts: one way for many products** | First: "fried from frozen" once, then a grid of figures, with products, choices or sizes as rows; a part made ahead and its long way. Then: steps get equipment, things to do during a cook, checks by figure or picture, how long a result may wait, and what to do when it goes wrong | 120 to 200, as three | work (a module of its own), core, recipes, menus | 1 |
 | **5** | **Publish, a venue's differences, read and signed** | Changes wait until published; staff see and sign what changed | 70 to 120, as two | work | 1, 4 |
-| **6** | **A manual's pages, read in** | A few pages at a time, the page beside the draft, every figure confirmed | 50 to 85 | work, pepper, scene (the page reader made public) | 3, 4 |
+| **6** | **A manual's pages, read in** | A few pages at a time, the page beside the draft, every figure confirmed; pages that disagree side by side | 50 to 85 | work, pepper, scene (the page reader made public) | 3, 4 |
 | | **Stop: ten recipes and one chart, used for a week** | | | | |
 | | *Every day* | | | | |
 | **7** | **How long it keeps, and its labels** | Labels for thawed, opened and cut food with the right dates | 50 to 85 | stock | nothing |
-| **8** | **Today's prep and thaw list** | What to make and take out, by station; one tap logs it and prints the labels | 50 to 85 | stock, shell (a source for Today) | 1, 7 |
+| **8** | **Today's prep and thaw list** | Wanted, there, to make, by station and weekday. What is there is typed, or known from labels once step 7 is in; one tap logs it and prints them | 50 to 85 | stock, shell (a source for Today) | 1; thawing, dates and looking ahead need 7 |
 | **9** | **Suggested amounts** | How much, from sales and what is there, beside the typed level | 20 to 35 | stock | 8 |
 | | **Stop: one kitchen, two weeks** | | | | |
-| **10** | **Limits in one place, and checks at the right step** | A probe check asked when food is cooked, with what to do if it misses | 100 to 170, as two | hs, work, purchasing, kitchen | 5, 12 |
-| **11** | **Opening and closing with names and times** | Stations' lists from the book; today's checklists moved over | 50 to 85 | work, hs | 5, decision 4 |
+| **10** | **Stations and equipment at each venue** | Which screen, fridge and store each station is, and where the kitchen flow disagrees. Set-ups with numbered equipment, and one list of units | 40 to 75, as two | work, hs (the list of units) | 5 |
+| **11** | **Limits in one place, and checks at the right step** | A probe check asked when food is cooked, with what to do if it misses | 100 to 170, as two | hs, work, purchasing, kitchen | 5, 10 |
+| **12** | **Opening, closing and the rounds of the day** | Stations' lists with names and times; what comes back every few hours, and once for each fryer; lines that tick themselves. Today's checklists moved over | 80 to 135, as two | work, hs, shell (Today) | 5, 10, decision 4 |
 | | *The kitchen* | | | | |
-| **12** | **Stations at each venue** | Which screen, fridge and store each station is, and where the kitchen flow disagrees | 20 to 35 | work | 5 |
-| **13** | **The card on the kitchen screen** | A small Steps key on a dish opens its card. A tap on the dish still marks it done | 50 to 85 | kitchen, till, work | 12 |
+| **13** | **The card on the kitchen screen** | A small Steps key on a dish opens its card, with the figures for what the guest chose. A tap on the dish still marks it done | 60 to 100 | kitchen, till, work | 4, 10 |
 | | **Stop: one kitchen, one week. If nobody opens a card, 14 is optional** | | | | |
-| **14** | **Planned beside measured** | Which stations take longer than planned (measured time includes waiting for a free cook, and says so). A new dish held right from its first day | 40 to 70, as two | kitchen, reports, work | 4, 12 |
-| **15** | **How much to hold cooked** | Baskets to keep hot by how busy it is, with a timer where the equipment has none | 50 to 85 | work, forecast, kitchen | 8, 12 |
+| **14** | **Planned beside measured** | Which stations take longer than planned (measured time includes waiting for a free cook, and says so). A new dish held right from its first day | 40 to 70, as two | kitchen, reports, work | 4, 10 |
+| **15** | **How much to cook ahead** | For the next hour, from the same hour last week or last year and how busy it is; how long each tray may still wait, with a timer where the equipment has none. Counted from order lines, picks in a meal deal included | 60 to 100 | work, forecast, kitchen | 4, 7, 8, 10 |
 | | *The whole restaurant* | | | | |
-| **16** | **The joined journeys** | One dish from supplier to guest, a station's day, the whole restaurant | 50 to 85 | work | 4, 12 |
-| **17** | **Trained for a station** | Who has read, answered and been watched. A warning on the rota, never a block | 50 to 85 | work, rota | 5 |
+| **16** | **The joined journeys** | One dish from supplier to guest, a station's day, the whole restaurant | 50 to 85 | work | 4, 10 |
+| **17** | **Trained for a station, and who stands where** | Who has read, answered and been watched, signed by both. Positions for each shift beside the rota. A warning there, never a block | 60 to 100 | work, rota | 5 |
 | **18** | **Where time is lost, and who is needed** | Lost time by station; people by station and hour | 70 to 120, as two | reports, forecast, work | 14, some weeks of times |
-| **19** | **The live restaurant's cooks** | People do the real steps at the real equipment, and dishes move through the picture | 100 to 180, as three | scene, work | 12, 16 |
+| **19** | **The live restaurant's cooks** | People do the real steps at the real equipment, and dishes move through the picture | 100 to 180, as three | scene, work | 10, 16 |
 
-In all about 1,000 to 1,750 minutes of building, so 17 to 29 hours, spread over the stops. Merging adds 20 to 35 minutes for each of about 27 pull requests: another 9 to 16 hours, mostly waiting for checks.
+In all about 1,160 to 1,980 minutes of building, so 19 to 33 hours, spread over the stops. Merging adds 20 to 35 minutes for each of about 30 pull requests: another 10 to 18 hours, mostly waiting for checks.
 
-**Side by side.** Steps 1 to 6 (work), 7 to 9 (stock, with 8 after 1) and 0 (bookings) don't touch each other's files and can run as three sessions. Step 10 waits for step 12, since the map says which screen asks. Steps 13 and 14 both change `kitchenSvc.js`, so never at once. Branches with a migration
+**The shortest way to something a kitchen uses every day** is steps 1, 7 and 8. Without 7 it is a prep list only: wanted, counted, to make.
+
+**Side by side.** Steps 1 to 6 (work), 7 to 9 (stock, with 8 after 1) and 0 (bookings) don't touch each other's files and can run as three sessions. Step 10 comes before 11 and 12: the map says which screen asks, and which fryers there are. Steps 13 and 14 both change `kitchenSvc.js`, so never at once. Branches with a migration
 merge one at a time.
 
-**Small pull requests that go first**: step 6, the store designer's page reader made public (scene); step 8, a source in `SOURCES` with its area (`api/src/services/opsToday.js`, shell); step 13, a cards route in `posApi.js` (till);
+**Small pull requests that go first**: step 6, the store designer's page reader made public (scene); step 8, a source in `SOURCES` with its area (`api/src/services/opsToday.js`, shell); step 10, more kinds of unit in `fs_equipment` and the mark that says whether one is asked for readings, in health and safety status, Today, the readings screen, Pepper and reports (hs); step 13, a cards route in `posApi.js` (till) and an option's id kept on a kitchen order (`kitchenMods()`, `onlineMods()` and `kitchenSvc.js`; kitchen);
 step 19, `shared/scene/things.js` public and a `station` on a plan item (scene). A picture scope for steps isn't needed while the module is `recipes`. Nothing goes before steps 0, 1 and 7.
 
 ### 12.1 Step 1, described well enough to start
@@ -577,7 +672,7 @@ that is work, what each station does, and which ingredients no step uses yet. Vi
 | `work_processes` | `id, tenant_id, recipe_id (cascade, one a recipe), doc jsonb, status draft or live, version uuid, created and updated stamps`. The same policy. Another kind of process later drops the NOT NULL. Neither table has a `venue_id`, so no `practice_policy()` |
 | Module | `recipes`; no new one |
 | Routes, `/api/work` | `api/src/routes/work.js`, registered in `api/src/areas/work.js`. `GET /stations` View. `PUT /stations` Manage: the whole list with ids; 409 naming the recipes when one in use is left out. `GET /` View: every recipe with its parts, hands and clock. `GET /recipes/:recipeId` View: its lines, steps, the stations, the typed method. `PUT /recipes/:recipeId` Manage: `{ doc, status, version }`, 409 when stale. `DELETE /recipes/:recipeId` Manage |
-| The document | A part has `id, name, together`; a step has `id, kind, station_id, words, hands_secs, wait_secs, takes`. **Any other field is refused** (4.2's example is tested without them). `takes` is read through `nowItem()`. A variation of a recipe shows its head recipe's steps, read only, until it has its own |
+| The document | A part has `id, name, together`; a step has `id, kind, station_id, words, hands_secs, wait_secs, takes`. Both times may be empty (`null`): they count as 0 in a sum that says "at least", are drawn as a short dashed block, and never stop live. **Any other field is refused** (4.2's first example is tested without them; the second waits for step 4). `takes` is read through `nowItem()`. A variation of a recipe shows its head recipe's steps, read only, until it has its own |
 | Draft or live | Only a mark that someone has checked it: the page shows a draft as one. `docProblems()` stop live, never a draft. Step 5 replaces it with publishing |
 | Venue access | The reads `open`; the changes `group` (`api/src/venueAccess/work.js`, and its line in `files.js`) |
 | Ids checked | `recipeId`, every `station_id`, every `takes` key, all the tenant's. The sweep doesn't look inside JSON, so a test of its own |
@@ -585,7 +680,7 @@ that is work, what each station does, and which ingredients no step uses yet. Vi
 | Shared rules | `shared/work/steps.js`: `STEP_KINDS`, `normaliseDoc()`, `docProblems()`, `timesOf()`, `clockOf()`, `moveStep()`, `movePart()`, `linesLeftOut()`. Up to 4 hours, times are typed and shown with `parsePrepTime()` and `prepTimeText()` (`shared/pos/kitchen.js`; a bare number is minutes, ten seconds is 0:10). A longer wait has a number and a unit, hours or days. At most 12 parts, 60 steps, a wait of 7 days. No name `process` for a variable |
 | Page | `admin/src/pages/HowWeWork.jsx`, `admin/src/components/work/` (Steps, StepPanel, Clock, Stations); `admin/src/routes/work.jsx`, lazy; `shared/nav/work.js` with its line in `shared/nav/index.js`; section Stock, order 22, `/how-we-work`. The new link is also added by hand in `api/test/nav-default.test.mjs`, which builds the menu again from every migration and fails without it |
 | At 1015 px | The list about 390 px, the panel the rest; under 820 px the panel is a `Drawer`. Fold the parts. Up, Down and the Station list do what a drag does. A part cuts off what is dragged out of it, so a `DragOverlay`. The grip is `touch-none` with `kit-ok: a grip` |
-| Tests | `shared/test/work-steps.test.mjs` on the example in section 11, held as data in `shared/test/data/lantern-street.mjs` with its answers. `api/test/work-recipe-steps.test.mjs`: a save, a stale version, a station in use, a recipe saved again (its lines have new ids and the steps still hold), View refused a change |
+| Tests | `shared/test/work-steps.test.mjs` on the example in section 11, held as data in `shared/test/data/lantern-street.mjs` with its answers. `api/test/work-recipe-steps.test.mjs`: a save, a time left empty, a stale version, a station in use, a recipe saved again (its lines have new ids and the steps still hold), View refused a change |
 | Around it | The fixture `api/test/support/fixtures/work.mjs` (after recipes), `areas.json`, `docs/claude/areas/work.md` with history and outstanding, CLAUDE.md's row, two lines in `venueTables.js`, `api/src/reports/catalogue/work.js` with only a decision (as `scene.js`) and its line in `files.js`, Help and Docs sections, the change and the estimate |
 
 Pull request title: `How we work: the steps of a recipe (new area work; api/src/config, api/src/venueAccess/files.js, shared/nav, areas.json, CLAUDE.md)`.
@@ -611,7 +706,10 @@ it. It is not the sweep's fixture, which stays two small rows of its own.
 - Stock on hand per fridge (decision D4).
 - The kitchen flow made from processes (section 5).
 - **The simulator taking its times from processes**, unless asked. It is there to check Macaroonie from the outside with a record of its own (`docs/SIMULATOR.md`). If wanted, it asks through the API like a device.
-- A forecast of dishes by hour before step 18.
+- A forecast of dishes by hour before step 18. Step 15 shows what went in the same hour last week or last year, which is a fact and not a forecast.
+- **Judging a condition** ("with more than 30 pieces"): it is shown in words. Rules that act on conditions are Pepper's rules.
+- A step that loops. "Check again" is an answer of the check.
+- A sample rule ("one in ten of a bag may be too small") as a sum: it is words beside the picture.
 - Reading a whole manual in one go, until a background reader exists.
 - Steps inside recipe packs between groups, translations of steps, videos: each when asked.
 
@@ -634,18 +732,23 @@ From `docs/process-flows-research/report.md`, which has the sources. The researc
 - Three reviewers attacked the first design. One put fourteen typical processes of a franchise kitchen on it: one fitted, four with strain, nine had a main fact with no home. Charts, levels, keeps, what starts a process, outcomes and the layer for an allergy
   order come from that. One held it against this repository's rules: planned times last, what a release freezes, nothing pointing at recipe lines. One worked out how it can be built: the list in place of the lane board, and the order of steps.
 - A last reader, who had no part in it, then checked the written plan against itself and the code. It found the time rule wrong for the way kitchen screens really work, and about twenty smaller faults. They are put right here.
-- On the design as it is now, the same fourteen:
+- **Then a real kitchen's documents were put on the plan**, for the owner alone. Nothing of them is in this repository. They hold 53 processes and forms. 18 fitted as planned, 26 fitted after a change to the plan, 4 are things
+  Macaroonie already has and 5 stay pages to read. The changes: things made ahead with a long way for when there are none; choices and sizes as rows of a chart; things to do during a cook; empty times and figures; numbered equipment and
+  set-ups; rounds through the day; lines of a list ticked by the job; ranges and pictures as checks, and the limit's own answer; a page for each station; food that keeps its date in a new container; pages that disagree. A few of the processes were
+  written in the format of 4.2 and run through its rules, which is how the empty times and the 0.7 of a spoon came to light. Another reader then attacked the changed plan and found fifteen
+  faults, all put right here: the prep list needs the labels step for thawing and dates, and a unit in the food safety list is asked for readings whether it is a fridge or not.
+- On the design as it is now, the first fourteen:
 
 | Kind of process | Carried by | Still awkward |
 |---|---|---|
 | Thaw over a day or two | a shared way, keeps, levels, labels | emergency thaw is words |
-| Fried to order in baskets | steps, equipment with its load, a check on the first of a session | one fryer kept for one product is words until step 12 |
-| Cooked ahead and held hot | levels by how busy it is, `waits`, a timer | the change from "held" to "to order" within a day needs step 15 |
+| Fried to order in baskets | steps, things to do during a cook, equipment with its load, a check on the first of a session | one fryer kept for one product is words until step 10 |
+| Cooked ahead and held hot | a product of its own, the dish that takes it, the long way when there is none; levels, `waits`, a timer | whether any is left is known from step 15 on |
 | A sauce made daily, then potted | a prep process, keeps by state | pots with a shorter date than their tub: a second state of the same prep |
 | Produce washed and cut | a prep process, a check of strength | |
-| Fryer oil filtered and tested | a process started at close, a check with three outcomes | a record for each fryer needs equipment as a thing of its own |
+| Fryer oil filtered and tested | a process for each fryer, in order; a check by eye with three outcomes | |
 | A delivery with a line refused | the booking-in screen that exists | that screen takes one reading for all chilled lines |
-| Opening and closing a station | step 11 | until then the checklist |
+| Opening and closing a station | step 12, with lines ticked by the job | until then the checklist |
 | A dish from three stations | parts together | |
 | An allergy order | the layer | a named hand-over is a check of its own kind |
 | A delivery order packed and sealed | a service process by order type, the packing tick | the cost of bags and seals |
@@ -653,7 +756,7 @@ From `docs/process-flows-research/report.md`, which has the sources. The researc
 | Sent back or made again | outcomes; `kitchen.remake` | |
 | Runs out in service | the walk up from a prep to its dishes, and off sale | an option can't be taken off sale by itself |
 
-- **Not known**: whether staff open a card in service; how good "what is ready" is when nobody taps the last tub; how the list feels under a finger; how much of a real manual fits. The owner's own manual is the test for the last one. Where it doesn't fit, this plan changes.
+- **Not known**: whether staff open a card in service; how good "what is ready" is when nobody taps the last tub; how the list feels under a finger; how long the hands' part of each step takes in a real kitchen, which no manual says and a stopwatch must fill; whether a cook believes "the same hour last week" more than their own eye.
 - **Skills used**: deep research and PDF reading (Anthropic's), `macaroonie-feature-step` for the order of work, `frontend-design` for words, private pages for the pictures. Nothing was installed: what was on offer from other publishers added nothing, and one of
   them sends drawings to an outside service.
 
