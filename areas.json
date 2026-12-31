@@ -1897,6 +1897,7 @@
     "api/test/scene-practice-layout.test.mjs",
     "api/src/ai/tools/scene.js",
     "shared/test/scene-model.test.mjs",
+    "shared/test/scene-solid.test.mjs",
     "api/test/scene-things.test.mjs",
     "api/src/routes/sceneDrawings.js",
     "api/test/scene-drawings.test.mjs",
