@@ -67,7 +67,7 @@ async function storedTree(tenantId) {
 
 // Migration 196's tree with 202's change applied: Till setup (and its Floor
 // plan) and Menu screens out, the Store tech section in after Venues.
-test('migrations 196 + 202 + 208 + 211 + 216 + 219 + 221 + 225 + 227 + 228 + 230 + 231 + 235 + 240 + 241 + 243 + 258 + 263 + 273 + 277 + 279 + 291 + 301 + 303 + 307 + 327 + 239 + 352 + 403 + 406 + 409 + 412 + 426 + 434 + 440 + 441 hold the same tree as DEFAULT_NAV_TREE', () => {
+test('migrations 196 + 202 + 208 + 211 + 216 + 219 + 221 + 225 + 227 + 228 + 230 + 231 + 235 + 240 + 241 + 243 + 258 + 263 + 273 + 277 + 279 + 291 + 301 + 303 + 307 + 327 + 239 + 352 + 403 + 406 + 409 + 412 + 426 + 434 + 440 + 441 + 444 hold the same tree as DEFAULT_NAV_TREE', () => {
   const read = f => fs.readFileSync(new URL('../../migrations/' + f, import.meta.url), 'utf8').match(/\$nav\$([\s\S]*?)\$nav\$/)[1]
   const drop = nodes => nodes.filter(n => !['/pos', '/pos/floor', '/screens'].includes(n.route))
     .map(n => (n.children ? { ...n, children: drop(n.children) } : n))
@@ -184,6 +184,10 @@ test('migrations 196 + 202 + 208 + 211 + 216 + 219 + 221 + 225 + 227 + 228 + 230
   const guests = tree.find(x => (x.children || []).some(n => n.route === '/customers'))
   guests.children.splice(guests.children.findIndex(n => n.route === '/customers') + 1, 0,
     { label: 'Guest chats', icon: 'MessagesSquare', route: '/guest-chats', module: 'guest_chats' })
+  // 444: Texts straight after Emails.
+  const web = tree.find(x => (x.children || []).some(n => n.route === '/email-templates'))
+  web.children.splice(web.children.findIndex(n => n.route === '/email-templates') + 1, 0,
+    { label: 'Texts', icon: 'MessageSquareText', route: '/texts', module: 'texts' })
   // 403 and 409: plainer names.
   assert.ok(NAMES_403.length >= 25, 'read ' + NAMES_403.length + ' names')
   const rename = list => list.forEach(n => { if (n.route) n.label = named(n.route, n.label); rename(n.children || []) })
