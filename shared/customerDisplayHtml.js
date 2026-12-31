@@ -16,7 +16,8 @@
 import { esc } from './screenLayout.js'
 import { money } from './pos/pricing.js'
 import { emailTitle } from './customerDisplay.js'
-import { zoneBoxStyle, inkOnColour } from './pos/tillLayout.js'
+import { zoneBoxStyle } from './pos/tillLayout.js'
+import { inkOn } from './themeKit.js'
 import { qrSvg } from './qr.js'
 import { screenFontStack } from './screenLayout.js'
 
@@ -30,7 +31,7 @@ export function zoneStyle(zone, design) {
   return {
     left: zone.x * cw + 'px', top: zone.y * rh + 'px', width: zone.w * cw + 'px', height: zone.h * rh + 'px',
     ...box,
-    ...(zone.colour ? { color: zone.colour } : {}),
+    ...(zone.colour || zone.background ? { color: zone.colour || inkOn(zone.background) } : {}),
     ...(zone.font ? { fontSize: zone.font + 'px', fontWeight: zone.bold ? 700 : 400 } : {}),
   }
 }
@@ -42,7 +43,7 @@ export const displayFonts = design => [...new Set([design.font, design.font_head
 export const stageStyle = design => ({
   width: design.width + 'px', height: design.height + 'px', background: design.background, color: design.text, fontFamily: screenFontStack(design.font),
   '--cd-heading': screenFontStack(design.font_heading),
-  '--cd-accent': design.accent, '--cd-accent-ink': inkOnColour(design.accent),
+  '--cd-accent': design.accent, '--cd-accent-ink': inkOn(design.accent),
 })
 
 export const fillWords = (text, { venue, view }) => String(text || '')

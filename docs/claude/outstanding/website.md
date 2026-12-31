@@ -298,7 +298,6 @@ The blocks took over from these long ago, so filling them in changed nothing gue
 **840. Guest screens that don't start from the brand yet** *(30 Dec 2026, found while building the check; the owner decides which to change)*
 - **A new kiosk design** is our green (`DESIGN_COLORS` in `shared/kiosk.js`): Store tech's New design saves `settings: {}`. Website colours and Use the brand are in the designer, to tap.
 - **A new gift voucher card** is our plum with Fraunces and Inter (`defaultVoucherLayout()`); Use the brand is in the designer, to tap.
-- **The customer display**: reworked on its own branch by the session that built it (`displayFromKit()`). When that is merged, its line goes from here and `later` from `shared/test/guest-brand.test.mjs`.
 - **The page where a guest pays a booking's deposit** (`api/src/views/bookings/pay.eta`) is our plum for every group, with no logo. `guestPageLook()` gives the manage page's look and would do.
 - **A new printed menu** takes the brand's main colour but our fonts, until Use the brand is tapped (`normalizeLayout()`).
 - The check's own limits: it doesn't see a colour by its CSS name (navy), or tell whether a fixed colour is a stand-in behind the brand's or the only one. 748 were there when it began.

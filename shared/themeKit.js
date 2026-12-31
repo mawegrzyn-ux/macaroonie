@@ -457,7 +457,7 @@ export function displayFromKit(kit, design) {
     const background = swap(z.background)
     const colour = swap(z.colour)
     const readable = colour && contrast(colour, background || c.background) >= 3
-    return { ...z, background, colour: readable ? colour : null, border: { ...z.border, colour: swap(z.border?.colour) } }
+    return { ...z, background, colour: readable ? colour : background === c.primary ? c.primary_text : null, border: { ...z.border, colour: swap(z.border?.colour) } }
   }
   return {
     ...design,
