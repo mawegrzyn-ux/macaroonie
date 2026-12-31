@@ -33,6 +33,14 @@ export function Section() {
         ]}
       />
 
+      <P>
+        <strong>Brand.</strong> <Mono>displayFromKit()</Mono> (<Mono>shared/themeKit.js</Mono>) puts Brand &amp; theme&apos;s
+        colours and fonts on a design: a new one (<Mono>brandedTemplate()</Mono>), the designer&apos;s Use the brand and
+        Brand &amp; theme&apos;s Other designs. A design has <Mono>font</Mono> and <Mono>font_heading</Mono>. The
+        group&apos;s own font files that it names come as <Mono>fonts</Mono> in <Mono>GET /pos-api/config</Mono>, and{' '}
+        <Mono>useOwnFonts()</Mono> (<Mono>pos/src/lib/ownFonts.js</Mono>, the kiosk&apos;s too) writes their @font-face rules.
+      </P>
+
       <H3>Tables</H3>
       <DataTable
         head={['Table', 'Holds']}

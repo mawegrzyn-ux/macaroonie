@@ -23,6 +23,7 @@ import { soldVoucherText } from './pos/checks.js'
 import { lineName } from './pos/printing.js'
 import { countParts } from './combos.js'
 import { isFontName } from './fonts.js'
+import { DISPLAY_INK } from './themeKit.js'
 import { webLink } from './links.js'
 
 // ── Sizes ──────────────────────────────────────────────────────────
@@ -157,6 +158,7 @@ export const signatureTitle = design => design.signature_text.trim() || 'Please 
 export function normaliseDisplay(raw) {
   const d = raw && typeof raw === 'object' ? raw : {}
   const grid = { cols: int(d.cols, GRID_COLS.min, GRID_COLS.max, GRID_COLS.default), rows: int(d.rows, GRID_ROWS.min, GRID_ROWS.max, GRID_ROWS.default) }
+  const font = isFontName(d.font) ? d.font : 'Inter'
   const taken = new Set()
   const questions = (Array.isArray(d.questions) ? d.questions : []).slice(0, MAX_QUESTIONS).map((q, i) => ({
     id: ID.test(String(q?.id || '')) ? String(q.id) : 'q' + (i + 1),
@@ -165,8 +167,9 @@ export function normaliseDisplay(raw) {
   })).filter(q => !taken.has(q.id) && taken.add(q.id))
   return {
     width: int(d.width, SIDE.min, SIDE.max, 1280), height: int(d.height, SIDE.min, SIDE.max, 800), ...grid,
-    background: hex(d.background, '#ffffff'), text: hex(d.text, '#111827'), accent: hex(d.accent, '#1f2a44'),
-    font: isFontName(d.font) ? d.font : 'Inter',
+    background: hex(d.background, '#ffffff'), text: hex(d.text, '#111827'), accent: hex(d.accent, DISPLAY_INK),
+    // The words' font, and the one for headings and big amounts (the same until another is picked).
+    font, font_heading: isFontName(d.font_heading) ? d.font_heading : font,
     thanks_secs: int(d.thanks_secs, 3, 120, 15),
     signature_text: words(d.signature_text, 200),
     questions,
@@ -247,7 +250,7 @@ export function regrid(design, cols, rows) {
 // ── Starting points ────────────────────────────────────────────────
 
 const z = (id, type, x, y, w, h, more = {}) => ({ id, type, x, y, w, h, ...more })
-const INK = '#1f2a44'
+const INK = DISPLAY_INK
 export const DISPLAY_TEMPLATES = [
   { key: 'tablet', label: 'Tablet beside the till', hint: 'Lying down, 1280 x 800. The order on the left, the total big on the right.' },
   { key: 'upright', label: 'Upright tablet', hint: 'Standing, 800 x 1280. The order on top, the total under it.' },

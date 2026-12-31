@@ -8,7 +8,7 @@ Each section is replaced, not added to; git keeps the earlier ones. Check a clai
 code before acting on it, as with a compacted summary. Names and where things live only, never a
 credential or secret value.
 
-Last written: 30 Dec 2026 at about 23:15Z. Merged since the file before this one, on the owner's word and with every
+Last written: 31 Dec 2026 at about 01:10Z. Merged since the file before this one, on the owner's word and with every
 check green on the merged head:
 - The hub's printer test on an address of its own, and the file before this one (#774).
 - The live restaurant's view moves freely: walk and fly inside, full screen (#775, no migration).
@@ -75,8 +75,13 @@ check green on the merged head:
   runs longer than five minutes (#825, `STATEMENT_MS` in `api/src/config/db.js`, no migration).
 - 30 Dec: what a guest sees starts from the group's Brand & theme, as a rule (CLAUDE.md 33), a skill
   (`macaroonie-guest-design`: name it in every brief for a guest screen) and two checks in CI (no migration). It came from the
-  customer display, first built in fixed colours. The screens that don't start from the brand yet are outstanding website 840,
-  and white words on bright brand colours 841: the owner says which to change.
+  customer display, first built in fixed colours. The customer display was reworked to it (#828).
+- 31 Dec: the practice restaurant is on the Live restaurant page (a Live / Practice switch, Bring up to date, its PIN) and in no
+  venue list; an ordinary venue can be marked for training and is then left out of reports unless picked; the store designer
+  picks pictures from Media (#827, migration 443, `docs/PRACTICE_LOCATION.md` 8 and 9, outstanding core 843).
+- 31 Dec: new kiosk designs, voucher cards and printed menus, and the page where a guest pays a deposit, start in the group's
+  brand, and words on a bright brand colour are dark (`shared/colour.js` `inkOn()`, no migration). Designs made before keep their
+  look (outstanding website 840).
 - The website chat tells guests the days that are closed or have other hours, and a booking or a loyalty join with no phone
   keeps the number on file (no migration, `docs/claude/history/pepper.md` and `bookings.md`).
 
@@ -85,11 +90,10 @@ accepted the plan's eight recommendations on 28 Dec and said yes to the merge on
 connected. It waits for the owner's own jobs with Meta (section 12 there) and has met neither the real WhatsApp nor the real
 model; steps 2 to 6 are to be started on their word (`docs/claude/outstanding/pepper.md` 804 to 807).
 
-The highest migration on `main` is 442 (two each of 406, 407, 408, 410 and 414; the runner tracks names). The customer
-display's own rework to the brand is on `claude/display-brand` (session_01N2DW316NYDFCr74zPJVmoQ): look whether its pull request
-is merged. The owner asked on 30 Dec how much work solid walls and things would be when walking inside the live restaurant
-(small: `shared/scene/walk.js` has the free floor, `stand()` in `camera.js` doesn't read it); build it on their word.
-The next outstanding number is 842.
+The highest migration on `main` is 443 (two each of 406, 407, 408, 410 and 414; the runner tracks names).
+The owner said yes on 31 Dec to walls and equipment that stop whoever walks inside the live restaurant (`shared/scene/solid.js`):
+look whether its pull request is merged.
+The next outstanding number is 844.
 The next session starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be started
 without them.
 

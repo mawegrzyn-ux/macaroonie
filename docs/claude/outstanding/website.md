@@ -295,9 +295,8 @@ The blocks took over from these long ago, so filling them in changed nothing gue
 **789. The space above and below each section has no box on Look and layout** *(28 Dec 2026)*
 - `spacing.section_y_px` and `section_y_mobile_px` are in the theme and the templates read them, but only Pepper's `change_look` sets them. A page that shows them would belong beside How wide your pages are.
 
-**840. Guest screens that don't start from the brand yet** *(30 Dec 2026, found while building the check; four of the five done 31 Dec)*
-- **The customer display**: reworked on its own branch by the session that built it (`displayFromKit()`). When that is merged, this line goes and `later` from `shared/test/guest-brand.test.mjs`.
-- **What was made before keeps its look**: a kiosk design, voucher card or printed menu from before 31 Dec 2026 is still in our colours until someone taps Use the brand (Brand & theme's Other designs does kiosks, signage and printed menus at once; voucher cards aren't in that list).
+**840. Guest designs from before the brand came first** *(30 Dec 2026, found while building the check; all five done 31 Dec)*
+- **What was made before keeps its look**: a kiosk design, voucher card or printed menu from before 31 Dec 2026 is still in our colours until someone taps Use the brand (Brand & theme's Other designs does kiosks, customer displays, signage and printed menus at once; voucher cards aren't in that list).
 - The check's own limits: it doesn't see a colour by its CSS name (navy), or tell whether a fixed colour is a stand-in behind the brand's or the only one. 748 were there when it began, 742 on 31 Dec.
 
 **841. Our own colours in several places** *(30 Dec 2026; the white words on a bright colour done 31 Dec)*
