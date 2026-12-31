@@ -18,7 +18,8 @@ export function Section() {
         <Mono>ASSISTANT_NAME</Mono> in <Mono>shared/assistant.js</Mono>, used by the staff
         prompt, the MCP server metadata and messages, and the admin (the bar&apos;s button, drawer,
         Pepper page, phone tile, shortcut). The guest chat and guest connector stay neutral
-        ("the booking assistant on the website of ..."). One tool layer, <Mono>api/src/ai/tools</Mono>, serves
+        ("the booking assistant on the website of ..."). What the tools don&apos;t reach, page by page, is in What
+        Pepper can&apos;t do yet, the next section. One tool layer, <Mono>api/src/ai/tools</Mono>, serves
         four front ends, each a <Mono>channel</Mono>:
       </P>
       <DataTable
