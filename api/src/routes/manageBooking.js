@@ -24,7 +24,7 @@ import {
 } from '../services/guestBookingSvc.js'
 import { bookingDeposit, refundRule, money } from '../services/depositSvc.js'
 import { loadBusinessNames } from '../services/businessNamesSvc.js'
-import { isTextLink, stopByLink } from '../services/textLinks.js'
+import { isTextLink, stopByLink, orderOfLink } from '../services/textLinks.js'
 
 // The change / cancel rules live in services/guestBookingSvc.js, shared
 // with the AI booking tools.
@@ -98,6 +98,8 @@ async function renderManage(reply, { booking, token, flash, error, depositFlash 
 export default async function manageBookingRoutes(app) {
 
   app.get('/:token', async (req, reply) => {
+    // A phone order's link is as short as a booking's (routes/phoneOrders.js).
+    if (await orderOfLink(req.params.token)) return reply.redirect('/manage/order/' + req.params.token)
     const booking = await loadBookingByToken(req.params.token)
     if (!booking) return reply.code(404).view('site/not-found.eta', {
       message: 'Booking not found or link has expired.',

@@ -27,6 +27,7 @@ const WHY = {
   started: 'The booking was about to begin.',
   number_changed: 'The booking\'s number was changed.',
   confirmed: 'The guest had confirmed already.',
+  order_closed: 'The order was paid, cancelled or out of time by then.',
   key: 'Twilio refused your account\'s token.',
   account: 'Twilio has your account on hold.',
   sender: 'Twilio refused the sender\'s name.',

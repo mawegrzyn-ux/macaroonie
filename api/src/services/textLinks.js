@@ -22,13 +22,25 @@ export function keptNumber(phone) {
   return to && { phone_hash: createHmac('sha256', deriveKey('text-stops')).update(phoneKey(to)).digest('base64url'), ends: to.slice(-3) }
 }
 
-/** A new link's token for a booking, to its number as it is now, in the caller's transaction. */
-export async function newBookingLink(tx, booking) {
-  const to = keptNumber(booking.guest_phone)
+async function newLink(tx, { tenant_id, venue_id }, phone, { bookingId = null, orderId = null }) {
+  const to = keptNumber(phone)
   const token = Array.from({ length: 12 }, () => LETTERS[randomInt(LETTERS.length)]).join('')
-  await tx`INSERT INTO text_links (token_hash, tenant_id, venue_id, booking_id, phone_hash, ends)
-           VALUES (${hash(token)}, ${booking.tenant_id}, ${booking.venue_id}, ${booking.id}, ${to.phone_hash}, ${to.ends})`
+  await tx`INSERT INTO text_links (token_hash, tenant_id, venue_id, booking_id, order_id, phone_hash, ends)
+           VALUES (${hash(token)}, ${tenant_id}, ${venue_id}, ${bookingId}, ${orderId}, ${to.phone_hash}, ${to.ends})`
   return token
+}
+
+/** A new link's token for a booking or an order, to its number as it is now, in the caller's transaction. */
+export const newBookingLink = (tx, booking) => newLink(tx, booking, booking.guest_phone, { bookingId: booking.id })
+export const newOrderLink = (tx, order) => newLink(tx, order, order.guest_phone, { orderId: order.id })
+
+/** The order a short link opens: { id, tenant_id }, or null. */
+export async function orderOfLink(token) {
+  if (!isTextLink(token)) return null
+  const [row] = await systemSql`
+    SELECT o.id, o.tenant_id FROM text_links l JOIN orders o ON o.id = l.order_id AND o.tenant_id = l.tenant_id
+     WHERE l.token_hash = ${hash(token)} AND o.promised_at > now() - make_interval(days => ${DAYS_AFTER})`
+  return row ?? null
 }
 
 /** The id of the booking a short link opens, or null. */
@@ -42,7 +54,7 @@ export async function bookingOfLink(token) {
 
 /** Don't text me again, from a text: the number it was sent to, whatever the booking's is now. False when the link is over. */
 export async function stopByLink(token) {
-  if (!(await bookingOfLink(token))) return false
+  if (!(await bookingOfLink(token)) && !(await orderOfLink(token))) return false
   await systemSql`
     INSERT INTO text_stops (tenant_id, phone_hash, ends, by_guest)
     SELECT tenant_id, phone_hash, ends, true FROM text_links WHERE token_hash = ${hash(token)} ON CONFLICT DO NOTHING`

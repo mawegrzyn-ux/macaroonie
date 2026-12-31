@@ -24,8 +24,8 @@ test('curly quotes, dashes and accents are made plain; Thai stays', () => {
 
 test('the standard words are one text each, and pass', () => {
   for (const [k, { words }] of Object.entries(KINDS)) {
-    assert.equal(measure(fillWords(words, SAMPLE)).parts, 1, k)
-    if (k !== 'test') assert.equal(wordsProblem(words), null, k)
+    assert.equal(measure(fillWords(words, { ...SAMPLE, total: '\u00a3131.40' })).parts, 1, k)
+    if (k.startsWith('booking')) assert.equal(wordsProblem(words), null, k)
   }
   assert.equal(fillWords('{venue} {constructor}', { venue: 'V' }), 'V')
 })

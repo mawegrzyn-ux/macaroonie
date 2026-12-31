@@ -13,7 +13,7 @@ import { sql, withTenant, systemSql } from '../config/db.js'
 import { httpError } from '../middleware/error.js'
 import { broadcast } from '../config/ws.js'
 import { notificationQueue } from '../jobs/queues.js'
-import { upsertCustomer } from '../routes/customers.js'
+import { upsertCustomer, linkCustomer } from '../routes/customers.js'
 import { loadMenuVersions } from './menuReleases.js'
 import { loadOpeningHours } from './siteDataSvc.js'
 import { getGateway, checkoutGateways, paymentContext, onlinePart, leastCharge, COUNTER_METHODS } from './paymentGateways/index.js'
@@ -37,6 +37,9 @@ import { checkPostcode, areaMinimum, areaName, travelOf } from '../../../shared/
 
 // An unpaid online order holds its slot this long, then expires.
 export const PENDING_TTL_MINS = 30
+
+// Until when a waiting order can be paid: a phone order's own time (migration 445), else the website's.
+const payBy = tx => tx`COALESCE(pay_by, created_at + make_interval(mins => ${PENDING_TTL_MINS}))`
 
 // Statuses that take up a collection slot.
 const ACTIVE_STATUSES = ['placed', 'accepted', 'preparing', 'ready', 'completed']
@@ -108,6 +111,7 @@ const SETTINGS_DEFAULTS = {
   collection_instructions: null, confirmation_note: null,
   collection_enabled: true, delivery_enabled: false, delivery_areas: [], delivery_travel_mins: 20, max_deliveries_per_slot: null,
   delivery_pay_on_arrival: false, delivery_instructions: null, special_days: [],
+  phone_orders: false, phone_pay_mins: PENDING_TTL_MINS,
 }
 
 function normaliseSettings(row, venueId) {
@@ -414,7 +418,7 @@ async function slotCounts(tx, venueId, date, tz, slotMins, excludeOrderId = null
     SELECT promised_at, fulfilment FROM orders
      WHERE venue_id = ${venueId} AND service_date = ${date}
        AND (status = ANY(${ACTIVE_STATUSES})
-            OR (status = 'pending_payment' AND created_at > now() - make_interval(mins => ${PENDING_TTL_MINS})))
+            OR (status = 'pending_payment' AND ${payBy(tx)} > now()))
        AND (${excludeOrderId}::uuid IS NULL OR id <> ${excludeOrderId}::uuid)
   `
   const counts = { all: {}, delivery: {} }
@@ -504,7 +508,8 @@ export const travelMins = (settings, fulfilment) => (fulfilment === 'delivery' ?
 // day (menu schedules, migration 130); times when they aren't are left out.
 // A delivery needs the ready time and the time on the road, so the first one
 // is that long after opening; the last arrives by closing time.
-export async function computeSlots(tx, { venue, settings, date, now = new Date(), isOn = null, fulfilment = 'collection' }) {
+// exceptOrder: an order being replaced, whose place is free for the new one.
+export async function computeSlots(tx, { venue, settings, date, now = new Date(), isOn = null, fulfilment = 'collection', exceptOrder = null }) {
   const tz = venue.timezone
   const today = localParts(now, tz).date
   const travel = travelMins(settings, fulfilment)
@@ -515,7 +520,7 @@ export async function computeSlots(tx, { venue, settings, date, now = new Date()
   if (!orderingDates(venue, settings, now).includes(date) || !slotMins.length) {
     return { date, is_open: false, asap: { available: false }, slots: [] }
   }
-  const counts = await slotCounts(tx, venue.id, date, tz, slotMins)
+  const counts = await slotCounts(tx, venue.id, date, tz, slotMins, exceptOrder)
   const cap = settings.max_orders_per_slot
   const drops = fulfilment === 'delivery' ? settings.max_deliveries_per_slot : null
   const isFull = m => (cap != null && (counts.all[m] || 0) >= cap) || (drops != null && (counts.delivery[m] || 0) >= drops)
@@ -721,16 +726,18 @@ function afterStatus(order, from) {
 // ── Placement ──────────────────────────────────────────────────
 
 async function placeOrder(tx, order, settings, actor) {
-  const to = settings.auto_accept ? 'accepted' : 'placed'
+  // A phone order was accepted by whoever took it: paid, it goes to the kitchen.
+  const accept = settings.auto_accept || order.channel === 'phone'
+  const to = accept ? 'accepted' : 'placed'
   const [o] = await tx`
     UPDATE orders
        SET status = ${to}, placed_at = now(),
-           accepted_at = ${settings.auto_accept ? sql`now()` : null}
+           accepted_at = ${accept ? sql`now()` : null}
      WHERE id = ${order.id}
      RETURNING ${ORDER_COLS}
   `
   await addEvent(tx, o, 'status', { from: order.status, to: 'placed', actor })
-  if (settings.auto_accept) await addEvent(tx, o, 'status', { from: 'placed', to: 'accepted', actor: 'system', detail: { auto: true } })
+  if (accept) await addEvent(tx, o, 'status', { from: 'placed', to: 'accepted', actor: 'system', detail: { auto: true } })
   return o
 }
 
@@ -764,6 +771,15 @@ async function placeWithVouchers(tx, order, settings, actor, { unpaid = order.pa
   return placeOrder(tx, p, settings, actor)
 }
 const pounds = p => '\u00a3' + ((Number(p) || 0) / 100).toFixed(2)
+
+// Until when a phone order can be paid: the venue's minutes, and for a time the
+// guest chose no later than the kitchen can still make it for. Five at the least.
+function phonePayBy(settings, { now, promisedAt, isAsap, fulfilment }) {
+  const mins = m => m * 60_000
+  const until = now.getTime() + mins(settings.phone_pay_mins)
+  const start = promisedAt.getTime() - mins(settings.lead_time_mins + travelMins(settings, fulfilment))
+  return new Date(Math.max(now.getTime() + mins(5), isAsap ? until : Math.min(until, start)))
+}
 
 const CreateError = (status, message, extra) => Object.assign(httpError(status, message), extra || {})
 
@@ -820,6 +836,8 @@ export async function loadPrivacy(tx, tenantId) {
   }
 }
 
+export const PAID_MEANWHILE = 'The guest has just paid that order, so it can\'t be changed any more.'
+
 // Create an order from the guest's basket. Returns { order, items, payment }.
 // Pricing, slot and minimum-order checks all run here, against the live
 // menu, under a per-venue-per-day lock so two guests can't both take the
@@ -829,7 +847,12 @@ export async function loadPrivacy(tx, tenantId) {
 // words_changed with them ({ privacy }) and nothing is stored, so the guest
 // reads and ticks again. An order without it (a page from before) records
 // the words worked out now.
-export async function createOrder({ venue, body, gatewayCtx = {}, ip = null }) {
+//
+// phone: { by, key, replaces } an order staff take at the till while the guest is on
+// the phone (docs/TEXT_MESSAGES.md 5, services/phoneOrderSvc.js): the venue's own
+// switch, not the website's; paid online only, by body.pay_by at the latest; its
+// payment starts when the guest opens the link, so it is returned unpaid.
+export async function createOrder({ venue, body, gatewayCtx = {}, ip = null, phone = null }) {
   // Gift voucher codes (O1, docs/VOUCHERS.md 6.7): up to two, wrong ones
   // counted against the address in a transaction of their own first (D14).
   const codes = [...new Set((body.voucher_codes || []).map(c => String(c).trim()).filter(Boolean))]
@@ -847,8 +870,18 @@ export async function createOrder({ venue, body, gatewayCtx = {}, ip = null }) {
 
   const created = await withTenant(venue.tenant_id, async tx => {
     const settings = await loadSettings(tx, venue.id)
-    if (!settings.is_enabled) throw CreateError(422, 'Online ordering is not available here')
-    if (settings.is_paused) throw CreateError(422, settings.pause_message || 'We are not taking online orders right now')
+    if (phone && !settings.phone_orders) throw CreateError(422, 'Phone orders are switched off here (Online ordering setup)')
+    if (!phone && !settings.is_enabled) throw CreateError(422, 'Online ordering is not available here')
+    if (!phone && settings.is_paused) throw CreateError(422, settings.pause_message || 'We are not taking online orders right now')
+    // Changed on two tills at once, or paid meanwhile: one new order for each.
+    if (phone?.replaces) {
+      const [was] = await tx`SELECT status FROM orders WHERE id = ${phone.replaces} AND tenant_id = ${venue.tenant_id} AND venue_id = ${venue.id} FOR UPDATE`
+      if (!['pending_payment', 'expired', 'cancelled'].includes(was?.status)) throw CreateError(409, PAID_MEANWHILE, { code: 'paid' })
+      const [taken] = await tx`
+        SELECT id FROM orders WHERE replaces_id = ${phone.replaces} AND tenant_id = ${venue.tenant_id} AND venue_id = ${venue.id}
+           AND status NOT IN ('cancelled', 'expired', 'rejected') LIMIT 1`
+      if (taken) throw CreateError(409, 'This order was already changed on another till. Look at the list.', { code: 'paid' })
+    }
     // The words the guest agrees to, checked against what the page showed
     // before anything is taken or stored (business names, decision 8).
     const privacy = await loadPrivacy(tx, venue.tenant_id)
@@ -879,7 +912,10 @@ export async function createOrder({ venue, body, gatewayCtx = {}, ip = null }) {
 
     // No payment method is needed when gift vouchers pay for everything (checked once the order is priced).
     let gateway = null
-    if (body.payment_method) {
+    if (phone) {
+      gateway = orderGateways(settings, { venue, ...gatewayCtx }, fulfilment).find(g => g.online)
+      if (!gateway) throw CreateError(422, 'No card payments are set up for online orders here')
+    } else if (body.payment_method) {
       gateway = orderGateways(settings, { venue, ...gatewayCtx }, fulfilment).find(g => g.key === body.payment_method)
       if (!gateway) throw CreateError(422, 'That payment method is not available')
     } else if (!codes.length) throw CreateError(422, 'Choose how to pay')
@@ -890,7 +926,7 @@ export async function createOrder({ venue, body, gatewayCtx = {}, ip = null }) {
     let requestedFor = null
     const serviceDate = body.when === 'asap' ? localParts(now, tz).date : localParts(new Date(body.when), tz).date
     await tx`SELECT pg_advisory_xact_lock(hashtextextended(${venue.id + ':' + serviceDate}, 0))`
-    const day = await computeSlots(tx, { venue, settings, date: serviceDate, now, fulfilment })
+    const day = await computeSlots(tx, { venue, settings, date: serviceDate, now, fulfilment, exceptOrder: phone?.replaces ?? null })
     if (body.when === 'asap') {
       if (!day.asap.available) throw CreateError(422, `ASAP ${fulfilment} is not available now: please choose a time`, { code: 'slot_unavailable' })
       promisedAt = new Date(day.asap.promised_at)
@@ -958,7 +994,7 @@ export async function createOrder({ venue, body, gatewayCtx = {}, ip = null }) {
     if (priced.own_subtotal_pence < minimum) {
       throw CreateError(422, 'The minimum order ' + (area ? 'for delivery to ' + delivery.postcode + ' ' : '') + 'is £' + (minimum / 100).toFixed(2), { code: 'min_order' })
     }
-    const usedUp = await lockUses(tx, venue.tenant_id, priced.promotions.map(p => p.id))
+    const usedUp = await lockUses(tx, venue.tenant_id, priced.promotions.map(p => p.id), phone?.replaces ?? null)
     if (usedUp) throw CreateError(422, `Sorry, ${usedUp} has just run out: please check your basket`, { code: 'promo_invalid' })
     // Gift vouchers (O1): each voucher row locked, then its holds; each takes
     // what it has, up to what is still due, leaving a card at least its
@@ -981,7 +1017,10 @@ export async function createOrder({ venue, body, gatewayCtx = {}, ip = null }) {
     // The platform fee is on what the guest pays for the dishes (after promotions, before tips),
     // less what gift vouchers pay: a voucher pays for the food first (D16).
     const feePence = Math.round(Math.max(0, priced.subtotal_pence - priced.discount_pence - voucherPence) * feePercent / 100)
-    const customerId = body.customer.email
+    // On the phone the number is what is known: the guest it belongs to, else a new one.
+    const customerId = phone
+      ? await linkCustomer(tx, venue.tenant_id, { name: body.customer.name, email: null, phone: body.customer.phone })
+      : body.customer.email
       ? await upsertCustomer(tx, venue.tenant_id, { name: body.customer.name, email: body.customer.email, phone: body.customer.phone })
       : null
     // Newsletter opt-in goes on the customer. Not ticking the box is not
@@ -995,7 +1034,8 @@ export async function createOrder({ venue, body, gatewayCtx = {}, ip = null }) {
       `
     }
     const consentAt = now.toISOString()
-    const consent = {
+    // Nobody ticked anything on the phone: who took it, and the page behind the link shows the words.
+    const consent = phone ? { data: null, marketing: null, policy_url: privacy.policy_url, phone: { by: phone.by, at: consentAt, key: phone.key } } : {
       data: { text: area ? privacy.delivery_text : privacy.data_text, at: consentAt },
       marketing: body.marketing_opt_in ? { text: privacy.marketing_text, at: consentAt } : null,
       policy_url: privacy.policy_url,
@@ -1009,12 +1049,12 @@ export async function createOrder({ venue, body, gatewayCtx = {}, ip = null }) {
                           currency, subtotal_pence, discount_pence, tip_pence, total_pence, vat_pence,
                           platform_fee_percent, platform_fee_pence, voucher_pence,
                           payment_method, payment_status, order_type_id, revenue_stream_id,
-                          charges, charges_pence, delivery, delivery_fee_pence, flows)
-      VALUES (${venue.tenant_id}, ${venue.id}, 'web', ${fulfilment}, ${serviceDate}, ${Number(next)},
+                          charges, charges_pence, delivery, delivery_fee_pence, flows, pay_by, taken_by, basket, replaces_id)
+      VALUES (${venue.tenant_id}, ${venue.id}, ${phone ? 'phone' : 'web'}, ${fulfilment}, ${serviceDate}, ${Number(next)},
               'pending_payment', ${isAsap}, ${requestedFor}, ${promisedAt}, ${customerId},
               ${body.customer.name}, ${body.customer.email || null}, ${body.customer.phone || null},
               ${body.notes || null}, ${body.allergy_note || null}, ${!!body.marketing_opt_in},
-              ${consentAt}, ${tx.json(consent)},
+              ${phone ? null : consentAt}, ${tx.json(consent)},
               ${venue.currency || 'GBP'}, ${priced.subtotal_pence}, ${priced.discount_pence}, ${priced.tip_pence}, ${priced.total_pence}, ${priced.vat_pence},
               ${feePercent}, ${feePence}, ${voucherPence},
               ${gateway.key}, 'unpaid', ${settings.order_type_ids?.[fulfilment] || null}, ${settings.revenue_stream_id || null},
@@ -1023,7 +1063,9 @@ export async function createOrder({ venue, body, gatewayCtx = {}, ip = null }) {
               ${flows ? tx.json({
                 asked: cleanFlowsAsked(body.flows_asked, new Set(flows.list.map(f => f.id))),
                 off: Object.fromEntries((priced.flows_off || []).map(w => [w.key, true])),
-              }) : null})
+              }) : null},
+              ${phone ? phonePayBy(settings, { now, promisedAt, isAsap, fulfilment }) : null}, ${phone?.by ?? null},
+              ${phone ? tx.json(body.lines) : null}, ${phone?.replaces ?? null})
       RETURNING ${ORDER_COLS}
     `
     for (const [i, l] of priced.lines.entries()) {
@@ -1063,9 +1105,10 @@ export async function createOrder({ venue, body, gatewayCtx = {}, ip = null }) {
         expires_at: new Date(now.getTime() + (PENDING_TTL_MINS + HOLD_AFTER_EXPIRY_MINUTES) * 60_000),
       })
     }
-    await addEvent(tx, order, 'status', { to: 'pending_payment', actor: 'guest', detail: { channel: 'web' } })
+    await addEvent(tx, order, 'status', { to: 'pending_payment', actor: phone ? phone.by : 'guest', detail: { channel: order.channel } })
     return { order, settings, gateway }
   })
+  if (phone) return created
 
   // The gateway may call an outside service, so it runs after the order
   // is committed. A failure gives the order up at once (the guest never got
@@ -1112,8 +1155,11 @@ export async function startPayment(venue, order, settings, gateway, gatewayCtx =
   }
 
   return withTenant(venue.tenant_id, async tx => {
+    await tx`SELECT id FROM orders WHERE id = ${order.id} FOR NO KEY UPDATE`
     let o = await loadOrderRow(tx, order.id)
     let client = null
+    // Paid on another tab, or over, while the gateway answered: this payment isn't wanted.
+    if (o.status !== 'pending_payment' && !['none', 'succeeded'].includes(result.status)) return { order: o, client, unwanted: true }
     if (result.status === 'none') {
       // Pay when you collect, or gift vouchers pay it all: the vouchers are used now.
       o = await placeWithVouchers(tx, o, settings, 'guest')
@@ -1141,8 +1187,9 @@ export async function startPayment(venue, order, settings, gateway, gatewayCtx =
       }
     }
     return { order: o, client }
-  }).then(res => {
-    if (res.order.status !== 'pending_payment') afterPlaced(res.order)
+  }).then(({ unwanted, ...res }) => {
+    if (unwanted) Promise.resolve(gateway.cancel?.({ payment: { tenant_id: order.tenant_id, gateway_ref: result.ref, raw: result.raw ?? {} } })).catch(() => {})
+    else if (res.order.status !== 'pending_payment') afterPlaced(res.order)
     return res
   })
 }
@@ -1156,10 +1203,13 @@ export async function startPayment(venue, order, settings, gateway, gatewayCtx =
 // when the first answer never reached the sender, and these steps can be
 // cut after it has (the browser's confirm, then a webhook answered at once).
 export async function applyPaymentResult(tenantId, paymentId, result) {
-  const { res, placed, updated, duplicate } = await commitPaymentResult(tenantId, paymentId, result)
+  const { res, placed, updated, duplicate, late } = await commitPaymentResult(tenantId, paymentId, result)
   if (placed) afterPlaced(placed)
   else if (updated) notify(updated, 'updated')
   if (duplicate) await refundDuplicate(tenantId, duplicate)
+  // Failed, it is on the order's history, and staff refund it on Online orders.
+  if (late) await refundOrder(tenantId, late.id, { reason: 'Paid after the order had ' + late.status, actor: 'system' })
+    .catch(err => withTenant(tenantId, tx => addEvent(tx, late, 'refund', { detail: { error: err.message }, actor: 'system' })))
   return res
 }
 
@@ -1173,7 +1223,11 @@ export async function commitPaymentResult(tenantId, paymentId, { status, raw = {
   let placed = null
   let updated = null
   let duplicate = null
+  let late = null
   const res = await withTenant(tenantId, async tx => {
+    // One payment of an order at a time: two at the same moment would each find it unpaid, and both be kept.
+    // The order before the payment, as everything else that takes both does.
+    await tx`SELECT o.id FROM orders o JOIN order_payments p ON p.order_id = o.id WHERE p.id = ${paymentId} FOR NO KEY UPDATE OF o`
     const [p] = await tx`SELECT * FROM order_payments WHERE id = ${paymentId} FOR UPDATE`
     if (!p) throw httpError(404, 'Payment not found')
     if (p.status === 'succeeded' || p.status === 'refunded' || p.status === 'partially_refunded') {
@@ -1204,6 +1258,14 @@ export async function commitPaymentResult(tenantId, paymentId, { status, raw = {
       await addEvent(tx, o, 'payment', { detail: { gateway: pay.gateway, payment_id: pay.id, status: next }, actor: 'guest' })
       if (placing) {
         const settings = await loadSettings(tx, o.venue_id)
+        // The kitchen starts now, not when the order was taken: a phone order's time moves on with the wait.
+        if (o.channel === 'phone') {
+          const [t] = await tx`
+            UPDATE orders SET promised_at = GREATEST(promised_at, to_timestamp(ceil(extract(epoch FROM now() + make_interval(mins => ${settings.lead_time_mins + travelOf(o)})) / 300) * 300))
+             WHERE id = ${o.id} RETURNING ${ORDER_COLS}`
+          if (new Date(t.promised_at).getTime() !== new Date(o.promised_at).getTime()) await addEvent(tx, t, 'time', { detail: { promised_at: t.promised_at, paid_later: true }, actor: 'system' })
+          o = t
+        }
         o = await placeWithVouchers(tx, o, settings, 'guest', { unpaid: 'unpaid' })
         placed = o
       } else if (o.status === 'expired' || o.status === 'cancelled') {
@@ -1211,6 +1273,8 @@ export async function commitPaymentResult(tenantId, paymentId, { status, raw = {
         // see it and can refund.
         await addEvent(tx, o, 'note', { detail: { message: 'Payment arrived after the order had ' + o.status }, actor: 'system' })
         updated = o
+        // Nobody at the till sees that note: a phone order's money goes back by itself.
+        if (o.channel === 'phone') late = o
       }
     } else if (next === 'failed') {
       const [f] = await tx`UPDATE orders SET payment_status = 'failed' WHERE id = ${o.id} AND payment_status <> 'paid' RETURNING ${ORDER_COLS}`
@@ -1219,7 +1283,7 @@ export async function commitPaymentResult(tenantId, paymentId, { status, raw = {
     }
     return { order: o, payment: pay }
   })
-  return { res, placed, updated, duplicate }
+  return { res, placed, updated, duplicate, late }
 }
 
 async function refundDuplicate(tenantId, { payment, order }) {
@@ -1250,13 +1314,14 @@ async function refundDuplicate(tenantId, { payment, order }) {
 
 // ── Staff actions ──────────────────────────────────────────────
 
-export async function changeStatus(tenantId, orderId, to, { actor, reason = null, prepMinutes = null } = {}) {
+export async function changeStatus(tenantId, orderId, to, { actor, reason = null, prepMinutes = null, only = null } = {}) {
   let from
   const res = await withTenant(tenantId, async tx => {
     const [o] = await tx`SELECT ${ORDER_COLS} FROM orders WHERE id = ${orderId} AND tenant_id = ${tenantId} FOR UPDATE`
     if (!o) throw httpError(404, 'Order not found')
     from = o.status
-    if (!(TRANSITIONS[o.status] || []).includes(to)) {
+    // only: the status the caller saw; another by now is refused.
+    if ((only && o.status !== only) || !(TRANSITIONS[o.status] || []).includes(to)) {
       throw httpError(409, `Can't change an order from ${o.status} to ${to}`)
     }
     const stamp = {
@@ -1277,6 +1342,9 @@ export async function changeStatus(tenantId, orderId, to, { actor, reason = null
     await addEvent(tx, u, 'status', { from: o.status, to, actor, detail: reason ? { reason } : {} })
     return u
   })
+
+  // One nobody has paid: its link's card form is over too.
+  if (from === 'pending_payment') await withTenant(tenantId, tx => cancelPending(tx, orderId)).catch(err => console.warn('Payments of a cancelled order not cancelled', orderId, err?.message))
 
   // Turning down or cancelling a paid order gives the money back.
   let refund = null
@@ -1400,6 +1468,17 @@ export async function refundOrder(tenantId, orderId, { amountPence = null, reaso
   return { order, refunded_pence: plan.want - left }
 }
 
+// A given up order's card payments can't be paid any more. Its gift vouchers'
+// are settled with their holds (settleOrderVouchers()). A payment that comes all
+// the same is still taken in by commitPaymentResult().
+async function cancelPending(tx, orderId, log = null) {
+  const pending = await tx`SELECT * FROM order_payments WHERE order_id = ${orderId} AND status = 'pending' AND gateway <> ${GIFT_VOUCHER}`
+  for (const p of pending) {
+    try { await getGateway(p.gateway)?.cancel?.({ payment: p }) } catch (err) { log?.warn?.({ err, payment: p.id }, 'Could not cancel payment') }
+    await tx`UPDATE order_payments SET status = 'cancelled', updated_at = now() WHERE id = ${p.id} AND status = 'pending'`
+  }
+}
+
 // ── Expiry sweep ───────────────────────────────────────────────
 // Unpaid online orders older than PENDING_TTL_MINS give their slot back.
 // Runs across tenants (bare sql, like the booking hold sweep).
@@ -1408,20 +1487,14 @@ export async function expireStaleOrders(log) {
     UPDATE orders
        SET status = 'expired', cancelled_at = now(), cancel_reason = 'Payment not completed'
      WHERE status = 'pending_payment'
-       AND created_at < now() - make_interval(mins => ${PENDING_TTL_MINS})
+       AND ${payBy(systemSql)} < now()
      RETURNING id, tenant_id, venue_id, status, order_number, payment_status, voucher_pence
   `
   for (const o of rows) {
     try {
       await withTenant(o.tenant_id, async tx => {
         await addEvent(tx, o, 'status', { from: 'pending_payment', to: 'expired', actor: 'system' })
-        // Gift voucher payments are settled below, with their holds.
-        const pending = await tx`SELECT * FROM order_payments WHERE order_id = ${o.id} AND status = 'pending' AND gateway <> ${GIFT_VOUCHER}`
-        for (const p of pending) {
-          const g = getGateway(p.gateway)
-          try { await g?.cancel?.({ payment: p }) } catch (err) { log?.warn?.({ err, payment: p.id }, 'Could not cancel payment') }
-          await tx`UPDATE order_payments SET status = 'cancelled', updated_at = now() WHERE id = ${p.id}`
-        }
+        await cancelPending(tx, o.id, log)
       })
     } catch (err) {
       log?.warn?.({ err, order: o.id }, 'Order expiry follow-up failed')

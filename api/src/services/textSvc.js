@@ -50,16 +50,16 @@ const settingsOn = async (tx, tenantId) => (await tx`
      AND NOT EXISTS (SELECT 1 FROM tenant_modules m WHERE m.tenant_id = s.tenant_id AND m.module_key = 'texts' AND NOT m.is_enabled)`)[0]
 
 // What a kind asks again as it leaves, and does once it is gone. Loaded when needed: bookings' own file imports this one.
-const about = async kind => (kind === 'test' ? {} : import('./bookingTexts.js'))
+const about = async kind => (kind === 'test' ? {} : kind === 'order_pay' ? import('./phoneOrderSvc.js') : import('./bookingTexts.js'))
 
 // ── Writing ──────────────────────────────────────────────────
 
 /**
- * { tenantId, venueId, kind, onceKey, to, words, values, link?, booking? } ->
+ * { tenantId, venueId, kind, onceKey, to, words, values, link?, booking?, orderId? } ->
  * the row, or null: texts are off, the number is no UK mobile, or this very
  * text was written before.
  */
-export async function queueText(tx, { tenantId, venueId, kind, onceKey, to, words, values, link = null, booking = null }) {
+export async function queueText(tx, { tenantId, venueId, kind, onceKey, to, words, values, link = null, booking = null, orderId = null }) {
   const phone = ukMobile(to)
   if (!phone) return null
   const practice = await isPractice(tenantId)
@@ -71,13 +71,16 @@ export async function queueText(tx, { tenantId, venueId, kind, onceKey, to, word
   const skip = parts > MOST_PARTS ? 'too_long' : null
   const status = practice ? 'sent' : skip ? 'skipped' : 'queued'
   const [row] = await tx`
-    INSERT INTO text_messages (tenant_id, venue_id, kind, once_key, booking_id, for_start, to_phone, to_key, body, link_secret, parts, status, reason, provider, sent_at)
-    VALUES (${tenantId}, ${venueId}, ${kind}, ${onceKey}, ${booking?.id ?? null}, ${booking?.starts_at ?? null}, ${phone}, ${phoneKey(phone)}, ${body},
+    INSERT INTO text_messages (tenant_id, venue_id, kind, once_key, booking_id, order_id, for_start, to_phone, to_key, body, link_secret, parts, status, reason, provider, sent_at)
+    VALUES (${tenantId}, ${venueId}, ${kind}, ${onceKey}, ${booking?.id ?? null}, ${orderId}, ${booking?.starts_at ?? null}, ${phone}, ${phoneKey(phone)}, ${body},
             ${status === 'queued' && link ? seal(link) : null}, ${parts}, ${status}, ${practice ? null : skip}, ${practice ? 'practice' : null}, ${practice ? new Date() : null})
     ON CONFLICT (venue_id, once_key) DO NOTHING
     RETURNING *`
   return row ?? null
 }
+
+/** Whether a text would go out now: an account that is on, or a practice group, whose texts stop here. */
+export const textsReady = async (tx, tenantId) => await isPractice(tenantId) || !!(await settingsOn(tx, tenantId))
 
 /** Best effort: Redis may be down, and the sweep finds the row a minute later. */
 export function wake(row) {
@@ -106,7 +109,8 @@ async function claim(tenantId, id) {
     if (!s) return skipIt(tx, row, 'off')
     if (Date.now() - new Date(row.created_at).getTime() > LATE_HOURS * 3600_000) return skipIt(tx, row, 'late')
     const [stop] = await tx`SELECT 1 FROM text_stops WHERE tenant_id = ${tenantId} AND phone_hash = ${keptNumber(row.to_phone).phone_hash}`
-    if (stop) return skipIt(tx, row, 'stopped')
+    // A phone order's link was asked for a moment ago, by the guest on the phone.
+    if (stop && row.kind !== 'order_pay') return skipIt(tx, row, 'stopped')
     const wrong = stillRight ? await stillRight(tx, row) : null
     if (wrong) return skipIt(tx, row, wrong)
     const day = ukDay()

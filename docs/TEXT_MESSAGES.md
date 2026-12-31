@@ -17,7 +17,7 @@ allows it, change. Paid, it goes to the kitchen.
 |---|---|---|
 | 1 | Sending texts: the account, the log, the limits | built 31 Dec 2026, migration 444 |
 | 2 | The booking texts and the guest's Confirm | built 31 Dec 2026, migration 444 |
-| 3 | Phone orders at the till, with a payment link | designed here, not built |
+| 3 | Phone orders at the till, with a payment link | built 31 Dec 2026, migration 445 |
 | 4 | The guest changes their order from the link | designed here, not built |
 
 ## 2. The provider
@@ -117,6 +117,10 @@ Online orders, as website orders are.
   is charged, and the guest is told to ring or change it.
 - **The page** (`/manage/order/<token>`): the order, the time, the total, and the card form. Of the address only its first line and
   postcode; no phone number or email. In the group's Brand & theme. Never cached, never sent on as a referrer.
+
+**As built** (31 Dec 2026): *Change* on the till makes a new order that takes the place of the unpaid one (`replaces_id`), with a
+link of its own; the old link says so. It is one step for the server and leaves both orders as they were agreed.
+The till asks for the list every 10 seconds. In a practice location no text goes out: the till shows the link.
 
 ## 6. The guest changes the order
 

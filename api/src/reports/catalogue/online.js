@@ -150,7 +150,7 @@ export const subjects = [
       platform_fee_rate: percent('platform_fee_percent', { label: 'Platform fee rate' }),
       paid: money('paid_pence', { label: 'Paid' }),
       gift_vouchers: money('voucher_pence', { label: 'Paid by gift voucher', about: 'What gift vouchers paid of the order at checkout; the card or the counter paid the rest.' }),
-      channel: choice('channel', { web: 'The website', pos: 'A till', table_qr: 'A table\'s QR code' }, { label: 'Ordered through' }),
+      channel: choice('channel', { web: 'The website', pos: 'A till', table_qr: 'A table\'s QR code', phone: 'The phone' }, { label: 'Ordered through' }),
       chose_to_pay: choice('payment_method', PAY_LABELS, { label: 'Chose to pay by', about: 'What the guest picked at checkout. Paid by says how the order was paid in the end.' }),
       requested_for: moment('requested_for', { label: 'Asked for' }),
       note: text('notes', { label: 'Order note', pii: true }),

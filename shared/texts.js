@@ -47,6 +47,7 @@ export const FIELDS = [
 export const KINDS = {
   booking_made: { label: 'Booking made', words: '{venue}: your table for {guests} is booked, {date} at {time}. Your booking: {link}' },
   booking_day:  { label: 'Please confirm', words: '{venue}: are you still coming? Your table for {guests}, {date} at {time}. Please answer here: {link}' },
+  order_pay:    { label: 'Phone order', words: '{venue}: your order is {total}. See it and pay by {time} to confirm it: {link}' },
   test:         { label: 'Test', words: '{venue}: this is a test text from Macaroonie. Your texts work.' },
 }
 

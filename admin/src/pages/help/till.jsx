@@ -779,6 +779,13 @@ export function Section() {
         rows take one off by a swipe).
       </P>
 
+      <H3>Orders taken over the phone</H3>
+      <P>
+        <strong>Phone</strong> in the bar takes a collection or delivery order from a guest who rings, and texts them a link to pay.
+        It is there once Phone orders is switched on under Online ordering setup. See Online Orders, <strong>Phone orders paid by a
+        texted link</strong>. It needs the internet. What you typed is kept if it drops.
+      </P>
+
       <H3>Leaving an order with items not sent</H3>
       <P>
         A table-service till asks before it leaves an order whose items the kitchen hasn&apos;t had (Store

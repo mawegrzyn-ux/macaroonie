@@ -186,7 +186,7 @@ export function streamSays(s, { types, menus }) {
 
 /** What a role may do, by when it comes up. Every permission is in one of these (the test holds it). */
 export const ROLE_GROUPS = [
-  { key: 'check', title: 'While an order is open', keys: ['void', 'comp', 'price_override', 'transfer', 'take_over', 'sold_out'] },
+  { key: 'check', title: 'While an order is open', keys: ['void', 'comp', 'price_override', 'transfer', 'take_over', 'phone_orders', 'sold_out'] },
   { key: 'money', title: 'Money', keys: ['open_discount', 'refund', 'reopen', 'open_drawer'] },
   { key: 'day', title: 'The day\'s figures', keys: ['reports', 'close_day'] },
   { key: 'others', title: 'For other people', keys: ['manager'] },
@@ -203,6 +203,7 @@ const MAY = {
   refund: 'refund',
   reopen: 'reopen closed checks',
   open_drawer: 'open the drawer',
+  phone_orders: 'take phone orders',
   reports: 'see reports',
   close_day: 'close the day',
   manager: 'approve for others',

@@ -564,6 +564,7 @@ export default async function customersRoutes(app) {
                notes        = null,
                allergy_note = null,
                delivery     = NULL,
+               basket       = NULL,
                consent      = '{}'::jsonb
          WHERE customer_id = ${req.params.id} AND tenant_id = ${req.tenantId}
       `

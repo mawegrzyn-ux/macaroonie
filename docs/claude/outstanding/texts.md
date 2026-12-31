@@ -7,8 +7,8 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - The price, what Twilio wants for a sender's name in the UK, and when Ofcom's rules of July 2026 start are to be read on their pages.
 - A reason Twilio gives that isn't in `twilio.js` reads "Twilio couldn't send it."
 
-**846. Phone orders and the guest's changes** *(31 Dec 2026)*
-- Steps 3 and 4 of `docs/TEXT_MESSAGES.md` (5 and 6) are designed, not built.
+**846. The guest's changes to a phone order** *(31 Dec 2026)*
+- Step 4 of `docs/TEXT_MESSAGES.md` (section 6) is designed, not built: today they ring and staff tap Change. Step 3, phone orders, is built (item 850).
 
 **847. Booking texts: what is left out** *(31 Dec 2026)*
 - No text when a booking is moved or cancelled: the email says it, and a guest with no email is told by staff.
