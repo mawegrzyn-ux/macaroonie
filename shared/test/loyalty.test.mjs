@@ -186,7 +186,7 @@ test('earnText: how points are earned, one point or many', () => {
 })
 
 test('card looks: kept valid, at most eight, ids unique; a member\'s colours follow their look while it is offered', async () => {
-  const { normaliseProgramme, memberCardColours, cardColours, MAX_CARD_THEMES, readableOn } = await import('../loyalty.js')
+  const { normaliseProgramme, memberCardColours, cardColours, MAX_CARD_THEMES } = await import('../loyalty.js')
   const s = normaliseProgramme({ themes: [
     { id: 'A Look!', name: 'One', background: '#000000' },
     { id: 'a-look', name: 'Two', background: '#ffffff', accent: '#ff0000' },
@@ -199,7 +199,8 @@ test('card looks: kept valid, at most eight, ids unique; a member\'s colours fol
   assert.equal(new Set(s.themes.map(t => t.id)).size, s.themes.length, 'ids unique')
   assert.deepEqual(memberCardColours(s, {}, 'a-look'), { background: '#ffffff', text: '#111111', accent: '#ff0000' })
   assert.deepEqual(memberCardColours(s, { primary: '#336699' }, 'gone'), cardColours(s, { primary: '#336699' }))
-  assert.equal(readableOn('#000000'), '#ffffff')
+  // The words are whichever of dark and white reads better on the card, on a bright colour too (31 Dec 2026).
+  assert.deepEqual(['#000000', '#336699', '#ff6a13', '#f59e0b', '#16a34a'].map(primary => cardColours({}, { primary }).text), ['#ffffff', '#ffffff', '#111111', '#111111', '#111111'])
   assert.deepEqual(normaliseProgramme({}).themes, [])
 })
 

@@ -5,14 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <title>Your booking at <%= it.booking.venue_name %><% if (it.siteName && it.siteName !== it.booking.venue_name) { %> &ndash; <%= it.siteName %><% } %></title>
   <meta name="robots" content="noindex, nofollow"/>
+  <% if (it.look.fonts_url) { %><link rel="stylesheet" href="<%= it.look.fonts_url %>"/><% } %>
+  <style><%~ it.look.css %></style>
   <style>
-    :root {
-      --primary: <%= it.look.primary %>;
-    }
     * { box-sizing: border-box; }
     body {
       margin: 0; padding: 0;
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      font-family: var(--f-body);
       background: #f5f5f5; color: #1a1a1a; line-height: 1.5;
     }
     .page { max-width: 520px; margin: 0 auto; padding: 24px 16px; }
@@ -20,13 +19,13 @@
       text-align: center; padding: 28px 0 20px;
     }
     .header img { height: 40px; margin: 0 auto 10px; display: block; }
-    .header h1 { font-size: 18px; margin: 0; }
+    .header h1 { font-family: var(--f-heading); font-size: 20px; margin: 0; }
     .header .venue { color: #666; font-size: 14px; margin: 4px 0 0; }
     .card {
       background: #fff; border-radius: 12px; padding: 24px;
       box-shadow: 0 2px 12px rgba(0,0,0,0.06); margin-bottom: 16px;
     }
-    .card h2 { font-size: 16px; margin: 0 0 16px; color: var(--primary); }
+    .card h2 { font-size: 16px; margin: 0 0 16px; font-family: var(--f-heading); color: var(--heading); }
     .detail-row { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid #f0f0f0; font-size: 15px; }
     .detail-row:last-child { border-bottom: none; }
     .detail-row .label { color: #888; }
@@ -50,12 +49,12 @@
     .actions { display: flex; gap: 12px; margin-top: 8px; }
     .btn {
       flex: 1; display: block; padding: 14px; border: none; border-radius: 8px;
-      font-size: 15px; font-weight: 600; text-align: center; cursor: pointer;
+      font-family: inherit; font-size: 15px; font-weight: 600; text-align: center; cursor: pointer;
       text-decoration: none; transition: opacity 0.2s;
       -webkit-tap-highlight-color: transparent; touch-action: manipulation;
     }
     .btn:hover { opacity: 0.9; }
-    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary { background: var(--primary); color: var(--on-primary); }
     .btn-danger  { background: #fee2e2; color: #991b1b; }
     .btn-danger:hover { background: #fecaca; }
     .btn[disabled] { opacity: 0.4; pointer-events: none; }

@@ -36,6 +36,8 @@ import {
 import { endsInGrid } from '../../../shared/printGrid.js'
 import { isFontName } from '../../../shared/fonts.js'
 import { fontFaceCss } from '../../../shared/brandFonts.js'
+import { brandKit, printFromKit } from '../../../shared/themeKit.js'
+import { brandSite } from '../services/themeColours.js'
 import { brandFontsOf } from '../services/brandFontsSvc.js'
 // A font's name: one on the list or a group's own (brand fonts, shared/brandFonts.js).
 const FontName = z.string().max(60).refine(isFontName, { message: 'Not a font\'s name' })
@@ -778,6 +780,7 @@ export async function loadPrintMenu(tx, menuId, tenantId, { version = 'draft', r
     if (v) { address_line1 = v.address_line1; postcode = v.postcode; phone = v.phone }
   }
   const designs = await loadDesigns(tx, menuId, tenantId)
+  const brand = brandKit(await brandSite(tx, tenantId, menu.venue_id))
   return {
     ...menu,
     // Printed menus (and the designer, which draws what prints) only know
@@ -788,6 +791,8 @@ export async function loadPrintMenu(tx, menuId, tenantId, { version = 'draft', r
     tenant_name_source: names?.brand.name ? names.brand.source : null,
     logo_url:           meta?.logo_url ?? null,
     primary_colour:     meta?.primary_colour ?? null,
+    // What a new print design starts from (CLAUDE.md rule 33): the brand's fonts and inks, null when none is set.
+    brand_look: brand && printFromKit(brand),
     // The website's Brand & theme fonts, offered by the designer's Page setup.
     site_fonts: { heading: meta?.site_heading_font || null, body: meta?.site_body_font || null },
     address_line1, postcode, phone,

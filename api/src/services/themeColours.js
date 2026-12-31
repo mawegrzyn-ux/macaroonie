@@ -36,6 +36,18 @@ export function themeColours(theme, primaryColour = null, secondaryColour = null
   }
 }
 
+/** Brand & theme as saved, { theme, logo_url }, what a new guest design starts from (brandKit(), shared/themeKit.js): a location's own when it has one, else the group's. */
+export async function brandSite(tx, tenantId, venueId = null) {
+  const [ts] = await tx`SELECT theme, logo_url FROM tenant_site WHERE tenant_id = ${tenantId}`
+  if (venueId) {
+    const [own] = await tx`
+      SELECT theme, logo_url FROM website_config
+       WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND use_brand_override`
+    if (own) return { theme: own.theme || {}, logo_url: own.logo_url || ts?.logo_url || null }
+  }
+  return { theme: ts?.theme || {}, logo_url: ts?.logo_url || null }
+}
+
 /** The brand colours at a location (its own Brand & theme when it has one), or the group's (venueId null). */
 export async function brandColours(tx, tenantId, venueId = null) {
   if (venueId) {

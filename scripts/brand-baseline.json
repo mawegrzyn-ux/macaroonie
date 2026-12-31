@@ -27,13 +27,13 @@
   "api/src/routes/menus.js": 1,
   "api/src/routes/siteRenderer.js": 8,
   "api/src/routes/widgetApi.js": 1,
-  "api/src/services/loyaltyPage.js": 6,
+  "api/src/services/loyaltyPage.js": 5,
   "api/src/services/menuSeeds.js": 3,
   "api/src/services/receiptSvc.js": 7,
   "api/src/services/screenSvc.js": 3,
-  "api/src/services/voucherPage.js": 6,
+  "api/src/services/voucherPage.js": 5,
   "api/src/services/voucherPrint.js": 4,
-  "api/src/views/bookings/pay.eta": 19,
+  "api/src/views/bookings/pay.eta": 17,
   "api/src/views/manage/index.eta": 32,
   "api/src/views/menu_print.eta": 15,
   "api/src/views/menu_print_designed.eta": 7,
@@ -74,7 +74,7 @@
   "shared/emailRichText.js": 2,
   "shared/galleryBlock.js": 3,
   "shared/kiosk.js": 6,
-  "shared/loyalty.js": 2,
+  "shared/loyalty.js": 1,
   "shared/menuLayout.js": 8,
   "shared/menuTags.js": 14,
   "shared/pageAssist.js": 1,
@@ -82,5 +82,5 @@
   "shared/screenBoards.js": 1,
   "shared/screenLayout.js": 15,
   "shared/signage.js": 2,
-  "shared/voucherLayout.js": 11
+  "shared/voucherLayout.js": 10
 }

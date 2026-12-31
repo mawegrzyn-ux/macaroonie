@@ -25,7 +25,10 @@ import { rescheduleReminder } from './holdBooking.js'
 import { zonedInstant, localDateTime, addDays } from '../../../shared/localInfo.js'
 import { CLOSED_STATUSES } from '../../../shared/bookingEmail.js'
 import { mergeLocationConfig } from '../../../shared/siteConfig.js'
-import { siteColours } from '../../../shared/blockStyle.js'
+import { guestPageStyle } from '../../../shared/blockStyle.js'
+import { fontStack, googleFontsUrl } from '../../../shared/fonts.js'
+import { fontFaceCss } from '../../../shared/brandFonts.js'
+import { loadBrandFonts } from './brandFontsSvc.js'
 
 // A fragment per query (postgres.js fragments are built inline). No group
 // name here: a page that shows one reads it through loadBusinessNames()
@@ -63,17 +66,20 @@ export async function loadBookingById(id) {
 }
 
 /**
- * The look a guest booking page is drawn with (the manage page; item 135):
- * { logo_url, primary } as the live website shows the booking's location,
- * read from the published copy (tenant_site.live_publish_id's
+ * The look a guest booking page is drawn with (the manage page, item 135, and
+ * the deposit's pay page): { logo_url, primary, on_primary, heading,
+ * fonts_url, css } as the live website shows the booking's location (css: the
+ * page's variables, --primary, --on-primary, --heading, --f-heading and
+ * --f-body, and the group's own font files), read from the published copy (tenant_site.live_publish_id's
  * website_publishes snapshot, as siteDataSvc.js draws the live site), never
  * the draft. The location's own Brand & theme where it has one, else the
  * group's: mergeLocationConfig() (shared/siteConfig.js), the website's one
- * rule for it, and siteColours() (shared/blockStyle.js), its primary colour.
+ * rule for it, and guestPageStyle() (shared/blockStyle.js), its colours and
+ * fonts.
  * A group that has never published has no published look: no logo and the
  * default colour. tx is a withTenant() or system mode transaction; venueId
  * is the booking's venue (the caller's own, checked by its token or id).
- * Any guest booking page (a deposit's pay page too) calls this.
+ * Any guest booking page calls this.
  */
 export async function guestPageLook(tx, tenantId, venueId) {
   const [row] = await tx`
@@ -85,11 +91,15 @@ export async function guestPageLook(tx, tenantId, venueId) {
      LIMIT 1
   `
   const config = mergeLocationConfig(row?.site || {}, row?.venue || null)
-  const primary = siteColours(config).primary
+  // Only colour codes and font names come out of guestPageStyle(): they go into the page's CSS as they are.
+  const s = guestPageStyle(config)
+  const names = [s.font_heading, s.font_body]
   return {
     logo_url: typeof config.logo_url === 'string' && config.logo_url ? config.logo_url : null,
-    // A colour goes into the page's CSS: a hex code only, else the default.
-    primary: /^#[0-9a-f]{3}([0-9a-f]{3})?$/i.test(String(primary)) ? primary : siteColours({}).primary,
+    primary: s.primary, on_primary: s.on_primary, heading: s.heading,
+    fonts_url: googleFontsUrl(names),
+    css: fontFaceCss(await loadBrandFonts(tx, tenantId), { names })
+      + `:root{--primary:${s.primary};--on-primary:${s.on_primary};--heading:${s.heading};--f-heading:${fontStack(s.font_heading)};--f-body:${fontStack(s.font_body)}}`,
   }
 }
 

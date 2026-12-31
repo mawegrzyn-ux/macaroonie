@@ -31,7 +31,8 @@
 //                                       library by id (a replaced file shows, a
 //                                       deleted picture is left off, missing_pictures)
 //   brand(tx, tenantId)                 the card designer's "Use the brand": name,
-//                                       logo, brandColours(), the site's fonts, the terms
+//                                       logo, brandColours(), the site's fonts, the card's look
+//                                       in the brand (card_look), the terms
 //   orderDesigns(tx, tenantId, ids)     drag order: every design once
 //   copyDesign / deleteDesign           delete only with no vouchers, else retire
 //   itemVat(tx, tenantId, product)      the VAT rate an item design's dishes pay
@@ -131,7 +132,8 @@ import {
   holderRole, reissueRole, deliverAt, sendDateProblem, resendProblem, RESENDS_A_DAY, EMAIL_HELD, webRefundProblem, GIVEN_UP_SALES,
   holderAccountIsOwn,
 } from '../../../shared/vouchers.js'
-import { normaliseVoucherLayout, layoutProblems, layoutPictures, mapPictures, layoutForKind, isCardFontName, panelNotes } from '../../../shared/voucherLayout.js'
+import { normaliseVoucherLayout, defaultVoucherLayout, layoutProblems, layoutPictures, mapPictures, layoutForKind, isCardFontName, panelNotes } from '../../../shared/voucherLayout.js'
+import { brandKit, voucherLookFromKit } from '../../../shared/themeKit.js'
 import { posTax } from '../../../shared/pos/pricing.js'
 import { streamMenus, streamTypes } from '../../../shared/pos/streams.js'
 import { vatIncluded } from '../../../shared/orderPricing.js'
@@ -139,7 +141,7 @@ import { loadTaxRates, loadOrderTypes, loadStreams, ensureTaxDefaults } from './
 import { tillMenuData } from './posSvc.js'
 import { setAccountsOpen, ensureProgramme, emailHash as loyaltyEmailHash } from './loyaltySvc.js'
 import { seal, deriveKey } from './vault.js'
-import { brandColours } from './themeColours.js'
+import { brandColours, brandSite } from './themeColours.js'
 import { loadBusinessNames } from './businessNamesSvc.js'
 import { systemSql, withTenant } from '../config/db.js'
 import { atPracticeLocation } from './practice.js'
@@ -375,6 +377,12 @@ export async function cardPictures(tx, tenantId, layout) {
   return mapPictures(layout, p => ({ media_id: p.media_id, url: urlOf[p.media_id] }))
 }
 
+/** The brand as a card's look (withCardLook()), or null when the group has set no colour or font. */
+async function brandCardLook(tx, tenantId) {
+  const kit = brandKit(await brandSite(tx, tenantId))
+  return kit && voucherLookFromKit(kit)
+}
+
 /**
  * A design from a request, cleaned and checked: name, kind, status, product
  * (normaliseProduct(), ids the tenant's, an item design's VAT worked out and
@@ -384,8 +392,9 @@ export async function cardPictures(tx, tenantId, layout) {
  * its pictures the tenant's own; stored normalised). fromKind is the kind it
  * had: on a kind change the card's headline block follows the kind
  * (layoutForKind(): the standard money card becomes the standard item card,
- * a designed card's Value block becomes What it buys, and back). Throws 422
- * with the first problem.
+ * a designed card's Value block becomes What it buys, and back). A card not
+ * designed yet (no layout sent: a new design) is the standard card in the
+ * group's brand (CLAUDE.md rule 33). Throws 422 with the first problem.
  */
 async function cleanDesign(tx, tenantId, body, { fromKind = null } = {}) {
   const settings = await ensureSettings(tx, tenantId)
@@ -401,9 +410,10 @@ async function cleanDesign(tx, tenantId, body, { fromKind = null } = {}) {
   if (JSON.stringify(body.layout ?? {}).length > MAX_LAYOUT_BYTES) throw httpError(422, 'The card\'s layout is too big', { code: 'layout' })
   const layoutWrong = layoutProblems(body.layout)
   if (layoutWrong.length) throw httpError(422, layoutWrong[0], { code: 'layout', problems: layoutWrong })
+  const sent = body.layout?.front ? body.layout : defaultVoucherLayout(fromKind || body.kind, await brandCardLook(tx, tenantId))
   const card = fromKind && fromKind !== body.kind
-    ? layoutForKind(body.layout, fromKind, body.kind)
-    : normaliseVoucherLayout(body.layout, body.kind)
+    ? layoutForKind(sent, fromKind, body.kind)
+    : normaliseVoucherLayout(sent, body.kind)
   const layout = await cardPictures(tx, tenantId, card)
   return { name: body.name, kind: body.kind, status: body.status, product, layout }
 }
@@ -558,13 +568,15 @@ export async function catalog(tx, tenantId) {
  * (tenant_site), its brand colours (brandColours(), with the defaults), the
  * website's heading and text fonts when the card can load them
  * (shared/fonts.js; else null) and the terms a design without its own shows.
+ * card_look: the brand as a card's colours and fonts (voucherLookFromKit()),
+ * null when the group has set none.
  * names: the rule's answer (brand, legal, values, newsletter), for the
  * emails' sender and the settings' "Buyers see" line; never the rest of
  * Settings > Your business (its details: privacy email, company number,
  * registered office).
  */
 export async function brand(tx, tenantId) {
-  const [[row], colours, settings, n] = await Promise.all([
+  const [[row], colours, settings, n, look] = await Promise.all([
     tx`SELECT ts.logo_url,
               ts.theme->'typography'->>'heading_font' AS heading_font,
               ts.theme->'typography'->>'body_font' AS body_font
@@ -573,6 +585,7 @@ export async function brand(tx, tenantId) {
     brandColours(tx, tenantId),
     ensureSettings(tx, tenantId),
     loadBusinessNames(tx, tenantId),
+    brandCardLook(tx, tenantId),
   ])
   const font = f => (isCardFontName(f) ? f : null)
   return {
@@ -580,6 +593,7 @@ export async function brand(tx, tenantId) {
     logo_url: row?.logo_url || null,
     colours,
     fonts: { heading: font(row?.heading_font), body: font(row?.body_font) },
+    card_look: look,
     terms: settings.settings.terms_text,
     names: n ? { brand: n.brand, legal: n.legal, values: n.values, newsletter: n.newsletter } : null,
   }

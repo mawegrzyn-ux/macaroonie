@@ -15,15 +15,15 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { boardFromKit, contrast, displayFromKit, inkOn, kitFromBrand } from '../themeKit.js'
+import { boardFromKit, brandKit, contrast, displayFromKit, hslOf, inkOn, kioskBrandFromKit, kitFromBrand, printFromKit, voucherLookFromKit, PRINT_PAPER } from '../themeKit.js'
 import { BOARD_STARTS, startBoard } from '../screenBoards.js'
 import { cardColours } from '../loyalty.js'
 import { tokenColours } from '../emailDesign.js'
-import { siteColours } from '../blockStyle.js'
+import { guestPageStyle, siteColours } from '../blockStyle.js'
 import { pageStyle } from '../menuLayout.js'
 import { normaliseDesign } from '../kiosk.js'
 import { templateDisplay } from '../customerDisplay.js'
-import { defaultVoucherLayout } from '../voucherLayout.js'
+import { cardLook, defaultVoucherLayout, shopInk } from '../voucherLayout.js'
 import { DEVICE_KINDS } from '../techBoard.js'
 import { OURS, STAFF, fixedColours, isGuests, lowered, rises } from '../../scripts/check-brand.mjs'
 
@@ -53,15 +53,25 @@ const GUEST = {
     is: ['email_look'],
     start: site => tokenColours(site.theme.colors),
   },
-  'Loyalty card': { is: [], start: site => cardColours({}, site.theme.colors) },
+  'Loyalty card': {
+    is: [],
+    start: site => cardColours({}, site.theme.colors),
+    words: (site, c) => [[c.text, c.background, 4.5]],
+  },
+  'Booking pages (manage, pay a deposit)': {
+    is: [],
+    start: site => guestPageStyle(site),
+    words: (site, s) => [[s.on_primary, s.primary, 4.5], [s.heading, '#ffffff', 4.5]],
+  },
   'Printed menu': {
     is: ['MenuDesigner', 'menu_print_designs'],
-    start: site => pageStyle({}, { primary_colour: site.theme.colors.primary }),
+    start: site => pageStyle(printFromKit(brandKit(site)), {}),
+    words: (site, s) => ['--ink', '--plum', '--muted'].map(k => [s[k], PRINT_PAPER, 4.5]),
   },
   'Kiosk design': {
     is: ['KioskDesigner', 'kiosk', 'kiosk_designs', 'kiosk_design_versions'],
-    start: () => normaliseDesign({}).brand,
-    later: 840,
+    start: site => normaliseDesign({ brand: kioskBrandFromKit(brandKit(site)) }).brand,
+    words: (site, { colors: c }) => [[c.text, c.background, 4.5], [c.text, c.surface, 4.5], [c.primary_text, c.primary, 4.5], [c.accent_text, c.accent, 4.5]],
   },
   'Customer display': {
     is: ['DisplayDesigner', 'display', 'display_designs'],
@@ -71,8 +81,8 @@ const GUEST = {
   },
   'Gift voucher card': {
     is: ['VoucherDesigner', 'voucher_designs'],
-    start: () => defaultVoucherLayout('money'),
-    later: 840,
+    start: site => defaultVoucherLayout('money', voucherLookFromKit(brandKit(site))),
+    words: (site, made) => { const l = cardLook(made); return [[l.ink_color, l.background, 4.5], [l.accent_color, l.background, 4.5], [shopInk(site.theme.colors.primary), site.theme.colors.primary, 4.5]] },
   },
 }
 
@@ -103,7 +113,9 @@ test('every designer, device app, kind of device and table of designs is known a
 })
 
 const coloursIn = made => new Set((JSON.stringify(made).match(/#[0-9a-f]{6}\b/gi) || []).map(c => c.toLowerCase()))
-const holdsBrand = (made, site) => Object.values(site.theme.colors).some(c => coloursIn(made).has(c) && !['#ffffff', '#000000'].includes(c))
+// One of the brand's colours, or a shade of a strong one: on paper a bright orange is printed darker, to be read.
+const shadeOf = (a, b) => { const [h1, s1] = hslOf(a), [h2, s2] = hslOf(b); const d = Math.abs(h1 - h2); return s1 > 0.3 && s2 > 0.3 && Math.min(d, 360 - d) < 3 }
+const holdsBrand = (made, site) => Object.values(site.theme.colors).some(c => !['#ffffff', '#000000'].includes(c) && [...coloursIn(made)].some(m => m === c || shadeOf(m, c)))
 
 for (const [name, g] of Object.entries(GUEST)) {
   test(name + (g.later ? ' does not start from the brand yet' : ' starts from the brand'), () => {
@@ -121,6 +133,12 @@ for (const [name, g] of Object.entries(GUEST)) {
     })
   })
 }
+
+test('a group with nothing on Brand & theme: no kit, so each design\'s own standard look stands in', () => {
+  for (const site of [null, {}, { theme: {} }, { theme: { colors: {}, typography: {} } }, { theme: { colors: { primary: 'red' } } }]) assert.equal(brandKit(site), null, JSON.stringify(site))
+  assert.ok(brandKit({ theme: { typography: { heading_font: 'Lora' } } }), 'a font is enough')
+  assert.deepEqual(defaultVoucherLayout('money', null), defaultVoucherLayout('money'))
+})
 
 test('the count of fixed colours: what is one, and what is not', () => {
   const colours = (src, file) => fixedColours(src, file).map(c => c.colour)

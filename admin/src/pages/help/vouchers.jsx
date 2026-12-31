@@ -520,8 +520,8 @@ export function Section() {
         nothing selected) removes it, asking first when it has blocks.
       </P>
       <P>
-        <strong>Use the brand</strong> (with nothing selected) takes the colours and fonts from{' '}
-        <strong>Brand &amp; theme</strong>. Pictures come from your Media library: <strong>Pick a picture</strong> for a
+        A new card starts in your brand&apos;s colours and fonts. <strong>Use the brand</strong> (with nothing selected) puts
+        them on a card again, from <strong>Brand &amp; theme</strong>. Pictures come from your Media library: <strong>Pick a picture</strong> for a
         background, or a Picture block; with Gift vouchers Manage you can upload new ones there. Only your own Media
         library pictures can be used. A background set to <strong>Fill the card</strong> runs into the bleed, so keep
         what matters in it away from the edges; <strong>Fit inside</strong> shows all of it inside the card, as printed.

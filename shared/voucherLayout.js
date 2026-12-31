@@ -46,7 +46,8 @@
 // out of print-shop files ({ shop: true }) and of a real voucher, and listed
 // for the print shop by panelNotes().
 //
-//   normaliseVoucherLayout(raw, kind)  layoutProblems(raw)  defaultVoucherLayout(kind)
+//   normaliseVoucherLayout(raw, kind)  layoutProblems(raw)  defaultVoucherLayout(kind, look)
+//   withCardLook(layout, look)  cardLook(layout)   the card's colours and fonts (themeKit.js voucherLookFromKit())
 //   standardBack(layout, kind)  layoutForKind(layout, from, to)  isCardFont(name)
 //   standardLayouts(kind)  isStandardLayout(layout, kind)   every standard card a kind has had (D1 third fixes)
 //   cardGeometry(layout)  newBlockSize(type, layout)  regridLayout(layout, next)
@@ -92,6 +93,7 @@
 //   backCell(sheet, cell)  cropMarks(paper)   the backs behind the fronts, and marks in line with every cut
 
 import { fontStack, googleFontsUrl, isFontName, isGoogleFont } from './fonts.js'
+import { inkOn } from './colour.js'
 import { qrSvg } from './qr.js'
 import { pageSizeMm, pageGeometry, blockBox, fitsGrid, clampToGrid, cardSheet, mm, styleToString } from './printGrid.js'
 import {
@@ -508,15 +510,17 @@ const block = (id, type, x, y, w, h, opts = {}) => ({ id, type, x, y, w, h, opts
  * logo, "Gift voucher", the value (money) or what it buys (item), the QR, the
  * code and the expiry date on the front; the terms, where it can be used and
  * the voucher number on the back. 12 columns of 2 mm rows inside 4 mm.
+ * look: the group's brand, for a new design (withCardLook()); without one it
+ * is in our own colours and fonts.
  */
-export function defaultVoucherLayout(kind = 'money') {
+export function defaultVoucherLayout(kind = 'money', look = null) {
   const s = settingsOf({})
   // What it buys is 7 rows (14 mm): two lines at its standard 14 pt (12.3 mm), as dishes' names often take
   // (D1 second fixes); the value is one line at 24 pt (10.6 mm) in 6.
   const head = kind === 'item'
     ? block('item', 'item', 0, 10, 8, 7, {})
     : block('value', 'value', 0, 10, 8, 6, {})
-  return {
+  return withCardLook({
     ...s,
     front: {
       background: { color: DEFAULT_COLOURS.background, picture: null, fit: 'cover' },
@@ -537,8 +541,28 @@ export function defaultVoucherLayout(kind = 'money') {
         block('number', 'number', 0, 20, 12, 3, {}),
       ],
     },
+  }, look)
+}
+
+const LOOK_FIELDS = ['ink_color', 'accent_color', 'font_heading', 'font_body']
+
+/**
+ * A card in other colours and fonts: look = { background, ink_color,
+ * accent_color, font_heading, font_body }, any of them left out stays. Each
+ * face keeps its picture, and a block its own colour and font.
+ */
+export function withCardLook(layout, look) {
+  if (!look) return layout
+  const face = f => (f && look.background ? { ...f, background: { ...f.background, color: look.background } } : f)
+  return {
+    ...layout,
+    ...Object.fromEntries(LOOK_FIELDS.filter(k => look[k]).map(k => [k, look[k]])),
+    front: face(layout.front), back: face(layout.back),
   }
 }
+
+/** The colours and fonts a card is in (withCardLook()'s shape), its front's background with them. */
+export const cardLook = layout => ({ ...Object.fromEntries(LOOK_FIELDS.map(k => [k, layout[k]])), background: layout.front?.background?.color })
 
 /** A new block's size in whole cells of the layout's grid. */
 export function newBlockSize(type, layout) {
@@ -604,16 +628,18 @@ export function standardLayouts(kind = 'money') {
   return kind === 'item' ? [now, withHead({ h: 6 })] : [now]
 }
 
-/** Whether a card is one of its kind's standard cards (standardLayouts()), never designed. */
+/** Whether a card is one of its kind's standard cards (standardLayouts()), in any colours and fonts: never designed. */
 export function isStandardLayout(layout, kind = 'money') {
-  const c = canon(normaliseVoucherLayout(layout, kind))
-  return standardLayouts(kind).some(l => canon(l) === c)
+  const own = normaliseVoucherLayout(layout, kind)
+  const c = canon(own), look = cardLook(own)
+  return standardLayouts(kind).some(l => canon(withCardLook(l, look)) === c)
 }
 
 /**
  * The card for a design whose kind changes from `from` to `to`. A card still
  * a standard card of the old kind (never designed; isStandardLayout(), the
- * current standard or one before it) becomes the new kind's standard card;
+ * current standard or one before it) becomes the new kind's standard card, in
+ * the same colours and fonts;
  * on a designed card, each face's headline block follows the kind (a Value
  * block becomes What it buys on an item design, and back), keeping its place
  * and look, unless the face already has the new kind's. saveDesign() runs it
@@ -623,7 +649,7 @@ export function isStandardLayout(layout, kind = 'money') {
 export function layoutForKind(layout, from, to) {
   const l = normaliseVoucherLayout(layout, from)
   if (from === to || !HEADLINE[from] || !HEADLINE[to]) return l
-  if (isStandardLayout(l, from)) return defaultVoucherLayout(to)
+  if (isStandardLayout(l, from)) return defaultVoucherLayout(to, cardLook(l))
   const was = HEADLINE[from]
   const now = HEADLINE[to]
   const face = f => {
@@ -988,17 +1014,15 @@ export function shopContext(design, site = {}, {
 
 /**
  * The words' colour on the shop's buttons and pressed chips of colour `hex`
- * (#rrggbb): #111111 on a light colour (luma over 0.6), #ffffff on a dark
- * one or anything that isn't a colour code. One rule for the site's block
+ * (#rrggbb): inkOn() (colour.js), #111111 or #ffffff, whichever reads better;
+ * #ffffff on anything that isn't a colour code. One rule for the site's block
  * (views/site/blocks/voucher_shop.eta, --mvch-on-primary, through
  * siteRenderer.js's it.siteBlocks) and the page builder's canvas
  * (canvas/voucherBlocks.jsx, on the theme colour it paints), so a pale
  * Buttons colour previews as it shows (W2 review fixes).
  */
 export function shopInk(hex) {
-  if (!/^#[0-9a-fA-F]{6}$/.test(String(hex || ''))) return '#ffffff'
-  const n = parseInt(hex.slice(1), 16)
-  return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255 > 0.6 ? '#111111' : '#ffffff'
+  return isHex(hex) ? inkOn(hex) : '#ffffff'
 }
 
 function placeholderWords(key, ctx) {

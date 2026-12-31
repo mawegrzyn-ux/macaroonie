@@ -20,6 +20,7 @@ import { withTenant } from '../config/db.js'
 import { httpError } from '../middleware/error.js'
 import { payPage, startRequest, confirmRequest } from '../services/depositRequestSvc.js'
 import { refundRule } from '../services/depositSvc.js'
+import { guestPageLook } from '../services/guestBookingSvc.js'
 import { loadBusinessNames } from '../services/businessNamesSvc.js'
 import { money } from '../../../shared/deposits.js'
 
@@ -43,11 +44,16 @@ export default async function depositLinkRoutes(app) {
       return reply.code(404).view('site/not-found.eta', { message: 'This payment link isn\'t valid.', rootDomain: env.PUBLIC_ROOT_DOMAIN })
     }
     const { r, booking, venue, tenantId, closed } = found
-    const names = await withTenant(tenantId, tx => loadBusinessNames(tx, tenantId, { venueId: venue.id }))
+    // The group's name, logo, colours and fonts, as on the manage page beside it.
+    const { names, look } = await withTenant(tenantId, async tx => ({
+      names: await loadBusinessNames(tx, tenantId, { venueId: venue.id }),
+      look: await guestPageLook(tx, tenantId, venue.id),
+    }))
     const tz = venue.timezone
     const refund = r.kind === 'deposit' ? refundRule({ refund_hours_before: r.refund_hours_before }, booking.starts_at) : null
     return reply.view('bookings/pay.eta', {
       token: req.params.token,
+      look,
       siteName: names?.website.name || '',
       venueName: venue.name,
       kind: r.kind,

@@ -39,9 +39,9 @@
 // - Phones: values for phones and visibility follow the device, the window
 //   at MOBILE_MAX px or less on the site, the mobile preview in the builder.
 
-import { cleanHex, contrast, mix, inkOn, luminance } from './themeKit.js'
+import { cleanHex, contrast, mix, inkOn, luminance, readableOn } from './themeKit.js'
 import { typedLink } from './links.js'
-import { isFontName } from './fonts.js'
+import { isFontName, themeFonts } from './fonts.js'
 import { blockFont, THEME_FONT_VARS } from './headingBlock.js'
 
 export const COLOUR_ROLES = ['primary', 'accent', 'background', 'surface', 'text', 'muted', 'border']
@@ -275,6 +275,22 @@ export function designFonts(design) {
   const t = normaliseDesign(design).type || {}
   return [t.heading && t.heading.font, t.text && t.text.font]
     .map(f => blockFont(f, '').google).filter(Boolean)
+}
+
+/**
+ * The look of a plain page a guest opens from a booking's link (managing it,
+ * paying its deposit): the main colour with words that read on it, the same
+ * colour as words on the page's white cards, and the theme's fonts. config is
+ * the website's published settings (guestPageLook(), guestBookingSvc.js).
+ */
+export function guestPageStyle(config) {
+  const primary = cleanHex(siteColours(config).primary, siteColours(null).primary)
+  const f = themeFonts(config?.theme?.typography, config?.font_family)
+  const font = v => (isFontName(v) ? v : 'Inter')
+  return {
+    primary, on_primary: inkOn(primary), heading: readableOn(primary, '#ffffff', 4.5),
+    font_heading: font(f.heading), font_body: font(f.body),
+  }
 }
 
 // The scheme's colours, from the theme's (siteColours()). Light is the

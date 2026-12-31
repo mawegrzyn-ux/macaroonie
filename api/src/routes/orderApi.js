@@ -7,7 +7,7 @@
 //
 //   GET  /delivery.js                               shared/delivery.js: postcodes and areas
 //   GET  /pricing.js                                shared/orderPricing.js for the ordering page
-//   GET  /promotions.js, /menuSchedule.js, /loyalty.js, /businessNames.js, /siteConfig.js  the shared files pricing.js imports
+//   GET  /promotions.js, /menuSchedule.js, /loyalty.js, /businessNames.js, /siteConfig.js, /colour.js  the shared files pricing.js imports
 //   GET  /pos/orderFlows.js, /pos/charges.js, /pos/ids.js, /tax.js   order flows and their charges (migration 236)
 //   POST /venues/:venueId/promo-code                check a promo code (migration 131)
 //   GET  /venues/:venueId                           menu, settings, dates, payment methods
@@ -61,7 +61,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 // Order flows (migration 236): ./pos/orderFlows.js, and ./pos/charges.js
 // with what it imports (./pos/ids.js, ./tax.js), at the same paths.
 const SHARED_JS = Object.fromEntries(['orderPricing', 'promotions', 'menuSchedule', 'menuTags', 'combos', 'loyalty',
-  'businessNames', 'siteConfig', 'pos/orderFlows', 'pos/charges', 'pos/ids', 'tax', 'delivery'].map(n =>
+  'businessNames', 'siteConfig', 'colour', 'pos/orderFlows', 'pos/charges', 'pos/ids', 'tax', 'delivery'].map(n =>
   [n, readFileSync(path.join(__dirname, '../../../shared/' + n + '.js'), 'utf8')]))
 
 const uuid = z.string().uuid()
@@ -209,6 +209,7 @@ export default async function orderApiRoutes(app) {
   app.get('/loyalty.js', serveJs('loyalty'))
   app.get('/businessNames.js', serveJs('businessNames'))
   app.get('/siteConfig.js', serveJs('siteConfig'))
+  app.get('/colour.js', serveJs('colour'))
   app.get('/pos/orderFlows.js', serveJs('pos/orderFlows'))
   app.get('/pos/charges.js', serveJs('pos/charges'))
   app.get('/pos/ids.js', serveJs('pos/ids'))
