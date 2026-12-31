@@ -60,7 +60,8 @@ export default defineConfig({
         // already sends index.html for app routes.
         globPatterns: ['**/*.{js,css,ico,png,svg,woff,woff2}'],
         // The readers of PDFs and 3D models are fetched when somebody opens one (the store designer), not kept on every device.
-        globIgnores: ['**/node_modules/**/*', '**/pdf.*.js', '**/glb-*.js', '**/draco_*.js'],
+        // Nor is the Docs page's list of what Pepper can't do (shared/pepperGaps), which only developers open.
+        globIgnores: ['**/node_modules/**/*', '**/pdf.*.js', '**/glb-*.js', '**/draco_*.js', '**/PepperGaps-*.js'],
         // Push notices for the Today tasks (migration 262): the push and
         // notification click handlers, a plain file in public/.
         importScripts: ['push-sw.js'],

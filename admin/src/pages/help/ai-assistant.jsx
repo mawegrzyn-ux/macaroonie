@@ -107,6 +107,7 @@ export function Section() {
       />
       <P>
         In some designers, Write with Pepper writes the words; each designer&apos;s Help says what it writes.
+        What Pepper can&apos;t do yet, page by page, is listed in <strong>Developer notes</strong>, for those who can open that page.
       </P>
       <H3>Asking about the page you&apos;re on</H3>
       <P>

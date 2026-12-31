@@ -87,6 +87,9 @@ check green on the merged head:
   look (outstanding website 840).
 - The website chat tells guests the days that are closed or have other hours, and a booking or a loyalty join with no phone
   keeps the number on file (no migration, `docs/claude/history/pepper.md` and `bookings.md`).
+- 31 Dec: what Pepper can't do yet, page by page, is a section of Developer notes with its data in `shared/pepperGaps/` (no
+  migration, no tool built; outstanding pepper 860). A pull request that adds a tool, a page or a route that changes something
+  changes its line there.
 
 WhatsApp for guests, steps 1a and 1b, is on `main` (migration 434, the Guest chats page, `docs/WHATSAPP.md`): the owner
 accepted the plan's eight recommendations on 28 Dec and said yes to the merge on 29 Dec. It answers nobody until a number is
@@ -94,7 +97,7 @@ connected. It waits for the owner's own jobs with Meta (section 12 there) and ha
 model; steps 2 to 6 are to be started on their word (`docs/claude/outstanding/pepper.md` 804 to 807).
 
 The highest migration on `main` is 443 (two each of 406, 407, 408, 410 and 414; the runner tracks names).
-The next outstanding number is 844.
+The next outstanding number is 861 (845 to 859 were given to the text messages and payment links session).
 The next session starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be started
 without them.
 
@@ -223,6 +226,12 @@ Questions put to the owner with no answer yet, and the work that stops until the
   change again, adds it once more and restarts nginx, which cuts every open connection for a moment. The owner has
   said yes on 24 Dec ("fix pls"), in a small pull request of its own, merged when green. It was begun and not
   finished (a safety filter stopped the reply): nothing of it is on a branch. Ask the owner before starting it again.
+- **Pepper's gaps** (31 Dec, `docs/claude/outstanding/pepper.md` item 860), three questions:
+  - start with the faults the list found? Adding a dish by chat fails every time, a detail a tool has no place for is dropped
+    without a word, correcting a reading or a delivery through Pepper wipes the action written with it, and closing a day
+    through Pepper leaves online orders open. No new tools. Until then a rejected delivery is corrected on its page, not by chat;
+  - are keys, card accounts, roles and access left out of Pepper on purpose (45 lines rest on the brief alone)?
+  - a check that fails when a new page, tool or changing route has no line in the list: build it?
 - **Food safety readings marked wrongly before #712** (`docs/claude/outstanding/hs.md` item 770): migration
   406 ran on 23 Dec. It changed none, and left 757 where the wrong mark can't be shown. The owner has been told.
 - **Delivery checks on the wrong day, from before #728** (`docs/claude/outstanding/purchasing.md` item 768):
