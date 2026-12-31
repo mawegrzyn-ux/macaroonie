@@ -38,10 +38,11 @@ export function axesOf(turn, tilt) {
 /**
  * `room`: { corners, box: [x1, y1, x2, y2] } in metres, with, for a plan of levels, `base` (how high the
  * floor looked at is), `low` and `top` (the lowest and the highest floor) and `ground(x, y, feet)` (ground.js).
+ * and `solid` (solid.js), what stops who walks inside.
  * `door`: where you come in, { at: [x, y], up }.
  */
 export function makeCamera(room, door = null) {
-  let { corners, box, base = 0, low = 0, top = 0, ground = null } = room
+  let { corners, box, base = 0, low = 0, top = 0, ground = null, solid = null } = room
   let feet = 0 // how high the floor under who walks inside is
   let mid = middle()
   let wide = 1
@@ -84,6 +85,9 @@ export function makeCamera(room, door = null) {
   }
   const slideBy = (a, b) => { if (!a || !b) return; want.slide = want.slide.map((s, i) => s + a[i] - b[i]); hold(want) }
 
+  /** Never far from the room. */
+  const inBox = ([x, y]) => [clamp(x, box[0] - BEYOND, box[2] + BEYOND), clamp(y, box[1] - BEYOND, box[3] + BEYOND)]
+
   /** Where they would stand after going there: up steps and down them, while they are on foot. */
   function step(x, y, z) {
     const under = ground?.(x, y, feet)
@@ -104,7 +108,7 @@ export function makeCamera(room, door = null) {
     /** Another floor, or another level of it. */
     setRoom(next, way = null) {
       const was = base
-      ;({ corners, box, base = 0, low = 0, top = 0, ground = null } = next)
+      ;({ corners, box, base = 0, low = 0, top = 0, ground = null, solid = null } = next)
       mid = middle()
       if (way) door = way
       // A named place stays as high over its floor.
@@ -141,7 +145,7 @@ export function makeCamera(room, door = null) {
     goTo(x, y) {
       const spot = floorAt(want, x, y)
       if (!spot) return
-      if (want.inside) { camera.stand([...spot, want.eye[2]]); return }
+      if (want.inside) { const [a, b] = inBox(spot); const z = step(a, b, want.eye[2]); want.eye = [...(solid?.near([a, b], z, feet) || [a, b]), z]; return }
       const now = floorAt(want, 0, 0)
       want.near = clamp(Math.max(want.near * 1.8, 3.2), 1, CLOSEST)
       want.high = 0
@@ -160,19 +164,30 @@ export function makeCamera(room, door = null) {
       Object.assign(going, { on: 0, side: 0, up: 0 })
       Object.assign(want, { near: 1, look: 0, slide: [0, 0], high: 0, inside: 0, tilt: HOME.tilt, turn: HOME.turn + Math.round((want.turn - HOME.turn) / round) * round })
     },
+    /** Towards there, as far as what is in the way lets them. */
     stand(eye) {
-      const [x, y] = [clamp(eye[0], box[0] - BEYOND, box[2] + BEYOND), clamp(eye[1], box[1] - BEYOND, box[3] + BEYOND)]
-      const flies = Math.abs(eye[2] - want.eye[2]) > 1e-9
-      const z = clamp(flies ? eye[2] : step(x, y, eye[2]), low + LOW, top + HIGH)
+      const to = inBox(eye)
+      let [x, y, z] = want.eye
+      const flies = Math.abs(eye[2] - z) > 1e-9
+      // Not down into a counter, nor up into what hangs.
+      if (flies) { const next = clamp(eye[2], low + LOW, top + HIGH); if (!solid || solid.clear([x, y], next, feet) || !solid.clear([x, y], z, feet)) z = next }
+      const bits = solid ? solid.bits(Math.hypot(to[0] - x, to[1] - y)) : 1
+      const by = [(to[0] - x) / bits, (to[1] - y) / bits]
+      for (let i = 0; i < bits; i += 1) {
+        const next = solid ? solid.go([x, y], by, z, feet) : to
+        if (!flies) z = step(...next, z)
+        if (solid && next[0] === x && next[1] === y) break
+        ;[x, y] = next
+      }
       // Up through a floor, or down through one, they are on another.
       if (flies) feet = ground?.(x, y, z - LOW - 0.45) ?? feet
-      want.eye = [x, y, z]
+      want.eye = [x, y, clamp(z, low + LOW, top + HIGH)]
     },
     /** On another level inside, `up` metres high: straight up or down where it has a floor, else at `at`. */
     rise(up, on, at) {
       const [x, y] = on(want.eye[0], want.eye[1], up) === up ? want.eye : at
       feet = up
-      want.eye = [x, y, up + EYES]
+      want.eye = [...(solid?.near([x, y], up + EYES, up) || [x, y]), up + EYES]
     },
     /** In through the door, or back to seeing it from above. */
     walkIn(on) {

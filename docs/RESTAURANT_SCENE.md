@@ -308,7 +308,11 @@ The owner, 27 Dec 2026: "can you give more freedom to camera pls, need zoom, fly
 - `View.jsx` is the hand: fingers, mouse, wheel, keys, the buttons and the stick. The wheel scrolls the page until the picture
   is clicked, and on a touch page one finger up and down is still the page's.
 - Full screen takes the picture with its card, not the page. Where a browser has none (an iPhone) it fills the window.
-- You walk through things and people: nothing stops the camera.
+- **Walls and things stop you on foot** (31 Dec 2026, the owner's ask): `shared/scene/solid.js` (`makeSolid()`), the solids the people
+  walk round too (`solidsAt()`). You slide along what you walk into, come in by the doors, and climb stairs from their foot, not
+  through their side; a floor upstairs isn't walked off. With the eyes lifted above 1.8 m you pass over what is lower than
+  they are (one tap of Up goes over a counter), and Down doesn't put you into one. What starts higher than 1.2 m is walked under. A double tap goes to that spot, or the
+  nearest free one. Whoever is in something already (a thing was put where they stand) walks out of it freely. You still walk through people.
 - **Straight up and down** (the owner, 29 Dec 2026: "i need simple camera vertically up or down"): the Up and Down buttons, held to keep
   going, and E and Q, from above and inside (`lift()`, `want.high`). It looks the same way all the while, and stops while the floor is
   still in the picture, or just over it. Inside, the double arrows look up and down.

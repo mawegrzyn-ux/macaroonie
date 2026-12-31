@@ -16,6 +16,7 @@ import { CUTS, holesOf, onLevel } from '@shared/scene/floor.js'
 import { frameOf } from '@shared/scene/frame.js'
 import { groundOf } from '@shared/scene/levels.js'
 import { makeGround } from '@shared/scene/ground.js'
+import { makeSolid } from '@shared/scene/solid.js'
 import { gatesOf, isWay, riseOf, spans } from '@shared/scene/ways.js'
 import { cabin } from './climbing.js'
 import { toolsFor } from './kinds.js'
@@ -38,7 +39,7 @@ export function makeHouse(first, mats) {
   const floors = new Map() // level id: { id, up, high, room, group, y }
   const cabins = new Map() // lift id: { group, ups }
   let plan = first
-  let ground = null
+  let [ground, solid] = [null, null]
   let [show, walking] = [groundOf(first), false]
   let spread = 0
   let states = {}
@@ -159,6 +160,7 @@ export function makeHouse(first, mats) {
       cabins.set(item.id, { group: holder, item })
     }
     ground = makeGround(plan)
+    solid = makeSolid(plan, ground)
     if (show !== 'all' && !floors.has(show)) show = groundOf(plan)
     if (held.length) hold(held)
     else drop()
@@ -239,7 +241,7 @@ export function makeHouse(first, mats) {
       const corners = list.flatMap(f => f.room.corners.map(([x, y, z]) => [x, y, z + at.get(f.id)]))
       const ups = list.map(f => at.get(f.id))
       const all = order()
-      return { corners, box: list[0].room.box, base: (Math.min(...ups) + Math.max(...ups)) / 2, low: all[0].up, top: all.at(-1).up, ground: house.ground }
+      return { corners, box: list[0].room.box, base: (Math.min(...ups) + Math.max(...ups)) / 2, low: all[0].up, top: all.at(-1).up, ground: house.ground, solid }
     },
     /** Where to stand on a level to walk about on it: { at: [x, y], up }. */
     door(id) {
