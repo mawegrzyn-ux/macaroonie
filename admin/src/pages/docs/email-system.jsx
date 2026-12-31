@@ -459,16 +459,17 @@ export function Section() {
         <Mono> allow_guest_cancel</Mono> flags.
       </P>
       <P>
-        Its logo and main colour (bookings wave 5, item 135) are{' '}
+        Its logo, colours and fonts (bookings wave 5, item 135; fonts and readable words 31 Dec 2026), and those of the
+        page that takes a booking&apos;s deposit (<Mono>routes/depositLink.js</Mono>), are{' '}
         <Mono>guestPageLook(tx, tenantId, venueId)</Mono> in <Mono>services/guestBookingSvc.js</Mono>:{' '}
-        <Mono>{'{ logo_url, primary }'}</Mono> as the live website shows the booking&apos;s location,
+        <Mono>{'{ logo_url, primary, on_primary, heading, fonts_url, css }'}</Mono> as the live website shows the booking&apos;s location,
         read from the published copy (the <Mono>website_publishes</Mono> row{' '}
         <Mono>tenant_site.live_publish_id</Mono> names: its <Mono>tenant_site</Mono> and{' '}
         <Mono>venue_configs[venueId]</Mono>), never the draft, through the website&apos;s own rules:{' '}
         <Mono>mergeLocationConfig()</Mono> (<Mono>shared/siteConfig.js</Mono>: the location&apos;s Brand
         &amp; theme while <Mono>use_brand_override</Mono> is on, else the group&apos;s) and{' '}
-        <Mono>siteColours()</Mono> (<Mono>shared/blockStyle.js</Mono>: the theme&apos;s primary, else{' '}
-        <Mono>primary_colour</Mono>, else #630812). A colour that is not a hex code is the default. With
+        <Mono>guestPageStyle()</Mono> (<Mono>shared/blockStyle.js</Mono>: <Mono>siteColours()</Mono>&apos;s primary, the words
+        that read on it, the same colour as words on white, and the theme&apos;s fonts). A colour that is not a hex code is the default. With
         nothing published there is no logo and the default colour. <Mono>bookingSelect()</Mono> no
         longer reads <Mono>tenant_site</Mono>. Any other guest booking page calls the same function.
       </P>

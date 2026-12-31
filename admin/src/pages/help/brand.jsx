@@ -72,8 +72,18 @@ export function Section() {
         on this page.
       </P>
 
+      <H3>New designs start in your brand</H3>
+      <P>
+        A new kiosk design, signage screen, printed menu or gift voucher card has your colours and fonts on it when it
+        opens, with your logo where it shows one. Until you make a kiosk design, your kiosks are in your brand too. The page where a
+        guest pays a booking&apos;s deposit, and the one where they change the booking, follow your published website. On a
+        bright colour such as orange or amber the words are dark, so that guests can read them. While you have set no colours or
+        fonts here, new designs start in Macaroonie&apos;s own.
+      </P>
+
       <H3>Putting the brand on other designs</H3>
       <P>
+        A design you made before keeps the look it has when you change your brand.{' '}
         <strong>Other designs</strong> lists your kiosk designs, signage screens and printed menus (the ones your
         role can change), with their colours now. Tick the ones that should take the brand, press{' '}
         <strong>Use the brand on 3 designs</strong> (it counts them), then <strong>Yes, use the brand</strong>. Each

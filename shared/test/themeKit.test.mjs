@@ -196,6 +196,11 @@ test('print: fonts and inks readable on the paper; the page style uses them', ()
   assert.equal(pageStyle(normalizeLayout({}), { primary_colour: '#123456' })['--plum'], '#123456', 'no accent set: the menu\'s colour')
   assert.equal(normalizeLayout({ ink_color: 'red' }).ink_color, null)
   assert.equal(kitFromPrint(n).fonts.heading, 'Lora')
+  // A dark brand: its near-white words aren't darkened into a bright violet, its dark page colour is the ink.
+  const dark = printFromKit(normaliseKit({ colors: { primary: '#ff6a13', background: '#15131a', surface: '#221f29', text: '#f7f4ff', muted: '#a9a3b8' } }))
+  assert.equal(dark.ink_color, '#15131a')
+  for (const v of [dark.ink_color, dark.muted_color, dark.accent_color]) assert.ok(contrast(v, PRINT_PAPER) >= 4.5, v)
+  assert.ok(hslOf(dark.muted_color)[1] < 0.2, 'a quiet grey, not a colour: ' + dark.muted_color)
 })
 
 test('fonts url: website and display faces, unknown ones left out', () => {

@@ -40,8 +40,9 @@ import { withTenant, systemSql } from '../config/db.js'
 import { unseal } from './vault.js'
 import { loadDesign, brand, homeVenue, tokenHash, PAGE_TOKEN, addHistory } from './voucherSvc.js'
 import { siteVouchers } from './voucherSales.js'
-import { renderFaceHtml, contextFor, layoutFontsUrl, layoutFonts, cardGeometry, normaliseVoucherLayout, VOUCHER_LAYOUT_CSS } from '../../../shared/voucherLayout.js'
+import { renderFaceHtml, contextFor, layoutFontsUrl, layoutFonts, cardGeometry, defaultVoucherLayout, normaliseVoucherLayout, VOUCHER_LAYOUT_CSS } from '../../../shared/voucherLayout.js'
 import { fontFaceCss } from '../../../shared/brandFonts.js'
+import { inkOn } from '../../../shared/colour.js'
 import { loadBrandFonts } from './brandFontsSvc.js'
 import { qrSvg } from '../../../shared/qr.js'
 import { qrBitmap, bitmapPng } from '../../../shared/pos/ticketGraphics.js'
@@ -51,18 +52,13 @@ import {
 
 const HEX = /^#[0-9a-f]{6}$/i
 const hex = (v, d) => (typeof v === 'string' && HEX.test(v) ? v : d)
-function lum(h) {
-  const n = parseInt(h.slice(1), 16)
-  const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(x => { const c = x / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 })
-  return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2]
-}
 
 /** The page's colours from the brand's (brandColours()): one look for the voucher's page and the shop's. */
 function pageColours(b) {
   const c = b.colours || {}
   const primary = hex(c.primary, '#630812')
   return {
-    primary, onPrimary: lum(primary) > 0.45 ? '#111111' : '#ffffff',
+    primary, onPrimary: inkOn(primary),
     bg: hex(c.surface, '#f5f5f4'), surface: '#ffffff', text: hex(c.text, '#1f2937'),
     muted: hex(c.muted, '#6b7280'), border: hex(c.border, '#e5e7eb'), accent: hex(c.accent, primary),
   }
@@ -163,7 +159,7 @@ export async function voucherPageData(tenantId, token, { print = false, at = new
     const live = state === 'active'
     const code = live ? (unseal(v.code_secret) || '') : ''
     const ctx = contextFor({ ...v, code }, design, { name: b.name, logo_url: b.logo_url, venues, terms: b.terms }, { tz })
-    const layout = design?.layout || normaliseVoucherLayout(null, v.kind)
+    const layout = design?.layout || defaultVoucherLayout(v.kind, b.card_look)
     const g = cardGeometry(layout)
     // On the print page the faces sit side by side above the code and the
     // details on one A4 sheet (printScale(); a card prints at its own size);

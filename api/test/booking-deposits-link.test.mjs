@@ -132,6 +132,15 @@ test('staff ask for a deposit on a staff booking; the guest pays on the link; bo
   assert.match(page.body, /Link Payer/)
   assert.match(page.body, /Refunded if you cancel before/)
   assert.equal((await call('GET', '/manage/pay/' + 'x'.repeat(32))).status, 404)
+  // It looks like the group's website as it is published: logo, colours and fonts, with words that read on them.
+  await ok(owner.patch('/api/website/tenant-site', { theme: { colors: { primary: '#ff6a13' }, typography: { heading_font: 'Montserrat', body_font: 'Lora' } }, logo_url: 'https://zqx.test/logo.png' }))
+  assert.doesNotMatch((await call('GET', '/manage/pay/' + token)).body, /ff6a13/, 'not before it is published')
+  await ok(owner.post('/api/website/tenant-site/publish', { accept_errors: true }))
+  const branded = (await call('GET', '/manage/pay/' + token)).body
+  assert.match(branded, /--primary:#ff6a13;--on-primary:#111111;/)
+  assert.match(branded, /--f-heading:'Montserrat'/)
+  assert.match(branded, /<img src="https:\/\/zqx\.test\/logo\.png"/)
+  assert.doesNotMatch(branded, /#630812/, 'none of our plum')
 
   const start = await call('POST', `/manage/pay/${token}/start`, { body: {} })
   assert.equal(start.status, 200, start.body)

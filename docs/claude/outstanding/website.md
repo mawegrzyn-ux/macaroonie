@@ -295,14 +295,10 @@ The blocks took over from these long ago, so filling them in changed nothing gue
 **789. The space above and below each section has no box on Look and layout** *(28 Dec 2026)*
 - `spacing.section_y_px` and `section_y_mobile_px` are in the theme and the templates read them, but only Pepper's `change_look` sets them. A page that shows them would belong beside How wide your pages are.
 
-**840. Guest screens that don't start from the brand yet** *(30 Dec 2026, found while building the check; the owner decides which to change)*
-- **A new kiosk design** is our green (`DESIGN_COLORS` in `shared/kiosk.js`): Store tech's New design saves `settings: {}`. Website colours and Use the brand are in the designer, to tap.
-- **A new gift voucher card** is our plum with Fraunces and Inter (`defaultVoucherLayout()`); Use the brand is in the designer, to tap.
-- **The customer display**: reworked on its own branch by the session that built it (`displayFromKit()`). When that is merged, its line goes from here and `later` from `shared/test/guest-brand.test.mjs`.
-- **The page where a guest pays a booking's deposit** (`api/src/views/bookings/pay.eta`) is our plum for every group, with no logo. `guestPageLook()` gives the manage page's look and would do.
-- **A new printed menu** takes the brand's main colour but our fonts, until Use the brand is tapped (`normalizeLayout()`).
-- The check's own limits: it doesn't see a colour by its CSS name (navy), or tell whether a fixed colour is a stand-in behind the brand's or the only one. 748 were there when it began.
+**840. Guest screens that don't start from the brand yet** *(30 Dec 2026, found while building the check; four of the five done 31 Dec)*
+- **The customer display**: reworked on its own branch by the session that built it (`displayFromKit()`). When that is merged, this line goes and `later` from `shared/test/guest-brand.test.mjs`.
+- **What was made before keeps its look**: a kiosk design, voucher card or printed menu from before 31 Dec 2026 is still in our colours until someone taps Use the brand (Brand & theme's Other designs does kiosks, signage and printed menus at once; voucher cards aren't in that list).
+- The check's own limits: it doesn't see a colour by its CSS name (navy), or tell whether a fixed colour is a stand-in behind the brand's or the only one. 748 were there when it began, 742 on 31 Dec.
 
-**841. White words on a bright brand colour** *(30 Dec 2026)*
-- The loyalty card (`readableOn()` in `shared/loyalty.js`), its page and the vouchers' page (`onPrimary` in `loyaltyPage.js` and `voucherPage.js`) turn to dark words only on very light colours (a brightness over 0.45). On an orange (#ff6a13) that gives white words at 2.9 to 1, and on an amber (#f59e0b) 2.2 to 1, where 4.5 is wanted. `inkOn()` in `shared/themeKit.js` picks the one that reads better; using it in the three places changes how some groups' cards look, so it is the owner's to say.
+**841. Our own colours in several places** *(30 Dec 2026; the white words on a bright colour done 31 Dec)*
 - What stands in for a brand not set is written in several places (`BRAND_DEFAULTS`, `DEFAULT_KIT_COLORS`, `siteColours()`, `tokenColours()`), and the accent isn't the same in all of them.

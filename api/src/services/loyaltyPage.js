@@ -19,14 +19,10 @@
 import { withTenant } from '../config/db.js'
 import { ensureProgramme, tenantSite } from './loyaltySvc.js'
 import { cardColours } from '../../../shared/loyalty.js'
+import { inkOn } from '../../../shared/colour.js'
 
 const HEX = /^#[0-9a-f]{6}$/i
 const pick = (v, d) => (typeof v === 'string' && HEX.test(v) ? v : d)
-function lum(hex) {
-  const n = parseInt(hex.slice(1), 16)
-  const ch = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(v => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 })
-  return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2]
-}
 
 /**
  * What the page needs, or null when it is closed: the programme's web app
@@ -53,7 +49,7 @@ export async function loyaltyPageData(tenantId, slug, base, { accounts = false }
       logoUrl: site?.logo_url || null,
       faviconUrl: site?.favicon_url || null,
       colors: {
-        primary, onPrimary: lum(primary) > 0.45 ? '#111111' : '#ffffff',
+        primary, onPrimary: inkOn(primary),
         bg: pick(c.background, '#f5f5f4'), surface: pick(c.surface, '#ffffff'), text: pick(c.text, '#1f2937'),
         muted: pick(c.muted, '#6b7280'), border: pick(c.border, '#e5e7eb'),
         cardBg: card.background, cardText: card.text, cardAccent: card.accent,

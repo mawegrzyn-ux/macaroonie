@@ -149,8 +149,10 @@ function findFreeSpot(blocks, w, h, g, fromBottom = false) {
   return { x: 0, y: 0 }
 }
 
+// A new design has the group's fonts and colours on it from the start (loadPrintMenu()'s brand_look; CLAUDE.md rule 33).
 function newLayout(menu) {
   const base = normalizeLayout({
+    ...menu.brand_look,
     paper_size: menu.print_paper_size, orientation: menu.print_orientation,
     font_scale: menu.print_settings?.font_scale,
   })

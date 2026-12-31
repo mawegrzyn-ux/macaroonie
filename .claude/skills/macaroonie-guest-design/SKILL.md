@@ -23,9 +23,10 @@ each other, fonts, corners and capitals (`shared/themeKit.js`, the top of the fi
 | Where you are | Take it from |
 |---|---|
 | A function in `shared/` that makes a new design | A `look` it is given: `startBoard(key, { look })` in `screenBoards.js` is the model. It reads no database and no page, so the test can call it. |
-| An office page | `useBrandKit()` (`admin/src/components/themes/ThemeMaker.jsx`), then the designer's mapper: `boardFromKit()`, `kioskBrandFromKit()`, `printFromKit()`. A new kind of design gets a mapper of its own beside them. It is null until the brand is read and when a group has none: keep New waiting for the first, and use `kitFromBrand({})` for the second. |
-| The API | `brandColours(tx, tenantId, venueId)` (`services/themeColours.js`) for colours, `kitFromBrand(site)` for a kit from `tenant_site`'s row. |
-| A page guests open that belongs with the website (manage a booking) | `guestPageLook(tx, tenantId, venueId)` (`services/guestBookingSvc.js`): the look that is **published**, not the draft. |
+| An office page | `useBrandKit()` (`admin/src/components/themes/ThemeMaker.jsx`), then the designer's mapper: `boardFromKit()`, `kioskBrandFromKit()`, `printFromKit()`, `voucherLookFromKit()`. A new kind of design gets a mapper of its own beside them. It is null until the brand is read and when a group has set no colour or font: keep New waiting for the first, and let the design's own standard look stand in for the second. |
+| The API | `brandKit(await brandSite(tx, tenantId, venueId))` (`shared/themeKit.js`, `services/themeColours.js`) for a kit, null when none is set; `brandedDesign()` in `kioskSvc.js` is the model. `brandColours(tx, tenantId, venueId)` for the colours alone. |
+| A script the guest's browser loads as it is (`loyaltyCard.js`, `voucherLayout.js`) | `shared/colour.js` for the colour rules: it imports nothing. Never `themeKit.js`, and serve every file a new import adds. |
+| A page guests open that belongs with the website (manage a booking, pay its deposit) | `guestPageLook(tx, tenantId, venueId)` (`services/guestBookingSvc.js`): the look that is **published**, not the draft. |
 | A website template or block | The theme's CSS variables (`head.eta`); a block's colour is a role's name (`primary`), never a code. |
 | An email | A colour token (`primary`, `outer`: `tokenColours()` in `shared/emailDesign.js`), never a code. |
 | Fonts | The kit's names, with `fontStack()` and `googleFontsUrl()` (`shared/fonts.js`). A group's own font files: `loadBrandFonts()` and `fontFaceCss()`; in the office `useBrandFonts()`. |
@@ -50,7 +51,8 @@ Greys are not neutral on a coloured page. Mix them from the brand's own text and
 
 A group's main colour may be pale yellow or near black, and its page may be dark.
 - Words on a colour you didn't choose: `inkOn(colour)`, or `readableOn(ink, paper, 4.5)`, both in
-  `themeKit.js`. Never white because the button is "the main colour". Don't write a brightness rule
+  `shared/colour.js`. On paper a dark brand's ink is its page colour: near-white words made darker
+  turn into a bright violet (`printFromKit()`). Never white because the button is "the main colour". Don't write a brightness rule
   of your own.
 - 4.5 to 1 for words, 3 to 1 for big words and the edges of things to touch (`contrast()`).
 - What is read across a room (boards, order numbers) aims at 7 to 1, as `boardFromKit()` does.

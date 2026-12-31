@@ -78,7 +78,7 @@ import {
   PX_PER_MM, colAtMm, rowAtMm, clampToGrid, toReactStyle, blockBox,
 } from '@shared/printGrid.js'
 import {
-  BLOCK_LABELS, normaliseVoucherLayout, standardBack, cardGeometry, newBlockSize, regridLayout,
+  BLOCK_LABELS, normaliseVoucherLayout, withCardLook, standardBack, cardGeometry, newBlockSize, regridLayout,
   sampleContext, faceStyle, contentStyle, blockStyle, blockClass, renderBlockInner, backgroundHtml, esc, showsValue, cardAmounts,
   fitTexts, blockFit,
 } from '@shared/voucherLayout.js'
@@ -271,16 +271,9 @@ function VoucherDesigner() {
   }
   const removeBack = () => { mutate(l => ({ ...l, back: null })); setFace('front'); setSel(null) }
   function takeBrand() {
-    const b = brand.data
-    if (!b) return
-    mutate(l => ({
-      ...l,
-      accent_color: b.colours?.primary || l.accent_color,
-      ink_color: b.colours?.text || l.ink_color,
-      font_heading: b.fonts?.heading || l.font_heading,
-      font_body: b.fonts?.body || l.font_body,
-    }))
-    setBrandNote('Your brand\'s colours' + (b.fonts?.heading || b.fonts?.body ? ' and fonts' : '') + ' are on the card. Save the card to keep them.')
+    const look = brand.data?.card_look
+    if (look) mutate(l => withCardLook(l, look))
+    setBrandNote(look ? 'Your brand\'s colours and fonts are on the card. Save the card to keep them.' : 'Your group has no colours or fonts on Brand & theme yet. Set them there first.')
   }
   const switchFace = f => { setFace(f); setSel(null) }
 

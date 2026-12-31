@@ -34,6 +34,7 @@
 // loyaltySvc.js linkNetworkIdentity() is the seam a network step fills).
 
 import { fillNames, wordingProblems, DEFAULT_NEWSLETTER, NEWSLETTER_MAX } from './businessNames.js'
+import { inkOn } from './colour.js'
 
 export const LOYALTY_CHANNELS = ['till', 'kiosk', 'online']
 export const CHANNEL_LABELS = { till: 'Tills', kiosk: 'Self-order kiosks', online: 'Online ordering' }
@@ -84,19 +85,12 @@ const bool = (v, dflt) => (typeof v === 'boolean' ? v : dflt)
 export const MAX_CARD_THEMES = 8
 const HEX_COLOUR = /^#[0-9a-f]{6}$/i
 const hexColour = v => (typeof v === 'string' && HEX_COLOUR.test(v) ? v.toLowerCase() : null)
-function lum(hex) {
-  const n = parseInt(hex.slice(1), 16)
-  const [r, g, b] = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(v => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4 })
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b
-}
-/** Words readable on a background: dark on light, white on dark. */
-export const readableOn = bg => (lum(bg) > 0.45 ? '#111111' : '#ffffff')
 
 /** The card's standard colours: the programme's, else the brand's, with readable words. */
 export function cardColours(settings, brandColors = {}) {
   const c = settings?.card || {}
   const bg = hexColour(c.background) || hexColour(brandColors.primary) || '#1f2937'
-  const text = hexColour(c.text) || readableOn(bg)
+  const text = hexColour(c.text) || inkOn(bg)
   const accent = hexColour(c.accent) || hexColour(brandColors.accent) || text
   return { background: bg, text, accent }
 }
@@ -106,7 +100,7 @@ export const cardTheme = (settings, id) => (id && (settings?.themes || []).find(
 
 /** A look's colours, worked out in full (its words readable when left out). */
 export function themeColours(t) {
-  const text = t.text || readableOn(t.background)
+  const text = t.text || inkOn(t.background)
   return { background: t.background, text, accent: t.accent || text }
 }
 

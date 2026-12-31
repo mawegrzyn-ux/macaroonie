@@ -5,16 +5,18 @@
   <meta name="viewport" content="width=device-width, initial-scale=1"/>
   <title><% if (it.kind === 'card_hold') { %>Hold your table<% } else { %>Pay your deposit<% } %> &ndash; <%= it.venueName %></title>
   <meta name="robots" content="noindex, nofollow"/>
+  <% if (it.look.fonts_url) { %><link rel="stylesheet" href="<%= it.look.fonts_url %>"/><% } %>
+  <style><%~ it.look.css %></style>
   <style>
-    :root { --primary: #630812; }
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f5f5f5; color: #1a1a1a; line-height: 1.5; }
+    body { margin: 0; font-family: var(--f-body); background: #f5f5f5; color: #1a1a1a; line-height: 1.5; }
     .page { max-width: 520px; margin: 0 auto; padding: 24px 16px; }
     .header { text-align: center; padding: 20px 0 16px; }
-    .header h1 { font-size: 18px; margin: 0; }
+    .header img { height: 40px; max-width: 100%; object-fit: contain; margin: 0 auto 10px; display: block; }
+    .header h1 { font-family: var(--f-heading); font-size: 20px; margin: 0; }
     .header .venue { color: #666; font-size: 14px; margin: 4px 0 0; }
     .card { background: #fff; border-radius: 12px; padding: 20px; box-shadow: 0 2px 12px rgba(0,0,0,0.06); margin-bottom: 16px; }
-    .card h2 { font-size: 16px; margin: 0 0 12px; color: var(--primary); }
+    .card h2 { font-size: 16px; margin: 0 0 12px; font-family: var(--f-heading); color: var(--heading); }
     .row { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid #f0f0f0; font-size: 15px; }
     .row:last-child { border-bottom: none; }
     .row .label { color: #777; }
@@ -27,16 +29,20 @@
     .msg-ok { background: #d1fae5; color: #065f46; }
     .msg-info { background: #e0e7ff; color: #3730a3; }
     .msg-err { background: #fee2e2; color: #991b1b; }
-    .btn { display: block; width: 100%; min-height: 48px; padding: 14px; border: none; border-radius: 8px; font-size: 16px; font-weight: 600; cursor: pointer; background: var(--primary); color: #fff; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+    .btn { display: block; width: 100%; min-height: 48px; padding: 14px; border: none; border-radius: 8px; font-size: 16px; font-weight: 600; cursor: pointer; background: var(--primary); color: var(--on-primary); font-family: inherit; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
     .btn[disabled] { opacity: 0.45; cursor: default; }
     #pay-el { margin: 12px 0; min-height: 0; }
     .footer { text-align: center; font-size: 12px; color: #999; padding: 16px 0; }
     .footer a { color: #888; }
+    .note a { display: inline-block; padding: 14px 8px; color: var(--heading); touch-action: manipulation; }
   </style>
 </head>
 <body>
 <div class="page">
   <div class="header">
+    <% if (it.look.logo_url) { %>
+      <img src="<%= it.look.logo_url %>" alt="" data-testid="pay-logo"/>
+    <% } %>
     <h1><%= it.siteName || it.venueName %></h1>
     <p class="venue"><%= it.venueName %></p>
   </div>
@@ -87,6 +93,7 @@
     var TOKEN = <%~ JSON.stringify(it.token) %>;
     var KIND = <%~ JSON.stringify(it.kind) %>;
     var AMOUNT = <%~ JSON.stringify(it.amount) %>;
+    var COLOUR = <%~ JSON.stringify(it.look.heading) %>;
     var BASE = '/manage/pay/' + encodeURIComponent(TOKEN);
     var btn = document.getElementById('pay-btn');
     var agree = document.getElementById('pay-agree');
@@ -154,7 +161,7 @@
         if (agree) agree.disabled = true;
         return loadStripeJs().then(function (Stripe) {
           var stripe = p.account ? Stripe(p.publishable_key, { stripeAccount: p.account }) : Stripe(p.publishable_key);
-          var elements = stripe.elements({ clientSecret: p.client_secret, appearance: { theme: 'stripe', variables: { colorPrimary: '#630812', borderRadius: '8px' } } });
+          var elements = stripe.elements({ clientSecret: p.client_secret, appearance: { theme: 'stripe', variables: { colorPrimary: COLOUR, borderRadius: '8px' } } });
           var pe = elements.create('payment', { layout: 'tabs' });
           pe.mount('#pay-el');
           now = { stripe: stripe, elements: elements, pay: p };

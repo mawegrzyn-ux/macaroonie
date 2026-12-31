@@ -89,7 +89,7 @@ export const STAFF = {
 }
 
 /** Where our own colours live: what stands in for what a group hasn't set, and the ready-made themes a group picks from. */
-export const OURS = new Set(['api/src/services/themeColours.js', 'shared/brandLook.js', 'shared/themeKit.js'])
+export const OURS = new Set(['api/src/services/themeColours.js', 'shared/brandLook.js', 'shared/colour.js', 'shared/themeKit.js'])
 
 const isStaff = file => Object.keys(STAFF).some(k => (k.endsWith('/') ? file.startsWith(k) : file === k))
 export const isGuests = file => DRAWS.some(r => r.test(file)) && !/(^|\/)test\/|\.test\./.test(file) && !OURS.has(file) && !isStaff(file)

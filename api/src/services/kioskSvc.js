@@ -43,6 +43,8 @@ import { cardMachineOf } from './cardSvc.js'
 import { deviceLoyalty } from './loyaltySvc.js'
 import { deviceVouchers } from './voucherSvc.js'
 import { loadBrandFonts } from './brandFontsSvc.js'
+import { brandSite } from './themeColours.js'
+import { brandKit, kioskBrandFromKit } from '../../../shared/themeKit.js'
 
 // The device id a preview runs as (never a real device).
 export const PREVIEW_DEVICE_ID = '00000000-0000-4000-8000-00000000000a'
@@ -76,9 +78,22 @@ async function loadDesign(tx, tenantId, designId) {
   return row || null
 }
 
-const designView = row => (row
-  ? { id: row.id, name: row.name, ...normaliseDesign(row.settings) }
-  : { id: null, name: 'Standard', ...normaliseDesign({}) })
+/**
+ * A new design's settings with the group's brand on it (CLAUDE.md rule 33):
+ * Brand & theme's colours, fonts and logo (a location's own for its venueId),
+ * unless they come with a brand of their own. Ours stand in when the group has
+ * set no colour or font.
+ */
+export async function brandedDesign(tx, tenantId, raw, venueId = null) {
+  if (raw?.brand) return raw
+  const site = await brandSite(tx, tenantId, venueId)
+  const kit = brandKit(site)
+  return { ...raw, brand: { ...(kit ? kioskBrandFromKit(kit) : {}), logo_url: site.logo_url } }
+}
+
+/** The look of a kiosk while its group has no design: the brand's, like a new design. */
+export const standardDesign = async (tx, tenantId, venueId = null) =>
+  ({ id: null, name: 'Standard', ...normaliseDesign(await brandedDesign(tx, tenantId, {}, venueId)) })
 
 /**
  * What a kiosk's config was made from, for the visits it records (migration
@@ -130,7 +145,7 @@ export async function kioskConfig(tx, tenantId, venueId, device, { designOverrid
         GROUP BY g.id`,
     seen ? seen.design : loadDesign(tx, tenantId, ds.design_id || null),
   ])
-  const design = designView(designRow)
+  const design = designRow ? { id: designRow.id, name: designRow.name, ...normaliseDesign(designRow.settings) } : await standardDesign(tx, tenantId, venueId)
   const stream = streams.find(r => r.id === ds.revenue_stream_id) || streams[0] || null
   // The order flows that run on this venue's kiosks (migration 236): the
   // dishes they put on by themselves stay known from a section hidden on

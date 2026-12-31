@@ -38,6 +38,7 @@ import { tillsMayNeedConfig } from '../services/posNotify.js'
 import { loadCharges } from '../services/posSvc.js'
 import { brandColours } from '../services/themeColours.js'
 import { normaliseDesign } from '../../../shared/kiosk.js'
+import { standardDesign } from '../services/kioskSvc.js'
 import { flowOfRow, ownOrderFlow, flowNames } from '../services/orderFlowSvc.js'
 import {
   FLOWS_MAX, FLOW_NAME_MAX, newOrderFlow, normaliseOrderFlow, flowProblems, flowWarnings,
@@ -74,14 +75,14 @@ async function dishesWithChoices(tx, tenantId) {
  * design when there are none. A kiosk with no design of its own (or one
  * since deleted) uses the first design (kioskSvc.js loadDesign()).
  */
-function kioskThemes(designs, kiosks) {
+function kioskThemes(designs, kiosks, standard) {
   const used = {}
   for (const k of kiosks) {
     const id = designs.some(d => d.id === k.design_id) ? k.design_id : designs[0]?.id
     if (id) used[id] = (used[id] || 0) + 1
   }
   const list = (designs.length ? designs : [null]).map(d => {
-    const c = normaliseDesign(d?.settings).brand.colors
+    const c = (d ? normaliseDesign(d.settings) : standard).brand.colors
     return {
       id: d?.id || null, name: d?.name || 'Standard kiosk design', used_by: d ? used[d.id] || 0 : kiosks.length,
       colours: { primary: c.primary, accent: c.accent, background: c.background, surface: c.surface, text: c.text, muted: c.muted },
@@ -178,7 +179,7 @@ export default async function orderFlowRoutes(app) {
       venues,
       tills: devices.filter(d => d.kind === 'terminal').map(({ kind, design_id, ...d }) => d),
       kiosks: devices.filter(d => d.kind === 'kiosk').map(({ kind, design_id, ...d }) => d),
-      themes: { brand, kiosk: kioskThemes(designs, devices.filter(d => d.kind === 'kiosk')) },
+      themes: { brand, kiosk: kioskThemes(designs, devices.filter(d => d.kind === 'kiosk'), designs.length ? null : await standardDesign(tx, req.tenantId)) },
     }
   }))
 

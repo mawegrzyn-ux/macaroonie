@@ -28,7 +28,7 @@ import { useAiStatus } from '@/components/ai/ChatView'
 import { useWebsiteNames } from '@/components/website-builder/siteNames'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 import {
-  extractPalette, kitsFromPalette, normaliseKit, kitFontsUrl, kitFromCurrent, kitFromBrand,
+  extractPalette, kitsFromPalette, normaliseKit, kitFontsUrl, kitFromCurrent, kitFromBrand, brandKit,
   websiteThemeFromKit, kioskBrandFromKit, boardFromKit, printFromKit, PRINT_PAPER,
 } from '@shared/themeKit.js'
 
@@ -61,11 +61,11 @@ export function useFontLink(url) {
   }, [url])
 }
 
-/** The group's brand (Brand & theme) as a kit, or null while loading / when it has no colours yet. */
+/** The group's brand (Brand & theme) as a kit, or null while loading / when it has no colours or fonts yet. */
 export function useBrandKit() {
   const api = useApi()
   const { data: site } = useQuery({ queryKey: ['tenant-site'], queryFn: () => api.get('/website/tenant-site'), staleTime: 60_000 })
-  return useMemo(() => (site && site.theme?.colors ? kitFromBrand(site) : null), [site])
+  return useMemo(() => brandKit(site), [site])
 }
 
 // ── Reading a picture ───────────────────────────────────────────

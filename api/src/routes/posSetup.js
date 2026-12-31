@@ -101,7 +101,7 @@ import {
   ensureFlows, loadFlows, activeFlowOf, switchFlow, flowPlace, pinActiveFlows, gloriaFoodTypes, GF_TYPES, kitchenTestToken,
   kitchenLiveToken, readKitchenLiveToken, kitchenTimers, checkKdsDesign,
 } from '../services/kitchenSvc.js'
-import { checkDesign, ownDesign, previewToken, menuChanges, unpricedDishes } from '../services/kioskSvc.js'
+import { checkDesign, ownDesign, brandedDesign, previewToken, menuChanges, unpricedDishes } from '../services/kioskSvc.js'
 import { normaliseDesign } from '../../../shared/kiosk.js'
 import { DEFAULT_POS_ROLES, PERMISSION_KEYS, normalisePermissions, MANAGER_ACTION_KEYS, normaliseApprovals } from '../../../shared/pos/permissions.js'
 import { hashPin, PIN_PATTERN, weakPin, pinOverlaps } from '../../../shared/pos/pin.js'
@@ -1465,7 +1465,8 @@ export default async function posSetupRoutes(app) {
   // ── Self-order kiosk designs (tenant-wide; shared/kiosk.js) ─────
   // A design is how kiosks look and behave; each kiosk picks one in its
   // settings (design_id; none = the tenant's first). Saved settings are
-  // always normalised, so kiosks never get a value they don't know.
+  // always normalised, so kiosks never get a value they don't know. A new
+  // one starts from the group's brand (brandedDesign()).
   app.get('/kiosk-designs', { preHandler: canSetupView }, async req => {
     const rows = await withTenant(req.tenantId, tx => tx`
       SELECT id, name, settings, created_at, updated_at, ${tx(SHARE_COLS)} FROM kiosk_designs WHERE tenant_id = ${req.tenantId} ORDER BY created_at`)
@@ -1480,7 +1481,7 @@ export default async function posSetupRoutes(app) {
       if (n >= 50) throw httpError(422, 'A restaurant can have up to 50 kiosk designs')
       const [d] = await tx`
         INSERT INTO kiosk_designs (tenant_id, name, settings, created_by)
-        VALUES (${req.tenantId}, ${body.name}, ${tx.json(await ownDesign(tx, req.tenantId, from ? from.settings : body.settings))}, ${by(req)})
+        VALUES (${req.tenantId}, ${body.name}, ${tx.json(await ownDesign(tx, req.tenantId, from ? from.settings : await brandedDesign(tx, req.tenantId, body.settings)))}, ${by(req)})
         RETURNING id, name, settings, created_at, updated_at`
       return d
     })
