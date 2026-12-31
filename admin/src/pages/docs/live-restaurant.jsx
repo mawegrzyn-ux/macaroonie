@@ -51,7 +51,8 @@ export function Section() {
           ['floor.js', 'onLevel(), holesOf() (holes in a floor), wallPieces() (a wall less its doors and windows).'],
           ['ways.js', 'Stairs, escalators and lifts: items with joins (the levels they serve). shapeOf() works out their size, steps and line; settleWays() keeps them right after a change; trouble() says what can\'t work. A food lift (isHoist()) goes through levels in the same way, with an opening\'s height a level (options.sills, sillOf()), but is no way people take: isWay() is for people, spans() for what is on more than one level.'],
           ['walk.js, rides.js', 'A grid a level, and route() between levels; people on stairs, escalators and in lifts, and how those move (cast.ways).'],
-          ['ground.js', 'What is under the feet of someone walking inside the picture.'],
+          ['ground.js', 'What is under the feet of someone walking inside the picture: rooms, the doorsteps between them (doorstepsOf() in floor.js), stairs and escalators.'],
+          ['solid.js', 'What stops them: solidsAt() lists a level\'s walls and things (walk.js grids the same ones for the people), makeSolid() answers the camera (go(): how far, along what is in the way; near(): the nearest free spot).'],
         ]}
       />
       <H3>Routes</H3>
