@@ -25,6 +25,7 @@ import { usePermission } from '@/hooks/usePermission'
 import Stage from '@/components/scene/Stage'
 import { LinkCode, OpenReal, SwitchOff, SwitchOn, WORD, useSeats } from '@/components/scene/Seat'
 import { Crew } from '@/components/scene/Crew'
+import { Practice } from '@/components/scene/Practice'
 import { ScreenHere } from '@/components/scene/ScreenHere'
 import { AtMyTill, Wish } from '@/components/scene/Guest'
 import { DraftPlan, FloorPlan, PlaceLinks } from '@/components/scene/Setup'
@@ -343,6 +344,7 @@ function Restaurant({ venueId, venue }) {
             </div>
           )}
         </Section>
+        {live && !draft && <Practice version={version} canManage={perm.canManage} />}
         {perm.canManage && live && !draft && <FloorPlan venueId={venueId} venue={venue} live={live} saved={version ? saved : null} onOpen={look} />}
         {perm.canManage && live && !draft && version && plan && <PlaceLinks key={version} venueId={venueId} plan={plan} live={live} devices={devices} links={links} at={at} linked={linked} onMove={moved => Promise.all(moved.filter(p => seats.urls[p]).map(seats.turnOff))} />}
       </div>

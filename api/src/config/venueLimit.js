@@ -25,6 +25,8 @@
 //   wholeGroup(tx, fn)      the rest of a transaction's work on a group-wide
 //                           record (a check every venue shares): never worked
 //                           out from a limited view
+//   leavingOut(ids, fn)     work that doesn't see these venues' rows: a report or
+//                           a total without the training venues (services/training.js)
 //   everyVenue(tx, fn)      the same for a number the group counts up: the
 //                           practice location counts its own (migration 424)
 
@@ -89,10 +91,18 @@ export function atPractice(where, reason, fn) {
   return als.run({ ...(als.getStore() || {}), practice: where }, fn)
 }
 
+/** The venues this work leaves out: its own, or the request's (leaveTrainingOut()). */
+export function leftOutNow() {
+  const s = als.getStore()
+  return s?.leftOut ?? s?.req?.venuesLeftOut ?? []
+}
+export const leavingOut = (ids, fn) => als.run({ ...(als.getStore() || {}), leftOut: ids }, fn)
+
 const literal = limit => (limit === null ? '' : '{' + limit.join(',') + '}')
 
 /** Set on a transaction as it starts. Nothing to do for someone with every venue who isn't at the practice location. */
-export async function limitTransaction(tx, limit = currentLimit(), practice = practiceNow()) {
+export async function limitTransaction(tx, limit = currentLimit(), practice = practiceNow(), leftOut = leftOutNow()) {
+  if (leftOut.length) await tx`SELECT set_config('app.venues_left_out', ${literal(leftOut)}, true)`
   if (practice !== null) await tx`SELECT set_config('app.practice_venue', ${practice}, true)`
   if (limit !== null) await tx`SELECT set_config('app.venue_ids', ${literal(limit)}, true)`
 }

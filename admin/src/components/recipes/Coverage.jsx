@@ -58,6 +58,7 @@ export function WhatToFix({ venueId, onVenue, onClose, onOpenDish, onOpenRecipe,
       </>
     )}>
       <ErrorNote error={error} />
+      {data?.training_note && <Note tone="info" testid="training-note">{data.training_note}.</Note>}
       {isLoading && <Waiting />}
       {done && <Note tone="done" testid="recipe-coverage-done">Every dish sold can be costed.{sizes?.units?.length ? ' Some units still have no size: see below.' : ''}</Note>}
       {data && !data.sold && <Note tone="info">What is sold on the till, the kiosks, online or another till you have linked shows here when it can&apos;t be costed.</Note>}

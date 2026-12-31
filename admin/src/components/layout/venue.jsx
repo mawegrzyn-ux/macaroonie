@@ -8,6 +8,7 @@
 // there is no bar: usePageVenue() then keeps a choice of its own, as before.
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { useApi, getPracticeVenue, setPracticeVenue } from '@/lib/api'
 import { chosenVenue } from './venueRule.js'
@@ -60,28 +61,40 @@ export function OfficeVenueProvider({ tenantId, children }) {
   return <VenueContext.Provider value={value}>{children}</VenueContext.Provider>
 }
 
+/** The pages with a practice view (docs/PRACTICE_LOCATION.md): the live restaurant and its store designer. */
+export const canPractise = pathname => /^\/live-restaurant(\/|$)/.test(pathname)
+
 /**
- * The venues' practice copies (docs/PRACTICE_LOCATION.md): { here, practices, pin,
- * venues, ready, go(id) }. `here`: the office is at one. go() moves between them
- * and the real venues, loading the page again. `pin` opens the tills of every copy.
+ * The venues' practice copies: { here, practices, pin, venues, ready, live, mine, go(id), toPractice(id), tenantId }.
+ * `here`: the office is in the practice view. `live`: the real venue it is at,
+ * in either view, and `mine` its copy (none: not made). go() moves to a real
+ * venue, toPractice() to a copy; both load the page again. `pin` opens the
+ * tills of every copy.
  */
 export function usePracticePlace() {
   const api = useApi()
+  const office = useOfficeVenue()
   const { data } = useQuery({ queryKey: ['practice-location'], queryFn: () => api.get('/practice-location'), staleTime: 300_000, retry: false })
   const at = getPracticeVenue()
   const practices = data?.practices ?? []
+  const mine = practices.find(p => (at ? p.id === at : !!p.copied_from && p.copied_from === office?.venueId)) ?? null
   // It was taken away, or is another group's: back to the real ones.
-  const gone = !!at && !!data && !practices.some(p => p.id === at)
+  const gone = !!at && !!data && !mine?.copied_from
   useEffect(() => { if (gone) { setPracticeVenue(null); window.location.reload() } }, [gone])
   return {
-    here: !!at, practices, pin: data?.pin ?? null, ready: !!data, venues: data?.venues ?? [],
-    go(id, tenantId, to) {
-      if (practices.some(p => p.id === id)) setPracticeVenue(id)
-      else { setPracticeVenue(null); keep(keyOf(tenantId), id) }
-      if (to) window.location.assign(to)
-      else window.location.reload()
-    },
+    here: !!at, practices, mine, pin: data?.pin ?? null, ready: !!data, venues: data?.venues ?? [], tenantId: office?.tenantId,
+    live: at ? (mine ? { id: mine.copied_from, name: mine.copied } : null) : office?.venue ?? null,
+    go(id) { setPracticeVenue(null); keep(keyOf(office?.tenantId), id); window.location.reload() },
+    toPractice(id) { setPracticeVenue(id); window.location.reload() },
   }
+}
+
+/** Around a shell's pages: the practice view is the live restaurant's, so any other page opens at the real venues. */
+export function PracticeEnds({ children }) {
+  const { pathname } = useLocation()
+  const stray = !!getPracticeVenue() && !canPractise(pathname)
+  useEffect(() => { if (stray) { setPracticeVenue(null); window.location.reload() } }, [stray])
+  return stray ? null : children
 }
 
 /** The office's venue, or null outside the office shell. */

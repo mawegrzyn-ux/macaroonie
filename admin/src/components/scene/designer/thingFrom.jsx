@@ -20,6 +20,7 @@ import { OWN_NAME, ownThing } from '@shared/scene/own.js'
 import { GROUPS } from '@shared/scene/things.js'
 import { sheetOf } from '../three/portrait.js'
 import { openDrawing } from './drawingFile.js'
+import { FromMedia } from './fromMedia'
 import { Cm, PLACES, Turning, alone, keepOnList } from './ownThings'
 import { base64Of, jpegOf } from './photoFile'
 
@@ -262,7 +263,12 @@ export function ThingFrom({ brand, limited, onAdd, onClose }) {
           </div>
         )}
         {pictures.refused && <Note>{pictures.refused}</Note>}
-        {!now && <Btn disabled={busy} busy={pictures.opening} onClick={() => input.current.click()} data-testid="own-choose"><Camera className="h-4 w-4" />{items.length ? 'Add more' : 'Add photos or a PDF'}</Btn>}
+        {!now && (
+          <div className="flex flex-wrap gap-2">
+            <Btn disabled={busy} busy={pictures.opening} onClick={() => input.current.click()} data-testid="own-choose"><Camera className="h-4 w-4" />{items.length ? 'Add more' : 'Add photos or a PDF'}</Btn>
+            <FromMedia onFiles={pictures.add} onRefused={pictures.setRefused} disabled={busy} testid="own-media" />
+          </div>
+        )}
         <input ref={input} type="file" accept="image/*,application/pdf,.pdf" multiple className="hidden" onChange={e => { pictures.add([...e.target.files]); e.target.value = '' }} data-testid="own-file" />
       </FileDropArea>
       {items.length > 0 && !now && (

@@ -227,20 +227,20 @@ export const staffTools = [
     activity: 'Looked up venues',
     core: true,
     open: true,
-    description: 'The restaurant\'s venues (locations) with their venue_id and today\'s date at each.',
+    description: 'The restaurant\'s venues (locations) with their venue_id and today\'s date at each. One marked training is for training staff: its figures are left out of reports and totals of every venue, so name it to get them.',
     input: z.object({}),
     readOnly: true,
     async run(ctx) {
       // Every area needs the venues, not only bookings: any staff member.
       if (!isStaff(ctx)) throw new ToolError('Not available here', 403)
       const rows = await tenantSql(ctx.tenantId)`
-        SELECT id, name, timezone FROM venues
+        SELECT id, name, timezone, is_training FROM venues
          WHERE tenant_id = ${ctx.tenantId} AND is_active = true ORDER BY name
       `
       return {
         venues: rows.map(v => {
           const now = localParts(new Date(), v.timezone)
-          return { venue_id: v.id, name: v.name, today: now.date + ' (' + now.weekday + ')', time_now: now.time }
+          return { venue_id: v.id, name: v.name, today: now.date + ' (' + now.weekday + ')', time_now: now.time, ...(v.is_training ? { training: true } : {}) }
         }),
       }
     },

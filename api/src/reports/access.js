@@ -25,7 +25,7 @@
 //                            404 when a definition or a run names another
 //                            group's venue (the app's rule for venue ids)
 //   groupVenues(person)      every venue of the group, the open ones first
-//                            ([{ id, name, timezone, is_active }]): names in
+//                            ([{ id, name, timezone, is_active, is_training }]): names in
 //                            requests and plans are matched among these
 //   recordRun(person, run)   one row of report_runs (never throws)
 //   insertRun(tx, person, run)  the same row inside a transaction of the
@@ -146,6 +146,28 @@ function namedVenues(spec, params) {
 }
 
 /**
+ * The venues a run picks, by id or by name (lower case): its venues choice as
+ * resolved, not its usual one, and filters that ask for a venue. "Is not" picks
+ * none. A training venue among them is in the report (services/training.js).
+ */
+export function pickedVenues(spec, params) {
+  const out = new Set()
+  const add = v => { for (const x of [].concat(v ?? [])) if (typeof x === 'string') out.add(x.toLowerCase()) }
+  const types = new Map((spec.params || []).map(x => [x.key, x.type]))
+  for (const [key, type] of types) if (type === 'venues' && Array.isArray(params?.[key])) add(params[key])
+  const walk = list => {
+    for (const f of list || []) {
+      if (f.any || f.all) walk(f.any || f.all)
+      else if (f.has) walk(f.not ? [] : f.where)
+      else if (['is', 'in'].includes(f.op) && /(^|\.)venue(\.name)?$/.test(f.field || '') && types.get(f.param) !== 'venues') add(f.param ? params?.[f.param] : f.value)
+    }
+  }
+  walk(spec.filters)
+  for (const a of spec.also || []) walk(a.filters)
+  return [...out]
+}
+
+/**
  * Refuse (404) a definition or a run that names another group's venue, as
  * every other route does for a venue id (middleware/venue.js). A report only
  * ever reads the group's own rows, so such an id would match nothing: this
@@ -164,7 +186,7 @@ export async function refuseOtherVenues(p, spec, params = {}) {
 /** Every venue of the group, the open ones first: a report can be about a venue that has closed. */
 export function groupVenues(p) {
   return withTenant(p.tenantId, tx => tx`
-    SELECT id, name, timezone, is_active FROM venues
+    SELECT id, name, timezone, is_active, is_training FROM venues
      WHERE tenant_id = ${p.tenantId}
      ORDER BY is_active DESC, name, id`)
 }

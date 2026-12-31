@@ -64,7 +64,7 @@ import { kitchenLiveToken, readKitchenLiveToken, boardFor } from '../services/ki
 import { addScreen, checkContent, readyBoard, screenConfig } from '../services/screenSvc.js'
 import { loadMenuVersions } from '../services/menuReleases.js'
 import { ownModels } from '../services/sceneModels.js'
-import { deviceAt, lockPlaces, pictureDevices, saveLinks, sceneDevices, standAt, whoPlays } from '../services/sceneSvc.js'
+import { deviceAt, keepPlan, lockPlaces, pictureDevices, saveLinks, sceneDevices, standAt, whoPlays } from '../services/sceneSvc.js'
 import { deviceOrigin } from '../services/platformHost.js'
 import { brandColours } from '../services/themeColours.js'
 import { makeSeat } from '../services/deviceSeats.js'
@@ -79,7 +79,6 @@ import { deviceOnline, seenState, SCREEN_ONLINE_MS } from '../../../shared/techB
 const UUID = z.string().uuid()
 // How long a finished order still counts: long enough for its guest to walk out.
 const DONE_MINS = 3
-const KEPT = 10 // plans kept from before
 
 const by = req => req.user?.email ?? null
 const Links = z.object({
@@ -130,16 +129,6 @@ async function linksOf(tx, tenantId, venueId) {
      WHERE l.tenant_id = ${tenantId} AND l.venue_id = ${venueId} AND (d.id IS NOT NULL OR s.id IS NOT NULL)
      ORDER BY l.place, l.id`
   return rows.map(r => ({ place: r.place, takes: r.takes, ...(r.device_id ? { device_id: r.device_id } : { screen_id: r.screen_id }) }))
-}
-
-/** Keeps the saved plan before another takes its place, or it is removed. The row is locked: its save is in the same transaction. */
-async function keepPlan(tx, tenantId, venueId) {
-  await tx`
-    INSERT INTO scene_plan_versions (tenant_id, venue_id, plan, saved_at, saved_by)
-    SELECT tenant_id, venue_id, plan, updated_at, updated_by FROM scene_plans WHERE tenant_id = ${tenantId} AND venue_id = ${venueId}`
-  await tx`
-    DELETE FROM scene_plan_versions WHERE tenant_id = ${tenantId} AND venue_id = ${venueId}
-       AND id NOT IN (SELECT id FROM scene_plan_versions WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} ORDER BY created_at DESC, id LIMIT ${KEPT})`
 }
 
 /**

@@ -15,7 +15,6 @@ import { useOfficeVenue } from '@/components/layout/venue'
 import {
   Ask, Btn, Chip, EmptyPage, ErrorNote, Field, Modal, Note, PageHeader, Pick, Segmented, Switch, ViewOnly, btnCls, inputCls,
 } from '@/components/kit'
-import { PracticeButton } from '@/components/venues/PracticePlace'
 import { venueLine, venueProblem, venuesSentence, zoneName } from '@/components/venues/venueWords'
 
 const TIMEZONES = [
@@ -23,7 +22,7 @@ const TIMEZONES = [
   'Europe/Madrid', 'Europe/Rome', 'America/New_York', 'America/Chicago',
   'America/Los_Angeles', 'Asia/Dubai', 'Asia/Singapore', 'Australia/Sydney',
 ]
-const FIELDS = ['name', 'slug', 'timezone', 'currency', 'zero_cap_display', 'is_active', 'google_place_id']
+const FIELDS = ['name', 'slug', 'timezone', 'currency', 'zero_cap_display', 'is_active', 'is_training', 'google_place_id']
 
 function VenueWindow({ venue, onClose }) {
   const api = useApi()
@@ -36,16 +35,18 @@ function VenueWindow({ venue, onClose }) {
   const problem = venueProblem(form)
   const save = useMutation({
     mutationFn: () => api.patch('/venues/' + venue.id, Object.fromEntries(changed.map(f => [f, f === 'google_place_id' ? form[f].trim() || null : f === 'name' ? form[f].trim() : form[f]]))),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['venues'] }),
+    // What a training venue is left out of is on most pages.
+    onSuccess: () => qc.invalidateQueries(changed.includes('is_training') ? undefined : { queryKey: ['venues'] }),
     onError: () => setAsking(false),
   })
   // Given to mutate(): it closes this window, never one opened since.
   const send = () => save.mutate(undefined, { onSuccess: () => onClose() })
   const hiding = start.is_active && !form.is_active
+  const training = !start.is_training && form.is_training
   return (
     <Modal title={venue.name} onClose={onClose} dirty={changed.length > 0} testid="venue-window"
       footer={<>
-        <Btn kind="main" busy={save.isPending} disabled={!changed.length || !!problem || asking} onClick={() => (hiding ? setAsking(true) : send())} data-testid="venue-save">Save</Btn>
+        <Btn kind="main" busy={save.isPending} disabled={!changed.length || !!problem || asking} onClick={() => (hiding || training ? setAsking(true) : send())} data-testid="venue-save">Save</Btn>
         <Btn onClick={onClose}>Cancel</Btn>
         {changed.length > 0 && problem && <span className="self-center text-sm text-amber-800">{problem}</span>}
       </>}>
@@ -59,6 +60,14 @@ function VenueWindow({ venue, onClose }) {
         </div>
         <Switch words checked={form.is_active} label="Open to guests" onChange={v => set({ is_active: v })} testid="venue-active" />
       </div>
+      <div className="flex items-center gap-3">
+        <div className="flex-1">
+          <p className="text-sm font-medium">For training</p>
+          <p className="text-sm text-muted-foreground">{form.is_training ? 'Its figures are only in a report that picks this venue.' : 'Its figures are in your reports and totals.'}</p>
+        </div>
+        <Switch words checked={form.is_training} label="For training" onChange={v => set({ is_training: v })} testid="venue-training" />
+      </div>
+      {form.is_training && <Note tone="info">Everything else works as at any venue: its tills print, a real card is charged and guests get their emails.{form.is_active ? ' Guests can find it too, unless you hide it.' : ''}</Note>}
       <Field group label="A time with no table left" hint="On your website and the booking widget.">
         <Segmented value={form.zero_cap_display} label="A time with no table left" onChange={v => set({ zero_cap_display: v })}
           options={[{ value: 'hidden', label: 'Leave it out' }, { value: 'unavailable', label: 'Show it as full' }]} />
@@ -80,7 +89,10 @@ function VenueWindow({ venue, onClose }) {
         <input value={form.google_place_id} onChange={e => set({ google_place_id: e.target.value })} maxLength={500} placeholder="A Google Maps link" className={inputCls} />
       </Field>
       {asking && (
-        <Ask title={'Hide ' + venue.name + ' from guests?'} text="It leaves your website and guests can't book or order there until you open it again. Bookings already made stay." yes="Yes, hide it"
+        <Ask title={hiding && training ? 'Change ' + venue.name + ' like this?' : hiding ? 'Hide ' + venue.name + ' from guests?' : 'Use ' + venue.name + ' for training?'}
+          text={[hiding && 'It leaves your website and guests can\'t book or order there until you open it again. Bookings already made stay.',
+            training && 'All it has sold so far leaves your reports and totals too. Nothing is deleted: switch this off and it is back.'].filter(Boolean).join(' ')}
+          yes={hiding && training ? 'Yes, change it' : hiding ? 'Yes, hide it' : 'Yes, for training'}
           busy={save.isPending} onYes={send} onNo={() => setAsking(false)} testid="venue-hide" />
       )}
       <p className="text-sm text-muted-foreground">Its address is on your website: open Website, pick the venue, then Find us.</p>
@@ -111,14 +123,13 @@ function Venues() {
           {venues.map(v => (
             <section key={v.id} className="rounded-xl border bg-background px-4 py-4 flex flex-wrap items-center gap-x-4 gap-y-3" data-testid="venue-row" data-venue={v.name}>
               <div className="flex-1 basis-60 min-w-0">
-                <h2 className="text-lg font-extrabold flex flex-wrap items-center gap-2 break-words">{v.name}{!v.is_active && <Chip tone="due">Hidden from guests</Chip>}</h2>
+                <h2 className="text-lg font-extrabold flex flex-wrap items-center gap-2 break-words">{v.name}{!v.is_active && <Chip tone="due">Hidden from guests</Chip>}{v.is_training && <Chip tone="info">Training</Chip>}</h2>
                 <p className="text-sm text-muted-foreground">{venueLine(v)}</p>
               </div>
               <div className="flex flex-wrap gap-2">
                 {/* The page opens at this venue: the office's venue is picked first. */}
                 {tables.canView && <Link to="/tables" onClick={() => office?.setVenueId(v.id)} className={btnCls('plain')}><Grid2x2 className="w-4 h-4" /> Tables</Link>}
                 {hours.canView && <Link to="/schedule" onClick={() => office?.setVenueId(v.id)} className={btnCls('plain')}><CalendarClock className="w-4 h-4" /> Booking hours</Link>}
-                <PracticeButton venue={v} tenantId={office?.tenantId} />
                 {canManage && <Btn onClick={() => setOpen(v)} data-testid="venue-change"><Pencil className="w-4 h-4" /> Change</Btn>}
               </div>
             </section>

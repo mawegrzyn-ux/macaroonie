@@ -21,7 +21,7 @@
 
 import crypto from 'node:crypto'
 import { withReport, withTenant } from '../config/db.js'
-import { currentLimit, practiceNow } from '../config/venueLimit.js'
+import { currentLimit, leavingOut, practiceNow } from '../config/venueLimit.js'
 import { env } from '../config/env.js'
 import { normaliseReport, reportProblems, resolveParams, rowId, valueSubject, venueScope, LIMITS } from '../../../shared/reports/spec.js'
 import { todayIn, addDays } from '../../../shared/reports/period.js'
@@ -31,6 +31,8 @@ import { compileReport, countedKey, ReportError, SCREEN_ROWS } from './compile.j
 import { shapeList, summaryShaper, matrixShaper } from './shape.js'
 import { fillWorks } from './work/index.js'
 import { resultCache } from './resultCache.js'
+import { pickedVenues } from './access.js'
+import { leftOutWords, trainingLeftOut } from '../services/training.js'
 
 const SCREEN_MS = 20000
 const EXPORT_MS = 120000
@@ -65,7 +67,9 @@ function cacheKey(ctx, spec, params, mode, cap) {
       // The venues the person has now (docs/VENUE_ACCESS.md): a changed list never answers from an older run.
       currentLimit()?.slice().sort() ?? null,
       // And the practice location's figures are never a real one's (docs/PRACTICE_LOCATION.md).
-      practiceNow()]))
+      practiceNow(),
+      // Nor one with a training venue in it one without (services/training.js).
+      ctx.leftOut.map(v => v.id)]))
     .digest('hex')
 }
 
@@ -78,6 +82,15 @@ async function withCatalogue(ctx) {
 
 /** Forget every kept result (tests, and after data a test changed). */
 export const forgetReportResults = () => cache.clear()
+
+// The training venues a run leaves out, on its context: the ones it doesn't
+// pick. It says so when it picks no venue: with some picked, those were asked for.
+async function withoutTraining(ctx, spec, params) {
+  const picked = pickedVenues(spec, params)
+  const leftOut = await trainingLeftOut(ctx.tenantId, picked)
+  return { ...ctx, leftOut, without: picked.length ? null : leftOutWords(leftOut) }
+}
+const unseen = (ctx, fn) => leavingOut(ctx.leftOut.map(v => v.id), fn)
 
 // One of the group's two places: held until the transaction ends.
 async function takeSlot(tx, tenantId) {
@@ -117,7 +130,7 @@ async function scopeOf(tx, tenantId, spec, params, at = null) {
 export async function reportZone(tenantId, rawSpec, given = {}) {
   const spec = normaliseReport(rawSpec)
   const params = resolveParams(spec, given)
-  const scope = await withTenant(tenantId, tx => scopeOf(tx, tenantId, spec, params))
+  const scope = await unseen(await withoutTraining({ tenantId }, spec, params), () => withTenant(tenantId, tx => scopeOf(tx, tenantId, spec, params)))
   return scope.tz
 }
 
@@ -210,6 +223,7 @@ async function prepare(tx, ctx, spec0, params, { listLimit, costFactor = 1, open
       plan.notes.push('Your venues use more than one currency, so money is shown for each currency on its own')
     }
   }
+  if (ctx.without && currencyPath(spec0.subject)) plan.notes.push(ctx.without)
   const filled = await fillWorks(tx, statementsOf(plan).flatMap(st => st.works || []), {
     tenantId: ctx.tenantId, venueIds: scope.venueIds, ranges: rangesOf(plan), periods: periodsOf(plan), levels: ctx.levels,
   })
@@ -323,13 +337,14 @@ function metaOf(p, shaped, started) {
  */
 export async function runReport(ctxIn, rawSpec, given = {}, opts = {}) {
   const started = Date.now()
-  const ctx = await withCatalogue(ctxIn)
+  const base = await withCatalogue(ctxIn)
   const mode = opts.mode === 'export' ? 'export' : 'screen'
   const cap = opts.cap ?? (mode === 'export' ? null : SCREEN_ROWS)
   const spec0 = normaliseReport(rawSpec)
   const problems = reportProblems(spec0)
   if (problems.length) throw new ReportError(problems)
   const params = resolveParams(spec0, given)
+  const ctx = await withoutTraining(base, spec0, params)
 
   const key = cacheKey(ctx, spec0, params, mode, cap)
   if (!opts.fresh) {
@@ -340,7 +355,7 @@ export async function runReport(ctxIn, rawSpec, given = {}, opts = {}) {
   let result
   try {
     const prep = { listLimit: (cap ?? EXPORT_ROWS) + 1, costFactor: mode === 'export' ? 10 : 1, open: mode !== 'export' }
-    result = await withReport(ctx.tenantId, runOptions(ctx, spec0, params, mode === 'export' ? EXPORT_MS : SCREEN_MS, prep), async (tx, p) => {
+    result = await unseen(ctx, () => withReport(ctx.tenantId, runOptions(ctx, spec0, params, mode === 'export' ? EXPORT_MS : SCREEN_MS, prep), async (tx, p) => {
       const { plan, exec } = p
       let shaped
       if (plan.kind === 'list') {
@@ -379,7 +394,7 @@ export async function runReport(ctxIn, rawSpec, given = {}, opts = {}) {
         totals: shaped.totals,
         meta: metaOf(p, shaped, started),
       }
-    })
+    }))
   } catch (e) {
     if (tooSlow(e)) throw new ReportError(SLOW)
     throw e
@@ -398,15 +413,16 @@ export async function runReport(ctxIn, rawSpec, given = {}, opts = {}) {
  */
 export async function streamList(ctxIn, rawSpec, given = {}, on = {}) {
   const started = Date.now()
-  const ctx = await withCatalogue(ctxIn)
+  const base = await withCatalogue(ctxIn)
   const spec0 = normaliseReport(rawSpec)
   const problems = reportProblems(spec0)
   if (problems.length) throw new ReportError(problems)
   if (spec0.kind !== 'list') throw new ReportError('Only a list can be sent row by row')
   const params = resolveParams(spec0, given)
+  const ctx = await withoutTraining(base, spec0, params)
   try {
     const prep = { listLimit: EXPORT_ROWS + 1, costFactor: 10, open: false }
-    return await withReport(ctx.tenantId, runOptions(ctx, spec0, params, EXPORT_MS, prep), async (tx, p) => {
+    return await unseen(ctx, () => withReport(ctx.tenantId, runOptions(ctx, spec0, params, EXPORT_MS, prep), async (tx, p) => {
       const { plan } = p
       await p.check(plan.rows)
       const numeric = plan.columns.map(c => c.type === 'number' || c.type === 'money' || c.type === 'percent' || c.type === 'duration')
@@ -431,7 +447,7 @@ export async function streamList(ctxIn, rawSpec, given = {}, on = {}) {
         if (truncated) break
       }
       return { rows: count, truncated }
-    })
+    }))
   } catch (e) {
     if (tooSlow(e)) throw new ReportError(SLOW)
     throw e

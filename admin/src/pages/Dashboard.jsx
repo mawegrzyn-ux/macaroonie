@@ -121,6 +121,7 @@ function VenuesStatusBody({ venues }) {
           <span className="font-semibold break-words">{v.name}</span>
           <span className="text-muted-foreground">{Number(v.table_count) === 1 ? '1 table' : (v.table_count || 0) + ' tables'}</span>
           {!v.is_active && <Chip tone="due">Hidden from guests</Chip>}
+          {v.is_training && <Chip tone="info">Training</Chip>}
         </li>
       ))}
     </ul>
@@ -311,10 +312,13 @@ function Dashboard() {
     reorderTiles.mutate(next.map(t => t.id))
   }
 
-  const totalCovers  = todaysBookings.reduce((s, b) => s + b.covers, 0)
+  // A training venue's bookings are in the list, by their venue's name, not in the totals (services/training.js).
+  const training = venues.filter(v => v.is_training).map(v => v.id)
+  const counted = training.length < venues.length ? todaysBookings.filter(b => !training.includes(b.venue_id)) : todaysBookings
+  const totalCovers  = counted.reduce((s, b) => s + b.covers, 0)
   // payment_amount is a numeric, sent as a string in pounds: added as text it
   // made '025.00' and toFixed() then threw.
-  const totalRevenue = todaysBookings.reduce((s, b) => s + (Number(b.payment_amount) || 0), 0)
+  const totalRevenue = counted.reduce((s, b) => s + (Number(b.payment_amount) || 0), 0)
   const stillToCome = useMemo(() => todaysBookings
     .filter(b => new Date(b.starts_at) > new Date())
     .sort((a, b) => new Date(a.starts_at) - new Date(b.starts_at)), [todaysBookings])
@@ -327,7 +331,7 @@ function Dashboard() {
     }
     switch (tileType) {
       case 'quick_access':      return <PinStrip />
-      case 'stats_today':       return <StatsTodayBody bookings={todaysBookings.length} covers={totalCovers} paid={totalRevenue} upcoming={stillToCome.length} />
+      case 'stats_today':       return <StatsTodayBody bookings={counted.length} covers={totalCovers} paid={totalRevenue} upcoming={stillToCome.filter(b => counted.includes(b)).length} />
       case 'upcoming_bookings': return <UpcomingBookingsBody upcoming={stillToCome.slice(0, 8)} />
       case 'venues_status':     return venuesError ? <ErrorNote error={venuesError} /> : venuesLoaded ? <VenuesStatusBody venues={venues} /> : <Spinner />
       case 'hs_today_status':   return <HsTodayStatusBody api={api} />

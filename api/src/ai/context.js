@@ -20,7 +20,7 @@
 
 import { sql, systemSql, withTenant } from '../config/db.js'
 import { permissionLevel, permissionLevels, INTERNAL_CALL_HEADER, INTERNAL_CALL_SECRET } from '../middleware/auth.js'
-import { outsideRequest } from '../config/venueLimit.js'
+import { PRACTICE_HEADER, outsideRequest, practiceNow } from '../config/venueLimit.js'
 import { MODULES, PERMISSION_RANK } from '../config/modules.js'
 import { sharedHeaders } from '../middleware/sharedDevice.js'
 
@@ -118,6 +118,9 @@ export async function callApi(ctx, method, url, { body, file, headers: extra } =
     if (ctx.tenantId) headers['x-tenant-id'] = ctx.tenantId
     // A shared device's token and its person: the route checks them again.
     Object.assign(headers, ctx.auth.shared || {})
+    // At a practice copy a change is made there too, as what was read was.
+    const at = practiceNow()
+    if (at && at !== 'both') headers[PRACTICE_HEADER] = at
   }
   // Outside this request's venue limit: the call signs in and gets its own.
   const res = await outsideRequest(() => ctx.app.inject({

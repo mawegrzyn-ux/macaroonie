@@ -26,7 +26,7 @@ import { Btn, Note } from '@/components/kit'
 import { applySiteTheme, useGroupLook } from '@/contexts/SettingsContext'
 import Rail from './Rail'
 import WhereBar from './WhereBar'
-import { OfficeVenueProvider } from './venue'
+import { OfficeVenueProvider, PracticeEnds } from './venue'
 
 export default function AppShell() {
   const { user, logout } = useAuth0()
@@ -127,7 +127,7 @@ export default function AppShell() {
             </Note>
           )}
           <PageErrorBoundary key={location.pathname}>
-            <Outlet />
+            <PracticeEnds><Outlet /></PracticeEnds>
           </PageErrorBoundary>
         </main>
       </div>

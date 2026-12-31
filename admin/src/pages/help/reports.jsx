@@ -53,7 +53,8 @@ export function Section() {
         yesterday); <strong>Coming up</strong> has the days ahead, for bookings and orders;{' '}
         <strong>Your own dates</strong> takes two dates. A named period moves on with the calendar; your own
         dates stay as picked. With more than one venue, tap <strong>Venues</strong> for every venue
-        or just the ones you tick. Another report opens with its own usual choices, never with
+        or just the ones you tick. A venue for training is in a report only when you tick it, and the
+        report says so. Another report opens with its own usual choices, never with
         the ones you picked on the last.
       </P>
       <P>

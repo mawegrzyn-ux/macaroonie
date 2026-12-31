@@ -2,7 +2,8 @@
 //
 // Which venues a report is run for: all of the group's, or the ones ticked.
 //
-//   venues    the group's venues ([{ id, name }])
+//   venues    the group's venues ([{ id, name, is_training }]). A training venue
+//             is in a report only when it is ticked: the API leaves it out of Every venue
 //   value     'all' | [venue id]
 //   onChange  called with 'all' or the ids ticked (never an empty list)
 
@@ -39,6 +40,7 @@ export default function VenuesPicker({ venues, value, onChange, label = 'Venues'
     setTicked(t => (t.includes(id) ? t.filter(x => x !== id) : [...t, id]))
   }
   const ok = all || ticked.length > 0
+  const training = venues.some(v => !v.is_training) ? venues.filter(v => v.is_training).map(v => v.name).join(' or ') : ''
   const apply = () => {
     if (!ok) return
     // In the venues' own order, so the same choice is always the same list.
@@ -60,9 +62,9 @@ export default function VenuesPicker({ venues, value, onChange, label = 'Venues'
             </>
           )}>
           <div className="rounded-xl border divide-y overflow-hidden" role="group" aria-label={label}>
-            <Check className="px-4" label="Every venue" checked={all} onChange={on => { setAll(on); if (on) setTicked([]) }} testid="venues-all" />
+            <Check className="px-4" label="Every venue" hint={training ? 'Not ' + training + ': tick it to see it.' : undefined} checked={all} onChange={on => { setAll(on); if (on) setTicked([]) }} testid="venues-all" />
             {venues.map(v => (
-              <Check key={v.id} className="px-4" label={v.name} checked={!all && ticked.includes(v.id)} onChange={() => toggle(v.id)} testid="venues-one" />
+              <Check key={v.id} className="px-4" label={v.is_training ? v.name + ' (training)' : v.name} checked={!all && ticked.includes(v.id)} onChange={() => toggle(v.id)} testid="venues-one" />
             ))}
           </div>
         </Modal>

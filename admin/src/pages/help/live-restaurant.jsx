@@ -120,7 +120,7 @@ export function Section() {
 
       <H3>Tiles, panels or a floor from a photo</H3>
       <P>
-        Where you choose what a floor or a wall is made of, tap <strong>From a photo</strong> and take or choose a picture of the real thing.
+        Where you choose what a floor or a wall is made of, tap <strong>From a photo</strong> and take or choose a picture of the real thing. <strong>From Media</strong> takes one you have there already.
       </P>
       <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
         <li>Drag the four corners round a piece you have measured. The photo can be taken at a slant: it is laid flat. For tiles, take a few whole ones, from the middle of a joint to the middle of a joint.</li>
@@ -139,7 +139,7 @@ export function Section() {
         its real size, looks at what it built from four sides, and puts it right.
       </P>
       <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li>Add photos of the thing alone: from the front, from a side, and a little from above. If you have its maker&apos;s PDF with drawings and sizes, add that too. You can add several files.</li>
+        <li>Add photos of the thing alone: from the front, from a side, and a little from above. If you have its maker&apos;s PDF with drawings and sizes, add that too. You can add several files. <strong>From Media</strong> adds a picture you have there already.</li>
         <li>Of a PDF you see the pages. Tick those that show the thing, or tick none and let Pepper look through them. It is built from six pictures and pages at most.</li>
         <li>With a PDF, tap <strong>Find it and read its sizes</strong>. If there are several things in it, such as an equipment list, say which one: they are built one at a time. For photos of a label or a spec sheet there is <strong>Read its sizes</strong>.</li>
         <li>Check the sizes. Pepper only fills in what is written there, and shows the words it read. Type over any that is wrong: what you type always counts. Without a PDF, type at least one.</li>
@@ -162,7 +162,7 @@ export function Section() {
 
       <H3>A neon sign from a picture</H3>
       <P>
-        Under Things tap <strong>Your own</strong>, then <strong>A neon sign</strong>, and choose a logo, a drawing, or a photo of a neon sign that is on. It is ready in a moment and uses no AI allowance.
+        Under Things tap <strong>Your own</strong>, then <strong>A neon sign</strong>, and choose a logo, a drawing, or a photo of a neon sign that is on. If your logo is in Media already, tap <strong>From Media</strong>. It is ready in a moment and uses no AI allowance.
       </P>
       <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
         <li>For a photo, drag the four corners round the sign. It can be taken a little from the side: it is laid flat. Straight on, with a dark wall behind it, works best.</li>
@@ -172,7 +172,7 @@ export function Section() {
         <li>Tap <strong>Add it to the plan</strong>. It hangs on a wall. In its panel, <strong>It is on</strong> switches it off and on.</li>
       </ol>
       <P>
-        It stays under <strong>Your own</strong> for all your venues, and the sign itself, on nothing, is in your Media. The picture you chose is not kept. For plain words, <strong>Neon words</strong> under Signs is quicker.
+        It stays under <strong>Your own</strong> for all your venues, and the sign itself, on nothing, is in your Media. A picture from your computer or phone is not kept. For plain words, <strong>Neon words</strong> under Signs is quicker.
       </P>
 
       <H3>Your own 3D models</H3>
@@ -295,16 +295,46 @@ export function Section() {
         need to pick the ones that are wrong.
       </P>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li>This only says where a device stands. It shows <strong>On</strong> when the real till, kiosk or kitchen screen is running. At a practice copy there is no real one, so you open it in the picture (below).</li>
+        <li>This only says where a device stands. It shows <strong>On</strong> when the real till, kiosk or kitchen screen is running. In practice there is no real one, so you open it in the picture (below).</li>
         <li>A device is in one place. Pick it somewhere else and it leaves the first.</li>
         <li>A device you switch off, or move to another venue, leaves the picture. It has its place again if it comes back, unless you gave the place to another one.</li>
         <li>A new floor plan keeps the devices whose places are on it too. The page says how many lose their place before you save.</li>
         <li>You need View on Menu screens to place the menu screens.</li>
       </ul>
+      <H3>Practice: train staff and try things out</H3>
+      <P>
+        Beside the venue at the top is a switch: <strong>Live</strong> and <strong>Practice</strong>. Practice is a copy of the venue. Nothing sold there is in your
+        real figures, and it sends no email, prints nothing and takes no real card payment.
+      </P>
+      <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li>Pick the venue at the top, then tap <strong>Practice</strong>. The first time, an owner or admin is asked to make it. That takes a moment.</li>
+        <li>The <strong>Till PIN</strong> is at the top. It signs in to any till in practice. Staff can use their own PIN there too.</li>
+        <li>Tap <strong>Live</strong> to go back. Opening any other page takes you back too: the rest of the office is always your real venues.</li>
+      </ol>
+      <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li><strong>Update practice</strong>, beside the switch, brings it up to date from the live venue: its tills, kitchen, signage screens, tables, staff and layout. It asks first. What was sold in practice stays. Owners and admins see it.</li>
+        <li><strong>Try out a new layout.</strong> In practice, tap <strong>Change the floor plan</strong>, move things and save. Your live layout stays as it is.</li>
+        <li>Update practice only goes one way, from live to practice. If practice has a layout of its own, it is replaced, and kept in the store designer under Saved before.</li>
+        <li>No switch at the top? There is no practice restaurant yet, and only an owner or admin can make one. A venue marked <strong>For training</strong> on the Venues page has none.</li>
+      </ul>
+      <H3>Use the practice layout at the live venue</H3>
+      <P>
+        Happy with what you tried out? Under <strong>Practice for</strong> your venue, below the picture, the page lists what is different: what is new, gone or moved.
+      </P>
+      <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li>Tap <strong>Use this layout at</strong> your venue. You need Manage on Store tech.</li>
+        <li>Read what changes, then tap <strong>Yes, use it</strong>.</li>
+        <li>Changed your mind? Tap <strong>Undo</strong>. Later on, the layout before it is in the store designer under Saved before.</li>
+      </ol>
+      <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li>Your real tills, kiosks and screens stay linked and working. Each stands where it does in practice.</li>
+        <li>A till or kiosk you added in practice is drawn at the live venue, but it is only a place. Link one of the venue&apos;s own devices to it under <strong>Where each device is</strong>.</li>
+        <li><strong>Or ask Pepper</strong>: "What is different in the practice layout?", then "Use the practice layout at Ware". It shows you what changes and waits for your yes.</li>
+        <li><strong>Remove practice</strong>, in the same place, takes the practice restaurant away with everything sold there. Your venue stays as it is.</li>
+      </ul>
       <H3>Use a till, kiosk or kitchen screen here</H3>
       <P>
-        At a venue&apos;s <strong>practice copy</strong> you can use the devices in the picture. An owner or admin makes it on the Venues page (Help,
-        Managing Venues). Pick it in the list of venues at the top. View on Store tech is enough to play.
+        In <strong>practice</strong> you can use the devices in the picture. View on Store tech is enough to play.
       </P>
       <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
         <li>Tap a till, a kiosk or a kitchen screen, in the picture or under <strong>Devices you can use</strong>. It opens large, as the device you picked for that place, with its name and settings. There is no code to type.</li>
@@ -313,10 +343,10 @@ export function Section() {
         <li>Tap <strong>Switch it off</strong> when you have finished with it.</li>
       </ol>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
-        <li>It works like a real device. What it sells is in the practice copy&apos;s sales only, and its orders go to its kitchen.</li>
+        <li>It works like a real device. What it sells is in practice only, and its orders go to the practice kitchen.</li>
         <li><strong>A place with no device yet</strong> says <strong>Not set up</strong>. Tap it, then <strong>Set one up here</strong>: it shows a code, as a new device does. Type the code in the box, give it a name and tap <strong>Link it</strong>. From then on it opens with one tap.</li>
         <li>The two sides of a two sided kiosk are two kiosks: open them one by one.</li>
-        <li><strong>Switch it off</strong> is like pulling its plug. It is still in Store tech, where you can remove it.</li>
+        <li><strong>Switch it off</strong> is like pulling its plug. Tap it and it starts again.</li>
       </ul>
       <H3>Hang your menu screens</H3>
       <P>
@@ -332,11 +362,11 @@ export function Section() {
         <li><strong>A wall</strong> hangs in one go: pick it by its name at the top of the list. Its screens go side by side and each shows its own part. The row in the picture needs as many screens as the wall is wide. A wall with more than one row is hung screen by screen. A blue label with the wall&apos;s name marks each screen that is part of one.</li>
         <li><strong>Made one here to try it out?</strong> When you hang a real one in its place, tick <strong>Delete it too</strong> and the one you don&apos;t need goes.</li>
         <li>This only says where they hang in the picture. What your TVs show doesn&apos;t change.</li>
-        <li><strong>At a practice copy</strong>, your real screens, boards, playlists and walls come with it. Is the copy older than your screens? On the Venues page tap <strong>Practice</strong>, then <strong>Bring it up to date</strong>.</li>
+        <li><strong>In practice</strong>, your real screens, boards, playlists and walls are there too. Are some missing? Tap <strong>Update practice</strong> at the top.</li>
       </ul>
       <H3>Set up a menu screen here</H3>
       <P>
-        You don&apos;t need a TV or a code. It works at a live venue and at a practice copy. You need Manage on Menu screens.
+        You don&apos;t need a TV or a code. It works in live and in practice. You need Manage on Menu screens.
       </P>
       <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
         <li>Tap an empty menu screen in the picture, or its place under <strong>Screens</strong> below it. If you have screens already, tap <strong>Set up a new one</strong>.</li>
@@ -367,7 +397,7 @@ export function Section() {
         <li>A new one has no card machine and no receipt printer. To give it one, open its settings in Store tech.</li>
         <li>On another computer it asks for its code again, and stops on the first one.</li>
         <li>It is in Store tech with the venue&apos;s other devices, marked as used from the live restaurant. Take it off there when you no longer need it. Nobody is told it is offline while it is closed.</li>
-        <li>To try things out, use a practice copy instead.</li>
+        <li>To try things out, switch to <strong>Practice</strong> instead.</li>
       </ul>
       <P>
         The people come a moment after the room the first time you open the page. The light settles a moment later too, and again after you change the floor plan or go to another level. An older tablet may show a simpler picture: no reflections in the floor and no glow, with softer shadows or none, and no steam. If a browser can&apos;t draw 3D at all, the
@@ -376,16 +406,16 @@ export function Section() {
       <H3>Practise together</H3>
       <P>
         Several people can work in the same practice restaurant at once, each on their own computer or tablet: one at the till, one ordering
-        at a kiosk, one in the kitchen. Everyone picks the practice copy, opens this page and taps a different device.
+        at a kiosk, one in the kitchen. Everyone opens this page at the same venue, taps <strong>Practice</strong> and then a different device.
       </P>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
         <li>An order put through at the till shows on the kitchen screen the other person has.</li>
         <li>The page says who has each device. Tap one someone has to <strong>Take it over</strong>: it opens for you and closes for them.</li>
-        <li>Each person needs a login to open this page. Without one, use a real tablet: a manager links it to the practice copy in Store tech, and staff sign in with their PIN.</li>
+        <li>Each person needs a login to open this page. On a till they sign in with the PIN at the top, or their own.</li>
       </ul>
       <H3>Staff and customers that run by themselves</H3>
       <P>
-        At a practice copy, under the picture, tap <strong>Start them</strong>. Customers come in, order at a till or a kiosk and pay. Staff take
+        In practice, under the picture, tap <strong>Start them</strong>. Customers come in, order at a till or a kiosk and pay. Staff take
         the orders, cook them and hand them over. Choose <strong>Quiet</strong>, <strong>Steady</strong> or <strong>Busy</strong> for how often a customer comes.
       </P>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
@@ -397,9 +427,9 @@ export function Section() {
         <li>A customer nobody serves leaves after about four minutes. In the picture, tap one who <strong>wants to order</strong> to see what they want.</li>
         <li>They stop when nobody has this page open, and go on when you come back the same day.</li>
       </ul>
-      <P>Their orders are in the practice copy&apos;s reports and on its kitchen screens, and nowhere else.</P>
+      <P>Their orders are on the practice kitchen screens, and nowhere else.</P>
 
-      <InfoBox type="info">Looking changes nothing at your venue: a tap on a kitchen screen you only look at does nothing. Only a device marked Real, or one at a practice copy, does something.</InfoBox>
+      <InfoBox type="info">Looking changes nothing at your venue: a tap on a kitchen screen you only look at does nothing. Only a device marked Real, or one in practice, does something.</InfoBox>
     </section>
   )
 }

@@ -22,6 +22,7 @@ import { MOBILE_MODULES } from '@/mobile/registry'
 import { IS_OPS_HOST } from '@/lib/hosts'
 import PageErrorBoundary from '@/components/PageErrorBoundary'
 import { SharedDeviceLayer } from '@/components/SharedDevice'
+import { PracticeEnds } from '@/components/layout/venue'
 import { useSharedGoesToHub } from '@/lib/officeApp'
 
 // Lets a mobile page (e.g. a full-page detail drilled into from a list —
@@ -156,7 +157,7 @@ export default function MobileShell() {
       <main className="flex-1 overflow-y-auto overscroll-contain">
         <HeaderVisibilityContext.Provider value={headerVisibility}>
           <PageErrorBoundary key={location.pathname}>
-            <Outlet />
+            <PracticeEnds><Outlet /></PracticeEnds>
           </PageErrorBoundary>
         </HeaderVisibilityContext.Provider>
       </main>

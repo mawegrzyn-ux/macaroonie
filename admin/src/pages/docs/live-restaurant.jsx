@@ -216,6 +216,12 @@ export function Section() {
         installer app get <Mono>in_picture</Mono>: closed isn&apos;t a fault (<Mono>deviceState()</Mono>). Closing the day waits for one only while it
         says it holds unsent sales, it isn&apos;t told where the venue hub is, and a practice copy leaves it out.
       </P>
+      <H3>The practice view, and its layout used at the live venue</H3>
+      <P>
+        <Mono>components/scene/Practice.jsx</Mono> on the page, <Mono>components/layout/PracticeSwitch.jsx</Mono> in the bar. The rule, the routes under{' '}
+        <Mono>/api/practice-location</Mono> and what keeps the two apart are in Docs, Multitenancy, Practice copies of venues. Pepper&apos;s two tools are in{' '}
+        <Mono>ai/tools/scene.js</Mono>.
+      </P>
       <H3>Staff and customers that run by themselves</H3>
       <P>
         <Mono>services/practiceCrew.js</Mono>, in a practice group only. A beat does the kitchen&apos;s next taps (<Mono>kitchenTaps()</Mono>), takes

@@ -7,7 +7,7 @@
 
 import postgres from 'postgres'
 import { env } from './env.js'
-import { currentLimit, limitTransaction, guardSystemMode, practiceNow } from './venueLimit.js'
+import { currentLimit, limitTransaction, guardSystemMode, leftOutNow, practiceNow } from './venueLimit.js'
 
 /**
  * The longest one statement of the API or its jobs may take, in ms: five
@@ -45,9 +45,10 @@ export async function withTenant(tenantId, fn) {
   // Someone limited to certain venues: their rows only (docs/VENUE_ACCESS.md).
   const limit = currentLimit()
   const practice = practiceNow()
+  const leftOut = leftOutNow()
   return sql.begin(async tx => {
     await tx`SELECT set_config('app.tenant_id', ${tenantId}, true)`
-    await limitTransaction(tx, limit, practice)
+    await limitTransaction(tx, limit, practice, leftOut)
     return fn(tx)
   })
 }
@@ -112,10 +113,11 @@ export async function withReport(tenantId, { timeoutMs = 20000, before = null } 
   }
   const limit = currentLimit()
   const practice = practiceNow()
+  const leftOut = leftOutNow()
   const mode = before ? 'isolation level repeatable read' : 'isolation level repeatable read read only'
   return reportSql.begin(mode, async tx => {
     await tx`SELECT set_config('app.tenant_id', ${tenantId}, true)`
-    await limitTransaction(tx, limit, practice)
+    await limitTransaction(tx, limit, practice, leftOut)
     await tx`SELECT set_config('statement_timeout', ${String(Math.max(1000, Math.round(timeoutMs)))}, true)`
     if (!before) return fn(tx)
     const ready = await before(tx)
@@ -133,7 +135,7 @@ export async function withSystem(fn) {
   const practice = practiceNow()
   if (practice === null) return systemSql.begin(fn)
   return systemSql.begin(async tx => {
-    await limitTransaction(tx, null, practice)
+    await limitTransaction(tx, null, practice, [])
     return fn(tx)
   })
 }

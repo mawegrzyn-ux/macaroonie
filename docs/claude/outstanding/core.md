@@ -126,3 +126,10 @@ Built: a device marked shared for a venue; Who is this? before any change (a nam
 - `EXISTS (SELECT 1 FROM <parent> ...)` in the policy did the same in 0.3 s (`practice_policy()`, migration 423): the same change to `venue_policy()`'s `parent` class, and to its policies, would do.
 
 **786. The practice location, what is left** *(26 Dec 2026)*: `docs/PRACTICE_LOCATION.md` 6 (the list under Left).
+
+**843. Training venues, what is left** *(31 Dec 2026)*
+- **A report that finds the venue by part of its name** (contains, starts with) leaves it out and says so; is and is one of pick it.
+- **The Overview's list of bookings to come and its health and safety days** still have it, by its name.
+- **Loyalty and gift voucher summaries** count what was given there, as it is owed to real guests.
+- **Stock across venues** shows it on its own line; a transfer to or from it is an ordinary transfer.
+- **Real emails and card payments** go from it as from any venue. A choice to keep them in, as a practice copy does, isn't built.

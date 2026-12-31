@@ -75,7 +75,7 @@ location works there as anywhere, and only there.
   one taken there, which real work can't see, would have refused every real one after it. A promotion's code is still one
   for the group: a code used there can't be made again at a real location.
 
-**Step 3 built 26 Dec 2026**: an owner or admin makes it on the Venues page (`services/practicePlace.js`), brings it up to
+**Step 3 built 26 Dec 2026**: an owner or admin makes it on the Venues page (since 30 Dec 2026 on the Live restaurant page, section 8; `services/practicePlace.js`), brings it up to
 date and removes it. Only the venue's own rows are copied; what the group shares is the same row in both. The live
 restaurant's devices, staff and customers work there.
 
@@ -96,7 +96,7 @@ parent, about 0.15 s more on a sum of every row, nothing for one row; an ordinar
 The owner, 27 Dec 2026: "i need to be able to have any restaurant as practice restaurant", "one pin, but also use actual
 staff", and several people taking different roles at once. Built the same day (migration 428):
 
-- One copy a venue (`practice_venues.copied_from` is unique), named after it, in the list of venues beside the real ones.
+- One copy a venue (`practice_venues.copied_from` is unique), named after it (in the list of venues until 30 Dec 2026, section 8).
   A copy is a world of its own: it sees neither the real venues nor the other copies.
 - Turning a trading venue itself into practice was offered and not chosen: its past sales would leave the real figures.
 - **PINs**: the venue's staff are at its copy with their till roles and own PINs, as the copy has the venue's PIN salt.
@@ -107,3 +107,41 @@ staff", and several people taking different roles at once. Built the same day (m
 - **Together**: each device has one person (`scene_links.taken_by`, shown on the page). Someone else's stays theirs until
   its code is linked by another. The simulated staff do what nobody has taken.
 - A venue with no floor plan saved gives its copy the sample one, so devices can be switched on at once.
+
+## 8. A view of the live restaurant, not a venue in the list
+
+The owner, 30 Dec 2026: "user never sees practice restaurant in drop down venue list (unless it is an actual venue set up as
+practice/training venue ...). If user opens live restaurant for live venues, there should be button next to drop down to switch to
+practice view, next to it button to bring practice version up to speed. ... pin code should be show there as well. sync should sync
+layout changes from live to practice, but not the other way around, live changes can be done by instructing pepper explictly to apply
+practice layout and equipment to live, or manually." Built the same day, no migration.
+
+- **In the bar, on the Live restaurant page and its store designer only** (`PracticeSwitch.jsx`): Live or Practice, Update practice (owners
+  and admins), and in practice the till PIN. The bar names the live venue in both views, and its list has the real venues only.
+- **Any other page is the live venue's.** `PracticeEnds` clears the choice and loads the page again, in the office and in the phone app. So bookings, cash-up,
+  stock and reports are no longer practised at a copy: that is what a training venue is for (section 9).
+- **The Venues page has nothing of it any more.** Making, updating and removing it are where it is used.
+- **One way by itself**: Update practice takes the live venue's setup and layout. A layout of practice's own is kept first, as an earlier plan of the copy.
+- **The other way only when asked**, by hand (**Use this layout at ...** below the picture, asked first) or by telling Pepper (a card). What goes over is the floor plan: rooms,
+  levels, equipment, finishes. The live plan before it is kept, the venue's own devices and settings aren't touched, and each stands where its copy does in
+  practice. A till added in practice is a place there, not a device: a real one is linked to it afterwards. Store tech at Manage, as for saving a plan. Undo puts back the plan and the places.
+- **What was looked at is what is used**: both versions go with the request, and it is refused when either was saved since.
+
+## 9. A training venue
+
+The owner, 30 Dec 2026: "unless it is an actual venue set up as practice/training venue, in which case this should have a flag to be
+ignored in sales reports unless user specifically selects practice venue in the report ... these options are not available if it an
+actual training site". Built 31 Dec 2026, migration 443.
+
+- **An ordinary venue with a mark**, `venues.is_training`, switched on the Venues page (Change, **For training**). Not a practice copy (`practice_venues`): that would hide it, its guests, its
+  loyalty and its numbers from the group, and couldn't be undone without moving rows between the two worlds. The mark goes on and off freely.
+- **Its rows are left out of what adds venues together, in the database.** `app.venues_left_out` on a transaction names venues, and `practice_hidden()` hides them with the copies:
+  every table with a venue's rows has that policy already, so no report or query had to change. Empty (nearly always), nothing is different.
+- **Picked, it is there.** A report picks it with its venues choice or a filter on the venue or its name (`pickedVenues()`). What a report's usual choice was doesn't count once another is made.
+- **Every report, not only sales.** One rule for all of them, said in a line on the report: "Without Training kitchen, which is for training".
+- **Outside reports**: the sales calendar, dish margins, menu engineering, recipe coverage and the Overview's numbers for today. Lists that show each venue on a line of its own keep it.
+  Loyalty and gift vouchers keep it too: points and vouchers given there are owed to real guests.
+- **With every venue for training** nothing is left out: there is nothing else to show.
+- **No practice restaurant**: no switch, Update practice or PIN on the Live restaurant page there, and a copy can't be made of it. One it had before is kept, and is back when the mark goes.
+- **Everything else is real**: it prints, sends emails, charges cards, and guests find it unless it is hidden. Said in the window and in Help.
+- **Someone limited to certain venues** can't change the mark: it changes what everybody's reports hold.

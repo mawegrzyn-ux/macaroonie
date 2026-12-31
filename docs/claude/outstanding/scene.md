@@ -236,3 +236,10 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - A little light gets through the corner of a closed room (about a fiftieth of what is outside): points on both sides of a wall light its faces. A cold room without a lamp isn't quite black.
 - The glow of a lamp also falls over a real screen that hangs in front of it.
 - The pictures in the list of things (`things/make`) and of a thing being built (`three/portrait.js`) are drawn with the old even light.
+
+**842. The practice view: what isn't there** *(30 Dec 2026)*
+- A real tablet can't be linked to a practice copy from the office any more: Store tech is always the live venue's. One linked before goes on working there. A training venue takes real tablets.
+- A device added in practice has no way over to the live venue: only its place goes, and a real device is linked to it by hand.
+- What goes over to the live venue is the floor plan. Boards, till layouts and settings changed in practice don't; most of those are the group's and are the same in both.
+- What is different is told by things' ids: a plan started again from a file or a drawing reads as everything gone and everything new.
+- The live restaurant's page doesn't say that the live layout has been changed since practice was last updated, only the date it was.

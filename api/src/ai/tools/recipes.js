@@ -746,7 +746,7 @@ export const changeTools = [
       const pct = p => (p == null ? 'nothing sold' : fmtNum(p, 1) + '%')
       if (!c.sold) return { where: venue ? venue.name : 'every venue', message: 'Nothing was sold in the last ' + plural(c.days, 'day') + ' (test till sales are left out).', page: '/recipes?fix=1' }
       return {
-        where: venue ? venue.name : 'every venue', days: c.days, costed: pct(c.percent) + ' of sales',
+        where: venue ? venue.name : 'every venue', ...(c.training_note ? { without: c.training_note } : {}), days: c.days, costed: pct(c.percent) + ' of sales',
         ...(c.can.money ? { sales: money(c.total_pence - c.left_out_pence), costed_sales: money(c.costed_pence) } : {}),
         by_channel: Object.fromEntries(Object.entries(c.channels).map(([k, v]) => [k, pct(v.percent)])),
         not_costed: c.dishes.slice(0, MAX_LIST).map(d => ({
@@ -944,7 +944,7 @@ export const engineeringTools = [
         return row
       })
       return {
-        where, ...(menu ? { menu: menu.name } : {}), days: e.from + ' to ' + e.to, sections: out,
+        where, ...(e.training_note ? { without: e.training_note } : {}), ...(menu ? { menu: menu.name } : {}), days: e.from + ' to ' + e.to, sections: out,
         ...(sections.length > MAX_SECTIONS ? { more_sections: sections.length - MAX_SECTIONS + ' more on the page' } : {}),
         ...(e.auto_deals?.length ? {
           automatic_deals: e.auto_deals.map(d => d.name + (menu ? '' : ' (' + d.menu + ')')),

@@ -72,6 +72,7 @@ import { loadRecipes, loadCosting, loadCostItems, recipeView } from '../services
 import { salesCoverageFor } from '../services/recipeCoverageSvc.js'
 import { recipeHistory } from '../services/recipeHistorySvc.js'
 import { LEFT_OUT_START, leftOutLines, notesWithout, matchLeftOut } from '../services/recipeReadAi.js'
+import { leaveTrainingOut, leftOutWords } from '../services/training.js'
 import { readerLists } from './recipeRead.js'
 import { recipeCost, nestingProblem, needsCheck, BASIS_KEYS, YIELD_UNITS, unitChoices, recipeUnitChoices, missingSizes } from '../../../shared/costing.js'
 import { PRICES_MODULE, seesPurchasingPrices, UNITS } from '../../../shared/procurement.js'
@@ -527,7 +528,7 @@ export default async function recipeRoutes(app) {
     })
   })
 
-  app.get('/coverage', { preHandler: canView }, async req => {
+  app.get('/coverage', { preHandler: [canView, leaveTrainingOut] }, async req => {
     const q = CoverageQuery.parse(req.query || {})
     const lv = await permissionLevels(req, ['pos_reports'])
     // Sales in pounds for people who see the till's figures, as in the report subject Recipe coverage
@@ -543,7 +544,7 @@ export default async function recipeRoutes(app) {
         ...(money ? { total_pence: s.total_pence, costed_pence: s.costed_pence, uncosted_pence: s.uncosted_pence, left_out_pence: s.left_out_pence } : {}),
       })
       return {
-        from: c.from, to: c.to, days: c.days, venue: venue ? { id: venue.id, name: venue.name } : null,
+        from: c.from, to: c.to, days: c.days, training_note: leftOutWords(req.trainingLeftOut), venue: venue ? { id: venue.id, name: venue.name } : null,
         ...sums(c), sold: c.total_pence > 0,
         // The share of the uncosted value each dish holds, for people who don't see pounds.
         channels: Object.fromEntries(Object.entries(c.channels).map(([k, v]) => [k, sums(v)])),

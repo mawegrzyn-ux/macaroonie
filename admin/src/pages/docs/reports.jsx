@@ -607,7 +607,7 @@ export function Section() {
         <Mono>recipientsProblem()</Mono>, 50 addresses at most). A schedule&apos;s period must be a
         relative one (<Mono>periodProblem()</Mono>). The report&apos;s venues and the time zone its clock
         runs on come from <Mono>venueScope(venues, spec, params)</Mono> in{' '}
-        <Mono>shared/reports/spec.js</Mono>: the first venue in scope, venues in the order they were made.
+        <Mono>shared/reports/spec.js</Mono>: the first venue in scope, venues in the order they were made, a training venue only when picked.
       </P>
       <P>
         <strong>Tables.</strong> <Mono>report_schedules</Mono> (forced RLS): the report or its starter key,

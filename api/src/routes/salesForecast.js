@@ -101,6 +101,7 @@ import { requireOwnVenue } from '../middleware/venue.js'
 import { httpError } from '../middleware/error.js'
 import { viaPepper } from '../middleware/via.js'
 import { salesByChannel, daysBetween } from '../services/channelSalesSvc.js'
+import { leaveTrainingOut, leftOutWords } from '../services/training.js'
 import {
   readWeek, saveWeek, venueSettings, saveSettings, activeParts, saveParts, copySettings, deliverySources,
   calendarForecasts, proposeWeek, markDay, unmarkDay, readAccuracy, offWords, LEVELS, ACCURACY_WEEKS,
@@ -294,7 +295,7 @@ export function daySalesAnswer({ rows, final, venues }, { channels, forecasts = 
 export default async function salesForecastRoutes(app) {
   app.addHook('preHandler', requireAuth)
 
-  app.get('/sales', async req => {
+  app.get('/sales', { preHandler: leaveTrainingOut }, async req => {
     const q = SalesQuery.parse(req.query)
     if (q.from > q.to) throw httpError(400, 'The range ends before it starts')
     if (daysBetween(q.from, q.to).length > MAX_RANGE_DAYS) throw httpError(400, `At most ${MAX_RANGE_DAYS} days at once`)
@@ -312,7 +313,7 @@ export default async function salesForecastRoutes(app) {
       const forecasts = permissionAtLeast(levels.forecast, 'view')
         ? await calendarForecasts(tx, req.tenantId, read.venues, q.from, q.to, { channels })
         : null
-      return daySalesAnswer(read, { channels, forecasts, from: q.from, to: q.to })
+      return { ...daySalesAnswer(read, { channels, forecasts, from: q.from, to: q.to }), training_note: leftOutWords(req.trainingLeftOut) }
     })
   })
 

@@ -621,3 +621,13 @@ assets based on images", then "extend pepper functionality to be able to generat
 - **Tubes**: a solid shape gets one along its edges, unless all of it is asked for; what is drawn in lines stays so. A lit tube is white in a photo, so its colour comes from the glow round it. Black becomes white.
 - **Kept** as a thing of kind `neonPicture`, `options.image` its PNG in Media, `look.all` one colour for all of it, `off` when it is off. The picture chosen is never sent. A practice copy and the plan's own checks treat it as any other picture.
 - **Drawn** by `three/signs.js` with `neon()` in `three/materials.js`: the tubes, their light on the wall as a picture blurred three times over, laid so that a pale wall is tinted and not washed out, and a lamp in the colour they come to.
+
+## 29. The practice view, and its layout used at the live venue
+
+30 Dec 2026, no migration. The owner's ask and what was decided are in `docs/PRACTICE_LOCATION.md` 8. What is the scene's:
+
+- **What is different** is worked out by `comparePlans()` (`shared/scene/compare.js`): things by their id, so new, gone, moved, turned and changed ones are named, and the
+  building in counts (rooms, walls, levels). The page, Pepper and the card say it in the same words (`compareLines()`).
+- **Used at the live venue** by `useLayout()` (`api/src/services/sceneSvc.js`): the plan, then the places. A place this plan doesn't have loses its device; a copied
+  device's real one is told by its id (`copiedId()`) and takes the place its copy has; what the copy doesn't say stays as it was.
+- **Taken back** by `undoLayout()`, as long as the live plan wasn't saved again since.

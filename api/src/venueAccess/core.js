@@ -27,6 +27,10 @@ export const answers = {
     'GET /api/status/light',
     'GET /api/team',
     'GET /api/practice-location',
+    // A copy whose venue isn't theirs isn't found.
+    'GET /api/practice-location/:practiceId/layout',
+    'POST /api/practice-location/:practiceId/layout',
+    'POST /api/practice-location/:practiceId/layout/undo',
     'GET /api/team/auth0-status',
     'GET /api/team/roles',
   ),

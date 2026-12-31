@@ -67,6 +67,7 @@ export default function SoldMargins({ venues = [], venueId = '', onVenue, tell }
         </Field>
       </div>
       <ErrorNote error={error} />
+      {data?.training_note && <Note tone="info" testid="training-note">{data.training_note}.</Note>}
       {isLoading && <Waiting />}
       {data && !data.dishes.length && (
         <EmptyPage icon={Receipt} title="Nothing sold on these days" text="Sales from the till, the kiosk and online ordering show here a few minutes after they are taken. Try other days." />

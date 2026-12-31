@@ -18,6 +18,7 @@ import { ASSISTANT_NAME } from '@shared/assistant.js'
 import { finishName } from '@shared/scene/finishes.js'
 import { coloursOf, repeating, shapeOf } from '@shared/scene/photo.js'
 import { Corners } from './corners'
+import { FromMedia } from './fromMedia'
 import { base64Of, canvasOf, jpegOf, readPhoto } from './photoFile'
 
 const KEPT = 1024 // the finished piece's: what the 3D room shows at most
@@ -105,7 +106,10 @@ export function FromPhoto({ on, Piece, onTake, onClose }) {
     } catch { setRefused('This browser can\'t open that file. Save it as a JPG or PNG and try again.') }
   }
   const choose = (
-    <Btn disabled={busy} onClick={() => input.current.click()} data-testid="photo-choose"><Camera className="h-4 w-4" />{photo ? 'Another photo' : 'Take or choose a photo'}</Btn>
+    <div className="flex flex-wrap gap-2">
+      <Btn disabled={busy} onClick={() => input.current.click()} data-testid="photo-choose"><Camera className="h-4 w-4" />{photo ? 'Another photo' : 'Take or choose a photo'}</Btn>
+      <FromMedia onFiles={onFiles} onRefused={setRefused} disabled={busy} testid="photo-media" />
+    </div>
   )
   return (
     <Modal wide title={on === 'floor' ? 'Floor from a photo' : 'Wall from a photo'} onClose={onClose} dirty={!!photo} saving={keep.isPending} testid="photo-window">

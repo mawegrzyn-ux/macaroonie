@@ -476,7 +476,8 @@ function changeDetail(r) {
     case 'write_role_description': return x.role || null
     case 'change_brand':
     case 'change_look':           return x.brand ? x.brand + (Array.isArray(x.changed) ? ': ' + x.changed.join(', ') : '') : null
-    case 'set_own_look':          return x.venue || null
+    case 'set_own_look':
+    case 'use_practice_layout':   return x.venue || null
     case 'suggest_pages_to_role': return x.role ? x.role + (Array.isArray(x.suggested) ? ': ' + x.suggested.join(', ') : '') : null
     case 'add_hs_action':
     case 'complete_hs_action':    return x.task

@@ -15,6 +15,7 @@ import { flatten, shapeOf } from '@shared/scene/photo.js'
 import { dropPicture, putPicture } from '../three/models.js'
 import { Corners } from './corners'
 import { Colour } from './finishes'
+import { FromMedia } from './fromMedia'
 import { Cm, Turning, keepOnList } from './ownThings'
 import { canvasOf } from './photoFile'
 
@@ -124,7 +125,10 @@ export function NeonSign({ brand, limited, onAdd, onClose }) {
           </div>
         )}
         {refused && <Note>{refused}</Note>}
-        <Btn kind={photo ? 'plain' : 'main'} disabled={busy} onClick={() => input.current.click()} data-testid="neon-choose"><Camera className="h-4 w-4" />{photo ? 'Another picture' : 'Choose a picture'}</Btn>
+        <div className="flex flex-wrap gap-2">
+          <Btn kind={photo ? 'plain' : 'main'} disabled={busy} onClick={() => input.current.click()} data-testid="neon-choose"><Camera className="h-4 w-4" />{photo ? 'Another picture' : 'Choose a picture'}</Btn>
+          <FromMedia onFiles={onFiles} onRefused={setRefused} disabled={busy} testid="neon-media" />
+        </div>
         <input ref={input} type="file" accept="image/*" className="hidden" onChange={e => { onFiles([...e.target.files]); e.target.value = '' }} data-testid="neon-file" />
       </FileDropArea>
       {photo && (
@@ -138,7 +142,7 @@ export function NeonSign({ brand, limited, onAdd, onClose }) {
           </div>
           <p className="text-sm">{good ? (sign ? `It is ${Math.round(wide / shape / 10)} cm high.` : '') : 'It can be between 10 cm and 8 metres, each way.'}</p>
           <Btn kind="main" disabled={busy || !sign || !good || !name.trim()} busy={busy} onClick={() => add.mutate()} data-testid="neon-add">Add it to the plan</Btn>
-          <p className="text-sm">{limited ? 'It goes on this plan.' : 'It goes on this plan and on your list, for every venue.'} The sign is kept in your Media, the picture you chose is not.</p>
+          <p className="text-sm">{limited ? 'It goes on this plan.' : 'It goes on this plan and on your list, for every venue.'} The sign is kept in your Media. A picture from your computer or phone is not.</p>
           <ErrorNote error={add.error} />
         </div>
       )}

@@ -8,6 +8,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Play, Square } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { Btn, Chip, ErrorNote, Note, Section, Segmented } from '@/components/kit'
+import { usePracticePlace } from '@/components/layout/venue'
 
 const BEAT_MS = 3000
 const PACES = [{ value: 'quiet', label: 'Quiet' }, { value: 'steady', label: 'Steady' }, { value: 'busy', label: 'Busy' }]
@@ -17,11 +18,18 @@ const WHY = {
   no_staff: 'Nobody here can use the till. Add someone in Store tech, Staff and PINs.',
   no_kitchen: 'There are no kitchen stations here, so nothing is cooked and no guests are seen. Add them in Store tech, Kitchen screens.',
 }
+// In a venue's practice view: set up at the venue, then brought over.
+const AT_LIVE = {
+  no_devices: at => `There is no till or kiosk here, so nobody can order. Add one at ${at} in Store tech, then tap Update practice at the top.`,
+  no_staff: at => `Nobody here can use the till. Add someone at ${at} in Store tech, Staff and PINs, then tap Update practice at the top.`,
+  no_kitchen: at => `There are no kitchen stations here, so nothing is cooked and no guests are seen. Add them at ${at} in Store tech, Kitchen screens, then tap Update practice at the top.`,
+}
 const listed = names => (names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : names[0])
 
 export function Crew({ venueId, crew, can, onStart }) {
   const api = useApi()
   const qc = useQueryClient()
+  const { here, live } = usePracticePlace()
   const set = useMutation({
     mutationFn: next => api.put(`/scene/venues/${venueId}/crew`, { running: crew.running, pace: crew.pace, ...next }),
     onSuccess: (now, asked) => {
@@ -50,7 +58,7 @@ export function Crew({ venueId, crew, can, onStart }) {
           </div>
         )}
         {!can && <p className="text-sm">{crew.running ? 'They are running.' : 'They are stopped.'}</p>}
-        {crew.why && <Note tone="info">{WHY[crew.why]}</Note>}
+        {crew.why && <Note tone="info">{here && live ? AT_LIVE[crew.why](live.name) : WHY[crew.why]}</Note>}
         <p className="text-sm text-muted-foreground">
           {EVERY[crew.pace]} {alone.length > 0 && <>By themselves: {listed(alone)}. </>}
           {crew.yours.length > 0 ? <>People are at: {listed(crew.yours)}. Customers come to those tills too: open yours to see what they want.</> : 'Switch a device on to take its place.'}

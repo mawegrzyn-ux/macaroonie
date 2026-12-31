@@ -25,6 +25,7 @@ import * as purchasing from './purchasing.js'
 import * as recipes from './recipes.js'
 import * as reports from './reports.js'
 import * as rota from './rota.js'
+import * as scene from './scene.js'
 import * as screens from './screens.js'
 import * as shell from './shell.js'
 import * as stock from './stock.js'
@@ -50,6 +51,7 @@ export const FILES = [
   ['recipes', recipes],
   ['reports', reports],
   ['rota', rota],
+  ['scene', scene],
   ['screens', screens],
   ['shell', shell],
   ['stock', stock],
