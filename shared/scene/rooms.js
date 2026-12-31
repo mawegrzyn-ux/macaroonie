@@ -105,9 +105,12 @@ function follow(plan, level, moved) {
       const [a, b] = [Math.max(lo, p.t1), Math.min(hi, p.t2)]
       if (b - a < 1e-6) return []
       const at = [a, b].map(t => whole(along(...p.line, (t - p.t1) / (p.t2 - p.t1 || 1))))
-      return same(...at) ? [] : [back ? at.reverse() : at]
+      if (same(...at)) return []
+      // How much of the wall this is, along it.
+      const part = [a, b].map(t => (t - t1) / (t2 - t1 || 1))
+      return [{ line: back ? at.reverse() : at, part: back ? part.reverse() : part }]
     })
-    return parts.map((line, i) => ({ ...w, id: i ? fresh(w.id) : w.id, line }))
+    return parts.map(({ line, part }, i) => ({ ...w, id: i ? fresh(w.id) : w.id, line, ...leanOn(w, line, part) }))
   })
   const items = plan.items.map(i => {
     if (i.level !== level || !(standsOn(i) === 'wall' || CUTS.has(i.kind))) return i
@@ -137,10 +140,18 @@ function follow(plan, level, moved) {
   return { ...plan, walls, items }
 }
 
+/** How a wall leans once it runs along `line`, or for a `part` of it (0 to 1 along it): it goes on leaning to the same side of itself. */
+function leanOn(wall, line, part = [0, 1]) {
+  if (!wall.lean) return {}
+  const turn = angleOf(line) - angleOf(wall.line)
+  const [c, s] = [Math.cos(turn), Math.sin(turn)]
+  return { lean: part.map(t => { const [x, y] = along(...wall.lean, t); return whole([x * c - y * s, x * s + y * c]) }) }
+}
+
 /** Walls end to end in one line that look the same are one wall again. */
 function joined(plan, level) {
   let walls = plan.walls
-  const key = w => JSON.stringify([w.z, w.finish, w.thick, w.inner, w.band, w.foot])
+  const key = w => JSON.stringify([w.z, w.finish, w.thick, w.inner, w.band, w.foot, w.lean && w.id])
   for (let again = true; again;) {
     again = false
     outer: for (const w of walls) for (const v of walls) {
@@ -400,7 +411,7 @@ export function moveWallEnd(plan, id, end, to) {
   const line = wall.line.map((p, i) => (i === end ? whole(to) : p))
   if (far(...line) < 100) return plan
   const next = follow({ ...plan, walls: plan.walls.filter(w => w.id !== id) }, wall.level, [{ from: wall.line, to: line }])
-  return settled({ ...next, walls: plan.walls.map(w => (w.id === id ? { ...w, line } : w)) }) || plan
+  return settled({ ...next, walls: plan.walls.map(w => (w.id === id ? { ...w, line, ...leanOn(w, line) } : w)) }) || plan
 }
 export function moveWall(plan, id, by) {
   const wall = wallById(plan, id)
@@ -413,7 +424,7 @@ export function splitWall(plan, id) {
   const wall = wallById(plan, id)
   if (plan.walls.length >= MAX_WALLS || far(...wall.line) < 400) return plan
   const m = whole(along(...wall.line, 0.5))
-  return { ...plan, walls: plan.walls.flatMap(w => (w.id === id ? [{ ...w, line: [w.line[0], m] }, { ...w, id: nextId(plan.walls, 'wall'), line: [m, w.line[1]] }] : [w])) }
+  return { ...plan, walls: plan.walls.flatMap(w => (w.id === id ? [[w.id, [w.line[0], m], [0, 0.5]], [nextId(plan.walls, 'wall'), [m, w.line[1]], [0.5, 1]]].map(([own, line, part]) => ({ ...w, id: own, line, ...leanOn(w, line, part) })) : [w])) }
 }
 
 /** A spot moved onto what is near: a line another corner is in, here or on the level below (not a curve's), else the grid. { at, lines } as moveTo() gives them. */

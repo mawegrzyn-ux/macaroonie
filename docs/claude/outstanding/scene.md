@@ -30,7 +30,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - One thing is moved at a time: no picking several.
 - A thing the list doesn't offer (the light ring, wall cupboards) can be moved, turned and copied, not added.
 - Not tried on a real tablet. On the Arena, adding a till takes about a quarter of a second, and the 3D room is built again after each change.
-- The Arena plan's heights are mostly estimates, and its tables and kiosks stand where they were placed by eye. A venue that saved an earlier one (half, or without its upper floor) keeps it until Use the Arena plan is saved again; its links hold.
+- The heights of the Arena plan's things are mostly estimates (its floors, ceilings and glass front are measured since 31 Dec 2026), and its tables and kiosks stand where they were placed by eye. A venue that saved an earlier one (half, without its upper floor, or without its glass front and toilets) keeps it until Use the Arena plan is saved again; its links hold.
 
 **782. What switching devices on left** *(25 Dec 2026)*
 - What a copy into a practice group leaves out (`practiceCopy.js`): recipes and stock, promotions, loyalty and vouchers, the website and brand, uploaded fonts (a kiosk design with one shows another), receipt and ticket designs, printers. A menu removed in the real group stays in the practice one. Pictures are shown from the real group's files.
@@ -201,7 +201,8 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 
 **821. The Arena's upper floor: what is a guess** *(30 Dec 2026)*
 - The seats along the railings and the floor's colours were measured off photos. The far end past the drinks counter and the back wall (toilets' doors, the bench there, the counter) are in no photo.
-- Its walls are drawn 3.4 m high, as downstairs; the real roof is higher. The railings are glass here.
+- In the toilets the cubicles and doors are off the drawing; where the basins, mirrors and hand dryers are, and all their colours, are guesses. The railings are glass here.
+- The staff side upstairs isn't in it, and won't be until the owner says it may be in public code: behind the black wall beside the toilets there is nothing.
 - The passage behind the counter is off the drawing alone: how it is finished, its doors, the steps' height and the exit sign are guesses. The door to the dry store isn't drawn.
 - The low cabinet under the stairs is where it stands, and the designer says that it and the stairs are on top of each other: it doesn't know what fits under a flight.
 - Two tables and a stool by the glass moved 25 cm towards it: they stood under the stairs, which were only drawn before.
@@ -243,3 +244,9 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - What goes over to the live venue is the floor plan. Boards, till layouts and settings changed in practice don't; most of those are the group's and are the same in both.
 - What is different is told by things' ids: a plan started again from a file or a drawing reads as everything gone and everything new.
 - The live restaurant's page doesn't say that the live layout has been changed since practice was last updated, only the date it was.
+
+**844. Walls that lean: what isn't there** *(31 Dec 2026)*
+- The store designer has no control for a wall's lean, nor for the colour of an upper floor from below (`under`). A plan that has them keeps them when its walls are moved, cut or turned.
+- The plan (from above) shows a leaning wall's foot only, not how far its top stands out.
+- What hangs on a leaning wall hangs straight, at its foot. Doors and windows in one go up with it but were tried only in the Arena's front.
+- A plan made by Pepper from a drawing has straight walls.

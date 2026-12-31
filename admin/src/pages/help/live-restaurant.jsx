@@ -48,7 +48,9 @@ export function Section() {
         first. Tap <strong>Save this floor plan</strong> and everyone who can open this page sees it, or{' '}
         <strong>Don&apos;t use it</strong> to go back. <strong>Use the Corner house
         plan</strong> and <strong>Use the Arena plan</strong> do the same with floor plans that come with Macaroonie; both
-        have two levels, and the Corner house is made up. <strong>Open another from a file</strong> replaces it,
+        have two levels, and the Corner house is made up. The Arena plan has its glass front over both floors and its toilets upstairs since 31 December
+        2026: if you use an earlier one, tap <strong>Use the Arena plan</strong> and save it again. Your tills and screens stay linked, but
+        changes you made to the floor yourself are replaced. <strong>Open another from a file</strong> replaces it,
         and <strong>Remove</strong> brings the made-up restaurant back.
       </P>
 
