@@ -4,24 +4,13 @@
 // its own, and stairs, escalators and lifts (ways.js) join them: a place is
 // [x, y, level], the level left out being the ground floor.
 
-import { footprintOf, frameOf, solidsOf } from './frame.js'
-import { PASSES, onLevel, wallPieces } from './floor.js'
+import { doorstepsOf, onLevel } from './floor.js'
 import { groundOf } from './levels.js'
-import { along, inside as cross, sidesOf, toLine } from './shape.js'
+import { inside as cross } from './shape.js'
+import { BODY, gapTo, solidsAt } from './solid.js'
 import { isWay, lanesOf } from './ways.js'
 
 const CELL = 0.2
-const BODY = 0.2 // half a person, kept clear of things
-
-/** How far a spot is from the nearest of some sides. */
-const edgeDistance = (sides, p) => sides.reduce((least, side) => Math.min(least, toLine(p, side).far), Infinity)
-
-/** The floor under a door, from one side of its wall to the other: rooms a wall's thickness apart are joined by it. */
-function sill(item) {
-  const f = frameOf(item)
-  const [w, d] = [f.size[0] / 2, 0.4]
-  return [[-w, d], [w, d], [w, -d], [-w, -d]].map(([a, b]) => [0, 1].map(k => f.mid[k] + f.right[k] * a + f.n[k] * b))
-}
 
 /** One level (onLevel()). */
 function gridOf(plan) {
@@ -29,17 +18,14 @@ function gridOf(plan) {
   const cols = Math.ceil((x2 - x1) / CELL)
   const rows = Math.ceil((y2 - y1) / CELL)
   const rooms = (plan.rooms || []).map(r => r.outline.map(p => p.map(v => v / 1000)))
-  const solids = [
-    ...(plan.items || []).filter(i => i.solid !== false && (i.z?.[0] ?? 0) < 1200).flatMap(solidsOf).map(footprintOf),
-    ...(plan.walls || []).flatMap(w => { const long = Math.hypot(w.line[1][0] - w.line[0][0], w.line[1][1] - w.line[0][1]); return wallPieces(w, plan.items).filter(p => p.low < 1200).map(p => [p.from, p.to].map(v => along(...w.line, v / long).map(c => c / 1000))) }),
-  ].map(pts => ({ pts, sides: sidesOf(pts) }))
-  const sills = (plan.items || []).filter(i => PASSES.has(i.kind)).map(sill)
+  const solids = solidsAt(plan).filter(s => !s.hangs)
+  const sills = doorstepsOf(plan)
   const free = new Uint8Array(cols * rows)
   for (let r = 0; r < rows; r += 1) {
     for (let c = 0; c < cols; c += 1) {
       const [x, y] = [x1 + (c + 0.5) * CELL, y1 + (r + 0.5) * CELL]
       if (!rooms.some(p => cross(p, [x, y])) && !sills.some(p => cross(p, [x, y]))) continue
-      if (solids.some(({ pts, sides }) => (pts.length > 2 && cross(pts, [x, y])) || edgeDistance(sides, [x, y]) < BODY)) continue
+      if (solids.some(s => gapTo(s, [x, y]) < BODY)) continue
       free[r * cols + c] = 1
     }
   }

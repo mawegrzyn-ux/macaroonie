@@ -25,6 +25,13 @@ export function onLevel(plan, id = groundOf(plan)) {
 /** The holes in a level's floor (from onLevel()), as outlines in metres. */
 export const holesOf = level => (level.items || []).filter(i => i.kind === 'void' || (spans(i) && i.part !== 'foot' && i.under > 0)).map(footprintOf)
 
+/** The floor under each door of a level, from one side of its wall to the other: rooms a wall's thickness apart are joined by it. Outlines in metres. */
+export const doorstepsOf = level => (level.items || []).filter(i => PASSES.has(i.kind)).map(i => {
+  const f = frameOf(i)
+  const [w, d] = [f.size[0] / 2, 0.4]
+  return [[-w, d], [w, d], [w, -d], [-w, -d]].map(([a, b]) => [0, 1].map(k => f.mid[k] + f.right[k] * a + f.n[k] * b))
+})
+
 /**
  * A wall as the oblongs left of it: [{ from, to, low, high }] in millimetres, along
  * its line and up. `things` are its level's: what cuts it (CUTS) lies along it,
