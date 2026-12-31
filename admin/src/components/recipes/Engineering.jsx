@@ -30,7 +30,7 @@ import { format } from 'date-fns'
 import { ChevronRight, Star, Tractor, Puzzle, Dog, CircleDashed, Receipt } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { Drawer, EmptyPage, ErrorNote, Field, Pick, Section, btnCls } from '@/components/kit'
+import { Drawer, EmptyPage, ErrorNote, Field, Note, Pick, Section, btnCls } from '@/components/kit'
 import { Fold, Waiting, penceText, pctText, rowCls } from '@/components/recipes/shared'
 import { CLASSES, CLASS_KEYS, NOT_COSTED, UNSOLD, averageText } from '@shared/engineering.js'
 import { DayRange, useTell } from './marginParts'
@@ -88,6 +88,7 @@ export default function Engineering({ venues = [], menus = [], venueId = '', onV
         </Field>
       </div>
       <ErrorNote error={error} />
+      {data?.training_note && <Note tone="info" testid="training-note">{data.training_note}.</Note>}
       {isLoading && <Waiting />}
       {data && !sections.length && (
         <EmptyPage icon={Receipt} title="Nothing sold on these days" text={'No sales were worked out for them' + (venueId ? ' at this venue' : '') + (menuId ? ' on this menu' : '') + ' yet. Try other days.'} />

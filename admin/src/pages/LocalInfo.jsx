@@ -251,6 +251,7 @@ function LocalInfo() {
               Untick Every venue to see the sales of one: your venues use more than one currency.
             </p>
           )}
+          {calendar && salesOn && sales?.training_note && <Note tone="info" testid="training-note">Sales {sales.training_note.charAt(0).toLowerCase() + sales.training_note.slice(1)}.</Note>}
           {calendar && salesOn && salesQ.isError && (
             <p className="text-sm text-muted-foreground" data-testid="li-sales-error">The sales couldn&apos;t be loaded just now.</p>
           )}

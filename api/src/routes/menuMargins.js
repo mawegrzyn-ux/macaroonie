@@ -50,6 +50,7 @@ import { loadPickMix } from '../services/recipeCoverageSvc.js'
 import { resolveItemTypes } from '../../../shared/catalogue.js'
 import { CLASSES } from '../../../shared/engineering.js'
 import { engineeringFor } from '../services/menuEngineeringSvc.js'
+import { leaveTrainingOut, leftOutWords } from '../services/training.js'
 import { ALERT_BASES, ALERT_BASIS_KEYS } from '../../../shared/priceCreep.js'
 
 const uuid = z.string().uuid()
@@ -176,7 +177,7 @@ export default async function menuMarginRoutes(app) {
   })
 
   // What sold, with its theoretical cost (inventory phase 5): dish_cost_days summed by soldMargins().
-  app.get('/sold', { preHandler: canView }, async req => {
+  app.get('/sold', { preHandler: [canView, leaveTrainingOut] }, async req => {
     const q = SoldQuery.parse(req.query || {})
     // Sales are the till's figures: in pounds (and so GP, cost % and the band against the targets) only with till
     // reports view, as Recipes' coverage and the report subject Dish sales; Costing view alone sees units and costs.
@@ -210,14 +211,14 @@ export default async function menuMarginRoutes(app) {
       const sold = soldMargins(rows.map(r => ({ ...r, sales_pence: Number(r.sales_pence), net_pence: Number(r.net_pence) })), settings)
       const shown = row => (sales ? row : Object.fromEntries(Object.entries(row).filter(([k]) => !SALES_FIELDS.includes(k))))
       return {
-        venue_id: q.venue_id || null, from, to, max_days: SOLD_MAX_DAYS, worked_out_at: run?.at ?? null, sees_sales: sales,
+        venue_id: q.venue_id || null, from, to, max_days: SOLD_MAX_DAYS, worked_out_at: run?.at ?? null, sees_sales: sales, training_note: leftOutWords(req.trainingLeftOut),
         dishes: sold.dishes.map(shown), sections: sold.sections.map(shown), order_types: sold.order_types.map(shown), streams: sold.streams.map(shown), total: shown(sold.total),
       }
     })
   })
 
   // Menu engineering (inventory phase 7a): each section's dishes by Kasavana and Smith, from what sold.
-  app.get('/engineering', { preHandler: canView }, async req => {
+  app.get('/engineering', { preHandler: [canView, leaveTrainingOut] }, async req => {
     const q = EngineeringQuery.parse(req.query || {})
     // GP, net, cost % and the classes (worked out from GP) are the till's sales: till reports view too, as the Sold tab.
     const lv = await permissionLevels(req, ['pos_reports'])
@@ -234,7 +235,7 @@ export default async function menuMarginRoutes(app) {
       const { from, to } = await soldDays(tx, q, q.days || ENGINEERING_DAYS)
       const e = await engineeringFor(tx, req.tenantId, { venueIds: q.venue_id ? [q.venue_id] : null, from, to, menuId: q.menu_id || null, sales })
       return {
-        venue_id: q.venue_id || null, menu_id: q.menu_id || null, from, to, max_days: SOLD_MAX_DAYS, sees_sales: sales,
+        venue_id: q.venue_id || null, menu_id: q.menu_id || null, from, to, max_days: SOLD_MAX_DAYS, sees_sales: sales, training_note: leftOutWords(req.trainingLeftOut),
         classes: CLASSES, ...e,
       }
     })

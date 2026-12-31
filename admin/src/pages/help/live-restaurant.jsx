@@ -315,7 +315,7 @@ export function Section() {
         <li><strong>Update practice</strong>, beside the switch, brings it up to date from the live venue: its tills, kitchen, signage screens, tables, staff and layout. It asks first. What was sold in practice stays. Owners and admins see it.</li>
         <li><strong>Try out a new layout.</strong> In practice, tap <strong>Change the floor plan</strong>, move things and save. Your live layout stays as it is.</li>
         <li>Update practice only goes one way, from live to practice. If practice has a layout of its own, it is replaced, and kept in the store designer under Saved before.</li>
-        <li>No switch at the top? There is no practice restaurant yet, and only an owner or admin can make one.</li>
+        <li>No switch at the top? There is no practice restaurant yet, and only an owner or admin can make one. A venue marked <strong>For training</strong> on the Venues page has none.</li>
       </ul>
       <H3>Use the practice layout at the live venue</H3>
       <P>

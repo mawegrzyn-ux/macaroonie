@@ -126,3 +126,22 @@ practice layout and equipment to live, or manually." Built the same day, no migr
   levels, equipment, finishes. The live plan before it is kept, the venue's own devices and settings aren't touched, and each stands where its copy does in
   practice. A till added in practice is a place there, not a device: a real one is linked to it afterwards. Store tech at Manage, as for saving a plan. Undo puts back the plan and the places.
 - **What was looked at is what is used**: both versions go with the request, and it is refused when either was saved since.
+
+## 9. A training venue
+
+The owner, 30 Dec 2026: "unless it is an actual venue set up as practice/training venue, in which case this should have a flag to be
+ignored in sales reports unless user specifically selects practice venue in the report ... these options are not available if it an
+actual training site". Built 31 Dec 2026, migration 443.
+
+- **An ordinary venue with a mark**, `venues.is_training`, switched on the Venues page (Change, **For training**). Not a practice copy (`practice_venues`): that would hide it, its guests, its
+  loyalty and its numbers from the group, and couldn't be undone without moving rows between the two worlds. The mark goes on and off freely.
+- **Its rows are left out of what adds venues together, in the database.** `app.venues_left_out` on a transaction names venues, and `practice_hidden()` hides them with the copies:
+  every table with a venue's rows has that policy already, so no report or query had to change. Empty (nearly always), nothing is different.
+- **Picked, it is there.** A report picks it with its venues choice or a filter on the venue or its name (`pickedVenues()`). What a report's usual choice was doesn't count once another is made.
+- **Every report, not only sales.** One rule for all of them, said in a line on the report: "Without Training kitchen, which is for training".
+- **Outside reports**: the sales calendar, dish margins, menu engineering, recipe coverage and the Overview's numbers for today. Lists that show each venue on a line of its own keep it.
+  Loyalty and gift vouchers keep it too: points and vouchers given there are owed to real guests.
+- **With every venue for training** nothing is left out: there is nothing else to show.
+- **No practice restaurant**: no switch, Update practice or PIN on the Live restaurant page there, and a copy can't be made of it. One it had before is kept, and is back when the mark goes.
+- **Everything else is real**: it prints, sends emails, charges cards, and guests find it unless it is hidden. Said in the window and in Help.
+- **Someone limited to certain venues** can't change the mark: it changes what everybody's reports hold.

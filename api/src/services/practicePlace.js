@@ -81,9 +81,10 @@ async function copyStaff(tx, { tenantId, from, at, salt, pin }) {
 export async function copyPlace({ tenantId, venueId, by = null, log = null }) {
   const { menuIds, ...told } = await inBoth(tenantId, 'a real location is read and the practice one written', async tx => {
     const [real] = await tx`
-      SELECT id, name, timezone, currency, zero_cap_display FROM venues v WHERE id = ${venueId} AND tenant_id = ${tenantId}
+      SELECT id, name, timezone, currency, zero_cap_display, is_training FROM venues v WHERE id = ${venueId} AND tenant_id = ${tenantId}
          AND NOT EXISTS (SELECT 1 FROM practice_venues p WHERE p.venue_id = v.id)`
     if (!real) throw httpError(404, 'Pick one of your real venues to copy')
+    if (real.is_training) throw httpError(422, real.name + ' is for training already: practise there', { code: 'training' })
     const copies = await tx`SELECT venue_id, copied_from, pin FROM practice_venues WHERE tenant_id = ${tenantId}`
     const has = copies.find(c => c.copied_from === real.id)
     const pin = copies.find(c => c.pin)?.pin ?? await freePin(tx, tenantId)

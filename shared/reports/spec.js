@@ -511,7 +511,7 @@ export function resolveParams(spec, given) {
 /**
  * The venues a report is for, from its venues choice (`params` resolved),
  * out of the group's venues in the order they were made: `ids` (null = every
- * venue), `chosen`, `scope` (every venue when none chosen is left) and `tz`,
+ * venue but those marked is_training, unless all are), `chosen`, `scope` (every venue when none chosen is left) and `tz`,
  * the time zone of the first venue in scope, the one its days are counted
  * in. The run, the schedule routes and the schedule window (its next send)
  * all decide it here.
@@ -521,7 +521,8 @@ export function venueScope(venues, spec, params) {
   for (const p of spec.params) {
     if (p.type === 'venues' && Array.isArray(params[p.key])) { ids = new Set(params[p.key]); break }
   }
-  const chosen = ids ? venues.filter(v => ids.has(v.id)) : venues
+  const real = venues.filter(v => !v.is_training)
+  const chosen = ids ? venues.filter(v => ids.has(v.id)) : real.length ? real : venues
   const scope = chosen.length ? chosen : venues
   let tz = scope[0]?.timezone || 'Europe/London'
   try { todayIn(tz) } catch { tz = 'Europe/London' }

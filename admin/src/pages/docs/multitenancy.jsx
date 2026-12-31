@@ -122,6 +122,15 @@ const rows = await sql\`SELECT * FROM venues WHERE id = \${venueId}\``}</Code>
         its live restaurant, where View on Store tech may play.
       </P>
       <P>
+        <strong>A training venue</strong> is another thing: an ordinary venue with <Mono>venues.is_training</Mono> (migration 443), in every list and working as any venue does.
+        Its rows are left out of what adds venues together, unless it is picked. <Mono>services/training.js</Mono> says which venues those are;{' '}
+        <Mono>leavingOut(ids, fn)</Mono> (<Mono>config/venueLimit.js</Mono>) or, on a route, <Mono>leaveTrainingOut</Mono> sets{' '}
+        <Mono>app.venues_left_out</Mono> on each transaction, and the practice policies hide those venues&apos; rows with a practice copy&apos;s, so no query changes.
+        Every report run does it (<Mono>reports/run.js</Mono>), and <Mono>GET /api/forecast/sales</Mono>, <Mono>/api/menu-margins/sold</Mono>,{' '}
+        <Mono>/api/menu-margins/engineering</Mono> and <Mono>/api/recipes/coverage</Mono> without a <Mono>venue_id</Mono>, which say so in <Mono>training_note</Mono>.
+        A new route that adds venues&apos; sales together takes one of the two.
+      </P>
+      <P>
         The office sees a copy only as the practice view of its venue, on <Mono>/live-restaurant</Mono> and its store designer:{' '}
         <Mono>PracticeSwitch.jsx</Mono> in the bar has the switch, Update practice and the PIN. No list of venues has it, and{' '}
         <Mono>PracticeEnds</Mono> (<Mono>components/layout/venue.jsx</Mono>), around the pages of the office and the phone app, goes back to the real

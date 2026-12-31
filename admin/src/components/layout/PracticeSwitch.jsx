@@ -33,7 +33,8 @@ export function PracticeSwitch() {
   const leave = useLeaveQuestion()
   const [open, setOpen] = useState(false)
   const { here, mine, live, pin } = place
-  if (!place.ready || !live || (!mine && !may)) return null
+  // A training venue is where to practise already.
+  if (!place.ready || !live || live.is_training || (!mine && !may)) return null
   const see = view => {
     if ((view === 'practice') === here) return
     if (view === 'live') leave(() => place.go(live.id))

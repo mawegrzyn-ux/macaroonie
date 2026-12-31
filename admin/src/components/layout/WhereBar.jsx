@@ -13,6 +13,9 @@ import { ASSISTANT_NAME } from '@shared/assistant.js'
 import { PracticeSwitch } from './PracticeSwitch'
 import { canPractise, useOfficeVenue, usePracticePlace } from './venue'
 
+/** On a venue for training (Venues, Change): its figures aren't in a total of every venue. */
+const Training = ({ at }) => (at?.is_training ? <span className="shrink-0 rounded-full bg-amber-100 px-2.5 py-0.5 text-[13px] font-bold text-amber-900" data-testid="where-training">Training</span> : null)
+
 const pill = 'h-12 rounded-full bg-background shadow-[0_0_0_1px_hsl(212_12%_80%)] flex items-center gap-2.5 px-4 touch-manipulation'
 
 function Where() {
@@ -38,7 +41,7 @@ function Where() {
   if (real.length < 2) {
     return (
       <span className="h-12 px-2 flex items-center gap-2.5 font-bold min-w-0" data-testid="where-venue">
-        <Store className="w-5 h-5 shrink-0" /><span className="truncate">{at?.name}</span>
+        <Store className="w-5 h-5 shrink-0" /><span className="truncate">{at?.name}</span><Training at={at} />
       </span>
     )
   }
@@ -46,10 +49,11 @@ function Where() {
     <label className={cn(pill, 'relative font-bold min-w-0 max-w-[20rem] cursor-pointer hover:bg-accent')}>
       <Store className="w-5 h-5 shrink-0" />
       <span className="truncate" aria-hidden="true">{at?.name}</span>
+      <Training at={at} />
       <ChevronDown className="w-4 h-4 shrink-0 text-muted-foreground" />
       <select value={place.here ? at?.id ?? '' : venueId} onChange={e => choose(e.target.value)} aria-label="Venue" data-testid="where-venue"
         className="absolute inset-0 w-full h-full opacity-0 cursor-pointer rounded-full">
-        {real.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
+        {real.map(v => <option key={v.id} value={v.id}>{v.name}{v.is_training ? ' (training)' : ''}</option>)}
       </select>
     </label>
   )

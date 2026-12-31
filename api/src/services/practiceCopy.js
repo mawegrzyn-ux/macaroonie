@@ -52,7 +52,7 @@ const name = r => String(r.name).trim().toLowerCase()
  *   only   which rows to leave
  */
 export const TABLES = [
-  { t: 'venues', from: 'venue', same: r => r.slug, not: ['google_place_id'] },
+  { t: 'venues', from: 'venue', same: r => r.slug, not: ['google_place_id', 'is_training'] },
   { t: 'tax_rates', from: 'group', same: name, oneDefault: true },
   { t: 'tax_rate_values', from: 'venue', pk: ['tax_rate_id', 'venue_id'], whole: true },
   { t: 'order_types', from: 'group', same: name },

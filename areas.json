@@ -263,6 +263,8 @@
     "api/src/utils/copiedIds.js",
     "api/test/practice-screens.test.mjs",
     "api/src/services/practicePlace.js",
+    "api/src/services/training.js",
+    "api/test/core-training-venue.test.mjs",
     "api/test/core-practice-copy.test.mjs",
     "api/test/core-statement-limit.test.mjs",
     "admin/src/components/platform/feedbackWords.js",

@@ -52,6 +52,23 @@ export function Section() {
         <li>Everyone who has the venue has its practice restaurant.</li>
       </ul>
 
+      <H3>A venue for training</H3>
+      <P>
+        If you have a real place where people train, such as a training kitchen, set it up as a venue like any other. Then tap{' '}
+        <strong>Change</strong> on it, switch <strong>For training</strong> on and save. It asks first.
+      </P>
+      <ul className="space-y-2 text-sm text-muted-foreground list-disc list-inside ml-2 mb-4">
+        <li><strong>Its figures stay out of your reports</strong> and of every total of all your venues: the sales calendar, dish margins, recipe coverage and today&apos;s numbers on the Overview. What it sold before you switched it on leaves them too.</li>
+        <li><strong>To see its figures, pick it.</strong> In a report, tap <strong>Venues</strong> and tick it. A report for every venue says which venue it leaves out.</li>
+        <li><strong>It is in every list of venues</strong>, marked <strong>Training</strong>.</li>
+        <li><strong>Everything else is real.</strong> Its tills print, a real card is charged and guests get their emails. Use a test card machine there, and switch <strong>Open to guests</strong> off if guests shouldn&apos;t find it.</li>
+        <li>It has no practice restaurant in <strong>Live restaurant</strong>: it is where you practise already.</li>
+        <li>Switch it off again and its figures are back. Nothing is deleted.</li>
+      </ul>
+      <InfoBox type="tip">
+        No training kitchen? Use a venue&apos;s practice restaurant instead (above). Nothing leaves that one: no emails, no printing, no real card payments.
+      </InfoBox>
+
       <H3>Hiding a venue from guests</H3>
       <P>
         Tap <strong>Change</strong> on the venue, then switch <strong>Open to guests</strong> off and save. It leaves your

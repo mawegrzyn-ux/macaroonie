@@ -2,6 +2,7 @@
 
 import { z } from 'zod'
 import { withTenant } from '../config/db.js'
+import { currentLimit, GROUP_WORDS } from '../config/venueLimit.js'
 import { requireAuth, requirePermission } from '../middleware/auth.js'
 import { requireOwnVenue } from '../middleware/venue.js'
 import { httpError } from '../middleware/error.js'
@@ -28,6 +29,8 @@ const VenueBody = z.object({
   zero_cap_display: z.enum(['hidden', 'unavailable']).default('hidden'),
   is_active:        z.boolean().default(true),
   google_place_id:  z.string().max(500).nullable().optional(),
+  // Its figures stay out of every report and total that doesn't pick it (services/training.js).
+  is_training:      z.boolean().optional(),
 })
 
 const SectionBody = z.object({
@@ -90,10 +93,10 @@ export default async function venuesRoutes(app) {
       const zone = await venueZone(tx, body.timezone)
       if (!zone) throw httpError(422, 'Unknown time zone')
       const made = await tx`
-        INSERT INTO venues (tenant_id, name, slug, timezone, currency, zero_cap_display, is_active, google_place_id)
+        INSERT INTO venues (tenant_id, name, slug, timezone, currency, zero_cap_display, is_active, google_place_id, is_training)
         VALUES (${req.tenantId}, ${body.name}, ${body.slug}, ${zone},
                 ${body.currency}, ${body.zero_cap_display}, ${body.is_active},
-                ${body.google_place_id ?? null})
+                ${body.google_place_id ?? null}, ${body.is_training ?? false})
         RETURNING *
       `
       // Allergen checks with the new venue among their scopes (inventory.allergen-hooks-more).
@@ -109,6 +112,8 @@ export default async function venuesRoutes(app) {
     const body = VenueBody.partial().parse(req.body)
     const fields = Object.keys(body)
     if (!fields.length) throw httpError(400, 'No fields to update')
+    // It changes what everybody's reports hold.
+    if ('is_training' in body && currentLimit() !== null) throw httpError(403, GROUP_WORDS)
 
     const [venue] = await withTenant(req.tenantId, async tx => {
       if ('timezone' in body) {

@@ -259,7 +259,7 @@ async function views(p, rows) {
   const { venues, people } = await withTenant(p.tenantId, async tx => ({
     venues: await tx`
       SELECT id::text AS id, name, COALESCE(NULLIF(timezone, ''), 'Europe/London') AS timezone,
-             COALESCE(NULLIF(btrim(currency::text), ''), 'GBP') AS currency
+             COALESCE(NULLIF(btrim(currency::text), ''), 'GBP') AS currency, is_training
         FROM venues WHERE tenant_id = ${p.tenantId} ORDER BY created_at, id`,
     people: ids.length || emails.length ? await tx`
       SELECT id::text AS id, full_name, lower(btrim(email)) AS email, is_active

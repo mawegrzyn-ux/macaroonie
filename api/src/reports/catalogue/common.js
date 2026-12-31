@@ -47,6 +47,7 @@ export const subjects = [
       active: yesno('is_active', { label: 'In use' }),
       currency: text({ sql: 'btrim({t}.currency::text)' }, { label: 'Currency' }),
       timezone: text('timezone', { label: 'Time zone' }),
+      training: yesno('is_training', { label: 'For training', about: 'Its figures are only in a report that picks it.' }),
     },
     measures: {
       venues: count({ label: 'Venues' }),

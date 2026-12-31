@@ -2,7 +2,7 @@
 //
 // The venues' practice copies (docs/PRACTICE_LOCATION.md). /api/practice-location:
 //
-//   GET    /   { practices: [{ id, name, copied_from, copied, copied_at }], pin, venues: [{ id, name }] }:
+//   GET    /   { practices: [{ id, name, copied_from, copied, copied_at }], pin, venues: [{ id, name, is_training }] }:
 //              the copies, the PIN every one of them takes, and the real venues,
 //              whichever of them the office is at. Someone limited to certain
 //              venues gets those and their copies
@@ -50,14 +50,14 @@ export default async function practiceLocationRoutes(app) {
 
   app.get('/', async req => atPractice('both', 'the office offers its venues and their practice copies side by side', () => withTenant(req.tenantId, async tx => {
     const rows = await tx`
-      SELECT v.id, v.name, p.venue_id IS NOT NULL AS practice, p.copied_from, p.copied_at, p.pin, f.name AS copied
+      SELECT v.id, v.name, v.is_training, p.venue_id IS NOT NULL AS practice, p.copied_from, p.copied_at, p.pin, f.name AS copied
         FROM venues v LEFT JOIN practice_venues p ON p.venue_id = v.id LEFT JOIN venues f ON f.id = p.copied_from
        WHERE v.tenant_id = ${req.tenantId} ORDER BY v.name`
     const mine = rows.filter(r => r.practice)
     return {
       practices: mine.map(({ id, name, copied_from, copied, copied_at }) => ({ id, name, copied_from, copied, copied_at })),
       pin: mine.find(r => r.pin)?.pin ?? null,
-      venues: rows.filter(r => !r.practice).map(({ id, name }) => ({ id, name })),
+      venues: rows.filter(r => !r.practice).map(({ id, name, is_training }) => ({ id, name, is_training })),
     }
   })))
 

@@ -276,6 +276,7 @@ export const tools = [
       const allIn = past.every(([, d]) => d.final)
       return {
         ...(venue ? { venue: venue.name } : { venues: 'every venue' }),
+        ...(s.training_note ? { without: s.training_note } : {}),
         days: input.from + ' to ' + input.to,
         channels: s.channels.map(c => c.label),
         ...(s.hidden_channels.length ? { not_shown: 'channels this person may not see are left out of every figure' } : {}),
