@@ -71,8 +71,10 @@ test('2: delivery areas and special days are checked before they are sent', () =
   assert.deepEqual(w.moveDay(usual, added, '2027-01-01').windows, [], 'a Friday: closed as usual')
   assert.deepEqual(w.moveDay(usual, eve, '2026-12-30').windows, eve.windows, 'times of its own stay')
   // Only that day: guests can order, for it.
-  assert.deepEqual(keys(facts(settings({ hours: week([]), special_days: [eve] }))), [])
-  assert.equal(w.setupSentence({ venue: 'Soho', settings: settings({ hours: week([]), special_days: [eve], delivery_enabled: true, delivery_areas: [area()] }), stops: [] }), "Guests can order from Soho, to collect on New Year's Eve. You deliver to 1 area.")
+  assert.deepEqual(keys(facts(settings({ hours: week([]), special_days: [eve] }), { today: '2026-12-30' })), [])
+  // Gone by, it stays saved until the next save, and is no time to order for.
+  assert.deepEqual(keys(facts(settings({ hours: week([]), special_days: [eve] }), { today: '2027-01-01' })), ['hours'])
+  assert.equal(w.setupSentence({ venue: 'Soho', settings: settings({ hours: week([]), special_days: [eve], delivery_enabled: true, delivery_areas: [area()] }), stops: [], today: '2026-12-31' }), "Guests can order from Soho, to collect on New Year's Eve. You deliver to 1 area.")
   // Switched on with no way to pay for it.
   const gateways = [{ key: 'stripe', online: true }, { key: 'pay_at_venue', online: false }]
   const unpaid = o => w.deliveryUnpaid({ settings: settings({ delivery_enabled: true, ...o }), gateways, stripeReady: false })

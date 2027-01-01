@@ -106,9 +106,9 @@ export const tools = [
       await requireStaffPermission(ctx, 'venues', 'manage')
       const res = await callApi(ctx, 'GET', '/api/ops/sites')
       const share = c => (c.share == null ? 'nothing was due' : c.share + '% (' + c.in_window + ' of ' + c.due + ')')
-      const first = res.sites.find(s => s.reasons.length)
+      const first = res.sites.find(s => s.reasons.length), unseen = res.sites.filter(s => !s.recorded)
       return {
-        in_short: first ? 'Needs someone first: ' + first.name + '.' : 'No venue has anything late or wrong.',
+        in_short: first ? 'Needs someone first: ' + first.name + '.' : unseen.length === res.sites.length ? 'Nothing has been recorded at any venue yet today, so it can\'t be said.' : 'Nothing late or wrong' + (unseen.length ? ', but nothing has been recorded yet today at ' + unseen.map(s => s.name).join(', ') : ' at any venue') + '.',
         venues: res.sites.map(s => ({
           venue: s.name, needs: s.reasons.length ? s.reasons.map(r => r.text) : s.recorded ? 'nothing' : 'nothing has been recorded for it today yet',
           done_in_time_today: share(s.today), done_in_time_this_week: share(s.week),

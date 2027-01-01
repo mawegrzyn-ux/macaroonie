@@ -641,7 +641,7 @@ export function Section() {
       <P>
         Say what changes: an ingredient added, taken out or its amount changed, how much the recipe makes, what cooking
         loses, its name, category, how long it keeps, or a new method. The card shows each thing before and after, and the
-        cost of a portion before and after if you see costs. Name an ingredient as it is in Inventory; one Pepper
+        cost of a portion before and after if you see costs. Name an ingredient as it is on Items and prices; one Pepper
         can&apos;t find is said, never guessed. Undo puts the whole recipe back, unless someone changed it since.
       </P>
       <P>

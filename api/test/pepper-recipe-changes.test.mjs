@@ -42,8 +42,8 @@ test('an amount changed, one taken out, one added: the before and after, nothing
   const input = { recipe: 'burger', ingredients: [{ do: 'change', ingredient: 'cheddar', qty: 40 }, { do: 'take_out', ingredient: 'gherkin' }, { do: 'add', ingredient: 'burger sauce', qty: 15, unit: 'g' }, { do: 'add', ingredient: 'Brioche bun', qty: 1, unit: 'each' }] }
   const c = await card('change_recipe', input)
   assert.equal(c.title, 'Change Burger?')
-  assert.deepEqual(c.before.slice(0, 4), ['30 g Cheddar, sliced', '10 g Gherkin, 90% usable', 'no Burger sauce', 'no Brioche bun'])
-  assert.deepEqual(c.after.slice(0, 4), ['40 g Cheddar, sliced', 'Gherkin taken out', '15 g Burger sauce (prep recipe)', '1 each Brioche bun'])
+  assert.deepEqual(c.before.slice(1, 5), ['30 g Cheddar, sliced', '10 g Gherkin, 90% usable', 'no Burger sauce', 'no Brioche bun'])
+  assert.deepEqual(c.after.slice(1, 5), ['40 g Cheddar, sliced', 'Gherkin taken out', '15 g Burger sauce (prep recipe)', '1 each Brioche bun'])
   const out = await run('change_recipe', { ...input, ...c.pin })
   const now = plain(await read(burger.id))
   assert.deepEqual(now.lines, [['Beef patty', 1, 'each', null, null], ['Cheddar', 40, 'g', null, 'sliced'], ['Burger sauce', 15, 'g', null, null], ['Brioche bun', 1, 'each', null, null]])
@@ -56,8 +56,8 @@ test('a card is held to the recipe it showed, and so is Undo', async () => {
   const input = { recipe: 'burger', ingredients: [{ do: 'change', ingredient: 'cheddar', qty: 50 }] }
   const c = await card('change_recipe', input)
   // 20 g more cheddar at 10 a kilo is 20p on the portion.
-  const cost = v => Number(/£(\d+\.\d+)/.exec(v.at(-1))[1])
-  assert.match(c.before.at(-1), /^Cost: £/); assert.equal(Math.round((cost(c.after) - cost(c.before)) * 100), 20)
+  const cost = v => Number(/£(\d+\.\d+)/.exec(v[0])[1])
+  assert.match(c.before[0], /^Cost: £/); assert.equal(Math.round((cost(c.after) - cost(c.before)) * 100), 20)
   const out = await run('change_recipe', { recipe: 'burger', portions: 2, category: null, method: 'Grill it, then rest it.' })
   assert.deepEqual(out.now, ['Makes 2 portions', 'Category: none', 'Method: Grill it, then rest it.'])
   await assert.rejects(run('change_recipe', { ...input, ...c.pin }), /changed since/)
@@ -68,19 +68,25 @@ test('a card is held to the recipe it showed, and so is Undo', async () => {
 
 test('what can\'t be done is said: an unknown ingredient, one in twice, the wrong kind of amount, nothing to change, a loop', async () => {
   const no = (input, why) => assert.rejects(card('change_recipe', input), why)
-  await no({ recipe: 'burger', ingredients: [{ do: 'add', ingredient: 'Unicorn', qty: 1 }] }, /no inventory item or prep recipe called Unicorn/)
+  await no({ recipe: 'burger', ingredients: [{ do: 'add', ingredient: 'Unicorn', qty: 1 }] }, /no item or prep recipe called Unicorn/)
   await no({ recipe: 'burger', ingredients: [{ do: 'add', ingredient: 'Cheddar', qty: 1, unit: 'g' }] }, /in the recipe already/)
   await no({ recipe: 'burger', ingredients: [{ do: 'add', ingredient: 'Brioche bun' }] }, /How much/)
   await no({ recipe: 'burger', ingredients: [{ do: 'take_out', ingredient: 'bacon' }] }, /ingredient of Burger/)
   await no({ recipe: 'burger', makes_qty: 2, makes_unit: 'kg' }, /is a dish/)
   await no({ recipe: 'burger sauce', portions: 2 }, /is a prep recipe/)
+  await no({ recipe: 'burger', loss_pct: 10 }, /only a prep recipe has a cooking loss/)
   await no({ recipe: 'burger', ingredients: [{ do: 'change', ingredient: 'cheddar', qty: 30 }], portions: 1 }, /nothing to change/)
   await no({ recipe: 'burger sauce', ingredients: [{ do: 'add', ingredient: 'Burger sauce', qty: 5, unit: 'g' }] }, /itself|inside/)
   await assert.rejects(card('change_recipe', { recipe: 'burger', portions: 3 }, A.viewer))
+  // The same item twice, as the page allows: each goes by its amount and note.
+  const pickle = await ok(owner.post('/api/recipes', { name: 'Pickle', kind: 'dish', status: 'live', lines: [{ item_id: gherkin.id, qty: 50, unit: 'g', note: 'chopped' }, { item_id: gherkin.id, qty: 5, unit: 'g', note: 'to top' }] }))
+  await no({ recipe: 'pickle', ingredients: [{ do: 'take_out', ingredient: 'gherkin' }] }, /50 g Gherkin, chopped.*5 g Gherkin, to top/)
+  await run('change_recipe', { recipe: 'pickle', ingredients: [{ do: 'change', ingredient: '5 g Gherkin, to top', qty: 8 }] })
+  assert.deepEqual((await read(pickle.id)).lines.map(l => l.qty), [50, 8])
   // A prep recipe says how many recipes change with it.
   await run('change_recipe', { recipe: 'burger', ingredients: [{ do: 'add', ingredient: 'burger sauce', qty: 15, unit: 'g' }] })
   const c = await card('change_recipe', { recipe: 'burger sauce', makes_qty: 1, makes_unit: 'kg', loss_pct: 5, keeps_hours: 72 })
-  assert.match(c.lines[0], /used inside 1 recipe/); assert.deepEqual(c.after.slice(0, 3), ['Makes 1 kg', 'Lost in cooking: 5%', 'Keeps for: 72 hours'])
+  assert.match(c.lines[0], /used inside 1 recipe/); assert.deepEqual(c.after.slice(1, 4), ['Makes 1 kg', 'Lost in cooking: 5%', 'Keeps for: 72 hours'])
 })
 
 test('a draft set live: the whole recipe on the card, what wasn\'t matched named; back to draft keeps it', async () => {
@@ -94,6 +100,7 @@ test('a draft set live: the whole recipe on the card, what wasn\'t matched named
   const id = (await ok(owner.get('/api/recipes?q=garlic'))).recipes[0].id
   assert.equal((await read(id)).status, 'live'); assert.equal((await read(id)).method, 'Beat together.')
   await assert.rejects(card('set_recipe_live', { recipe: 'garlic butter' }), /live already/)
+  assert.ok((await card('set_recipe_live', { recipe: 'garlic butter', live: false })).lines.some(l => /partly costed until somebody checks it again/.test(l)))
   await run('set_recipe_live', { recipe: 'garlic butter', live: false })
   const back = await read(id)
   assert.deepEqual([back.status, back.lines.length], ['draft', 1])

@@ -1044,6 +1044,9 @@ export async function exportMember(tx, member) {
   }
 }
 
+// Pepper's tools about one member (ai/tools/loyalty.js): notes, reasons and details are their input.
+const MEMBER_TOOLS = ['loyalty_member', 'change_points', 'give_reward', 'take_back_reward', 'add_loyalty_member', 'update_loyalty_member']
+
 /**
  * Erase a member: name, email, phone, notes, tags, consents, the
  * cross-group link and wallet cleared; sessions, codes and wallet devices
@@ -1072,7 +1075,7 @@ export async function eraseMember(tx, tenantId, memberId) {
   // only. Their WhatsApp chats are about bookings and orders, and go with the customer
   // (routes/customers.js).
   const { eraseFromAi } = await import('../ai/erase.js')
-  await eraseFromAi(tx, tenantId, [m.email, m.member_no, formatMemberNo(m.member_no)], { whatsapp: false, also: [m.name, m.phone, m.notes], empty: ['update_loyalty_member'] })
+  await eraseFromAi(tx, tenantId, [m.email, m.member_no, formatMemberNo(m.member_no)], { whatsapp: false, also: [m.name, m.phone, m.notes], empty: MEMBER_TOOLS })
   for (const r of await tx`SELECT * FROM loyalty_redemptions WHERE tenant_id = ${tenantId} AND member_id = ${m.id} AND status = 'reserved'`) {
     await releaseRedemption(tx, r, 'Member erased')
   }

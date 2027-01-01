@@ -65,6 +65,7 @@ test('a date closed, then with its own times, then the usual again; nothing else
   assert.deepEqual(await saved(), was)
   await assert.rejects(card('change_ordering_setup', { venue: V.id, date: { date: '2026-01-01', times: [] } }), /gone by/)
   await assert.rejects(card('change_ordering_setup', { venue: V.id, date: { date: AHEAD, times: [{ from: '18:00', to: '01:00' }] } }), /runs past midnight/)
+  assert.throws(() => parseInput(tool('change_ordering_setup'), { venue: V.id, date: { date: '2027-02-30', times: [] } }), /no such day/)
 })
 
 test('no driver tonight: collection only; a weekday\'s hours, how long and the limits; a card held to what it showed', async () => {
@@ -82,6 +83,16 @@ test('no driver tonight: collection only; a weekday\'s hours, how long and the l
   await run('change_ordering_setup', { venue: V.id, takes_minutes: 20 })
   await assert.rejects(card('change_ordering_setup', { venue: V.id, takes_minutes: 20 }), /nothing to change/)
   await assert.rejects(card('change_ordering_setup', { venue: V2.id, ways: 'delivery' }), /Add the postcodes/)
+  // Delivery nobody can pay for is never offered: alone it would stop every order.
+  const s = await saved(), put = over => ok(owner.put('/api/orders/settings/' + V.id, { ...s, ...over }))
+  await put({ delivery_enabled: false, delivery_pay_on_arrival: false })
+  await assert.rejects(card('change_ordering_setup', { venue: V.id, ways: 'delivery' }), /can't choose Delivery yet.*stop every order/)
+  assert.match((await card('change_ordering_setup', { venue: V.id, ways: 'both' })).warnings[0], /can't choose Delivery yet/)
+  await put({ delivery_enabled: true, delivery_pay_on_arrival: false })
+  const near = await run('ordering_setup', { venue: V.id, postcode: 'SG12 9DP' })
+  assert.match(near.postcode, /£2\.50, from £15\.00\. Guests can't choose Delivery yet/); assert.match(near.delivery.not_offered_yet, /can't choose Delivery yet/)
+  await put({})
+  assert.match((await card('change_ordering_setup', { venue: V.id, takes_minutes: 5, ways: 'collection' })).warnings[0], /still to go out/)
   await assert.rejects(card('change_ordering_setup', { venue: V.id, takes_minutes: 5 }, A.operator))
 })
 
@@ -96,12 +107,21 @@ test('tonight later, and the usual hours again', async t => {
   await assert.rejects(card('change_ordering_hours', { venue: V.id, usual_again: true }), /usual hours today already/)
   await assert.rejects(card('change_ordering_hours', { venue: V.id }), /Until what time/)
   await run('change_ordering_hours', { venue: V.id, until: '23:58' })
+  // While today is longer, its hours can't be made shorter here: the longer end would hold.
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date())
+  await assert.rejects(card('change_ordering_setup', { venue: V.id, date: { date: today, times: [{ from: '00:00', to: '00:02' }] } }), /made longer, until 23:58/)
+  // A card about today left until tomorrow does nothing then; nor does one about hours somebody changed since.
+  await assert.rejects(run('change_ordering_hours', { ...c.pin, until: '23:59' }), /changed since this card was made/)
   const back = await run('change_ordering_hours', { venue: V.id, usual_again: true })
   assert.equal(back.today, '00:00 to 00:01')
+  await ok(owner.post('/api/orders/pause/' + V.id, { paused: true }))
+  assert.ok((await card('change_ordering_hours', { venue: V.id, until: '23:58' })).warnings.some(w => /are paused/.test(w)))
+  await ok(owner.post('/api/orders/pause/' + V.id, { paused: false }))
 })
 
 test('venues_ranked: the one that needs someone first, and why', async () => {
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date())
+  assert.match((await run('venues_ranked')).in_short, /^Nothing has been recorded at any venue yet today/)
   await sql`INSERT INTO ops_task_days (tenant_id, venue_id, day, task_key, area, kind, title, compliance, late_at)
             VALUES (${ids.a}, ${V2.id}, ${today}, 'zql:1', 'food_safety', 'check', 'Fridge check', true, now() - interval '1 hour')`
   const r = await run('venues_ranked')

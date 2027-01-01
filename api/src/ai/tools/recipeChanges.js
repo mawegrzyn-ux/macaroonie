@@ -21,7 +21,7 @@
 
 import { z } from 'zod'
 import { callApi, requireStaffPermission, ToolError } from '../context.js'
-import { SeenPin, audited, cardStamp, pickByName, plural } from './util.js'
+import { SeenPin, audited, capSides, cardStamp, pickByName, plural } from './util.js'
 import { findThing, kindText, makesText, perText, unitText } from './recipes.js'
 import { COVERAGE, YIELD_UNITS, inRecipeUnit, needsCheck, toBase } from '../../../../shared/costing.js'
 import { fmtNum } from '../../../../shared/procurement.js'
@@ -62,7 +62,8 @@ const Ingredient = z.object({
 })
 const ChangeInput = z.object({
   recipe: z.string().trim().min(1).max(200).describe('The recipe\'s name'),
-  ingredients: z.array(Ingredient).min(1).max(40).optional(),
+  // As many as a card shows in full, with the other fields and the cost (20 lines).
+  ingredients: z.array(Ingredient).min(1).max(12).optional().describe('12 at most in one go: more go on a second card'),
   portions: z.number().positive().max(1000).optional().describe('A dish: how many portions it makes'),
   makes_qty: z.number().positive().max(100000).optional().describe('A prep recipe: how much it makes'),
   makes_unit: z.string().trim().max(30).optional().describe('A prep recipe: g, kg, ml, cl, l, each or portion'),
@@ -80,6 +81,9 @@ async function changePlan(ctx, input) {
   const was = bodyOf(r), body = structuredClone(was), before = [], after = [], warnings = []
   if (input.seen && stamp(was) !== input.seen) throw new ToolError(CHANGED, 409)
   const say = (b, a) => { before.push(b); after.push(a) }
+  // One item can be in a recipe twice (salt in the brine and in the sauce): then it goes by its amount and note.
+  const twice = l => r.lines.filter(x => (x.item_id ?? x.sub_recipe_id) === (l.item_id ?? l.sub_recipe_id)).length > 1
+  const nameIn = l => (twice(l) ? lineText(l) : lineName(l))
   const lines = r.lines.map((l, i) => ({ ...l, at: i }))   // by their place, so two changes to one recipe find the same lines
   const gone = new Set()
   const pickers = input.ingredients?.some(c => c.do !== 'take_out') ? await callApi(ctx, 'GET', '/api/recipes/pickers') : null
@@ -89,7 +93,7 @@ async function changePlan(ctx, input) {
     if (c.do === 'add') {
       if (!c.qty) throw new ToolError('How much ' + c.ingredient + ' goes in?', 422)
       const hit = findThing(c.ingredient, pickers)
-      if (!hit) throw new ToolError('There is no inventory item or prep recipe called ' + c.ingredient + '. Add it on the Inventory page first, or use the name it has there.', 404)
+      if (!hit) throw new ToolError('There is no item or prep recipe called ' + c.ingredient + '. Add it on Items and prices first, or use the name it has there.', 404)
       const key = hit.kind === 'item' ? 'item_id' : 'sub_recipe_id'
       if (body.lines.some((l, i) => l[key] === hit.thing.id && !gone.has(i))) throw new ToolError(hit.thing.name + ' is in the recipe already: change its amount instead.', 422)
       const line = { item_id: null, sub_recipe_id: null, [key]: hit.thing.id, qty: c.qty, unit: cleanUnit(c.unit || 'each'), yield_pct: c.usable_pct ?? null, note: c.note || null }
@@ -99,7 +103,8 @@ async function changePlan(ctx, input) {
       say('no ' + hit.thing.name, lineText({ ...line, name: hit.thing.name }) + (hit.kind === 'recipe' ? ' (prep recipe)' : ''))
       continue
     }
-    const l = pickByName(lines.filter(x => !gone.has(x.at)), c.ingredient, lineName, 'ingredient of ' + r.name, r.name + ' has no ingredients.')
+    const left = lines.filter(x => !gone.has(x.at)).filter((x, i, all) => all.findIndex(y => nameIn(y) === nameIn(x)) === i)
+    const l = pickByName(left, c.ingredient, nameIn, 'ingredient of ' + r.name, r.name + ' has no ingredients.')
     if (c.do === 'take_out') { gone.add(l.at); say(lineText(l), lineName(l) + ' taken out'); continue }
     const now = body.lines[l.at], next = { ...now, ...(c.qty ? { qty: c.qty } : {}), ...(c.unit ? { unit: cleanUnit(c.unit) } : {}), ...(c.usable_pct !== undefined ? { yield_pct: c.usable_pct } : {}), ...(c.note !== undefined ? { note: c.note || null } : {}) }
     if (stamp(now) === stamp(next)) continue
@@ -125,6 +130,7 @@ async function changePlan(ctx, input) {
     if (!YIELD_UNITS.includes(next.yield_unit)) throw new ToolError('A prep recipe is made in ' + YIELD_UNITS.join(', ') + '.', 422)
     if (next.yield_qty !== Number(was.yield_qty) || next.yield_unit !== was.yield_unit) { Object.assign(body, next); say('Makes ' + (was.yield_qty ? unitText(was.yield_qty, was.yield_unit) : 'not set'), 'Makes ' + unitText(next.yield_qty, next.yield_unit)) }
   }
+  if (r.kind === 'dish' && input.loss_pct) throw new ToolError(r.name + ' is a dish, and only a prep recipe has a cooking loss. For an ingredient that loses some, say how much of it is usable.', 422)
   set('loss_pct', 'Lost in cooking', input.loss_pct, v => fmtNum(v || 0) + '%')
   set('name', 'Name', input.name)
   set('category', 'Category', input.category === undefined ? undefined : input.category || null)
@@ -175,9 +181,9 @@ export const tools = [
         title: 'Change ' + p.r.name + '?',
         lines: [
           p.r.kind === 'prep' ? 'A prep recipe' + (used ? ', used inside ' + plural(used, 'recipe') + ': they change with it' : '') : 'A dish recipe',
-          ...(needsCheck(p.r) ? ['Still a draft nobody has checked'] : p.r.status === 'draft' ? ['A draft'] : ['It counts at once: costs, stock used and the allergen checks of the dishes that use it']),
+          ...(needsCheck(p.r) ? ['Still a draft nobody has checked, so it doesn\'t count in full yet'] : [(p.r.status === 'draft' ? 'A draft, and it' : 'It') + ' counts at once: costs, stock used and the allergen checks of the dishes that use it']),
         ],
-        before: [...p.before, ...(cost ? [cost[0]] : [])], after: [...p.after, ...(cost ? [cost[1]] : [])],
+        ...capSides([...(cost ? [cost[0]] : []), ...p.before], [...(cost ? [cost[1]] : []), ...p.after]),
         ...(p.warnings.length ? { warningTitle: 'Check', warnings: p.warnings } : {}),
         confirmLabel: 'Change it', pin: { recipe: p.r.id, seen: stamp(p.was) },
       }
@@ -210,6 +216,8 @@ export const tools = [
       await requireStaffPermission(ctx, 'recipes', 'manage')
       const r = await recipeFor(ctx, input.recipe)
       if ((r.status === 'live') === input.live) throw new ToolError(r.name + ' is ' + (input.live ? 'live' : 'a draft') + ' already.', 422)
+      // The cost as the page shows it; someone limited to certain venues is told here, not at Confirm, that a recipe is the group's.
+      const now = await callApi(ctx, 'POST', '/api/recipes/preview', { body: { ...bodyOf(r), id: r.id } })
       const left = input.live ? (await callApi(ctx, 'GET', '/api/recipes/' + r.id + '/left-out')).lines : []
       const warnings = [
         ...(!r.lines.length ? ['It has no ingredients yet.'] : []),
@@ -221,7 +229,9 @@ export const tools = [
         lines: [
           r.name + ' (' + kindText(r) + ')', ...r.lines.map(lineText),
           ...(r.method ? ['Method: ' + r.method.replace(/\s+/g, ' ').slice(0, 400) + (r.method.length > 400 ? '... (the rest is on the page)' : '')] : []),
-          input.live ? (needsCheck(r) ? 'Nobody has checked it yet. Set live, it counts as checked by you' : 'It counts in costs, stock and allergen checks from then on') : 'It stays as it is, marked as a draft',
+          ...(now.costs_shown && perText(now) ? ['Cost: ' + perText(now)] : []),
+          input.live ? (needsCheck(r) ? 'Nobody has checked it yet. Set live, it counts as checked by you' : 'It counts already; live says it is the one to follow')
+            : r.source ? 'The dishes that use it show as partly costed until somebody checks it again' : 'It goes on counting, marked as a draft',
         ],
         ...(warnings.length ? { warningTitle: 'Check', warnings } : {}),
         confirmLabel: input.live ? 'I checked it, set it live' : 'Back to draft', pin: { recipe: r.id, seen: stamp(bodyOf(r)) },

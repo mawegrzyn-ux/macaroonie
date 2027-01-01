@@ -18,7 +18,7 @@
 // member (services/loyaltySvc.js eraseMember()) leaves WhatsApp alone (whatsapp: false),
 // and is a guest's own button: a row is theirs by what they can't type at will (the
 // email they proved, the member number). Their name and phone (also) come out of those
-// rows only, and a tool whose input is notes about them (empty) is emptied in them.
+// rows only, and what a tool about them was told and said (empty) goes whole.
 //
 // cleanUpAi(log): the hourly clean-up (jobs/ai-cleanup.js). Chats idle longer
 // than the tenant's chat_retention_days are deleted with their messages,
@@ -54,7 +54,9 @@ const escapeRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 function matcher(identifiers) {
   // Longest first, so "John Smith" goes before "John Smith's" partials.
-  const alts = [...identifiers].sort((a, b) => b.length - a.length).map(escapeRe)
+  // A tool's result is stored as JSON inside a text, where a line break is \n and a quote is \": looked for written that way too.
+  const written = [...new Set(identifiers.flatMap(s => [s, JSON.stringify(s).slice(1, -1)]))]
+  const alts = written.sort((a, b) => b.length - a.length).map(escapeRe)
   return new RegExp('(?<![\\p{L}\\p{N}_])(?:' + alts.join('|') + ')(?![\\p{L}\\p{N}_])', 'giu')
 }
 
@@ -68,6 +70,11 @@ function scrub(value, re) {
   return value
 }
 
+// What a message block is, and which call it belongs to: never somebody's words, though a guest may be called Text.
+const BLOCK_KEYS = new Set(['type', 'name', 'id', 'tool_use_id'])
+const scrubBlock = (b, re) => Object.fromEntries(Object.entries(b).map(([k, v]) => [k, BLOCK_KEYS.has(k) ? v
+  : k === 'content' && Array.isArray(v) ? v.map(x => (x && typeof x === 'object' ? scrubBlock(x, re) : scrub(x, re))) : scrub(v, re)]))
+
 /** A stored message of an erased chat: no thinking, no files, identifiers out. */
 function scrubMessage(content, re) {
   const blocks = Array.isArray(content) ? content : [content]
@@ -76,7 +83,7 @@ function scrubMessage(content, re) {
     if (!b || typeof b !== 'object') { out.push(scrub(b, re)); continue }
     if (b.type === 'thinking' || b.type === 'redacted_thinking') continue
     if (b._attachment) { out.push({ type: 'text', text: '[File removed]' }); continue }
-    out.push(scrub(b, re))
+    out.push(scrubBlock(b, re))
   }
   return out
 }
@@ -116,21 +123,30 @@ export async function eraseFromAi(tx, tenantId, values, { bookingIds = [], whats
   // The search above matches text anywhere; a chat is only redacted and
   // closed when something in it matches as a whole word.
   const hit = v => v != null && JSON.stringify(scrub(v, found)) !== JSON.stringify(v)
-  // A tool whose input is words about the person (staff notes): nothing of it is kept.
-  const emptied = card => ({ ...card, lines: [], before: [], after: [] })
-  const block = b => (b?.type === 'tool_use' && empty.includes(b.name) ? { ...b, input: {} } : b)
+  // A tool about the person (their notes, why they were given points): nothing it was told or said is kept,
+  // where the call is about this one. Another member's in the same chat stays.
+  const theirs = v => v != null && JSON.stringify(scrub(v, re)) !== JSON.stringify(v)
+  const emptied = ({ confirm_word: _word, ...card }) => ({ ...card, title: REMOVED, lines: [], before: [], after: [], warnings: [] })
   let chats = 0
   for (const { id } of convs) {
     const rows = await tx`
       SELECT seq, content FROM ai_messages WHERE conversation_id = ${id} AND tenant_id = ${tenantId} ORDER BY seq
     `
     const cards = await tx`
-      SELECT id, tool, input, card, result, status, decided_at FROM ai_pending_actions
+      SELECT id, tool, tool_use_id, input, card, result, status, decided_at FROM ai_pending_actions
        WHERE conversation_id = ${id} AND tenant_id = ${tenantId}
     `
     const [c] = await tx`SELECT title FROM ai_conversations WHERE id = ${id} AND tenant_id = ${tenantId}`
     if (!rows.some(r => hit(r.content)) && !cards.some(a => hit(a.input) || hit(a.card) || hit(a.result)) && !hit(c?.title)) continue
     chats++
+    const blocks = rows.flatMap(r => (Array.isArray(r.content) ? r.content : [r.content])).filter(b => b && typeof b === 'object')
+    const mine = a => empty.includes(a.tool) && [a.input, a.card, a.result].some(theirs)
+    const calls = new Set(cards.filter(mine).map(a => a.tool_use_id))
+    for (const b of blocks) {
+      if (b.type === 'tool_use' && empty.includes(b.name) && (theirs(b.input) || blocks.some(x => x.type === 'tool_result' && x.tool_use_id === b.id && theirs(x.content)))) calls.add(b.id)
+    }
+    const block = b => (b.type === 'tool_use' && calls.has(b.id) ? { ...b, input: {} }
+      : b.type === 'tool_result' && calls.has(b.tool_use_id) ? { ...b, content: [{ type: 'text', text: REMOVED }] } : b)
     for (const r of rows) {
       await tx`
         UPDATE ai_messages SET content = ${tx.json(scrubMessage(r.content, re).map(block))}
@@ -141,9 +157,9 @@ export async function eraseFromAi(tx, tenantId, values, { bookingIds = [], whats
       const open = a.status === 'pending' && !a.decided_at
       await tx`
         UPDATE ai_pending_actions
-           SET input  = ${tx.json(empty.includes(a.tool) ? {} : scrub(a.input, re))},
-               card   = ${tx.json(scrub(empty.includes(a.tool) ? emptied(a.card) : a.card, re))},
-               result = ${open ? tx.json({ error: 'erased' }) : (a.result == null ? null : tx.json(scrub(a.result, re)))},
+           SET input  = ${tx.json(mine(a) ? {} : scrub(a.input, re))},
+               card   = ${tx.json(mine(a) ? emptied(a.card) : scrub(a.card, re))},
+               result = ${open ? tx.json({ error: 'erased' }) : (a.result == null ? null : tx.json(mine(a) ? {} : scrub(a.result, re)))},
                status = ${open ? 'cancelled' : a.status},
                decided_at = ${open ? new Date() : a.decided_at}
          WHERE id = ${a.id} AND tenant_id = ${tenantId}
@@ -179,7 +195,7 @@ export async function eraseFromAi(tx, tenantId, values, { bookingIds = [], whats
     await tx`
       UPDATE ai_actions
          SET input  = ${a.input == null ? null : tx.json(empty.includes(a.tool) ? {} : scrub(a.input, re))},
-             result = ${a.result == null ? null : tx.json(scrub(a.result, re))},
+             result = ${a.result == null ? null : tx.json(empty.includes(a.tool) ? {} : scrub(a.result, re))},
              redacted_at = now()
        WHERE id = ${a.id} AND tenant_id = ${tenantId}
     `

@@ -26,10 +26,10 @@
 import { z } from 'zod'
 import { dayWindows } from '../../services/orderSvc.js'
 import { ToolError, callApi, requireStaffPermission } from '../context.js'
-import { DateStr, SeenPin, TimeStr, VenueText, audited, cardStamp, longDate, pence, plural, sameAsCard, shortDate, venueFor, venueToday } from './util.js'
+import { RealDate, SeenPin, TimeStr, VenueText, audited, cardStamp, longDate, pence, plural, sameAsCard, shortDate, venueFor, venueToday } from './util.js'
 import { areaMinimum, areaName, checkPostcode } from '../../../../shared/delivery.js'
 import { methodWords, windowsWords } from '../../../../shared/orderWords.js'
-import { DAY_NAMES, DAY_ORDER, WAYS, newDay, setupProblem, setupSentence, sortDays, waysOf, whatStops, windowsOf, withDay, withWays } from '../../../../shared/orderingSetupWords.js'
+import { DAY_NAMES, DAY_ORDER, WAYS, deliveryUnpaid, newDay, setupProblem, setupSentence, sortDays, waysOf, whatStops, windowsOf, withDay, withWays } from '../../../../shared/orderingSetupWords.js'
 
 export const order = 60.5
 export const sections = {}
@@ -42,14 +42,20 @@ export const promptLines = [
 
 const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday']
 const settingsOf = async (ctx, venue) => callApi(ctx, 'GET', '/api/orders/settings/' + venue.id)
+/** Can the group's Stripe account take payments? null when this person can't see it. */
+const stripeReady = async ctx => callApi(ctx, 'GET', '/api/stripe').then(s => !!s?.ready, () => null)
 const dayLine = d => shortDate(d.date) + (d.name ? ' (' + d.name + ')' : '') + ': ' + (d.windows?.length ? windowsWords(d.windows) : 'no online orders') + (d.early ? ', can be ordered for already' : '')
 const pick = (o, keys) => Object.fromEntries(keys.map(k => [k, o[k] ?? null]))
 
 /** Today's hours as the orders page has them: { usual, windows, extended }. */
 async function hoursToday(ctx, venue) {
   const board = await callApi(ctx, 'GET', `/api/orders?venue_id=${venue.id}&date=${venueToday(venue)}`)
-  return board.ordering?.hours_today || { usual: [], windows: [], extended: null }
+  const o = board.ordering || {}
+  return { usual: [], windows: [], extended: null, ...o.hours_today, off: o.is_enabled === false, paused: !!o.is_paused }
 }
+// What the hours card showed, the day with it: left until tomorrow, it is not about today any more.
+const hoursStamp = h => cardStamp([h.date, h.windows, h.extended?.until ?? null])
+const notTaking = h => (h.off ? ['Online ordering is off here, so no guest can order until it is switched on.'] : h.paused ? ['Online orders are paused, so no guest can order until they are started again.'] : [])
 
 const Window = z.object({ from: TimeStr, to: TimeStr.describe('Up to 23:59: a night past midnight ends there and the next day starts at 00:00') })
 const Input = z.object({
@@ -59,7 +65,7 @@ const Input = z.object({
     days: z.array(z.enum(DAYS)).min(1).max(7), times: z.array(Window).max(6).describe('When orders are taken; an empty list: none that day'),
   }).optional().describe('The usual hours of some weekdays'),
   date: z.object({
-    date: DateStr, name: z.string().trim().max(60).optional().describe('What the day is called, such as New Year\'s Eve'),
+    date: RealDate, name: z.string().trim().max(60).optional().describe('What the day is called, such as New Year\'s Eve'),
     times: z.array(Window).max(6).optional().describe('Its own times; an empty list: closed for online orders. Left out on a new date: that weekday\'s'),
     order_early: z.boolean().optional().describe('Guests can order for it already'),
     usual_again: z.boolean().optional().describe('True: take the date off, so it has its weekday\'s hours'),
@@ -82,6 +88,16 @@ async function setupPlan(ctx, input) {
     next = withWays(next, input.ways)
     say(['collection_enabled', 'delivery_enabled'], ...[was, next].map(s => 'Guests can have: ' + WAYS.find(w => w.value === waysOf(s)).label.toLowerCase().replace('both', 'collection or delivery')))
     if (input.ways === 'collection') warnings.push('Delivery orders already in are still to go out.')
+    if (next.delivery_enabled && !(next.delivery_areas || []).length) throw new ToolError('Add the postcodes ' + venue.name + ' delivers to first: Online ordering setup, Delivery.', 422)
+    // Delivery nobody can pay for isn't offered, and with no collection either every order stops: as the page says.
+    const unpaid = deliveryUnpaid({ settings: next, gateways: data.gateways, stripeReady: await stripeReady(ctx) })
+    if (unpaid && input.ways === 'delivery') throw new ToolError(unpaid + ' Until then delivery alone would stop every order.', 422)
+    if (unpaid) warnings.push(unpaid)
+  }
+  // Made longer for today (the board's clock), today keeps its later end whatever its hours are set to.
+  const today = venueToday(venue), weekday = new Date(today + 'T00:00:00Z').getUTCDay()
+  if (was.hours_extension?.date === today && (input.date?.date === today || input.weekdays?.days.includes(DAYS[weekday]))) {
+    throw new ToolError('Today was made longer, until ' + was.hours_extension.until + ', and that would still hold: go back to today\'s usual hours first.', 422)
   }
   const windows = list => list.map(w => { if (w.to < w.from) throw new ToolError(w.from + ' to ' + w.to + ' runs past midnight: end it at 23:59 and start the next day at 00:00.', 422); return { open: w.from, close: w.to } }).sort((a, b) => (a.open < b.open ? -1 : 1))
   for (const name of input.weekdays?.days || []) {
@@ -92,7 +108,7 @@ async function setupPlan(ctx, input) {
   }
   if (input.date) {
     const { date, name, times, order_early: early, usual_again: usual } = input.date
-    if (date < venueToday(venue)) throw new ToolError(longDate(date) + ' has gone by.', 422)
+    if (date < today) throw new ToolError(longDate(date) + ' has gone by.', 422)
     const had = (next.special_days || []).find(d => d.date === date) || null
     const line = d => (d ? dayLine(d) : shortDate(date) + ': the usual ' + windowsWords(dayWindows({ ...next, special_days: [], hours_extension: null }, date)))
     if (usual) {
@@ -120,8 +136,8 @@ async function setupPlan(ctx, input) {
   if (!keys.size) throw new ToolError('That is how ' + venue.name + ' takes online orders already, so there is nothing to change.', 422)
   const wrong = setupProblem(next)
   if (wrong) throw new ToolError(wrong.text, 422)
-  if (next.delivery_enabled && !(next.delivery_areas || []).length) throw new ToolError('Add the postcodes ' + venue.name + ' delivers to first: Online ordering setup, Delivery.', 422)
   if (!next.is_enabled) warnings.push('Online ordering is off at ' + venue.name + ', so no guest sees this until it is switched on.')
+  else if (next.is_paused) warnings.push('Online orders are paused at ' + venue.name + ', so no guest can order until they are started again.')
   return { venue, was, next, keys: [...keys], before, after, warnings }
 }
 const planStamp = p => cardStamp([p.venue.id, pick(p.was, p.keys)])
@@ -138,23 +154,24 @@ export const tools = [
       'A venue\'s online ordering as it is set up: whether guests can order now and what stops them; collection, delivery or both; the hours each ' +
       'day and the dates with times of their own; how long an order takes, how far ahead and the limits; the smallest order, tips and ways to pay; the ' +
       'areas it delivers to with each charge and smallest order. With postcode: whether it is delivered to and for how much. With date: that day\'s times.',
-    input: z.object({ venue: VenueText, postcode: z.string().trim().min(2).max(12).optional(), date: DateStr.optional() }),
+    input: z.object({ venue: VenueText, postcode: z.string().trim().min(2).max(12).optional(), date: RealDate.optional() }),
     async run(ctx, input) {
       await requireStaffPermission(ctx, 'web_ordering_setup', 'view')
       const venue = await venueFor(ctx, input.venue), cur = venue.currency
       const d = await settingsOf(ctx, venue), s = d.settings
       // The website's own switch is its area's: left unsaid when this person can't see it.
       const site = await callApi(ctx, 'GET', '/api/website/tenant-site').catch(() => null)
-      const stops = whatStops({ settings: s, menus: d.online_menus || [], site: site?.id ? site : null, gateways: d.gateways, stripeReady: null })
-      const areas = s.delivery_areas || [], today = venueToday(venue)
+      const today = venueToday(venue), stripe = await stripeReady(ctx), areas = s.delivery_areas || []
+      const stops = whatStops({ settings: s, menus: d.online_menus || [], site: site?.id ? site : null, gateways: d.gateways, stripeReady: stripe, today })
+      const unpaid = deliveryUnpaid({ settings: s, gateways: d.gateways, stripeReady: stripe })
       const charge = a => (a.fee_pence ? pence(a.fee_pence, cur) : 'free') + (areaMinimum(a, s.min_order_pence) ? ', from ' + pence(areaMinimum(a, s.min_order_pence), cur) : '')
       const at = input.postcode ? checkPostcode(areas, input.postcode) : null
       const upcoming = (s.special_days || []).filter(x => x.date >= today)
       return {
-        venue: venue.name, now: setupSentence({ venue: venue.name, settings: s, stops }),
+        venue: venue.name, now: setupSentence({ venue: venue.name, settings: s, stops, today }),
         ...(s.is_paused && s.pause_message ? { paused_message: s.pause_message } : {}),
         ...(stops.length ? { what_stops_guests: stops.map(x => x.text) } : {}),
-        ...(at ? { postcode: !s.delivery_enabled ? venue.name + ' doesn\'t deliver: ' + (at.ok ? at.postcode + ' is in an area kept for when it does' : 'collection only') + '.' : at.ok ? 'Yes, to ' + at.postcode + ' (' + areaName(at.area) + '): ' + charge(at.area) : at.code === 'outside' ? 'No, ' + venue.name + ' doesn\'t deliver there.' : at.error + '.' } : {}),
+        ...(at ? { postcode: !s.delivery_enabled ? venue.name + ' doesn\'t deliver: ' + (at.ok ? at.postcode + ' is in an area kept for when it does' : 'collection only') + '.' : at.ok ? 'Yes, to ' + at.postcode + ' (' + areaName(at.area) + '): ' + charge(at.area) + (unpaid ? '. ' + unpaid : '') : at.code === 'outside' ? 'No, ' + venue.name + ' doesn\'t deliver there.' : at.error + '.' } : {}),
         ...(input.date ? { that_day: longDate(input.date) + ': ' + (dayWindows(s, input.date).length ? windowsWords(dayWindows(s, input.date)) : 'no online orders') } : {}),
         guests_can_have: WAYS.find(w => w.value === waysOf(s)).label.toLowerCase().replace('both', 'collection or delivery'),
         today: windowsWords(dayWindows(s, today)) + (s.hours_extension?.date === today ? ', made longer for today' : ''),
@@ -169,7 +186,7 @@ export const tools = [
         ways_to_pay: (s.payment_methods || []).map(k => methodWords(k)),
         ...(areas.length || s.delivery_enabled ? {
           delivery: {
-            on: !!s.delivery_enabled, areas: areas.slice(0, 40).map(a => areaName(a) + (a.name ? ' (' + plural(a.postcodes.length, 'postcode') + ')' : '') + ': ' + charge(a)),
+            on: !!s.delivery_enabled, ...(unpaid ? { not_offered_yet: unpaid } : {}), areas: areas.slice(0, 40).map(a => areaName(a) + (a.name ? ' (' + plural(a.postcodes.length, 'postcode') + ')' : '') + ': ' + charge(a)),
             on_the_road: plural(s.delivery_travel_mins, 'minute'), deliveries_for_each_time: s.max_deliveries_per_slot ? 'up to ' + s.max_deliveries_per_slot : 'no limit', pay_the_driver: !!s.delivery_pay_on_arrival,
           },
         } : {}),
@@ -185,7 +202,7 @@ export const tools = [
     activity: 'Looked at today\'s ordering hours',
     section: 'orders',
     description: 'Takes online orders later today than usual (until: "23:00"), or goes back to the usual hours (usual_again). Today only; on a day that is closed it opens from now. To stop taking orders now, pause_online_orders; for any other day, change_ordering_setup.',
-    input: z.object({ venue: VenueText, until: TimeStr.optional().describe('Up to 23:59'), usual_again: z.boolean().optional() }),
+    input: z.object({ venue: VenueText, until: TimeStr.optional().describe('Up to 23:59'), usual_again: z.boolean().optional(), seen: SeenPin }),
     confirm: true,
     editable: { until: { label: 'Until', kind: 'time' } },
     async inverse(ctx, undo) {
@@ -207,8 +224,8 @@ export const tools = [
       return {
         title: input.until ? 'Take online orders until ' + input.until + ' today?' : 'Back to the usual hours today?',
         lines: [venue.name, 'Today only'], before: ['Online orders: ' + windowsWords(now.windows)], after: ['Online orders: ' + windowsWords(then)],
-        ...(input.until ? { warningTitle: 'Check', warnings: ['The kitchen has to be there to make them.'] } : {}),
-        confirmLabel: input.until ? 'Take them later' : 'Usual hours', pin: { venue: venue.id },
+        ...(input.until || notTaking(now).length ? { warningTitle: 'Check', warnings: [...(input.until ? ['The kitchen has to be there to make them.'] : []), ...notTaking(now)] } : {}),
+        confirmLabel: input.until ? 'Take them later' : 'Usual hours', pin: { venue: venue.id, seen: hoursStamp(now) },
       }
     },
     async run(ctx, input) {
@@ -216,8 +233,9 @@ export const tools = [
       if (!!input.until === !!input.usual_again) throw new ToolError('Until what time, or the usual hours again?', 422)
       return audited(ctx, 'change_ordering_hours', input, async () => {
         const venue = await venueFor(ctx, input.venue), was = await hoursToday(ctx, venue)
+        sameAsCard(input, hoursStamp(was), 'The day or its hours')
         const out = await callApi(ctx, 'POST', '/api/orders/hours/' + venue.id, { body: { until: input.until ?? null } })
-        return { venue: venue.name, today: windowsWords(out.windows), message: 'Online orders today: ' + windowsWords(out.windows) + '.', _undo: { venue_id: venue.id, date: out.date, was: was.extended?.until ?? null, set: input.until ?? null } }
+        return { venue: venue.name, today: windowsWords(out.windows), message: ['Online orders today: ' + windowsWords(out.windows) + '.', ...notTaking(was)].join(' '), _undo: { venue_id: venue.id, date: out.date, was: was.extended?.until ?? null, set: input.until ?? null } }
       })
     },
   },
