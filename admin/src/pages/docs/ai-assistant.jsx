@@ -59,6 +59,12 @@ export function Section() {
         built from it).
       </P>
       <P>
+        A call from the model or an AI app goes through <Mono>calledWith()</Mono> (1 Jan 2027): a field the
+        tool&apos;s JSON Schema has no place for, at any depth, is refused by name with the fields there are (422), and
+        nothing runs. Zod alone drops it without a word. A tool that only draws (<Mono>drawing: true</Mono>: tables, charts, diagrams, decks) still leaves it out. What the app itself puts together (a card&apos;s pin, a card
+        edited by the person, a rule&apos;s action) goes straight to <Mono>parseInput()</Mono>.
+      </P>
+      <P>
         <Mono>tools/index.js</Mono> gathers the staff tools from the folder (22 Nov 2026): every
         file that exports <Mono>tools</Mono> (<Mono>util.js</Mono>, without it, is a helper),
         sorted by its <Mono>order</Mono> export, then file name. Each file also exports{' '}
@@ -185,7 +191,7 @@ export function Section() {
         head={['Tool', 'Route(s)', 'Notes']}
         rows={[
           ['food_safety_day', 'GET equipment, capture-times, temp-logs, hold-stations, hold-capture-times, holds, cooking-sessions, cooking, deliveries; GET /api/hs-settings', 'Missing checks split into missing (time passed) and later_today; out_of_range_without_action lists reading_ids'],
-          ['log_temperature / log_hold_check', 'POST /food-safety/temp-logs | /holds', 'Unit by name (pickByName); check time named, or today the latest started (pickCheckTime); another day with several times must name one. Card shows a reading it replaces and an Out of range box'],
+          ['log_temperature / log_hold_check', 'POST /food-safety/temp-logs | /holds; PATCH .../:id when there is one', 'Unit by name (pickByName); check time named, or today the latest started (pickCheckTime); another day with several times must name one. A check logged before (with no check times, the day\'s one reading, as readingFor() on the page) is PATCHed with what was said, so its action and notes stay. Card shows the reading it replaces, what it keeps and an Out of range box'],
           ['log_cooking_check', 'POST /food-safety/cooking', 'Dish matched against loadCookingPicker() (GET /cooking/items) → menu_item_id or cooking_item_id, else dish_name; session like the Cooking tab\'s sessionForNow'],
           ['log_delivery', 'POST /food-safety/deliveries', ''],
           ['add_corrective_action', 'PATCH /food-safety/temp-logs|holds|cooking|deliveries/:id', 'The reading is loaded with a tenant filter for the card'],
@@ -243,7 +249,7 @@ export function Section() {
           ['change_purchase_order', 'purchasing or approve manage; lines and add: approve', 'PATCH /pos/:id, PUT /pos/:id/lines', 'supplier_ref sets, corrects or (null) clears the supplier\'s reference at any status but cancelled (a reference alone also on a received order, with no tell-the-supplier warning); lines and add only while To send; lines named by their supplier code or item name (pickPoLine()); add only from the PO\'s supplier (GET /venues/:id/catalog?supplier_id=; a code typed in whole adds that quote); a product already on the order tops its line up, and the card says so; changed quantities show fitQty() (the API rounds them the same way); a new delivery_date goes through dayCheck() (agreed_with_supplier); an empty order is refused'],
           ['cancel_purchase_order', 'approve manage', 'POST /pos/:id/cancel', 'Warns to tell the supplier when already sent'],
           ['book_in_without_order', 'purchasing or approve manage', 'POST /venues/:id/deliveries', 'A delivery with no order, where the settings let the person (each supplier\'s no_order from GET /venues/:id/suppliers?all=1): items by name or code on the supplier\'s packs, else came_as; a price only from someone who sees them; warns when the supplier has orders still to come.'],
-          ['receive_delivery', 'purchasing or approve manage', 'POST /pos/:id/receive', 'Lines not named arrived as ordered (or keep what an earlier booking-in recorded); chilled/frozen temperature asked for when such goods arrived; writes fs_delivery_checks'],
+          ['receive_delivery', 'purchasing or approve manage', 'POST /pos/:id/receive', 'Lines not named arrived as ordered (or keep what an earlier booking-in recorded); a correction keeps the checks, temperatures (tempsOf()), accepted, corrective action and notes not said again; chilled/frozen temperature asked for when such goods arrived; writes fs_delivery_checks'],
           ['start_return', 'purchasing use, or approve manage (needs: use; inventory phase 9b)', 'GET /pos/:id/returns, POST /pos/:id/returns', 'Consequential. The delivery by po (findPo()) or supplier (their latest received at the venue, GET /pos?status=received&limit=1); lines by supplier code or item name among the lines with something left (pickPoLine()), packs default to all left; no lines: the lines the route prefills (damaged as damaged, substituted as wrong_item), else 422; returnLinesProblem() before the card; with_delivery sends returned_at = the delivery\'s received_at. The card shows the credit expected only with prices (show_prices); the result has the return\'s label and page /purchasing?tab=returns, no ids'],
           ['supplier_returns (tools/purchasingReturns.js)', 'any purchasing module, view', 'GET /returns', 'Reads returns (kind return only; credit requests for invoices are counted, not listed), by status, owed or overdue; money only with show_prices'],
           ['send_return', 'approve manage', 'POST /returns/:id/send | mark-sent', 'By number, or a supplier\'s only one waiting. how email sends, the other RETURN_SENT_VIA ways only mark it'],
@@ -430,7 +436,7 @@ export function Section() {
           ['till_day / till_checks / kitchen_report', 'pos_reports view', 'GET /api/pos/venues/:v/days, /days/:id, /checks, /kitchen-report', 'Default the latest trading day; live X while open, else the Z'],
           ['find_customers / customer_details', 'customers view', 'GET /api/customers?q=, /api/customers/:id', 'find_customers adds each customer\'s next booking (one SQL query, tenant filter)'],
           ['update_customer / unsubscribe_customer / anonymise_customer', 'customers manage', 'PATCH /api/customers/:id, POST .../unsubscribe, .../anonymise', 'anonymise is destructive (MCP destructiveHint); the card says it can\'t be undone'],
-          ['opening_times / close_dates / remove_closure', 'schedule view / manage', 'GET /api/venues/:v/schedule, /schedule/exceptions, /schedule/overrides; POST / DELETE /schedule/exceptions', 'A closure is an exception with is_closed and priority 10; the card counts bookings already in the dates (they stay)'],
+          ['opening_times / close_dates / remove_closure', 'schedule view / manage', 'GET /api/venues/:v/schedule, /schedule/exceptions, /schedule/overrides; POST / DELETE /schedule/exceptions', 'A closure is an exception with is_closed and priority 10; the card counts bookings already in the dates (they stay), and card and answer name the days online ordering is open (onlineDays(): loadSettings(), dayWindows()), which a closure doesn\'t close'],
           ['list_tables', 'tables view', 'GET /api/venues/:v/tables, /combinations', ''],
           ['booking_rules / update_booking_rules', 'rules view / manage', 'GET, POST, PATCH /api/venues/:v/rules', 'PATCH when the venue has rules, else POST the defaults merged with the change (then PATCH the table-joining flags the POST doesn\'t take); hold_minutes → hold_ttl_secs'],
           ['brand_look / change_brand / change_look / set_own_look', 'website view / manage', 'GET and PATCH /api/website/brand-defaults, /api/website/config?venue_id=', 'The brand, a theme and the layout (tools/brand.js, area brand): Docs, Website CMS, Pepper and the brand. A card\'s line that names a brand colour ("Main colour: #630812") draws a chip beside it: lineColour() in shared/brandLook.js, ActionCard.jsx'],
