@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Capture: Photo, From phone, Voice note and Type, as in the app's Capture window. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:id="@android:id/background"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent"
+  android:background="@drawable/widget_card"
+  android:baselineAligned="false"
+  android:orientation="horizontal"
+  android:padding="4dp">
+  <LinearLayout
+    android:id="@+id/widget_photo"
+    android:layout_width="0dp"
+    android:layout_height="match_parent"
+    android:layout_weight="1"
+    android:background="@drawable/widget_press"
+    android:contentDescription="@string/widget_photo_say"
+    android:gravity="center"
+    android:orientation="vertical"
+    android:paddingStart="2dp"
+    android:paddingEnd="2dp">
+    <ImageView
+      android:layout_width="24dp"
+      android:layout_height="24dp"
+      android:importantForAccessibility="no"
+      android:src="@drawable/widget_camera" />
+    <TextView
+      android:layout_width="match_parent"
+      android:layout_height="20dp"
+      android:autoSizeMaxTextSize="13sp"
+      android:autoSizeMinTextSize="10sp"
+      android:autoSizeTextType="uniform"
+      android:gravity="center"
+      android:importantForAccessibility="no"
+      android:maxLines="1"
+      android:text="@string/widget_photo"
+      android:textColor="@color/widget_ink" />
+  </LinearLayout>
+  <LinearLayout
+    android:id="@+id/widget_phone"
+    android:layout_width="0dp"
+    android:layout_height="match_parent"
+    android:layout_weight="1"
+    android:background="@drawable/widget_press"
+    android:contentDescription="@string/widget_phone_say"
+    android:gravity="center"
+    android:orientation="vertical"
+    android:paddingStart="2dp"
+    android:paddingEnd="2dp">
+    <ImageView
+      android:layout_width="24dp"
+      android:layout_height="24dp"
+      android:importantForAccessibility="no"
+      android:src="@drawable/widget_gallery" />
+    <TextView
+      android:layout_width="match_parent"
+      android:layout_height="20dp"
+      android:autoSizeMaxTextSize="13sp"
+      android:autoSizeMinTextSize="10sp"
+      android:autoSizeTextType="uniform"
+      android:gravity="center"
+      android:importantForAccessibility="no"
+      android:maxLines="1"
+      android:text="@string/widget_phone"
+      android:textColor="@color/widget_ink" />
+  </LinearLayout>
+  <LinearLayout
+    android:id="@+id/widget_voice"
+    android:layout_width="0dp"
+    android:layout_height="match_parent"
+    android:layout_weight="1"
+    android:background="@drawable/widget_press"
+    android:contentDescription="@string/widget_voice_say"
+    android:gravity="center"
+    android:orientation="vertical"
+    android:paddingStart="2dp"
+    android:paddingEnd="2dp">
+    <ImageView
+      android:layout_width="24dp"
+      android:layout_height="24dp"
+      android:importantForAccessibility="no"
+      android:src="@drawable/widget_mic" />
+    <TextView
+      android:layout_width="match_parent"
+      android:layout_height="20dp"
+      android:autoSizeMaxTextSize="13sp"
+      android:autoSizeMinTextSize="10sp"
+      android:autoSizeTextType="uniform"
+      android:gravity="center"
+      android:importantForAccessibility="no"
+      android:maxLines="1"
+      android:text="@string/widget_voice"
+      android:textColor="@color/widget_ink" />
+  </LinearLayout>
+  <LinearLayout
+    android:id="@+id/widget_text"
+    android:layout_width="0dp"
+    android:layout_height="match_parent"
+    android:layout_weight="1"
+    android:background="@drawable/widget_press"
+    android:contentDescription="@string/widget_text_say"
+    android:gravity="center"
+    android:orientation="vertical"
+    android:paddingStart="2dp"
+    android:paddingEnd="2dp">
+    <ImageView
+      android:layout_width="24dp"
+      android:layout_height="24dp"
+      android:importantForAccessibility="no"
+      android:src="@drawable/widget_type" />
+    <TextView
+      android:layout_width="match_parent"
+      android:layout_height="20dp"
+      android:autoSizeMaxTextSize="13sp"
+      android:autoSizeMinTextSize="10sp"
+      android:autoSizeTextType="uniform"
+      android:gravity="center"
+      android:importantForAccessibility="no"
+      android:maxLines="1"
+      android:text="@string/widget_text"
+      android:textColor="@color/widget_ink" />
+  </LinearLayout>
+</LinearLayout>

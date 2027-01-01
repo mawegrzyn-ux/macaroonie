@@ -5,12 +5,14 @@
 // earlier chats behind a button. Shares the remembered conversation
 // (maca_ai_conversation) with the drawer. A question asked on the phone's
 // home (AskPepperBar) arrives in the address's state and is sent in this
-// chat once.
+// chat once. A tap on the Office app's Ask Pepper widget opens it with the box
+// ready to type or the microphone on (useStartState(), lib/officeApp.jsx).
 import { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Plus, History, Sparkles } from 'lucide-react'
 import ChatView, { useAiStatus } from '@/components/ai/ChatView'
 import { opsLink } from '@/mobile/today'
+import { useStartState } from '@/lib/officeApp'
 import { ConversationList, useRememberedConversation } from '@/components/ai/AssistantDrawer'
 import { cn } from '@/lib/utils'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
@@ -28,6 +30,8 @@ export default function MobileAssistant() {
     // A capture opened from For review (migration 281) starts a new chat.
     if (location.state?.ask?.fresh) setConversationId(null)
   }, [])   // eslint-disable-line react-hooks/exhaustive-deps
+  const [start, startDone] = useStartState('open')
+  useEffect(() => { if (start) setShowList(false) }, [start])
   const askHere = ask?.fresh && conversationId ? null : ask
 
   if (status && !status.can_chat) {
@@ -62,7 +66,7 @@ export default function MobileAssistant() {
         </div>
       ) : (
         <ChatView key={chatKey} conversationId={conversationId} onConversationId={setConversationId} className="flex-1" linkFor={opsLink} talkMode
-          ask={askHere} onAsked={() => setAsk(null)} />
+          ask={askHere} onAsked={() => setAsk(null)} start={status?.can_chat ? start : null} onStarted={startDone} />
       )}
     </div>
   )

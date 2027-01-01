@@ -102,6 +102,25 @@ export function Section() {
         you set your own <strong>office PIN</strong> and where an owner or admin marks a phone or tablet as{' '}
         <strong>shared</strong> (see Shared devices and PINs).
       </P>
+      <H3>Ask Pepper and Capture on your home screen</H3>
+      <P>
+        The Android app has two widgets. Hold your finger on an empty part of the phone&apos;s home screen, tap{' '}
+        <strong>Widgets</strong>, find <strong>Macaroonie Office</strong> and drag one to where you want it:
+      </P>
+      <ul className="list-disc pl-6 space-y-1 text-sm">
+        <li><strong>Ask Pepper</strong>: tap the box and Pepper opens ready to type; tap the microphone and Pepper
+          opens listening. Your words land in the message box: read them, then tap Send.</li>
+        <li><strong>Capture</strong>: <strong>Photo</strong> opens the camera and <strong>From phone</strong> your
+          pictures, and the one you take or pick opens in Capture. <strong>Voice note</strong> opens Capture
+          listening, and <strong>Type</strong> opens it ready for a line. Then <strong>Keep for review</strong> or{' '}
+          <strong>Ask Pepper now</strong>, as always.</li>
+      </ul>
+      <P>
+        A tap on a widget never sends or keeps anything by itself, and the widgets show nothing about your business.
+        If you aren&apos;t signed in, sign in first and what you tapped opens after. If the keyboard doesn&apos;t come
+        up by itself, tap the box once. Both need Pepper in your role. They come with version 1.1.0 of the app: update
+        it from Google Play. They aren&apos;t on the iPhone yet.
+      </P>
       <P>
         Downloads in the app open the phone&apos;s share menu, where you save the file to the phone or Drive,
         or send it: an export of a Pepper chat, a table&apos;s or chart&apos;s CSV, PNG or SVG, a slide deck,

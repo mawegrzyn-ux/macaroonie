@@ -383,6 +383,36 @@ export function Section() {
         Everything is feature-detected, so builds of the app from before this behave as they did. Tests:{' '}
         <Mono>office-app/test/share.test.mjs</Mono>.
       </P>
+      <H3>Home screen widgets in the Office app (1 Jan 2027)</H3>
+      <P>
+        Two Android widgets, <strong>Ask Pepper</strong> and <strong>Capture</strong>. Native files in{' '}
+        <Mono>office-app/widgets/android/</Mono>: <Mono>AskPepperWidget</Mono> and <Mono>CaptureWidget</Mono> (on{' '}
+        <Mono>OfficeWidget</Mono>, an <Mono>AppWidgetProvider</Mono> with a fixed layout, never refreshed),{' '}
+        <Mono>WidgetStartActivity</Mono> (shows nothing, not exported) and the layouts, icons, colours and words. The
+        config plugin <Mono>office-app/widgets/withOfficeWidgets.js</Mono> copies them in at prebuild and adds them to
+        the manifest. A button opens <Mono>{'macaroonie-office://start/<what>?at=<ms>'}</Mono>;{' '}
+        <Mono>office-app/startCore.js</Mono> reads it: <Mono>PAGE_STARTS</Mono> (<Mono>ask</Mono>, <Mono>talk</Mono>,{' '}
+        <Mono>voice</Mono>, <Mono>text</Mono>), <Mono>PICTURE_STARTS</Mono> (<Mono>photo</Mono>,{' '}
+        <Mono>phone</Mono>), <Mono>startFrom()</Mono> (only those words, only for <Mono>START_FRESH_MS</Mono>: Android
+        gives the app its last address again from Recents), <Mono>createStarts()</Mono> (each tap once) and{' '}
+        <Mono>pickedPicture()</Mono>. Any app can open such an address, so it carries a word and nothing else.
+      </P>
+      <P>
+        <Mono>App.js</Mono>: <Mono>useWidgetStarts()</Mono> hears the tap. Pictures: <Mono>takePicture()</Mono> opens
+        the camera or the phone&apos;s pictures (<Mono>expo-image-picker</Mono>; a web page can&apos;t without a tap of
+        its own) once someone is signed in, shrinks the picture and puts it in the share inbox, so it goes the way a
+        shared one does; one taken just before Android closed the app comes back through{' '}
+        <Mono>getPendingResultAsync()</Mono>. The others wait for the page: the bridge&apos;s{' '}
+        <Mono>start.take()</Mono> (behind <Mono>bridgeAllowed()</Mono>, once) and <Mono>start.onStart(fn)</Mono>, fired
+        by <Mono>startScript()</Mono>. Page side, <Mono>lib/officeApp.jsx</Mono>:{' '}
+        <Mono>useWidgetStart(ready, navigate)</Mono> in <Mono>MobileShell</Mono> goes to{' '}
+        <Mono>/mobile/assistant</Mono> with the state <Mono>{"{ open: 'type' | 'talk' }"}</Mono> or to{' '}
+        <Mono>/mobile</Mono> with <Mono>{"{ capture: 'voice' | 'text' }"}</Mono>, and the page takes the state off the
+        address with <Mono>useStartState(key)</Mono>, so Back or a reload starts nothing. Then{' '}
+        <Mono>{'<ChatView start onStarted>'}</Mono> (the box focused, or <Mono>{'useMic().start()'}</Mono>) and{' '}
+        <Mono>{'<CaptureButton start onStarted>'}</Mono>. Older builds have no <Mono>start</Mono> part and behave as
+        they did. Tests: <Mono>office-app/test/start.test.mjs</Mono>. Needs a new build of the app.
+      </P>
       <H3>Downloads in the Office app (23 Dec 2026)</H3>
       <P>
         A web view can&apos;t save a file the page made (a <Mono>blob:</Mono> address with{' '}

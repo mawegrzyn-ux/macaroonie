@@ -23,7 +23,7 @@ import { IS_OPS_HOST } from '@/lib/hosts'
 import PageErrorBoundary from '@/components/PageErrorBoundary'
 import { SharedDeviceLayer } from '@/components/SharedDevice'
 import { PracticeEnds } from '@/components/layout/venue'
-import { useSharedGoesToHub } from '@/lib/officeApp'
+import { useSharedGoesToHub, useWidgetStart } from '@/lib/officeApp'
 
 // Lets a mobile page (e.g. a full-page detail drilled into from a list —
 // see MobileCashUp's day view) suppress this shell's own header when it
@@ -109,6 +109,8 @@ export default function MobileShell() {
   // hub takes it into Capture (MobileHub, lib/officeApp.jsx).
   const navigate = useNavigate()
   useSharedGoesToHub(isHub, () => navigate('/mobile'))
+  // A tap on one of the app's home screen widgets: Pepper or Capture opens.
+  useWidgetStart(!!me, navigate)
 
   // The group this phone works in, beside the title on every page; the
   // three-dot menu (MobileMenu) holds switch location and the rest.

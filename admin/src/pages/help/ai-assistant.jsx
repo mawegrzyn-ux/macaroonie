@@ -892,7 +892,9 @@ export function Section() {
         share the others one at a time. A link or a note shared from another app opens as a typed capture.
         Capture keeps pictures only, not PDFs or other files. To send Pepper several pictures or a PDF, open
         Pepper and use its paperclip (<strong>Attach a photo, screenshot or file</strong>). If your role doesn&apos;t have Pepper, the app
-        says the picture wasn&apos;t kept. Sharing to the app needs a version of the app from 26 Nov 2026 or
+        says the picture wasn&apos;t kept. The app&apos;s <strong>Capture</strong> widget puts Photo, From phone, Voice note and
+        Type on the phone&apos;s home screen, and its <strong>Ask Pepper</strong> widget Pepper&apos;s box and microphone
+        (see The phone app: Ask Pepper and Capture on your home screen). Sharing to the app needs a version of the app from 26 Nov 2026 or
         later, and isn&apos;t on the iPhone yet.
       </P>
       <H3>Your venue&apos;s own words</H3>

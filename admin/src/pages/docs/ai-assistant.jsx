@@ -1326,7 +1326,8 @@ export function Section() {
         <Mono>photoCapture()</Mono>), <Mono>capture-from-phone</Mono> (a second file input,{' '}
         <Mono>accept=&quot;image/*&quot;</Mono> without <Mono>capture</Mono>: the gallery and files), and{' '}
         <Mono>shared</Mono>: a picture or words shared to the Office app, handed in by the hub
-        (<Mono>{'<CaptureButton shared onSharedDone>'}</Mono>; see Mobile: Sharing to the Office app). All three go
+        (<Mono>{'<CaptureButton shared onSharedDone>'}</Mono>; see Mobile: Sharing to the Office app; the app&apos;s
+        Capture widget&apos;s Photo and From phone come this way too). All three go
         through <Mono>takePhoto()</Mono>: an image type check on the page, <Mono>prepareFile()</Mono>, the same
         preview and the same <Mono>POST /api/ai/captures</Mono>. Shared words open in Type; several shared
         pictures keep the first, with <Mono>capture-notice</Mono> saying so; a refusal shows in{' '}

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- _say: what a screen reader says for a button. -->
+<resources>
+  <string name="widget_ask_pepper_name">Ask Pepper</string>
+  <string name="widget_ask_pepper_about">Type or say a question, and Pepper opens with it.</string>
+  <string name="widget_ask_hint">Ask Pepper…</string>
+  <string name="widget_ask_say">Ask Pepper: open to type</string>
+  <string name="widget_talk_say">Ask Pepper: open and listen</string>
+  <string name="widget_capture_name">Capture</string>
+  <string name="widget_capture_about">Keep a photo, a voice note or a line for review, or send it to Pepper.</string>
+  <string name="widget_photo">Photo</string>
+  <string name="widget_phone">From phone</string>
+  <string name="widget_voice">Voice note</string>
+  <string name="widget_text">Type</string>
+  <string name="widget_photo_say">Capture: take a photo</string>
+  <string name="widget_phone_say">Capture: a picture from this phone</string>
+  <string name="widget_voice_say">Capture: say a voice note</string>
+  <string name="widget_text_say">Capture: type a line</string>
+</resources>

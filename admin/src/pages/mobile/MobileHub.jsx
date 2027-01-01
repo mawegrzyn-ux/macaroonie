@@ -5,7 +5,8 @@
 // Pepper sits at the bottom (AskPepperBar) for people who can chat with it.
 // A picture shared to the Office app from the gallery (or a link or a note
 // from another app) opens here in Capture once the person is known
-// (useSharedItem(), lib/officeApp.jsx).
+// (useSharedItem(), lib/officeApp.jsx), and so does a tap on the app's Capture
+// widget (useStartState()).
 import { Link } from 'react-router-dom'
 import { cn } from '@/lib/utils'
 import { MOBILE_MODULES } from '@/mobile/registry'
@@ -16,7 +17,7 @@ import { useApi } from '@/lib/api'
 import { useAiStatus } from '@/components/ai/ChatView'
 import AskPepperBar from '@/components/ai/AskPepperBar'
 import CaptureButton from '@/components/ai/CaptureButton'
-import { useSharedItem } from '@/lib/officeApp'
+import { useSharedItem, useStartState } from '@/lib/officeApp'
 import { X } from 'lucide-react'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 
@@ -27,6 +28,7 @@ export default function MobileHub() {
   const { data: ai } = useAiStatus()
   const canCapture = !!me && (me.is_platform_admin || (me.permissions?.ai_assistant ?? 'none') !== 'none')
   const [shared, clearShared] = useSharedItem(!!me)
+  const [start, clearStart] = useStartState('capture')
   // A tile with a module shows once /me says the role has it; hub: false has no tile.
   const shown = MOBILE_MODULES.filter(m => m.hub !== false).filter(m => !m.module || me?.is_platform_admin
     || (me?.permissions?.[m.module] ?? 'none') !== 'none')
@@ -34,14 +36,15 @@ export default function MobileHub() {
     <div className="min-h-full flex flex-col">
       <div className="flex-1 p-4 space-y-3">
         {/* Capture to For review (migration 281): a photo, a voice note or a line. */}
-        {canCapture && <CaptureButton venueId={readVenue()} shared={shared} onSharedDone={clearShared} />}
-        {shared && !canCapture && (
+        {canCapture && <CaptureButton venueId={readVenue()} shared={shared} onSharedDone={clearShared} start={start} onStarted={clearStart} />}
+        {(shared || start) && me && !canCapture && (
           <div role="alert" data-testid="shared-no-capture" className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
             <span className="flex-1">
-              {shared.kind === 'text' ? 'Something was shared' : 'A picture was shared'} to Macaroonie Office, but Capture is part of {ASSISTANT_NAME}, which your role
-              doesn&apos;t have, so it wasn&apos;t kept. Ask a manager for access to {ASSISTANT_NAME}.
+              {!shared ? 'Capture is part of ' + ASSISTANT_NAME + ', which your role doesn\'t have.'
+                : (shared.kind === 'text' ? 'Something was shared' : 'A picture was shared') + ' to Macaroonie Office, but Capture is part of ' + ASSISTANT_NAME
+                  + ', which your role doesn\'t have, so it wasn\'t kept.'} Ask a manager for access to {ASSISTANT_NAME}.
             </span>
-            <button type="button" onClick={clearShared} aria-label="Dismiss" data-testid="shared-no-capture-dismiss"
+            <button type="button" onClick={() => { clearShared(); clearStart() }} aria-label="Dismiss" data-testid="shared-no-capture-dismiss"
               className="w-12 h-12 -my-2 -mr-2 flex items-center justify-center rounded-lg touch-manipulation hover:bg-amber-100">
               <X className="w-5 h-5" />
             </button>

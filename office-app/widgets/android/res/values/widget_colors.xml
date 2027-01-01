@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app's own navy and pink (App.js); values-night has the dark ones. -->
+<resources>
+  <color name="widget_paper">#ffffff</color>
+  <color name="widget_ink">#1f2a44</color>
+  <color name="widget_ink_soft">#55607a</color>
+  <color name="widget_pink">#f4a7b9</color>
+  <color name="widget_on_pink">#1f2a44</color>
+  <color name="widget_press">#331f2a44</color>
+</resources>

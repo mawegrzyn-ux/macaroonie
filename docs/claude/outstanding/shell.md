@@ -316,3 +316,9 @@ Built: `/evaluate`, the owner's five evaluation steps with every statement check
 - In the report builder, a day field dropped on "For these days and venues" becomes a row of the report instead of a period.
 - On Local info, a second Hide tapped within a moment of the first is dropped on purpose (the row that slides up under the finger must not go too), so hiding several quickly takes a pause between them.
 
+**900. The Office app's home screen widgets: not seen on a phone yet, and not on the iPhone** *(noted 1 Jan 2027, built the same day)*
+- Needs a new build of the app (version 1.1.0, by the owner on expo.dev), then a real phone: both widgets in light and dark, the six buttons with the app closed and open, signed out, and a photo taken with "Don't keep activities" on. Checked so far: the resources compile and link, the Java compiles, prebuild puts them in the manifest, and the phone pages in a browser with the app's own bridge.
+- With the app closed, Android's web view may not raise the keyboard until the box is tapped once (it waits for a touch). With the app open it should come up.
+- Before Android 12 the widget list shows the app's icon in place of a picture of the widget (`previewImage`, a drawn picture, isn't made).
+- The iPhone needs a WidgetKit extension in Swift and the Apple account; the page side is ready for it.
+- The store listing's text mentions the widgets (`office-app/store-assets/android/store-listing.md`); the Play Console's copy is the owner's to update, and the seven screenshots don't show them.
