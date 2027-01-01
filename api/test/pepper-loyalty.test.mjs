@@ -143,7 +143,7 @@ test('erasing a member clears them from Pepper\'s chats and its record; a chat o
   }
   // Staff notes go whole: they are words about the person, in the record too.
   await run('update_loyalty_member', { member: sam.member_no, notes: 'Wheelchair, severe nut allergy' })
-  const about = await conv('Points for Sam Patel, sam@example.test please'), other = await conv('Is Sam on the rota? Sam Patel the chef, I mean')
+  const about = await conv('Points for Text, sam@example.test please'), other = await conv('Is Sam on the rota? Sam Patel the chef, I mean')
   // A guest types their own name and phone, and presses this button themselves: those alone find nothing.
   await ok(owner.patch('/api/loyalty/members/' + sam.id, { phone: 'the' }))
   const price = await conv('What is the price of the soup?')
