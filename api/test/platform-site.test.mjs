@@ -739,7 +739,7 @@ test('the For CTOs page: the owner\'s five steps, every part, links to real page
   const TILL_WORDS = {
     void: 'void', refund: 'refund', comp: 'comp', open_discount: 'typed discount', open_drawer: 'open drawer',
     reopen: 'reopen', take_over: 'take over', price_override: 'change prices', transfer: 'move items',
-    sold_out: 'mark sold out', reports: 'see reports', close_day: 'close the day', manager: 'approve for others',
+    phone_orders: 'take phone orders', sold_out: 'mark sold out', reports: 'see reports', close_day: 'close the day', manager: 'approve for others',
   }
   assert.deepEqual(Object.keys(TILL_WORDS).sort(), [...PERMISSION_KEYS].sort(), 'every till permission has its words on the page')
   const tillList = EVALUATE.steps[1].details.flatMap(d => d.items).find(i => i.id === 's2-29').text

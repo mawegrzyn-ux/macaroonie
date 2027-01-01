@@ -39,6 +39,7 @@ import { useSettled, useVenueTables } from '@/components/bookings/editors'
 import { closedDayText } from '@/components/bookings/scheduleWords'
 import { venueDay, venueToday, venueTime } from '@/components/bookings/venueTime'
 import { WalkInChip } from '@/components/bookings/walkIn'
+import { GuestAnswerChip } from '@/components/bookings/guestAnswer'
 import { DepositChip } from '@/components/bookings/DepositRequestPanel'
 import { csvCell } from '@shared/reports/format.js'
 
@@ -274,6 +275,7 @@ function Row({ booking: b, tz, tables, late, selected, narrow, next, busy, onOpe
             {late != null && <Chip tone="late">{late < 60 ? late + ' min late' : 'Over an hour late'}</Chip>}
             {narrow && <span className={cn('rounded-full px-2.5 py-0.5 text-xs font-semibold', STATUS_COLOURS[b.status])}>{STATUS_LABELS[b.status]}</span>}
             <WalkInChip booking={b} />
+            <GuestAnswerChip booking={b} />
             <DepositChip booking={b} />
           </span>
           <span className="block text-sm text-muted-foreground">

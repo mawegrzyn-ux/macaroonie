@@ -630,7 +630,7 @@ const AREAS = {
       const [tpl] = await tx`SELECT menu_ids, delivery_enabled FROM ordering_settings WHERE venue_id = ${s.from} AND tenant_id = ${tenantId}`
       // The postcodes are round the other location: delivery starts off, with no areas.
       const rows = await copyTable(s, 'ordering_settings', {
-        set: { is_enabled: enabled, is_paused: false, collection_enabled: true, delivery_enabled: false, delivery_areas: () => [], delivery_instructions: null },
+        set: { is_enabled: enabled, is_paused: false, phone_orders: false, collection_enabled: true, delivery_enabled: false, delivery_areas: () => [], delivery_instructions: null },
       })
       if (!rows.length) {
         await tx`INSERT INTO ordering_settings (venue_id, tenant_id, is_enabled) VALUES (${to}, ${tenantId}, false)`

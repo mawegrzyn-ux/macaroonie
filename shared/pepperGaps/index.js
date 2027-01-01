@@ -93,7 +93,7 @@ export const AREA_LABELS = {
   hub: 'Venue hub and printing', kiosk: 'Kiosks', kitchen: 'Kitchen screens', 'local-info': 'Local info', loyalty: 'Loyalty',
   menus: 'Menus', ordering: 'Online ordering', pepper: 'Pepper itself', purchasing: 'Supplier orders',
   recipes: 'Recipes and costing', reports: 'Reports', rota: 'Staff and rota', scene: 'Live restaurant',
-  screens: 'Digital signage', shell: 'Home, Settings and the side menu', stock: 'Stock', testing: 'Test platform',
+  screens: 'Digital signage', shell: 'Home, Settings and the side menu', stock: 'Stock', testing: 'Test platform', texts: 'Texts to guests',
   till: 'Till', vouchers: 'Gift vouchers', website: 'Website and brand',
 }
 

@@ -66,7 +66,7 @@ const SHARED_JS = Object.fromEntries(['orderPricing', 'promotions', 'menuSchedul
 
 const uuid = z.string().uuid()
 
-const LineBody = z.object({
+export const LineBody = z.object({
   item_id: uuid,
   qty:     z.number().int().min(1).max(99),
   choices: z.record(z.array(z.string().max(160)).max(20)).default({}),
@@ -107,7 +107,7 @@ const FlowFields = {
 // Collection, or delivery to a postcode the venue delivers to (migration 433).
 const How = z.enum(['collection', 'delivery']).default('collection')
 
-const QuoteBody = z.object({
+export const QuoteBody = z.object({
   lines:       z.array(LineBody).max(100),
   fulfilment:  How,
   postcode:    z.string().trim().max(12).optional(),
@@ -160,7 +160,7 @@ const OrderBody = z.object({
   ...FlowFields,
 })
 
-async function resolveVenue(venueId) {
+export async function resolveVenue(venueId) {
   if (!uuid.safeParse(venueId).success) return null
   const [venue] = await systemSql`
     SELECT v.id, v.tenant_id, v.name, v.timezone, v.currency, v.slug,
@@ -180,6 +180,43 @@ async function requireOrderingVenue(venueId) {
   const settings = await withTenant(venue.tenant_id, tx => loadSettings(tx, venue.id))
   if (!settings.is_enabled) throw httpError(404, 'Online ordering is not available here')
   return { venue, settings }
+}
+
+/** A basket as its order would be priced (the checkout, and a phone order at the till: phoneOrderSvc.js). */
+export async function priceQuote(venue, settings, body) {
+  const at = localParts(new Date(), venue.timezone)
+  const [menu, promos, flows] = await withTenant(venue.tenant_id, async tx => [
+    await loadOrderingMenu(tx, venue, settings, { fulfilment: body.fulfilment }),
+    await venuePromotions(tx, venue, at.date),
+    await onlineFlows(tx, venue, settings, body.fulfilment),
+  ])
+  const tip = settings.tips_enabled && settings.tip_percents.includes(body.tip_percent) ? body.tip_percent : 0
+  const unlocked = body.promo_codes.map(c => findByCode(promos, c)?.id).filter(Boolean)
+  // Loyalty rewards the guest picked: checked, priced, not taken out yet.
+  let rewards = []
+  let loyaltyError = null
+  if (body.loyalty?.session) {
+    const member = await sessionMember(venue.tenant_id, body.loyalty.session)
+    if (!member) loyaltyError = { code: 'loyalty_signed_out', error: 'Sign in to your loyalty card again' }
+    else {
+      try {
+        const picks = await withTenant(venue.tenant_id, async tx =>
+          onlineRewardPicks(tx, member, await ensureProgramme(tx, venue.tenant_id), venue.id, body.loyalty.rewards))
+        rewards = picks.map(p => ({ ...p.reward, id: p.want.member_reward_id || p.want.reward_id }))
+      } catch (err) { loyaltyError = { code: 'reward_invalid', error: err.message } }
+    }
+  }
+  // A delivery's charge and minimum, by its postcode (none typed yet: neither).
+  const where = body.fulfilment === 'delivery' ? checkPostcode(deliversTo(settings), body.postcode) : null
+  const q = priceBasket(menu.itemsById, body.lines, {
+    tipPercent: tip, promos, promoCtx: { at, venueId: venue.id, unlocked, chosen: body.promo_ids }, combos: basketCombos(menu), rewards,
+    flows: basketFlows(flows, menu, settings, { off: cleanFlowsOff(body.flows_off) }),
+    delivery: where?.ok ? { fee_pence: where.area.fee_pence } : null,
+  })
+  return {
+    ...q, min_order_pence: where?.ok ? areaMinimum(where.area, settings.min_order_pence) : settings.min_order_pence, loyalty_error: loyaltyError,
+    ...(where ? { delivery: where.ok ? { postcode: where.postcode, area_id: where.area.id } : { error: where.error, code: where.code } } : {}),
+  }
 }
 
 function publicStatus(res, venue) {
@@ -372,42 +409,6 @@ export default async function orderApiRoutes(app) {
       minimum: leastCharge(body.payment_method, venue.currency),
     })
   })
-
-  async function priceQuote(venue, settings, body) {
-    const at = localParts(new Date(), venue.timezone)
-    const [menu, promos, flows] = await withTenant(venue.tenant_id, async tx => [
-      await loadOrderingMenu(tx, venue, settings, { fulfilment: body.fulfilment }),
-      await venuePromotions(tx, venue, at.date),
-      await onlineFlows(tx, venue, settings, body.fulfilment),
-    ])
-    const tip = settings.tips_enabled && settings.tip_percents.includes(body.tip_percent) ? body.tip_percent : 0
-    const unlocked = body.promo_codes.map(c => findByCode(promos, c)?.id).filter(Boolean)
-    // Loyalty rewards the guest picked: checked, priced, not taken out yet.
-    let rewards = []
-    let loyaltyError = null
-    if (body.loyalty?.session) {
-      const member = await sessionMember(venue.tenant_id, body.loyalty.session)
-      if (!member) loyaltyError = { code: 'loyalty_signed_out', error: 'Sign in to your loyalty card again' }
-      else {
-        try {
-          const picks = await withTenant(venue.tenant_id, async tx =>
-            onlineRewardPicks(tx, member, await ensureProgramme(tx, venue.tenant_id), venue.id, body.loyalty.rewards))
-          rewards = picks.map(p => ({ ...p.reward, id: p.want.member_reward_id || p.want.reward_id }))
-        } catch (err) { loyaltyError = { code: 'reward_invalid', error: err.message } }
-      }
-    }
-    // A delivery's charge and minimum, by its postcode (none typed yet: neither).
-    const where = body.fulfilment === 'delivery' ? checkPostcode(deliversTo(settings), body.postcode) : null
-    const q = priceBasket(menu.itemsById, body.lines, {
-      tipPercent: tip, promos, promoCtx: { at, venueId: venue.id, unlocked, chosen: body.promo_ids }, combos: basketCombos(menu), rewards,
-      flows: basketFlows(flows, menu, settings, { off: cleanFlowsOff(body.flows_off) }),
-      delivery: where?.ok ? { fee_pence: where.area.fee_pence } : null,
-    })
-    return {
-      ...q, min_order_pence: where?.ok ? areaMinimum(where.area, settings.min_order_pence) : settings.min_order_pence, loyalty_error: loyaltyError,
-      ...(where ? { delivery: where.ok ? { postcode: where.postcode, area_id: where.area.id } : { error: where.error, code: where.code } } : {}),
-    }
-  }
 
   app.post('/venues/:venueId/orders', async (req, reply) => {
     const venue = await resolveVenue(req.params.venueId)

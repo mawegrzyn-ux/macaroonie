@@ -32,3 +32,17 @@ export function phoneSearch(typed) {
 
 /** Whether a stored number holds what was typed (phoneSearch()'s answer). */
 export const phoneHas = (stored, find) => !!find && digits(stored).includes(find)
+
+/**
+ * A UK mobile number as it is sent a text ("+447700900111"), or null for
+ * anything else: a landline, a number from abroad, one with a digit missing.
+ * 070 (personal numbers) and 076 (pagers) look like mobiles and cost the
+ * sender far more, so they are none.
+ */
+export function ukMobile(v) {
+  const text = String(v ?? '').trim()
+  if (!text || !/^[\d\s()+.-]+$/.test(text)) return null
+  const m = /^(?:0044|44|0)?0?(7[1-57-9]\d{8})$/.exec(digits(text))
+  if (!m || (text.startsWith('+') && !/^\+\s*4\s*4/.test(text))) return null
+  return '+44' + m[1]
+}
