@@ -86,6 +86,7 @@ export const STAFF = {
   'shared/scene/': 'the live restaurant, for the office',
   'shared/techBoard.js': 'the Tech board',
   'shared/techHex.js': 'the Tech board',
+  'shared/work/': 'How we work: station labels, for the office',
 }
 
 /** Where our own colours live: what stands in for what a group hasn't set, and the ready-made themes a group picks from. */

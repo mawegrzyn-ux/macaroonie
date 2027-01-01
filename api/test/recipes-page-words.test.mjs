@@ -64,7 +64,7 @@ test('3: a save is stopped with the reason, and what is folded says only what is
   assert.equal(w.linesProblem([{ ...l, yield_pct: 0.5 }], name), 'Cheddar: what is usable is between 1 and 100%.')
   assert.equal(w.lineSays({ note: ' diced ', yield_pct: 80 }), 'diced, 80% usable')
   assert.match(w.deleteSays({ links: [{ dish_id: 1 }, { dish_id: 1 }], rules: 2 }), /1 menu dish and 2 option rules/)
-  assert.equal(w.deleteSays(), 'The recipe and its ingredients go for good.')
+  assert.equal(w.deleteSays(), 'The recipe, its ingredients and its steps on How we work go for good.')
 })
 
 test('4: what was read, and what Add will do', () => {

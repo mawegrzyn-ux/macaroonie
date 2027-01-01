@@ -95,6 +95,7 @@ export const AREA_LABELS = {
   recipes: 'Recipes and costing', reports: 'Reports', rota: 'Staff and rota', scene: 'Live restaurant',
   screens: 'Digital signage', shell: 'Home, Settings and the side menu', stock: 'Stock', testing: 'Test platform', texts: 'Texts to guests',
   till: 'Till', vouchers: 'Gift vouchers', website: 'Website and brand',
+  work: 'How we work',
 }
 
 /** Every area with its lines, in the order of files.js. */
