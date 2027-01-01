@@ -22,13 +22,13 @@ export const ACROSS = [
   {
     id: 'reads.pages-read-only', theme: 'reads',
     title: 'On 33 of the app\'s 110 pages Pepper can answer about something and change nothing',
-    detail: 'Most answers come from the report questions (ask_data), which reach nearly every record in the app; changes need a tool of their own, and the pages below have none. So "which tickets failed to print today?" gets an answer and "print that one again" doesn\'t. A person can\'t tell beforehand which half they are asking for. On 20 more pages Pepper neither answers nor changes: Try the booking widget, Test data, What\'s new, Testing, Import old records, What prints where, Receipt & ticket designer, Menu times, Menu print designer, Deliveroo menu, Menu translations, Guest chats, Customer display designer, Device updates, Discounts, Charges, Order flows, Receipts and payments, Till to cash-up, Booking widget.',
+    detail: 'Most answers come from the report questions (ask_data), which reach nearly every record in the app; changes need a tool of their own, and the pages below have none. So "which fridge checks are on the dashboard?" gets an answer and "put the chilled ones first" doesn\'t. A person can\'t tell beforehand which half they are asking for. On 20 more pages Pepper neither answers nor changes: Try the booking widget, Test data, What\'s new, Testing, Import old records, What prints where, Receipt & ticket designer, Menu times, Menu print designer, Deliveroo menu, Menu translations, Guest chats, Customer display designer, Device updates, Discounts, Charges, Order flows, Receipts and payments, Till to cash-up, Booking widget.',
     examples: [
-      'The till, kitchen, kiosks and printing: Kitchen screens, Kitchen flow designer, Till reports, Venue hub, Printers, Kiosks, Kiosk designer, Customer displays, Till layouts, Floor plan, Card machines, Remote access, Order types, Revenue streams, Courses.',
-      'Menus and online ordering: Allergen and diet tags, Tax rates, Online ordering setup.',
+      'The till, kiosks and printing: Till reports, Venue hub, Kiosks, Kiosk designer, Customer displays, Till layouts, Floor plan, Card machines, Remote access, Order types, Revenue streams, Courses.',
+      'Menus: Allergen and diet tags, Tax rates.',
       'Digital signage: Signage boards, Signage playlists, Signage walls.',
       'Dashboards: Rota dashboard, Overview, H&S dashboard, Cash dashboard.',
-      'The rest: Tables, Sales imports, Loyalty, Emails, Done by Pepper, Job roles, Rota setup, Page builder.',
+      'The rest: Tables, Sales imports, Emails, Done by Pepper, Job roles, Rota setup, Page builder.',
     ],
     says: 'Give the lunch tab on the kiosk another name.',
     buildOn: 'Each page\'s own lines in the list name the route a tool would call. The areas with the most such lines and something worth a lot in them are the till\'s set-up, the kitchen and the signage screens.',
@@ -71,10 +71,10 @@ export const ACROSS = [
   },
   {
     id: 'words.any-part-of-the-app', theme: 'words',
-    title: 'Help says \'any part of the app\' and the prompt says \'every part of it\', though seven areas have no tool that changes anything, and nothing lists them',
-    detail: 'The Pepper Help opens with \'Ask it questions and give it jobs in your own words, about any part of the app\', and Pepper\'s own instructions begin \'You help ... with every part of it\'. Dashboards, customer displays, email designs, the hub and printers, kiosks, kitchen screens and the till\'s set-up have no tool that changes them: 35 of the menu\'s 110 pages. Three of the seven have one look-up (email_log, kitchen_report, till_day), and ask_data can read figures for most. Neither Help nor the prompt says which areas have nothing, so Pepper searches its tools twice before saying no, and a person can\'t tell beforehand.',
+    title: 'Help says \'any part of the app\' and the prompt says \'every part of it\', though five areas have no tool that changes anything, and nothing lists them',
+    detail: 'The Pepper Help opens with \'Ask it questions and give it jobs in your own words, about any part of the app\', and Pepper\'s own instructions begin \'You help ... with every part of it\'. Dashboards, customer displays, email designs, kiosks and the till\'s set-up have no tool that changes them, and the hub and printers only one (print_ticket_again). Two of them have one look-up (email_log, till_day), and ask_data can read figures for most. Neither Help nor the prompt says which areas have nothing, so Pepper searches its tools twice before saying no, and a person can\'t tell beforehand.',
     examples: [
-      'Pages by area with no change tool: till set-up 18 (layouts, order flows, discounts, charges, card machines, PINs and the rest), dashboards 4, hub and printers 4, kiosks 3, customer displays 2, emails 2, kitchen 1 (its flows and stations since 1 Jan 2027).',
+      'Pages by area with no change tool: till set-up 18 (layouts, order flows, discounts, charges, card machines, PINs and the rest), dashboards 4, kiosks 3, customer displays 2, emails 2; of the hub and printers\' 4 only lost tickets are printed again.',
       'Digital signage has 4 pages and its tools change the first only: no board, playlist or wall is made or changed by chat.',
       'api/src/ai/prompts.js line 124 tells the chat: \'If the search doesn\'t find what you need, search again with other words before saying it can\'t be done.\'',
       'The Menus part of Help does this well and is the pattern: \'It doesn\'t change dish photos, combo steps, print designs, till buttons, or the allergen and dietary tag list itself\' (help/ai-assistant.jsx line 500).',
@@ -1088,13 +1088,13 @@ export const ACROSS = [
   {
     id: 'later.no-end-time', theme: 'later',
     title: 'What Pepper switches off or on stays that way: there is no "for 30 minutes" or "until Sunday"',
-    detail: 'Pepper\'s on and off tools take no end time, so the second half of the job (switch it back) is left to memory. Online orders paused in a rush stay paused. A notice across the website stays up. A promotion switched on for the weekend runs on into Monday. Only two tools end by themselves: set_sold_out with "today" (back on at midnight) and snooze_task. A paused ordering page and a notice left up are not on Today either, so nothing chases them.',
+    detail: 'Pepper\'s on and off tools take no end time, so the second half of the job (switch it back) is left to memory. Online orders paused in a rush stay paused. A notice across the website stays up. A promotion switched on for the weekend runs on into Monday. Four tools end by themselves: set_sold_out with "today" (back on at midnight), snooze_task, show_screen_message (15 minutes, an hour or the rest of today) and change_ordering_hours (today only). A paused ordering page and a notice left up are not on Today either, so nothing chases them.',
     examples: [
       'pause_online_orders: paused true or false and a message; the route (POST /api/orders/pause/:venueId) has no "until" either.',
       'set_website_banner: on or off; the banner has 5 fields and no dates, on the page too.',
       'switch_promotion: on or off. The Promotions page sets a first day, a last day and hours (schedule: from, until, times), which Pepper can\'t set.',
       'switch_rule and pause_schedule: off until someone switches them back.',
-      'A message over the signage screens: the page offers 15 minutes, an hour or the rest of today (MESSAGE_TIMES); Pepper has no tool for it at all.',
+      'change_ordering_setup: "collection only tonight" and "40 minutes tonight" stay until somebody changes them back, and its card says so.',
       'set_sold_out: "today" ends at midnight, "until_back" waits for a person. This is the pattern the others lack.',
     ],
     says: 'Pause online orders for 30 minutes.',
@@ -2117,7 +2117,7 @@ export const ACROSS = [
   {
     id: 'connectors.typed-word-changes', theme: 'connectors',
     title: 'Pay, tips, people\'s details, deletions and allergens take no typed word from an AI app',
-    detail: 'In the chat 21 tools are classed destructive: their card asks for a typed word and is never confirmed by voice or together with others. 20 of the 21 are on the staff connector and run on one call. The owner\'s decisions 4 and 9 say these never go through without a named person signing off, with no exception in a batch. Only accept_allergen_check was kept to the chat for that reason.',
+    detail: 'In the chat 26 tools are classed destructive: their card asks for a typed word and is never confirmed by voice or together with others. 24 of the 26 are on the staff connector and run on one call. The owner\'s decisions 4 and 9 say these never go through without a named person signing off, with no exception in a batch. Only accept_allergen_check and set_login are kept to the chat for that reason.',
     examples: [
       'Pay and tips: add_pay_adjustment, adjust_tips, set_tip_pot_amounts, fill_wages_from_rota, mark_wages_paid.',
       'A person: add_staff_member, update_staff_member, set_staff_leaving, remove_time_off, update_customer, update_guest_details, anonymise_customer (which can\'t be put back).',
@@ -2127,7 +2127,7 @@ export const ACROSS = [
     buildOn: 'The chatOnly flag already keeps a tool off the connector (routes/mcp.js:206), and accept_allergen_check uses it. classFor() already works out one call\'s class. buildServer() has a refuse hook. A connector call could store the same waiting card the chat makes (ai_pending_actions, handleToolUse()) and answer "waiting for you in Macaroonie": For review already lists a person\'s waiting cards with their typed word.',
     size: 'medium', worth: 'high', who: 'Anyone who connects Claude or ChatGPT with a full token and has Manage on pay, tips, staff, customers or menus. Each time they ask for one of these.',
     risk: ['money', 'staff_data', 'guest_data', 'allergens', 'no_undo'], riskNote: 'The decision says a named person signs these off; how an AI app asks its person is up to that app.',
-    proof: 'the list of tools made from the code: 21 tools of class destructive; chatOnly: accept_allergen_check and make_deck. api/src/routes/mcp.js:68 (the destructive hint comes from the tool\'s class, never from escalate()), :83. api/src/ai/chat.js:1292-1297 and :1316 (never by voice; the typed word). api/src/ai/tools/costingChanges.js:19, 214. docs/PEPPER_FIRST.md 13, decisions 4 and 9.',
+    proof: 'the list of tools made from the code: 26 tools of class destructive; chatOnly: accept_allergen_check, set_login, set_recipe_live and make_deck. api/src/routes/mcp.js:68 (the destructive hint comes from the tool\'s class, never from escalate()), :83. api/src/ai/chat.js:1292-1297 and :1316 (never by voice; the typed word). api/src/ai/tools/costingChanges.js:19, 214. docs/PEPPER_FIRST.md 13, decisions 4 and 9.',
   },
   {
     id: 'connectors.cards-as-figures', theme: 'connectors',
@@ -2304,7 +2304,7 @@ export const ACROSS = [
     ],
     risk: [],
     onPurpose: { why: 'The connector hands the asking to the person\'s own AI app. Help says so, tells people to read what the app is about to do, and names a read-only token as the safe choice for an app that is only asked questions.', where: 'api/src/ai/tools/index.js, the head ("Over MCP the client\'s own app asks the person, and run() is called directly"); admin/src/pages/help/ai-assistant.jsx, Using your own AI app', again: 'Decision 4 keeps Confirm on every change until reversal figures exist. Should that hold for connected apps as well, with a change from an app waiting on For review until the person confirms it in Macaroonie?' },
-    proof: 'api/src/routes/mcp.js:75-91 (run() straight after the input is checked), :60-72 (what the list gives: name, title, description, input, readOnlyHint, destructiveHint); api/src/ai/chat.js:808-825 (the chat stores a card instead); the list of tools made from the code: 140 tools with a card, less accept_allergen_check (chat only) and 3 platform ones; docs/claude/areas/pepper.md line 102.',
+    proof: 'api/src/routes/mcp.js:75-91 (run() straight after the input is checked), :60-72 (what the list gives: name, title, description, input, readOnlyHint, destructiveHint); api/src/ai/chat.js:808-825 (the chat stores a card instead); the list of tools made from the code: 166 tools with a card, less accept_allergen_check, set_login and set_recipe_live (chat only) and 3 platform ones; docs/claude/areas/pepper.md line 102.',
   },
   {
     id: 'connectors.chat-lists-all', theme: 'who',

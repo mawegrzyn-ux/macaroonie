@@ -43,6 +43,7 @@ test('ordering_setup: what guests can have and when, where it delivers, and what
   assert.equal(s.guests_can_have, 'collection or delivery'); assert.equal(s.postcode, 'Yes, to SG12 9DP (Near): £2.50, from £15.00')
   assert.deepEqual(s.delivery.areas, ['Near (1 postcode): £2.50, from £15.00', 'SG13 7: free, from £10.00'])
   assert.deepEqual([s.usual_hours[0], s.times.an_order_takes, s.smallest_order, s.tips, s.ways_to_pay], ['Monday: 00:00 to 00:01', '20 minutes', '£10.00', '10%, 15%', ['Pay at the counter']])
+  assert.deepEqual(s.messages, { on_collecting: 'Ring the bell' })
   assert.match((await run('ordering_setup', { venue: V.id, postcode: 'AB1 2CD' })).postcode, /doesn't deliver there/)
   assert.match((await run('ordering_setup', { venue: V.id, date: AHEAD })).that_day, /: 00:00 to 00:01$/)
   await assert.rejects(run('ordering_setup', { venue: V.id }, A.viewer))
@@ -72,9 +73,11 @@ test('no driver tonight: collection only; a weekday\'s hours, how long and the l
   const was = await saved()
   const c = await card('change_ordering_setup', { venue: V.id, ways: 'collection', weekdays: { days: ['friday', 'saturday'], times: [{ from: '12:00', to: '22:30' }] }, takes_minutes: 35, orders_per_time: 6, smallest_order: 0 })
   assert.deepEqual(c.after, ['Guests can have: collection only', 'Fridays: 12:00 to 22:30', 'Saturdays: 12:00 to 22:30', 'An order takes: 35 minutes', 'Orders for each time: up to 6', 'Smallest order: none'])
+  assert.deepEqual(c.lines, ['Guests see it at once', 'It stays like this until somebody changes it back.'])
   const out = await run('change_ordering_setup', { ...c.pin, ways: 'collection', weekdays: { days: ['friday', 'saturday'], times: [{ from: '12:00', to: '22:30' }] }, takes_minutes: 35, orders_per_time: 6, smallest_order: 0 })
   const now = await saved()
   assert.deepEqual([now.delivery_enabled, now.lead_time_mins, now.max_orders_per_slot, now.min_order_pence, now.delivery_areas.length, now.collection_instructions], [false, 35, 6, 0, 2, 'Ring the bell'])
+  assert.equal(out.message, 'Changed. Guests see it now. It stays like this until somebody changes it back.'); assert.match(out.to_look_at[0], /still to go out/)
   await undo('change_ordering_setup', out)
   assert.deepEqual(await saved(), was)
   const held = await card('change_ordering_setup', { venue: V.id, takes_minutes: 30 })
@@ -90,10 +93,33 @@ test('no driver tonight: collection only; a weekday\'s hours, how long and the l
   assert.match((await card('change_ordering_setup', { venue: V.id, ways: 'both' })).warnings[0], /can't choose Delivery yet/)
   await put({ delivery_enabled: true, delivery_pay_on_arrival: false })
   const near = await run('ordering_setup', { venue: V.id, postcode: 'SG12 9DP' })
-  assert.match(near.postcode, /£2\.50, from £15\.00\. Guests can't choose Delivery yet/); assert.match(near.delivery.not_offered_yet, /can't choose Delivery yet/)
+  assert.match(near.postcode, /^Not yet\. SG12 9DP is in an area .*\(Near: £2\.50, from £15\.00\), but guests can't choose Delivery yet/); assert.match(near.delivery.not_offered_yet, /can't choose Delivery yet/)
   await put({})
   assert.match((await card('change_ordering_setup', { venue: V.id, takes_minutes: 5, ways: 'collection' })).warnings[0], /still to go out/)
   await assert.rejects(card('change_ordering_setup', { venue: V.id, takes_minutes: 5 }, A.operator))
+})
+
+test('a change that stops every order says so, and one nobody sees yet doesn\'t say they do', async () => {
+  const s = await saved(), put = over => ok(owner.put('/api/orders/settings/' + V.id, { ...s, ...over }))
+  const shut = { venue: V.id, weekdays: { days: ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'], times: [] } }
+  const c = await card('change_ordering_setup', shut)
+  assert.match(c.warnings[0], /can't order at all with this: There are no ordering hours/); assert.deepEqual(c.lines, [])
+  const out = await run('change_ordering_setup', shut)
+  assert.match(out.message, /^Changed\. Guests can't order at all with this/); assert.doesNotMatch(out.message, /see it now/)
+  await undo('change_ordering_setup', out)
+  await put({ is_enabled: false })
+  const off = await run('change_ordering_setup', { venue: V.id, days_ahead: 3 })
+  assert.match(off.message, /^Changed\. Online ordering is off at Zql First/)
+  // A full list of dates: those gone by make room, and with none gone by it says why not.
+  const day = n => new Date(Date.now() + n * 86400_000).toISOString().slice(0, 10)
+  const dates = (from, n) => Array.from({ length: n }, (_, i) => ({ date: day(from + i), name: '', windows: [], early: false }))
+  await put({})
+  await sql`UPDATE ordering_settings SET special_days = ${sql.json(dates(-30, 60))} WHERE venue_id = ${V.id}`
+  await run('change_ordering_setup', { venue: V.id, date: { date: day(50), times: [] } })
+  assert.ok((await saved()).special_days.some(d => d.date === day(50)))
+  await sql`UPDATE ordering_settings SET special_days = ${sql.json(dates(1, 60))} WHERE venue_id = ${V.id}`
+  await assert.rejects(card('change_ordering_setup', { venue: V.id, date: { date: day(80), times: [] } }), /has 60 dates with times of their own already/)
+  await put({})
 })
 
 test('tonight later, and the usual hours again', async t => {

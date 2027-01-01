@@ -24,7 +24,7 @@ import { z } from 'zod'
 import { withTenant, sql } from '../config/db.js'
 import { atPracticeLocation } from '../services/practice.js'
 import { requireAuth, requirePermission, requireRole } from '../middleware/auth.js'
-import { eraseFromAi, phoneKeysOf, emailsOf, customerWhatsApp } from '../ai/erase.js'
+import { eraseFromAi, lockErasing, phoneKeysOf, emailsOf, customerWhatsApp } from '../ai/erase.js'
 import { forgetPersonalFiles, removeStored } from '../reports/fileErasure.js'
 import { CustomInput, customValues, writeCustom, loadDefinitions } from '../services/customFields.js'
 import { importColumns, importValues } from '../../../shared/customFields.js'
@@ -507,6 +507,7 @@ export default async function customersRoutes(app) {
     const anonEmail = `anon-${suffix}@deleted.local`
 
     const files = await withTenant(req.tenantId, async tx => {
+      await lockErasing(tx, req.tenantId)
       const [customer] = await tx`
         SELECT id, name, email, phone FROM customers
          WHERE id = ${req.params.id}

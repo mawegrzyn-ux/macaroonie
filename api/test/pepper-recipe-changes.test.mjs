@@ -95,13 +95,36 @@ test('a draft set live: the whole recipe on the card, what wasn\'t matched named
   assert.equal(c.title, 'Is Garlic butter right? Set it live?')
   assert.ok(c.lines.includes('250 g Cheddar') && c.lines.includes('Method: Beat together.') && c.lines.some(l => /^Nobody has checked it yet/.test(l)), c.lines.join(' | '))
   assert.match(c.warnings[0], /^1 line read but not matched to anything, so not in it: 50 g Wild garlic/)
+  // A sign-off: with no card (a connected AI app calls run() alone) nothing goes live, and such an app isn't offered it.
+  await assert.rejects(run('set_recipe_live', { recipe: 'garlic butter' }), /on a card first/); assert.equal(tool('set_recipe_live').chatOnly, true)
   const out = await run('set_recipe_live', { ...c.pin })
   assert.equal(out.status, 'live')
   const id = (await ok(owner.get('/api/recipes?q=garlic'))).recipes[0].id
   assert.equal((await read(id)).status, 'live'); assert.equal((await read(id)).method, 'Beat together.')
   await assert.rejects(card('set_recipe_live', { recipe: 'garlic butter' }), /live already/)
-  assert.ok((await card('set_recipe_live', { recipe: 'garlic butter', live: false })).lines.some(l => /partly costed until somebody checks it again/.test(l)))
+  assert.ok((await card('set_recipe_live', { recipe: 'garlic butter', live: false })).lines.some(l => /^It counts as not checked again: the dishes that use it show as partly costed/.test(l)))
   await run('set_recipe_live', { recipe: 'garlic butter', live: false })
   const back = await read(id)
   assert.deepEqual([back.status, back.lines.length], ['draft', 1])
+})
+
+test('a long method: the card shows where it differs and how long each is, and one cut short is pointed out', async () => {
+  const long = Array.from({ length: 60 }, (_, i) => 'Step ' + (i + 1) + ': stir it well and keep it moving.').join('\n') + '\nCore must reach 75 C.'
+  await run('change_recipe', { recipe: 'burger', method: long })
+  assert.equal((await run('recipe', { recipe: 'burger' })).method, long, 'read whole, so it can be sent back whole')
+  const c = await card('change_recipe', { recipe: 'burger', method: long.replace('75 C', '70 C') })
+  const [b, a] = [c.before.at(-1), c.after.at(-1)]
+  assert.match(b, /^Method \([\d,]+ characters\): \.\.\..*Core must reach 75 C\.$/); assert.match(a, /Core must reach 70 C\.$/); assert.equal(c.warnings, undefined)
+  const cut = await card('change_recipe', { recipe: 'burger', method: long.slice(0, 1200) })
+  assert.match(cut.warnings[0], /^The new method is much shorter: 1,200 characters where there were /)
+  await run('change_recipe', { recipe: 'burger', method: 'Grill it.' })
+})
+
+test('an item and a prep recipe of one name: asked which, never told there is none', async () => {
+  const item = await ok(owner.post('/api/inventory/items', { name: 'House relish', base_unit: 'g' }))
+  await ok(owner.post('/api/recipes', { name: 'House Relish', kind: 'prep', status: 'live', yield_qty: 100, yield_unit: 'g', lines: [{ item_id: gherkin.id, qty: 100, unit: 'g' }] }))
+  const add = { do: 'add', ingredient: 'house relish', qty: 10, unit: 'g' }
+  await assert.rejects(card('change_recipe', { recipe: 'pickle', ingredients: [add] }), /more than one house relish: an inventory item.* and a prep recipe\. Which one/)
+  const c = await card('change_recipe', { recipe: 'pickle', ingredients: [{ ...add, is: 'prep recipe' }] })
+  assert.match(c.after.at(-1), /^10 g House Relish \(prep recipe\)$/); assert.ok(item.id)
 })

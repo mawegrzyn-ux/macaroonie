@@ -6,7 +6,7 @@
 //
 // The Logins page's own question is on the card (shared/loginAsks.js). Both ways
 // need the typed word: one takes access away, the other gives it. Their shifts and till
-// PIN are set_staff_leaving's (rota.js). Never from a connected AI app, which shows no card. Inviting, roles and deleting stay on the page.
+// PIN are set_staff_leaving's (rota.js). Never from a connected AI app, which shows no card (chatOnly, and loginPlan() refuses). Inviting, roles and deleting stay on the page.
 
 import { z } from 'zod'
 import { ToolError, callApi } from '../context.js'
@@ -37,7 +37,7 @@ async function loginPlan(ctx, { person, id, can_sign_in }) {
 export const order = 156
 export const sections = {}
 export const promptLines = [
-  'Logins: set_login stops someone signing in or lets them back in (the owner only, with a typed word). Who has a login, inviting, roles and ' +
+  'Logins: set_login stops someone signing in or lets them back in (the owner only, with a typed word, and only in Pepper\'s own chat in Macaroonie). Who has a login, inviting, roles and ' +
     'venues are on Settings, Logins.',
 ]
 export const promptNotes = [
@@ -51,6 +51,7 @@ export const tools = [
     section: 'roles',
     modules: ['team'],
     class: 'destructive',
+    chatOnly: true,
     title: 'Stop a login, or let someone back in',
     description:
       'Stops a person signing in to the group (can_sign_in false), when they have left or a login is misused, or lets them back in ' +

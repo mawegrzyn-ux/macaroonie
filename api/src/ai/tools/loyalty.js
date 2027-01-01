@@ -137,8 +137,11 @@ async function addPlan(ctx, input) {
   const closed = was?.status === 'closed', phone = input.phone || was?.phone || null
   differs('Name', was?.name, input.name); differs('Phone', was?.phone, phone)
   // An account keeps a newsletter yes it has; a closed membership starts from what is said now.
-  if (was && !!was.marketing_opt_in !== !!(input.newsletter || (!closed && was.marketing_opt_in))) differs('Newsletter', was.marketing_opt_in ? 'yes' : 'no', input.newsletter ? 'yes' : 'no')
-  return { words, venue, account: !!was, closed, phone, before, after, link: p.web_app_url || p.hub_url || null, seen: cardStamp([was?.id ?? null, before, after]) }
+  const keeps = !input.newsletter && !closed && !!was?.marketing_opt_in
+  if (was && !!was.marketing_opt_in !== !!(input.newsletter || keeps)) differs('Newsletter', was.marketing_opt_in ? 'yes' : 'no', input.newsletter ? 'yes' : 'no')
+  // The words are kept as what this guest agreed to: changed while the card waited, they are read out again.
+  const seen = cardStamp([was?.id ?? null, before, after, words.terms_text, input.newsletter ? words.marketing_text : null])
+  return { words, venue, account: !!was, closed, keeps, phone, before, after, link: p.web_app_url || p.hub_url || null, seen }
 }
 
 export const tools = [
@@ -213,8 +216,10 @@ export const tools = [
       return {
         now: loyaltySentence(p), name: s.name,
         switched_on: FEATURES.filter(f => s.features[f.key]).map(f => f.label),
-        earning: earnText(s) + (s.points.min_spend_pence ? ' On ' + pounds(s.points.min_spend_pence) + ' or more.' : ''),
-        points_run_out: s.points.expiry_months ? 'after ' + plural(s.points.expiry_months, 'month') + ' with nothing earned or spent, the whole balance goes' : 'never',
+        earning: s.features.points ? earnText(s) + (s.points.min_spend_pence ? ' On ' + pounds(s.points.min_spend_pence) + ' or more.' : '') : 'Points are switched off, so nobody earns any.',
+        ...(s.features.stamps || !p.stamp_cards.length ? {} : { stamps_note: 'Stamp cards are switched off, so nobody collects stamps on the ones below.' }),
+        ...(s.features.rewards || !p.rewards.length ? {} : { rewards_note: 'Swapping points for rewards is switched off: a reward comes from a full stamp card or from staff.' }),
+        points_run_out: !s.features.points ? 'points are switched off' : s.points.expiry_months ? 'after ' + plural(s.points.expiry_months, 'month') + ' with nothing earned or spent, the whole balance goes' : 'never',
         earn_at: places(LOYALTY_CHANNELS.filter(c => s.channels[c].earn)), use_rewards_at: places(LOYALTY_CHANNELS.filter(c => s.channels[c].redeem)),
         venues: venues || 'every venue',
         rewards: p.rewards.map(r => ({
@@ -257,7 +262,8 @@ export const tools = [
       await requireStaffPermission(ctx, 'loyalty_members', 'manage')
       const { member: m } = await memberFor(ctx, input.member)
       const label = await pointsWord(ctx), change = input.way === 'add' ? input.points : -input.points
-      if (m.points + change < 0) throw new ToolError(m.name + ' has ' + num(m.points) + ' ' + label + ', so ' + num(input.points) + ' can\'t be taken off.', 422)
+      // A sale worked out again after a refund can leave them below 0.
+      if (m.points + change < 0) throw new ToolError(m.name + ' has ' + num(m.points) + ' ' + label + ', so ' + (change > 0 ? 'at least ' + num(-m.points) + ' have to be added to bring it to 0.' : num(input.points) + ' can\'t be taken off.'), 422)
       const what = num(input.points) + ' ' + label
       return {
         title: input.way === 'add' ? 'Give ' + m.name + ' ' + what + '?' : 'Take ' + what + ' off ' + m.name + '?',
@@ -365,7 +371,7 @@ export const tools = [
       const p = await addPlan(ctx, input)
       return {
         title: (p.account ? 'Join ' : 'Add ') + input.name + (p.account ? ' to the programme?' : ' as a member?'),
-        lines: [[input.email, input.phone].filter(Boolean).join(', '), ...(p.venue ? ['Joined at ' + p.venue.name] : []), 'Newsletter: ' + (input.newsletter ? 'yes, they asked for it' : 'no'), 'They agreed to: "' + p.words.terms_text + '"', ...(p.link ? ['They see their card at ' + p.link + ', signed in with that email'] : []), ...(p.closed ? ['Their closed membership opens again, with what it had'] : [])],
+        lines: [[input.email, input.phone].filter(Boolean).join(', '), ...(p.venue ? ['Joined at ' + p.venue.name] : []), 'Newsletter: ' + (input.newsletter ? 'yes, they asked for it' : p.keeps ? 'yes, as before' : 'no'), 'They agreed to: "' + p.words.terms_text + '"', ...(p.link ? ['They see their card at ' + p.link + ', signed in with that email'] : []), ...(p.closed ? ['Their closed membership opens again, with what it had'] : [])],
         ...(p.before.length ? { before: p.before, after: p.after } : {}),
         ...(input.newsletter ? { warningTitle: 'Check', warnings: ['The newsletter is only for a guest who asked for it: "' + p.words.marketing_text + '"'] } : {}),
         confirmLabel: p.account ? 'Join them' : 'Add them', pin: { ...(p.venue ? { venue: p.venue.id } : {}), seen: p.seen },
@@ -375,7 +381,7 @@ export const tools = [
       await requireStaffPermission(ctx, 'loyalty_members', 'manage')
       return audited(ctx, 'add_loyalty_member', input, async () => {
         const p = await addPlan(ctx, input)
-        sameAsCard(input, p.seen, 'This guest\'s account')
+        sameAsCard(input, p.seen, 'This guest\'s account, or the joining words,')
         const m = await callApi(ctx, 'POST', '/api/loyalty/members', { body: { name: input.name, email: input.email, phone: p.phone, marketing: input.newsletter, agreed: true, venue_id: p.venue?.id ?? null } })
         return { member: m.name, member_number: formatMemberNo(m.member_no), message: m.name + ' is in the programme, member ' + formatMemberNo(m.member_no) + '.' }
       })

@@ -13,6 +13,8 @@ export const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'
 export const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0]
 /** A day takes six windows at most (routes/orders.js). */
 export const MOST_WINDOWS = 6
+/** The dates with times of their own a venue keeps at most, those gone by with them (routes/orders.js). */
+export const MOST_DATES = 60
 
 export const windowsOf = (settings, day) => (settings.hours || []).find(h => h.day === day)?.windows || []
 /** The whole week with one day's windows changed: every day goes back with a save. */

@@ -9,7 +9,7 @@
 //                     Undo                                         reversible
 //   set_recipe_live   a draft checked by the person and set live, or a recipe
 //                     put back to draft: one at a time, the whole recipe on the
-//                     card                                       consequential
+//                     card; never from a connected AI app         consequential
 //                                                          recipes, manage
 //
 // A recipe is saved whole (PUT /api/recipes/:recipeId, RecipeSave is strict:
@@ -22,7 +22,7 @@
 import { z } from 'zod'
 import { callApi, requireStaffPermission, ToolError } from '../context.js'
 import { SeenPin, audited, capSides, cardStamp, pickByName, plural } from './util.js'
-import { findThing, kindText, makesText, perText, unitText } from './recipes.js'
+import { findThing, namedExactly, kindText, makesText, perText, unitText } from './recipes.js'
 import { COVERAGE, YIELD_UNITS, inRecipeUnit, needsCheck, toBase } from '../../../../shared/costing.js'
 import { fmtNum } from '../../../../shared/procurement.js'
 
@@ -59,6 +59,7 @@ const Ingredient = z.object({
   unit: z.string().trim().min(1).max(30).optional().describe('g, kg, ml, l, each, or the item\'s own unit (slice, tbsp). change: left out, as it is'),
   usable_pct: z.number().min(1).max(100).nullable().optional().describe('How much of it is used after trimming, in %; null: as the item says'),
   note: z.string().trim().max(500).nullable().optional(),
+  is: z.enum(['item', 'prep recipe']).optional().describe('add: only when an inventory item and a prep recipe share the name'),
 })
 const ChangeInput = z.object({
   recipe: z.string().trim().min(1).max(200).describe('The recipe\'s name'),
@@ -67,13 +68,24 @@ const ChangeInput = z.object({
   portions: z.number().positive().max(1000).optional().describe('A dish: how many portions it makes'),
   makes_qty: z.number().positive().max(100000).optional().describe('A prep recipe: how much it makes'),
   makes_unit: z.string().trim().max(30).optional().describe('A prep recipe: g, kg, ml, cl, l, each or portion'),
-  loss_pct: z.number().min(0).max(99).optional().describe('What cooking loses, in %'),
+  loss_pct: z.number().min(0).max(99).optional().describe('A prep recipe: what cooking loses, in %'),
   name: z.string().trim().min(1).max(200).optional().describe('A new name'),
   category: z.string().trim().max(100).nullable().optional(),
   keeps_hours: z.number().int().min(1).max(8760).nullable().optional().describe('How long it keeps once made, in hours'),
   method: z.string().trim().max(20000).nullable().optional().describe('The whole method: it replaces what is written'),
   seen: SeenPin,
 })
+
+const num = n => n.toLocaleString('en-GB')
+/** A method before and after, as a card shows them: from a little before the first word that differs, with how long each is. */
+function methodSides(a, b) {
+  const [x, y] = [a, b].map(m => (m || '').replace(/\s+/g, ' ').trim())
+  let at = 0
+  while (at < x.length && x[at] === y[at]) at++
+  const from = at > 60 ? x.lastIndexOf(' ', at - 50) + 1 : 0
+  const side = m => 'Method' + (m.length > 160 ? ' (' + num(m.length) + ' characters)' : '') + ': ' + (m ? (from ? '...' : '') + m.slice(from, from + 160) + (m.length > from + 160 ? '...' : '') : 'none')
+  return x === y ? ['Method: as it is', 'Method: the same words, set out another way'] : [side(x), side(y)]
+}
 
 /** What a change comes to: { r, was, body, before, after, warnings }, or why not. */
 async function changePlan(ctx, input) {
@@ -92,7 +104,9 @@ async function changePlan(ctx, input) {
   for (const c of input.ingredients || []) {
     if (c.do === 'add') {
       if (!c.qty) throw new ToolError('How much ' + c.ingredient + ' goes in?', 422)
-      const hit = findThing(c.ingredient, pickers)
+      const exact = namedExactly(c.ingredient, pickers).filter(x => !c.is || (x.kind === 'item') === (c.is === 'item'))
+      if (exact.length > 1) throw new ToolError('There is more than one ' + c.ingredient + ': ' + exact.map(x => (x.kind === 'item' ? 'an inventory item' + (x.thing.code ? ' (' + x.thing.code + ')' : '') : 'a prep recipe')).join(' and ') + '. Which one?', 409)
+      const hit = exact[0] ?? findThing(c.ingredient, pickers)
       if (!hit) throw new ToolError('There is no item or prep recipe called ' + c.ingredient + '. Add it on Items and prices first, or use the name it has there.', 404)
       const key = hit.kind === 'item' ? 'item_id' : 'sub_recipe_id'
       if (body.lines.some((l, i) => l[key] === hit.thing.id && !gone.has(i))) throw new ToolError(hit.thing.name + ' is in the recipe already: change its amount instead.', 422)
@@ -136,9 +150,10 @@ async function changePlan(ctx, input) {
   set('category', 'Category', input.category === undefined ? undefined : input.category || null)
   set('shelf_life_hours', 'Keeps for', input.keeps_hours, v => (v ? plural(v, 'hour') : 'not set'))
   if (input.method !== undefined && (input.method || null) !== (was.method || null)) {
-    const short = m => (m ? m.replace(/\s+/g, ' ').slice(0, 160) + (m.length > 160 ? '...' : '') : 'none')
     body.method = input.method || null
-    say('Method: ' + short(was.method), 'Method: ' + short(body.method))
+    say(...methodSides(was.method, body.method))
+    const had = was.method?.length || 0, has = body.method?.length || 0
+    if (had > 400 && has < had * 0.8) warnings.push('The new method is much shorter: ' + num(has) + ' characters where there were ' + num(had) + '. What it leaves out is gone, so check it.')
   }
   if (!before.length) throw new ToolError('That is how ' + r.name + ' is already, so there is nothing to change.', 422)
   return { r, was, body, before, after, warnings }
@@ -204,6 +219,7 @@ export const tools = [
   {
     name: 'set_recipe_live',
     class: 'consequential',
+    chatOnly: true,
     title: 'Set a recipe live',
     activity: 'Looked at the recipe',
     section: 'recipes',
@@ -230,8 +246,8 @@ export const tools = [
           r.name + ' (' + kindText(r) + ')', ...r.lines.map(lineText),
           ...(r.method ? ['Method: ' + r.method.replace(/\s+/g, ' ').slice(0, 400) + (r.method.length > 400 ? '... (the rest is on the page)' : '')] : []),
           ...(now.costs_shown && perText(now) ? ['Cost: ' + perText(now)] : []),
-          input.live ? (needsCheck(r) ? 'Nobody has checked it yet. Set live, it counts as checked by you' : 'It counts already; live says it is the one to follow')
-            : r.source ? 'The dishes that use it show as partly costed until somebody checks it again' : 'It goes on counting, marked as a draft',
+          input.live ? (needsCheck(r) ? 'Nobody has checked it yet. Set live, it counts as checked by you' : 'Its costs and allergens count already. Live, food labels and recipe packs can use it too')
+            : r.source ? 'It counts as not checked again: the dishes that use it show as partly costed, and their allergen checks say so' : 'Its costs and allergens go on counting, marked as a draft',
         ],
         ...(warnings.length ? { warningTitle: 'Check', warnings } : {}),
         confirmLabel: input.live ? 'I checked it, set it live' : 'Back to draft', pin: { recipe: r.id, seen: stamp(bodyOf(r)) },
@@ -242,6 +258,8 @@ export const tools = [
       return audited(ctx, 'set_recipe_live', input, async () => {
         const r = await recipeFor(ctx, input.recipe), body = bodyOf(r)
         if (input.seen && stamp(body) !== input.seen) throw new ToolError(CHANGED, 409)
+        // A sign-off: nothing goes live that the person wasn't shown, unmatched lines included.
+        if (input.live && !input.seen) throw new ToolError('Show the recipe on a card first.', 422)
         const out = await callApi(ctx, 'PUT', '/api/recipes/' + r.id, { body: { ...body, status: input.live ? 'live' : 'draft' } })
         return { recipe: out.name, status: out.status, message: out.name + (input.live ? ' is live.' : ' is a draft again.'), page: '/recipes?name=' + encodeURIComponent(out.name) }
       })

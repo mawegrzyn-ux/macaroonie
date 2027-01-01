@@ -1060,6 +1060,8 @@ const MEMBER_TOOLS = ['loyalty_member', 'change_points', 'give_reward', 'take_ba
  * voucher keeps theirs and a gift still works.
  */
 export async function eraseMember(tx, tenantId, memberId) {
+  const { eraseFromAi, lockErasing } = await import('../ai/erase.js')
+  await lockErasing(tx, tenantId)
   const m = await loadMember(tx, tenantId, memberId, { lock: true })
   if (!m) throw httpError(404, 'Member not found')
   if (m.status === 'erased') return m
@@ -1074,7 +1076,6 @@ export async function eraseMember(tx, tenantId, memberId) {
   // themselves and can type any name or phone, so those never find a chat, and come out of these
   // only. Their WhatsApp chats are about bookings and orders, and go with the customer
   // (routes/customers.js).
-  const { eraseFromAi } = await import('../ai/erase.js')
   await eraseFromAi(tx, tenantId, [m.email, m.member_no, formatMemberNo(m.member_no)], { whatsapp: false, also: [m.name, m.phone, m.notes], empty: MEMBER_TOOLS })
   for (const r of await tx`SELECT * FROM loyalty_redemptions WHERE tenant_id = ${tenantId} AND member_id = ${m.id} AND status = 'reserved'`) {
     await releaseRedemption(tx, r, 'Member erased')

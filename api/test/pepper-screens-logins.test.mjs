@@ -77,6 +77,11 @@ test('screens_status says what is on and which screens have it; take_message_off
   assert.deepEqual((await on()).sort(), ['Two for one cocktails', 'Wi-Fi is down again'])
   await confirm('take_message_off', { all: true })
   assert.deepEqual(await on(), [])
+  // Named or not, what was done at one venue is that venue's; one change at several is said to be missing there.
+  const venues = (await sql`SELECT venue_id FROM ai_actions WHERE tenant_id = ${ids.a} AND tool = 'take_message_off' ORDER BY created_at`).map(r => r.venue_id)
+  assert.deepEqual(venues, [V.id, V.id])
+  assert.match((await run('done_by_pepper', { venue: V.id })).not_in_this_list, /several venues at once: ask without a venue/)
+  assert.equal((await run('done_by_pepper', {})).not_in_this_list, undefined)
   await assert.rejects(card('take_message_off', {}), /No message is on the screens now/)
   assert.equal((await run('screens_status', {})).messages, 'none on now')
 })
@@ -101,6 +106,15 @@ test('change_screen_shows: a board, a picture or a playlist by name, on a screen
   await ok(owner.post('/api/screens/playlists', { name: 'Lunch board' }))
   await assert.rejects(card('change_screen_shows', { venue: V.id, screens: ['Counter right'], show: 'Lunch board' }), /more than one "Lunch board": a board, a playlist/)
   assert.match((await card('change_screen_shows', { venue: V.id, screens: ['Counter right'], show: 'Lunch board', kind: 'playlist' })).lines[1], /A playlist/)
+  // Two screens that showed different things, and one of those deleted since: Undo puts back both or neither.
+  const gone = await ok(owner.post('/api/screens/designs', { name: 'Gone soon' }))
+  await ok(owner.post('/api/screens/screens/show', { venue_id: V.id, screen_ids: [right.id], design_id: gone.id }))
+  const two = await run('change_screen_shows', { venue: V.id, place: 'Counter', show: 'All day' })
+  await ok(owner.delete('/api/screens/designs/' + gone.id))
+  await assert.rejects(undo('change_screen_shows', two), /What Counter right showed has been deleted since, so nothing was put back/)
+  assert.deepEqual([(await screenOf(left.id)).playlist_id, (await screenOf(right.id)).playlist_id], [day.id, day.id])
+  const none = await card('change_screen_shows', { venue: V.id, screens: ['Over the bar'], nothing: true })
+  assert.match(none.lines[1], /not a dark screen/)
   await confirm('change_screen_shows', { venue: V.id, screens: ['Over the bar'], nothing: true })
   // Another board of a nearer name made after the card: Confirm does nothing, and asks for a new look.
   const held = await card('change_screen_shows', { venue: V.id, screens: ['Over the bar'], show: 'steak' })
@@ -129,7 +143,7 @@ test('set_login: the owner stops a login with a typed word, and lets them back i
   await sql`UPDATE users SET full_name = 'Olly Operator' WHERE tenant_id = ${ids.a} AND auth0_user_id = ${A.operator}`
   const active = async () => (await sql`SELECT is_active FROM users WHERE tenant_id = ${ids.a} AND auth0_user_id = ${A.operator}`)[0].is_active
   const c = await card('set_login', { person: 'Olly', can_sign_in: false })
-  assert.equal(tool('set_login').class, 'destructive')
+  assert.equal(tool('set_login').class, 'destructive'); assert.equal(tool('set_login').chatOnly, true)
   assert.equal(c.title, 'Stop Olly Operator signing in?'); assert.equal(c.confirm_word, 'Operator')
   assert.ok(c.lines.some(l => /until an owner lets them back in/.test(l)), c.lines.join(' | '))
   await assert.rejects(card('set_login', { person: 'Olly', can_sign_in: true }), /can sign in already/)

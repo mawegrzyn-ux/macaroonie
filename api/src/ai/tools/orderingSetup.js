@@ -29,7 +29,7 @@ import { ToolError, callApi, requireStaffPermission } from '../context.js'
 import { RealDate, SeenPin, TimeStr, VenueText, audited, cardStamp, longDate, pence, plural, sameAsCard, shortDate, venueFor, venueToday } from './util.js'
 import { areaMinimum, areaName, checkPostcode } from '../../../../shared/delivery.js'
 import { methodWords, windowsWords } from '../../../../shared/orderWords.js'
-import { DAY_NAMES, DAY_ORDER, WAYS, deliveryUnpaid, newDay, setupProblem, setupSentence, sortDays, waysOf, whatStops, windowsOf, withDay, withWays } from '../../../../shared/orderingSetupWords.js'
+import { DAY_NAMES, DAY_ORDER, MOST_DATES, WAYS, deliveryUnpaid, newDay, setupProblem, setupSentence, sortDays, waysOf, whatStops, windowsOf, withDay, withWays } from '../../../../shared/orderingSetupWords.js'
 
 export const order = 60.5
 export const sections = {}
@@ -77,10 +77,14 @@ const Input = z.object({
   seen: SeenPin,
 })
 
-/** What a change comes to: { venue, next, keys, before, after, warnings, was }, or why not. */
+// What people ask for "tonight": it is kept until somebody changes it back.
+const FOR_TONIGHT = ['collection_enabled', 'lead_time_mins', 'max_orders_per_slot', 'min_order_pence']
+const STAYS = 'It stays like this until somebody changes it back.'
+
+/** What a change comes to: { venue, next, keys, before, after, warnings, was, now, stays }, or why not. now: when guests see it. */
 async function setupPlan(ctx, input) {
   const venue = await venueFor(ctx, input.venue), cur = venue.currency
-  const data = await settingsOf(ctx, venue), was = data.settings
+  const data = await settingsOf(ctx, venue), was = data.settings, ready = await stripeReady(ctx)
   let next = { ...was }
   const before = [], after = [], warnings = [], keys = new Set()
   const say = (ks, b, a) => { ks.forEach(k => keys.add(k)); before.push(b); after.push(a) }
@@ -90,7 +94,7 @@ async function setupPlan(ctx, input) {
     if (input.ways === 'collection') warnings.push('Delivery orders already in are still to go out.')
     if (next.delivery_enabled && !(next.delivery_areas || []).length) throw new ToolError('Add the postcodes ' + venue.name + ' delivers to first: Online ordering setup, Delivery.', 422)
     // Delivery nobody can pay for isn't offered, and with no collection either every order stops: as the page says.
-    const unpaid = deliveryUnpaid({ settings: next, gateways: data.gateways, stripeReady: await stripeReady(ctx) })
+    const unpaid = deliveryUnpaid({ settings: next, gateways: data.gateways, stripeReady: ready })
     if (unpaid && input.ways === 'delivery') throw new ToolError(unpaid + ' Until then delivery alone would stop every order.', 422)
     if (unpaid) warnings.push(unpaid)
   }
@@ -119,7 +123,9 @@ async function setupPlan(ctx, input) {
       const day = { ...(had || newDay(next, date)), ...(name !== undefined ? { name } : {}), ...(times ? { windows: windows(times) } : {}), ...(early !== undefined ? { early } : {}) }
       if (!had && !times && early === undefined) throw new ToolError('Say its times, that it is closed, or that guests can order for it already.', 422)
       if (JSON.stringify(had) !== JSON.stringify(day)) {
-        next = { ...next, special_days: sortDays([...(next.special_days || []).filter(d => d.date !== date), day]) }
+        // The days gone by go, as a save drops them: with them the list could be too long to save.
+        next = { ...next, special_days: sortDays([...(next.special_days || []).filter(d => d.date !== date && d.date >= today), day]) }
+        if (next.special_days.length > MOST_DATES) throw new ToolError(venue.name + ' has ' + MOST_DATES + ' dates with times of their own already, the most it can have: take one off first.', 422)
         say(['special_days'], line(had), line(day))
         if (!day.windows.length) warnings.push('Table bookings that day are apart: closing those is done for the venue\'s closed dates.')
       }
@@ -136,9 +142,15 @@ async function setupPlan(ctx, input) {
   if (!keys.size) throw new ToolError('That is how ' + venue.name + ' takes online orders already, so there is nothing to change.', 422)
   const wrong = setupProblem(next)
   if (wrong) throw new ToolError(wrong.text, 422)
-  if (!next.is_enabled) warnings.push('Online ordering is off at ' + venue.name + ', so no guest sees this until it is switched on.')
-  else if (next.is_paused) warnings.push('Online orders are paused at ' + venue.name + ', so no guest can order until they are started again.')
-  return { venue, was, next, keys: [...keys], before, after, warnings }
+  // What would now stop every order, said before it does, as the page says it.
+  const stopsOf = settings => whatStops({ settings, menus: data.online_menus || [], site: null, gateways: data.gateways, stripeReady: ready, today })
+  const had = stopsOf(was).map(x => x.key), stops = stopsOf(next).filter(x => !had.includes(x.key)).map(x => 'Guests can\'t order at all with this: ' + x.text)
+  const off = !next.is_enabled ? 'Online ordering is off at ' + venue.name + ', so no guest sees this until it is switched on.'
+    : next.is_paused ? 'Online orders are paused at ' + venue.name + ', so no guest can order until they are started again.' : null
+  return {
+    venue, was, next, keys: [...keys], before, after, warnings: [...stops, ...warnings, ...(off ? [off] : [])],
+    now: [...stops, off ?? (stops.length ? null : 'Guests see it now.')].filter(Boolean).join(' '), stays: [...keys].some(k => FOR_TONIGHT.includes(k)),
+  }
 }
 const planStamp = p => cardStamp([p.venue.id, pick(p.was, p.keys)])
 
@@ -171,7 +183,9 @@ export const tools = [
         venue: venue.name, now: setupSentence({ venue: venue.name, settings: s, stops, today }),
         ...(s.is_paused && s.pause_message ? { paused_message: s.pause_message } : {}),
         ...(stops.length ? { what_stops_guests: stops.map(x => x.text) } : {}),
-        ...(at ? { postcode: !s.delivery_enabled ? venue.name + ' doesn\'t deliver: ' + (at.ok ? at.postcode + ' is in an area kept for when it does' : 'collection only') + '.' : at.ok ? 'Yes, to ' + at.postcode + ' (' + areaName(at.area) + '): ' + charge(at.area) + (unpaid ? '. ' + unpaid : '') : at.code === 'outside' ? 'No, ' + venue.name + ' doesn\'t deliver there.' : at.error + '.' } : {}),
+        // Kept from someone limited to certain venues: then it is said, not taken as fine.
+        ...(stripe === null && s.payment_methods.includes('stripe') ? { not_checked: 'whether the group\'s card account can take payments: Online ordering setup, Payment, says' } : {}),
+        ...(at ? { postcode: !s.delivery_enabled ? venue.name + ' doesn\'t deliver: ' + (at.ok ? at.postcode + ' is in an area kept for when it does' : 'collection only') + '.' : at.ok && unpaid ? 'Not yet. ' + at.postcode + ' is in an area ' + venue.name + ' delivers to (' + areaName(at.area) + ': ' + charge(at.area) + '), but ' + unpaid[0].toLowerCase() + unpaid.slice(1) : at.ok ? 'Yes, to ' + at.postcode + ' (' + areaName(at.area) + '): ' + charge(at.area) : at.code === 'outside' ? 'No, ' + venue.name + ' doesn\'t deliver there.' : at.error + '.' } : {}),
         ...(input.date ? { that_day: longDate(input.date) + ': ' + (dayWindows(s, input.date).length ? windowsWords(dayWindows(s, input.date)) : 'no online orders') } : {}),
         guests_can_have: WAYS.find(w => w.value === waysOf(s)).label.toLowerCase().replace('both', 'collection or delivery'),
         today: windowsWords(dayWindows(s, today)) + (s.hours_extension?.date === today ? ', made longer for today' : ''),
@@ -184,6 +198,10 @@ export const tools = [
         },
         smallest_order: s.min_order_pence ? pence(s.min_order_pence, cur) : 'none', tips: s.tips_enabled ? (s.tip_percents || []).map(x => x + '%').join(', ') : 'not asked for',
         ways_to_pay: (s.payment_methods || []).map(k => methodWords(k)),
+        messages: {
+          ...(s.collection_instructions ? { on_collecting: s.collection_instructions } : {}), ...(s.delivery_instructions ? { on_delivery: s.delivery_instructions } : {}),
+          ...(s.confirmation_note ? { in_the_confirmation_email: s.confirmation_note } : {}),
+        },
         ...(areas.length || s.delivery_enabled ? {
           delivery: {
             on: !!s.delivery_enabled, ...(unpaid ? { not_offered_yet: unpaid } : {}), areas: areas.slice(0, 40).map(a => areaName(a) + (a.name ? ' (' + plural(a.postcodes.length, 'postcode') + ')' : '') + ': ' + charge(a)),
@@ -250,7 +268,8 @@ export const tools = [
     description:
       'Changes how one venue takes online orders, for guests at once: collection, delivery or both; the hours of some weekdays; one date with its own ' +
       'times, closed, or open to order for already (a bank holiday); how long an order takes, how many for each time, how many days ahead, the smallest ' +
-      'order. Only what is given changes. Tonight only is change_ordering_hours; a stop for now is pause_online_orders. Payment, postcodes and charges are on the page.',
+      'order. Only what is given changes, and nothing here ends by itself: when they say tonight, tell them it stays until somebody changes it back. Taking orders later tonight is ' +
+      'change_ordering_hours; a stop for now is pause_online_orders. Payment, postcodes and charges are on the page.',
     input: Input,
     confirm: true,
     async inverse(ctx, undo) {
@@ -264,7 +283,7 @@ export const tools = [
       await requireStaffPermission(ctx, 'web_ordering_setup', 'manage')
       const p = await setupPlan(ctx, input)
       return {
-        title: 'Change online ordering at ' + p.venue.name + '?', lines: ['Guests see it at once'], before: p.before, after: p.after,
+        title: 'Change online ordering at ' + p.venue.name + '?', lines: [...(p.now === 'Guests see it now.' ? ['Guests see it at once'] : []), ...(p.stays ? [STAYS] : [])], before: p.before, after: p.after,
         ...(p.warnings.length ? { warningTitle: 'Check', warnings: p.warnings } : {}),
         confirmLabel: 'Change it', pin: { venue: p.venue.id, seen: planStamp(p) },
       }
@@ -277,7 +296,7 @@ export const tools = [
         await callApi(ctx, 'PUT', '/api/orders/settings/' + p.venue.id, { body: p.next })
         // As it was saved: a date gone by is dropped there.
         const { settings } = await settingsOf(ctx, p.venue)
-        return { venue: p.venue.name, now: p.after, message: 'Changed. Guests see it now.', _undo: { venue_id: p.venue.id, was: pick(p.was, p.keys), set: pick(settings, p.keys) } }
+        return { venue: p.venue.name, now: p.after, ...(p.warnings.length ? { to_look_at: p.warnings } : {}), message: ['Changed.', p.now, ...(p.stays ? [STAYS] : [])].join(' '), _undo: { venue_id: p.venue.id, was: pick(p.was, p.keys), set: pick(settings, p.keys) } }
       })
     },
   },

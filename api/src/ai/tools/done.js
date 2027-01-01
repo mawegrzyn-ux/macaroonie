@@ -15,6 +15,7 @@
 
 import { z } from 'zod'
 import { callApi, requireStaffPermission } from '../context.js'
+import { currentLimit } from '../../config/venueLimit.js'
 import { DateStr, VenueText, localParts, longDate, plural, tenantVenueList, venueFor } from './util.js'
 
 export const order = 141
@@ -54,6 +55,8 @@ export const tools = [
           ...(r.lines.length ? { lines: r.lines.slice(0, 8) } : {}), ...(r.before.length ? { before: r.before } : {}), ...(r.after.length ? { after: r.after } : {}),
           went: r.ok ? r.message || 'done' : 'it failed: ' + (r.message || 'no reason kept'), ...(r.undone ? { undone_since: true } : {}), ...(r.undo_until ? { can_undo_on_the_page_until: localParts(r.undo_until, zone(r.venue_id)).time } : {}),
         })),
+        // One change at several venues at once (a message on every screen) is kept with no venue.
+        ...(venue || currentLimit() ? { not_in_this_list: 'a change made at several venues at once' + (venue ? ': ask without a venue' + (currentLimit() ? ', or someone who has every venue' : '') : ', which someone who has every venue can see') } : {}),
         ...(!res.rows.length ? { message: 'No change was made through Pepper' + (input.day ? ' on ' + longDate(input.day) : '') + (venue ? ' at ' + venue.name : '') + '.' } : {}),
         ...(res.rows.length > MOST ? { note: 'The newest ' + MOST + ' of ' + (res.rows.length === 200 ? '200 or more' : res.rows.length) + '. The rest are on the page.' } : {}),
         page: '/pepper/done',

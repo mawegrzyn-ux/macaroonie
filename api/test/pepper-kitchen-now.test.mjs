@@ -75,9 +75,10 @@ test('a station closed: where its dishes go, what is on its screen, every other 
   const c = await card('switch_station', { venue: V.id, station: 'grill', in_use: false })
   assert.equal(c.title, 'Close Grill at Zql First?')
   assert.ok(c.lines.some(l => /^Every dish: Pass\. Was: Grill, then Pass\.$/.test(l)), c.lines.join(' | '))
-  assert.match(c.warnings[0], /^2 tickets are on its screen now and go on to the next station/)
+  assert.match(c.warnings[0], /^2 tickets are on its screen now and go on to the next station/); assert.equal(c.warnings.length, 1)
   const before = (await stations()).Grill
   const out = await run('switch_station', { ...c.pin, station: 'grill', in_use: false })
+  assert.deepEqual(out.dishes_that_go_another_way, ['Every dish: Pass. Was: Grill, then Pass.']); assert.match(out.to_look_at[0], /^2 tickets are on its screen now/)
   const now = (await stations()).Grill
   assert.equal(now.is_active, false); assert.deepEqual({ ...now, is_active: true }, { ...before, is_active: true })
   const closed = await run('kitchen_now', { venue: V.id })
@@ -103,6 +104,26 @@ test('a station closed: where its dishes go, what is on its screen, every other 
   await assert.rejects(card('switch_station', { venue: V.id, station: 'grill', in_use: false }, A.operator))
 })
 
+test('a dish as its ticket has it: what was asked for, its own allergies, a meal deal\'s parts; the last station on its way closed', async () => {
+  await order(201, 'Burger', { item: { options: [{ label: 'No onion' }, { label: 'Gluten free bun' }] } })
+  await order(202, 'Burger meal', { item: { parts: [{ name: 'Burger', options: [{ label: 'No cheese' }] }, { name: 'Fries', options: [] }] } })
+  // The dish's own allergies are typed on the till's line; an online order has them for the whole order.
+  await sql`UPDATE kds_orders SET state = jsonb_set(state, '{items,0,allergies}', '["Sesame"]') WHERE tenant_id = ${ids.a} AND state->>'number' = '201'`
+  const dishes = async () => Object.fromEntries((await run('kitchen_now', { venue: V.id, station: 'grill' })).tickets.map(t => [t.order.slice(0, 4), t.dishes[0]]))
+  const on = await dishes()
+  assert.equal(on['#201'], '2 x Burger (No onion, Gluten free bun), ALLERGY: Sesame'); assert.equal(on['#202'], '2 x Burger meal, with Burger (No cheese), with Fries')
+  // Made and waiting at the pass: with the pass closed it is on no screen, so it isn't said to go on to one.
+  await sql`UPDATE kds_orders SET state = jsonb_set(state, '{items,0,done}', ${sql.json({ [st.Grill.id]: new Date().toISOString() })}) WHERE tenant_id = ${ids.a} AND state->>'number' = '201'`
+  const c = await card('switch_station', { venue: V.id, station: 'pass', in_use: false })
+  assert.deepEqual(c.warnings, ['Off every screen at once, made or not, because nothing comes after Pass: 2 x Burger (#201, Sam, online). Tell the kitchen.'])
+  // Two cards made while both were open: the second would send dishes another way than it showed.
+  const held = await card('switch_station', { venue: V.id, station: 'grill', in_use: false })
+  const flow = (await ok(owner.get(`/api/pos/venues/${V.id}/setup`))).kds_flows[0], body = { off_station_ids: [], layout: {}, timers: [] }
+  await ok(owner.put('/api/pos/kds-flows/' + flow.id, { ...body, links: [link(null, st.Cold), link(st.Cold, st.Grill), link(st.Grill, st.Pass)] }))
+  await assert.rejects(run('switch_station', { ...held.pin, station: 'grill', in_use: false }), /The kitchen changed since this card was made/)
+  await ok(owner.put('/api/pos/kds-flows/' + flow.id, { ...body, off_station_ids: [st.Cold.id], links: [link(null, st.Grill), link(st.Grill, st.Pass)] }))
+})
+
 test('tickets that didn\'t print are printed again: all, one printer\'s, or one', async () => {
   await assert.rejects(card('print_ticket_again', { venue: V.id }), /Every ticket of the last day/)
   const bar = await ok(owner.post(`/api/pos/venues/${V.id}/printers`, { name: 'Bar printer', kind: 'station', connection: 'hub', address: '192.168.1.60' }))
@@ -123,7 +144,13 @@ test('tickets that didn\'t print are printed again: all, one printer\'s, or one'
   const out = await run('print_ticket_again', c.pin)
   assert.equal(out.printed_again, 2)
   assert.deepEqual((await sql`SELECT status FROM pos_print_jobs WHERE id = ANY(${[a, b]}::uuid[])`).map(r => r.status), ['queued', 'queued'])
-  await assert.rejects(run('print_ticket_again', c.pin), /have printed since/)
+  await assert.rejects(run('print_ticket_again', c.pin), /None of those is waiting to be printed again/)
+  // The card is for food being cooked now, and with no card (a connected AI app) the age is said before anything prints.
+  assert.ok(new Date(c.expiresAt) - Date.now() <= 15 * 60000)
+  await sql`UPDATE pos_print_jobs SET status = 'failed' WHERE id = ANY(${[a, b]}::uuid[])`
+  await assert.rejects(run('print_ticket_again', { venue: V.id }), /may have made these already: Order 101, sent/)
+  assert.deepEqual((await run('print_ticket_again', { venue: V.id, ticket: '102' })).tickets, ['Order 102'])
+  assert.equal((await run('print_ticket_again', { venue: V.id, old_too: true })).message, '1 ticket is on the way to the printer.')
 })
 
 test('done_by_pepper: your own, a manager\'s view of everyone; waiting_for_me: what the review page has', async () => {

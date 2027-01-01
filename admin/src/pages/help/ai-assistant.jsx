@@ -103,7 +103,7 @@ export function Section() {
           ['Loyalty', '"How many points does Sam Patel have?", "Give Sam 50 points, we missed them on Friday", "Give them a free coffee to say sorry", "Add Jo Bell, jo@example.com, they agreed to join", "How do our points work?"', 'Loyalty members; Loyalty too for rewards, adding someone and how it works'],
           ['Devices', '"Is everything working at Ware?", "Is the kitchen printer out of paper?", "Which venues have something offline?"', 'Store tech, Digital signage'],
           ['Till and kitchen', '"What did the till take yesterday?", "Any checks still open?", "How fast was the kitchen on Saturday?"', 'Till reports'],
-          ['The kitchen now', '"How many tickets are late?", "What is on order at the grill?", "The fryer is broken, close it", "Print the bar\'s lost tickets again"', 'Store tech'],
+          ['The kitchen now', '"How many tickets are late?", "What is on order at the grill?", "The fryer is broken, close it", "Print the bar\'s lost tickets again"', 'Store tech; Till reports too for lost tickets'],
           ['Several venues', '"Which of my places needs me most right now?"', 'Venues manage'],
           ['What Pepper did', '"What did you change for me yesterday?", "Is anything waiting for me?"', 'Everyone: your own. Everyone\'s changes for a manager of Pepper'],
           ['Kitchen flow', '"Where does the cheesecake go in the kitchen?", "Switch the kitchen to Grill down", "Send desserts to Cold"', 'Store tech'],

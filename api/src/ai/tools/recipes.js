@@ -80,7 +80,6 @@ import { ALLERGEN_KEYS, ALLERGEN_LABELS, evidenceWords, checkState, DEAL_RULE } 
 import { ASSISTANT_NAME } from '../../../../shared/assistant.js'
 
 const MAX_LIST = 40
-const METHOD_MAX = 2000
 const unitWord = u => (u === 'portion' ? 'portion' : UNITS[u]?.label ?? u)
 export const perText = r => (r.per_unit != null ? pounds(r.per_unit) + ' ' + perWord(r.unit) : null)
 export const makesText = r => (r.kind === 'prep'
@@ -225,7 +224,8 @@ export const recipeTools = [
           on_each_basis: Object.fromEntries(Object.entries(r.bases || {}).map(([k, b]) => [k, b.per_unit != null ? pounds(b.per_unit) : 'not costed'])),
           explanation: r.explanation?.text,
         } : { note: NO_COSTS }),
-        ...(r.method ? { method: r.method.length > METHOD_MAX ? r.method.slice(0, METHOD_MAX) + '...' : r.method } : {}),
+        // Whole: change_recipe sends a method back whole, and one read cut would be saved cut.
+        ...(r.method ? { method: r.method } : {}),
         ...(r.used_in?.length ? { used_inside: r.used_in.map(x => x.name) } : {}),
         ...(r.variant_of_name ? { variation_of: r.variant_of_name } : {}),
         ...(r.variations?.length ? { variations: r.variations.map(x => x.name) } : {}),
@@ -403,7 +403,7 @@ export const unitText = (qty, unit) => fmtNum(qty) + ' ' + (UNITS[unit]?.label ?
 export const kindText = r => (r.kind === 'prep'
   ? 'prep' + (r.yield_qty && r.yield_unit ? ', makes ' + unitText(r.yield_qty, r.yield_unit) : ', what it makes not read')
   : 'dish, ' + plural(Number(r.portions || 1), 'portion'))
-const DRAFT_NOTE = 'Each is a draft: it shows as partly costed (not checked yet) until someone checks it on the Recipes page and makes it live.'
+const DRAFT_NOTE = 'Each is a draft: it shows as partly costed (not checked yet) until someone has checked it and makes it live, here in the chat or on the Recipes page.'
 
 /** Files attached in this chat by this person, by name ('all' or none named: every one), as the reader takes them. */
 async function chatFiles(ctx, names) {
@@ -478,12 +478,15 @@ async function readPlan(ctx, input) {
   return { read, body: draftsFromReading(read) }
 }
 
+/** The inventory items and prep recipes with exactly this name: [{ kind, thing }]. */
+export const namedExactly = (name, pickers) => [...(pickers.items || []).map(i => ({ kind: 'item', thing: i })), ...(pickers.recipes || []).map(r => ({ kind: 'recipe', thing: r }))]
+  .filter(x => x.thing.is_active !== false && normName(x.thing.name) === normName(name))
+
 // An ingredient named by the model: an inventory item or a prep recipe, by its exact name, else a sure match by name or code.
 export function findThing(name, pickers) {
   const items = (pickers.items || []).filter(i => i.is_active !== false)
   const preps = (pickers.recipes || []).filter(r => r.is_active !== false)
-  const want = normName(name)
-  const exact = [...items.map(i => ({ kind: 'item', thing: i })), ...preps.map(r => ({ kind: 'recipe', thing: r }))].filter(x => normName(x.thing.name) === want)
+  const exact = namedExactly(name, pickers)
   if (exact.length === 1) return exact[0]
   const idx = matchIndex({ dishes: [...items.map(i => ({ id: 'i:' + i.id, name: i.name, sku: i.code || null, kind: 'item' })), ...preps.map(r => ({ id: 'r:' + r.id, name: r.name, kind: 'item' }))] })
   const hit = matchThing({ kind: 'item', name, sku: null }, idx)
@@ -565,7 +568,7 @@ export const changeTools = [
       'Reads recipes from files attached in this chat (photos of recipe cards, a PDF, a CSV) and / or text the person ' +
       'pasted: each recipe\'s name, dish or prep, what it makes, its lines matched to the group\'s inventory items and prep ' +
       'recipes, and its method. The card shows what was read; confirming makes them as DRAFT recipes, never live: a person ' +
-      'checks each on the Recipes page and makes it live, and until then it shows as partly costed. Lines that match ' +
+      'checks each and makes it live (on the Recipes page, or with set_recipe_live once they say they have), and until then it shows as partly costed. Lines that match ' +
       'nothing are kept in each draft\'s notes. attached_files: the files\' names as attached (leave out with from_chat ' +
       'true for every file attached); text: recipes typed or pasted in the chat, as they were written.',
     input: z.object({
@@ -614,7 +617,7 @@ export const changeTools = [
       'inside other recipes, with what it makes: makes_qty and makes_unit g, kg, ml, cl, l, each or portion), and its ' +
       'lines, each an ingredient named as the inventory item or prep recipe it is, with a quantity and unit. An ' +
       'ingredient that matches none is kept in its notes, never guessed. Shown on a card first; a person checks the ' +
-      'draft on the Recipes page and makes it live. To link it to a menu dish afterwards, use link_recipes.',
+      'draft and makes it live (on the Recipes page, or with set_recipe_live once they say they have). To link it to a menu dish afterwards, use link_recipes.',
     input: z.object({
       name: RecipeText,
       kind: z.enum(['dish', 'prep']).optional().describe('dish (default) or prep'),
@@ -650,7 +653,7 @@ export const changeTools = [
         const r = await callApi(ctx, 'POST', '/api/recipes/drafts', { body: p.body })
         return {
           made: r.made[0].name, lines: p.recipe.lines.length, ...(p.recipe.left_out.length ? { kept_in_notes: p.recipe.left_out } : {}),
-          message: 'Made ' + r.made[0].name + ' as a draft. It shows as partly costed until someone checks it on the Recipes page and makes it live.',
+          message: 'Made ' + r.made[0].name + ' as a draft. It shows as partly costed until someone has checked it and makes it live, here in the chat or on the Recipes page.',
           page: '/recipes?name=' + encodeURIComponent(r.made[0].name),
         }
       })

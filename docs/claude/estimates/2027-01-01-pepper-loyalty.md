@@ -5,8 +5,8 @@ started: 2027-01-01T21:41Z
 built: 2027-01-01T21:46Z
 model: claude-opus-5-6
 effort: high
-review rounds: 1
-findings: 6
+review rounds: 2
+findings: 13
 ---
 # Pepper: loyalty points, rewards, members and the rules
 

@@ -56,8 +56,11 @@ function matcher(identifiers) {
   // Longest first, so "John Smith" goes before "John Smith's" partials.
   // A tool's result is stored as JSON inside a text, where a line break is \n and a quote is \": looked for written that way too.
   const written = [...new Set(identifiers.flatMap(s => [s, JSON.stringify(s).slice(1, -1)]))]
-  const alts = written.sort((a, b) => b.length - a.length).map(escapeRe)
-  return new RegExp('(?<![\\p{L}\\p{N}_])(?:' + alts.join('|') + ')(?![\\p{L}\\p{N}_])', 'giu')
+  // An email is never the end or the start of a longer one: john.smith@ is not smith@.
+  const alts = written.sort((a, b) => b.length - a.length).map(s => (s.includes('@')
+    ? '(?<![\\p{L}\\p{N}_.+%-])' + escapeRe(s) + '(?![\\p{L}\\p{N}_-]|\\.[\\p{L}\\p{N}])'
+    : '(?<![\\p{L}\\p{N}_])' + escapeRe(s) + '(?![\\p{L}\\p{N}_])'))
+  return new RegExp(alts.join('|'), 'giu')
 }
 
 /** Every string in a JSON value with the identifiers replaced. */
@@ -96,6 +99,12 @@ const likesOf = identifiers =>
 export const phoneKeysOf = values => [...new Set(values.filter(v => /^[\d\s()+.-]+$/.test(String(v ?? ''))).map(phoneKey).filter(Boolean))]
 
 export const emailsOf = values => [...new Set(values.map(v => String(v ?? '').trim()).filter(v => /^\S+@\S+\.\S+$/.test(v)))]
+
+/**
+ * One erasure at a time in a group: each reads a chat, takes its person out and writes it back, so two at
+ * once would put one person back. Taken first in the transaction, before any row of the person's is locked.
+ */
+export const lockErasing = (tx, tenantId) => tx`SELECT pg_advisory_xact_lock(hashtext(${'ai-erase:' + tenantId}))`
 
 export async function eraseFromAi(tx, tenantId, values, { bookingIds = [], whatsapp = true, also = [], empty = [] } = {}) {
   // Their WhatsApp chats go whole (migration 434): WhatsApp writes a number
@@ -190,7 +199,12 @@ export async function eraseFromAi(tx, tenantId, values, { bookingIds = [], whats
      WHERE tenant_id = ${tenantId}
        AND (COALESCE(input::text, '') ILIKE ANY(${likes}::text[]) OR COALESCE(result::text, '') ILIKE ANY(${likes}::text[]))
   `
-  const actions = candidates.filter(a => hit(a.input) || hit(a.result))
+  const own = candidates.filter(a => hit(a.input) || hit(a.result))
+  // An Undo's own row says what the card said and nothing else of theirs: found by the card it undid.
+  const undone = own.length ? await tx`
+    SELECT u.id, u.tool, u.input, u.result FROM ai_actions u
+     WHERE u.tenant_id = ${tenantId} AND u.undo_of IN (SELECT action_id FROM ai_actions WHERE tenant_id = ${tenantId} AND id = ANY(${own.map(a => a.id)}) AND action_id IS NOT NULL)` : []
+  const actions = [...new Map([...own, ...undone].map(a => [a.id, a])).values()]
   for (const a of actions) {
     await tx`
       UPDATE ai_actions

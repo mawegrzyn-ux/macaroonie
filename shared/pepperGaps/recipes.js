@@ -63,10 +63,10 @@ export const lines = [
   },
   {
     id: 'recipes.change-ingredients', page: '/recipes', where: 'Recipes, one recipe, Ingredients', kind: 'change',
-    what: 'Change what goes into a recipe: add, take out or reorder an ingredient, change its amount, unit, usable share or note',
+    what: 'Change what goes into a recipe: add or take out an ingredient, change its amount, unit, usable share or note',
     pepper: 'yes', tools: ['change_recipe'],
     routes: ['PUT /api/recipes/:recipeId'],
-    note: 'Everything but the order of the lines. The card shows each line before and after, and the cost a portion for someone who sees costs. Undo puts the whole recipe back.',
+    note: 'The order of the lines is changed on the page: an ingredient added goes last. The card shows each line before and after, and the cost a portion for someone who sees costs. Undo puts the whole recipe back.',
     proof: 'api/src/ai/tools/recipeChanges.js change_recipe sends the whole recipe back with the change in it; api/test/pepper-recipe-changes.test.mjs.',
     check: 'ran',
   },

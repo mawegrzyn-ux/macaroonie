@@ -12,7 +12,7 @@
 
 import { z } from 'zod'
 import { ToolError, callApi, requireStaffPermission } from '../context.js'
-import { SeenPin, cardStamp, sameAsCard, VenueText, audited, pickByName, plural, tenantVenueList, venueFor } from './util.js'
+import { SeenPin, cardStamp, sameAsCard, VenueText, audited, pickByName, plural, remember, tenantVenueList, venueFor } from './util.js'
 import { MESSAGE_MAX, MESSAGE_TIMES, samePlace } from '../../../../shared/signage.js'
 import { messageReach, messageWhere, placesUsed, screenNow } from '../../../../shared/signageWords.js'
 
@@ -35,6 +35,7 @@ async function messagePlan(ctx, input) {
   const where = input.every_venue ? 'at any venue' : 'at ' + venues[0].name
   const places = input.places?.length ? placesNamed(at, input.places, where) : null
   const screens = at.filter(s => s.paired && (!places || places.some(p => samePlace(p, s.place))))
+  if (venues.length === 1) remember(ctx, venues[0])
   if (!screens.length) throw new ToolError(!at.length ? 'There are no signage screens ' + where + '.' : places ? 'No linked screen hangs in ' + list(places) + '.' : 'No signage screen ' + where + ' is linked yet, so nobody would see it.', 422)
   return { venues, places, screens, where }
 }
@@ -46,7 +47,7 @@ export async function messagesOn(ctx, venue = null) {
   return rows.filter(m => !venue || m.venue_id === venue.id).map(m => {
     const v = venues.find(x => x.id === m.venue_id)
     return {
-      id: m.id, words: m.words, venue: v?.name ?? 'another venue', urgent: !!m.urgent,
+      id: m.id, words: m.words, venue_id: m.venue_id, venue: v?.name ?? 'another venue', urgent: !!m.urgent,
       where: messageWhere(m, now, v?.timezone), reach: messageReach(m, screens.filter(s => s.venue_id === m.venue_id), now, rows.filter(x => x.venue_id === m.venue_id)),
       by: m.created_by || null,
     }
@@ -213,6 +214,8 @@ export const tools = [
       await requireStaffPermission(ctx, 'screens', 'use')
       return audited(ctx, 'take_message_off', input, async () => {
         const off = await offPlan(ctx, input)
+        // All at one venue: the change is that venue's in Done by Pepper, named or not.
+        if (off.length && off.every(m => m.venue_id === off[0].venue_id)) remember(ctx, { id: off[0].venue_id, name: off[0].venue })
         for (const m of off) await callApi(ctx, 'DELETE', '/api/screens/messages/' + m.id)
         return { taken_off: off.map(m => m.words), message: off.length ? 'Off the screens.' : 'It was off already.' }
       })
@@ -228,7 +231,7 @@ export const tools = [
     title: 'Change what a screen shows',
     description:
       'Puts a board, a picture or video, or a playlist on signage screens at a venue: the screens by name, those in a place (Window), or ' +
-      'every_screen. nothing: true leaves them blank. A screen in a wall shows what the wall does and is left as it is.',
+      'every_screen. nothing: true takes off what they show: guests then see the screen\'s name and a note to pick something, not a dark screen. A screen in a wall shows what the wall does and is left as it is.',
     input: z.object({
       venue:        VenueText,
       screens:      z.array(z.string().trim().min(1).max(100)).min(1).max(50).optional().describe('Screen names or codes (S1)'),
@@ -245,7 +248,7 @@ export const tools = [
       const p = await showPlan(ctx, input)
       return {
         title: p.pick ? 'Show ' + p.pick.name + ' on ' + (p.screens.length === 1 ? p.screens[0].name : plural(p.screens.length, 'screen')) + '?' : 'Show nothing on ' + (p.screens.length === 1 ? p.screens[0].name : plural(p.screens.length, 'screen')) + '?',
-        lines: [p.venue.name + ': ' + list(p.screens.map(s => s.name)), ...(p.pick ? ['A ' + p.pick.kind] : ['They go dark until something is picked'])],
+        lines: [p.venue.name + ': ' + list(p.screens.map(s => s.name)), ...(p.pick ? ['A ' + p.pick.kind] : ['Guests then see the screen\'s name and a note to pick something, not a dark screen'])],
         before: p.screens.slice(0, 10).map(s => s.name + ': ' + shows(s)),
         after: p.screens.slice(0, 10).map(s => s.name + ': ' + (p.pick ? p.pick.name : 'nothing')),
         ...(p.walls.length || p.screens.some(offline) ? {
@@ -274,8 +277,14 @@ export const tools = [
     async inverse(ctx, undo) {
       await requireStaffPermission(ctx, 'screens', 'use')
       const now = new Map((await loadScreens(ctx)).map(s => [s.id, s]))
-      const same = w => { const s = now.get(w.id); return s && !s.wall && (s.design_id ?? null) === undo.set.design_id && (s.playlist_id ?? null) === undo.set.playlist_id }
-      if (!undo.was.every(same)) throw new ToolError('What they show has been changed since, so nothing was put back.', 409)
+      const showing = (w, c) => { const s = now.get(w.id); return s && !s.wall && (s.design_id ?? null) === c.design_id && (s.playlist_id ?? null) === c.playlist_id }
+      // One that is back already (an Undo cut short) doesn't stop the rest.
+      if (!undo.was.every(w => showing(w, undo.set) || showing(w, w))) throw new ToolError('What they show has been changed since, so nothing was put back.', 409)
+      // What they showed has to be there still, all of it, before the first one is put back.
+      const [boards, playlists] = await Promise.all([callApi(ctx, 'GET', '/api/screens/designs?media=true'), callApi(ctx, 'GET', '/api/screens/playlists')])
+      const there = (list, id) => !id || list.some(x => x.id === id && (!x.venue_id || x.venue_id === undo.venue_id))
+      const lost = undo.was.filter(w => !there(boards, w.design_id) || !there(playlists, w.playlist_id))
+      if (lost.length) throw new ToolError('What ' + list(lost.map(w => now.get(w.id).name)) + ' showed has been deleted since, so nothing was put back: pick what to show on Digital signage.', 409)
       const groups = new Map()
       for (const w of undo.was) { const k = w.design_id + ':' + w.playlist_id; groups.set(k, { ...w, ids: [...(groups.get(k)?.ids ?? []), w.id] }) }
       for (const g of groups.values()) await showOn(ctx, undo.venue_id, g.ids, { design_id: g.design_id, playlist_id: g.playlist_id })

@@ -5,7 +5,8 @@ started: 2027-01-01T21:55Z
 built: 2027-01-01T21:58Z
 model: claude-opus-5-6
 effort: high
-review rounds: 0
+review rounds: 1
+findings: 8
 ---
 # Pepper: change a recipe, and set a draft live
 

@@ -5,7 +5,8 @@ started: 2027-01-01T22:09Z
 built: 2027-01-01T22:12Z
 model: claude-opus-5-6
 effort: high
-review rounds: 0
+review rounds: 1
+findings: 11
 ---
 # Pepper: online ordering's hours, days and delivery, and every venue at a glance
 
