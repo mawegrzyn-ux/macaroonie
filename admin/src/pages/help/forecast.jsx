@@ -282,6 +282,13 @@ export function Section() {
         day says to add them on Settings (with Manage), and Pepper&apos;s next figures are split by them.
       </P>
 
+      <H3>Deliveroo and Just Eat orders in the sales</H3>
+      <P>
+        Where these orders come in by themselves (see Cash-up), they count as <strong>Delivery apps</strong> in the actual sales, by
+        the time they were placed, once Cash-up settings, Deliveroo and Just Eat say that no till rings them up. A day whose
+        report hasn&apos;t come in says so and isn&apos;t taken as a day with no sales. With <strong>Count Delivery apps from
+        Cash-up</strong> on, the figures are read from Cash-up instead, never from both.
+      </P>
       <H3>Delivery apps and the other settings</H3>
       <P>
         <strong>Count Delivery apps from Cash-up</strong> adds the venue&apos;s delivery income typed into

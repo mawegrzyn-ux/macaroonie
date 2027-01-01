@@ -84,9 +84,10 @@ export const windowsWords = ws => (ws?.length ? ws.map(w => w.open + ' to ' + w.
 
 // ── The day ──────────────────────────────────────────────────
 
-/** The day's sales: not the ones turned down, cancelled or never paid, nor GloriaFood's own test orders. */
+/** The day's sales: not the ones turned down, cancelled or never paid, nor GloriaFood's own test orders,
+ * nor a Deliveroo or Just Eat one that isn't a sale. */
 export function daySales(orders) {
-  const sales = orders.filter(o => !['rejected', 'cancelled', 'expired', 'pending_payment'].includes(o.status) && !o.is_test)
+  const sales = orders.filter(o => !['rejected', 'cancelled', 'expired', 'pending_payment'].includes(o.status) && !o.is_test && o.counted !== false)
   return { orders: sales.length, pence: sales.reduce((s, o) => s + o.total_pence, 0) }
 }
 

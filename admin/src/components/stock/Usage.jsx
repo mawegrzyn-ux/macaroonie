@@ -114,6 +114,7 @@ export default function Usage({ venueId, canManage }) {
                     </span>
                     {u.dish_id && <Link to={'/recipes?tab=dishes&dish=' + u.dish_id} className={btnCls('plain')}>Open the dish<ArrowRight className="w-4 h-4" /></Link>}
                     {!u.dish_id && u.gaps.some(g => String(g.reason).startsWith('gloriafood') || (g.reason === 'map' && u.channels.includes('gloriafood'))) && <Link to="/integrations/mapping?connection=gloriafood" className={btnCls('plain')}>GloriaFood mapping<ArrowRight className="w-4 h-4" /></Link>}
+                    {!u.dish_id && u.channels.includes('delivery') && <Link to="/integrations/mapping?connection=delivery_apps" className={btnCls('plain')}>Delivery apps mapping<ArrowRight className="w-4 h-4" /></Link>}
                     {!u.dish_id && u.channels.includes('imported') && <Link to="/integrations/mapping" className={btnCls('plain')}>Item mapping<ArrowRight className="w-4 h-4" /></Link>}
                   </div>
                 ))}

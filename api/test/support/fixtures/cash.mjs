@@ -49,7 +49,7 @@ export async function fill(ctx) {
   // tool sends with it: an order and a refund, so each table has a row.
   const apps = await step('delivery apps key', () => post(`/api/delivery-apps/venues/${V}/key`, {}))
   if (apps && inc) {
-    await step('delivery apps mapping', () => put(`/api/delivery-apps/venues/${V}/link`, { is_on: true, day_starts_at: '04:00', mappings: { income: {}, takings: {}, sc: {} } }))
+    await step('delivery apps mapping', () => put(`/api/delivery-apps/venues/${V}/link`, { is_on: true, rung_up_on_till: null, day_starts_at: '04:00', mappings: { income: {}, takings: {}, sc: {} } }))
     await step('delivery apps report', async () => {
       const at = MONDAY + 'T19:00:00+00:00'
       const r = await (await getApp()).inject({

@@ -530,6 +530,13 @@ export function Section() {
         Your own online orders are on the day they were for. Refunds of GloriaFood orders happen in
         GloriaFood and aren&apos;t shown here.
       </InfoBox>
+      <H3>Deliveroo and Just Eat orders</H3>
+      <P>
+        Where another tool sends in Deliveroo and Just Eat orders (see Cash-up), they show on past days, under Done, and in
+        Transactions. They come after the day, so today&apos;s board never has them, and they can only be looked at. A cancelled,
+        rejected or refunded one is listed and not counted. Deliveroo shows a subtotal only, so that is its total here, and
+        neither app sends VAT. In Transactions an order is on the trading day it was placed.
+      </P>
       <H3>GloriaFood orders on the board</H3>
       <P>
         If the venue takes orders through GloriaFood and is linked in Cash-up settings &gt;
