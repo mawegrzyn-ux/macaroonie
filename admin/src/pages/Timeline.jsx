@@ -30,6 +30,7 @@ import { cn } from '@/lib/utils'
 import BookingDrawer from '@/components/bookings/BookingDrawer'
 import NewBookingModal from '@/components/bookings/NewBookingModal'
 import { tableRuns } from '@/components/bookings/tableRuns'
+import { tableClashes } from '@shared/bookingTables.js'
 import { DRAG_AUTO_SCROLL, dragMinutes, dropOf, dropWords, movedWords, sameDrop, sideScroll, undoMove } from '@/components/bookings/timelineDrag'
 import { WalkInChip } from '@/components/bookings/walkIn'
 import { GuestAnswerChip } from '@/components/bookings/guestAnswer'
@@ -1055,35 +1056,8 @@ export default function Timeline() {
   // Detect bookings that share a table and have overlapping time windows.
   // These are highlighted with a stop sign on their tile.
   const { overlappingIds, overlapPeerMap } = useMemo(() => {
-    const active = bookingsRes.filter(b =>
-      !['cancelled', 'no_show', 'checked_out'].includes(b.status)
-    )
-    const ids     = new Set()
-    const peerMap = new Map()  // bookingId → first overlapping peer booking
-    for (let i = 0; i < active.length; i++) {
-      for (let j = i + 1; j < active.length; j++) {
-        const a = active[i], b = active[j]
-        const aTables = new Set(
-          Array.isArray(a.member_table_ids) && a.member_table_ids.length
-            ? a.member_table_ids : a.table_id ? [a.table_id] : []
-        )
-        const bTables = new Set(
-          Array.isArray(b.member_table_ids) && b.member_table_ids.length
-            ? b.member_table_ids : b.table_id ? [b.table_id] : []
-        )
-        const shared = [...aTables].some(t => bTables.has(t))
-        if (!shared) continue
-        const aStart = new Date(a.starts_at), aEnd = new Date(a.ends_at)
-        const bStart = new Date(b.starts_at), bEnd = new Date(b.ends_at)
-        if (aStart < bEnd && bStart < aEnd) {
-          ids.add(a.id)
-          ids.add(b.id)
-          if (!peerMap.has(a.id)) peerMap.set(a.id, b)
-          if (!peerMap.has(b.id)) peerMap.set(b.id, a)
-        }
-      }
-    }
-    return { overlappingIds: ids, overlapPeerMap: peerMap }
+    const peerMap = tableClashes(bookingsRes)   // booking id to the first other booking on its table then
+    return { overlappingIds: new Set(peerMap.keys()), overlapPeerMap: peerMap }
   }, [bookingsRes])
   overlapPeerMapRef.current = overlapPeerMap
 

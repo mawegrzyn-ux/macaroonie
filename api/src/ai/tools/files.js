@@ -36,6 +36,7 @@ import * as site_ from './site.js'
 import * as staff_ from './staff.js'
 import * as stock_ from './stock.js'
 import * as stockManage_ from './stockManage.js'
+import * as tables_ from './tables.js'
 import * as today_ from './today.js'
 import * as vouchers_ from './vouchers.js'
 import * as venue_ from './venue.js'
@@ -70,6 +71,7 @@ export const FILES = [
   ['staff.js', staff_],
   ['stock.js', stock_],
   ['stockManage.js', stockManage_],
+  ['tables.js', tables_],
   ['today.js', today_],
   ['vouchers.js', vouchers_],
   ['venue.js', venue_],

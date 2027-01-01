@@ -26,7 +26,8 @@ import * as day from '../../admin/src/components/bookings/dayList.js'
 import { allergyIn, guestsText, movedLine, movedPlace, placeText } from '../../admin/src/components/bookings/bookingText.js'
 import { nextStatus, STATUS_ACTIONS } from '../../admin/src/components/bookings/statuses.js'
 import { staffTimes } from '../../admin/src/components/bookings/staffGrid.js'
-import { nextQuarter, walkInNow } from '../../admin/src/components/bookings/venueTime.js'
+import { nextQuarter } from '../../admin/src/components/bookings/venueTime.js'
+import { walkInNow } from '../../shared/bookingTables.js'
 import { parseCustomers } from '../../admin/src/components/bookings/customerCsv.js'
 
 const { attachWss } = await import('../src/config/ws.js')

@@ -280,7 +280,13 @@ export async function assertGuestSlot(tx, { venueId, timezone, startsAt, endsAt 
   }
 }
 
-export async function rescheduleBooking(booking, { date, time, covers: newCovers } = {}, { staff = false, overrideLimits = false, dryRun = false } = {}) {
+/**
+ * Moves a booking to another day, time or party size, keeping its table when
+ * it can (the manage page; Pepper with `staff`, which names every guest limit
+ * and passes them with overrideLimits). dryRun answers what it would do and
+ * writes nothing; `notify: false` leaves the guest's email out.
+ */
+export async function rescheduleBooking(booking, { date, time, covers: newCovers } = {}, { staff = false, overrideLimits = false, dryRun = false, notify = true } = {}) {
   if (!date && !time && !newCovers) throw httpError(422, 'Nothing to change')
   if (CLOSED.includes(booking.status)) throw httpError(422, 'This booking is ' + booking.status.replace('_', ' ') + ' and can\'t be changed')
   const override = staff && overrideLimits
@@ -404,7 +410,7 @@ export async function rescheduleBooking(booking, { date, time, covers: newCovers
 
   broadcastBooking('booking.updated', out)
   rescheduleReminder(booking.t_tenant_id, booking, out).catch(() => {})
-  queueBookingEmail(booking, 'modification')
+  if (notify) queueBookingEmail(booking, 'modification')
   return out
 }
 

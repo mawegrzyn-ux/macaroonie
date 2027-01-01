@@ -10,7 +10,7 @@
 // from 19:00 to 23:15. Now the time changes only after the pointer itself has
 // moved sideways, and the grid scrolls sideways only for a deliberate drag.
 
-import { tableIdsOf } from './tableRuns.js'
+import { tableIdsOf } from '../../../../shared/bookingTables.js'
 
 const STEP_MINS = 15
 /** Sideways travel of the pointer under this is a wobble: the time is kept. */

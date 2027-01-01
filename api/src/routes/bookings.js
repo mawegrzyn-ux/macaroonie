@@ -518,7 +518,10 @@ export default async function bookingsRoutes(app) {
   // clock (date YYYY-MM-DD, time HH:MM); the start is made on its zone.
   // Table assignment is explicit: one table, several (one of the venue's
   // combinations, made when there is none: comboForTables()), or none (the
-  // Unallocated row). A busy table is taken: the screens ask first.
+  // Unallocated row). A busy table is taken: the screens ask first. With
+  // only_if_free it is 409 instead (Pepper: who has it may have changed since
+  // its card). duration_mins is how long they have it, the venue's usual
+  // length when left out.
   app.post('/admin-override', { preHandler: PERM.manage}, async (req, reply) => {
     const body = z.object({
       venue_id:    z.string().uuid(),
@@ -533,6 +536,8 @@ export default async function bookingsRoutes(app) {
       status:             BOOKING_STATUSES.optional(),
       // A walk-in (R13): source walk_in, and the name Walk In when none is given.
       walk_in:            z.boolean().optional(),
+      duration_mins:      z.number().int().min(15).max(720).optional(),
+      only_if_free:       z.boolean().optional(),
     }).refine(b => b.guest_name || b.walk_in, { message: 'Required', path: ['guest_name'] }).parse(req.body)
 
     const booking = await withTenant(req.tenantId, async tx => {
@@ -554,7 +559,7 @@ export default async function bookingsRoutes(app) {
         SELECT slot_duration_mins, enable_unconfirmed_flow
           FROM booking_rules WHERE venue_id = ${body.venue_id} AND tenant_id = ${req.tenantId}
       `
-      const durationMins  = rules?.slot_duration_mins ?? 90
+      const durationMins  = body.duration_mins ?? rules?.slot_duration_mins ?? 90
       const defaultStatus = rules?.enable_unconfirmed_flow ? 'unconfirmed' : 'confirmed'
       const initialStatus = body.status ?? defaultStatus
       // Day and Time are real ones, so this is never null.
@@ -576,6 +581,7 @@ export default async function bookingsRoutes(app) {
         combinationId = combo.combinationId
         tableId       = combo.tableId
       }
+      if (body.only_if_free) await assertAllocationFree(tx, { tableId, combinationId, startsAt, endsAt })
 
       const [bk] = await tx`
         INSERT INTO bookings
