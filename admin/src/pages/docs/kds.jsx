@@ -953,7 +953,16 @@ export function Section() {
         stations in use; switched off, or with none of them in use, it is passed by its first station on the Stations list,
         never by all. The way is decided when the dish is sent (<Mono>item.route</Mono> has only stations in use), so
         switching the station on again changes nothing for a dish sent while it was off. A course held when a Splitter or
-        its stations are switched off is decided the same way when it is fired (<Mono>balanceTicket()</Mono>). <Mono>flowsWithLinks()</Mono> keeps the links through
+        its stations are switched off is decided the same way when it is fired (<Mono>balanceTicket()</Mono>).
+        A dish keeps the prep stations nobody made it at because they were closed (<Mono>item.skips</Mono>, a meal
+        deal&apos;s on its parts: <Mono>{'[{ id, name, from }]'}</Mono>): those it passes as it is sent, and when no prep
+        station is on its way, those it would have gone to; settled when its Splitters are; and one closed since, as soon
+        as a later station works on the dish (<Mono>keepSkips()</Mono>). <Mono>skippedBy()</Mono> reads them with the ones
+        on its way closed now (the config&apos;s <Mono>off</Mono> and <Mono>off_names</Mono>). Made there means{' '}
+        <Mono>item.timed</Mono> or the part&apos;s tick, never <Mono>item.done</Mono> alone: the pass writes that past a
+        closed station. <Mono>stationTickets()</Mono> gives <Mono>skipped</Mono> and <Mono>unmade</Mono> (made at no
+        prep station: not PREPARED, <Mono>ticketLook()</Mono>), and <Mono>skipWords()</Mono> (<Mono>flowWords.js</Mono>)
+        is the mark on the screen and the printed line: Grill is off, or Grill was off. <Mono>flowsWithLinks()</Mono> keeps the links through
         a station switched off while it leads on to one in use (<Mono>linksInUse()</Mono>), for the sequencer, the venue
         hub, the kitchen screens&apos; Not ready and the test kitchen. A hub with older code doesn&apos;t know <Mono>off</Mono>: dishes stop before the station, as they
         did, until it updates itself. Check a dish draws the stations passed (<Mono>cfg.show_off</Mono>).

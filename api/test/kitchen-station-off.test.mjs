@@ -13,7 +13,8 @@ const { withTenant } = await import('../src/config/db.js')
 const { sequencer } = await import('../src/services/posSvc.js')
 const { kdsConfig, kitchenTestData, loadKitchenConfig, kitchenConfigNow } = await import('../src/services/kitchenSvc.js')
 const { createBench } = await import('../../shared/pos/kitchenBench.js')
-const { itemRoute } = await import('../../shared/pos/kitchen.js')
+const { itemRoute, stationTickets } = await import('../../shared/pos/kitchen.js')
+const { skipWords } = await import('../../shared/pos/flowWords.js')
 const { ulid } = await import('../../shared/pos/ids.js')
 
 let ids, owner, V, main
@@ -49,6 +50,10 @@ test('a dish skips a station switched off, in the middle and first, and comes ba
   assert.deepEqual(await sent(), ['Cold', 'Grill', 'Pass'])
   await station('Cold', false)
   assert.deepEqual(await sent(), ['Grill', 'Pass'])
+  // It keeps which one it skipped, and the pass's ticket says so.
+  const orders = Object.fromEntries((await sql`SELECT id, state FROM kds_orders WHERE tenant_id = ${ids.a} AND venue_id = ${V} ORDER BY created_at DESC LIMIT 1`).map(r => [r.id, r.state])), cfg = await inTenant(kitchenConfigNow)
+  assert.deepEqual(Object.values(orders)[0].items[0].skips, [{ id: st.Cold.id, name: 'Cold', from: [st.Grill.id] }])
+  assert.equal(skipWords(stationTickets(orders, cfg.stations[st.Grill.id], new Date().toISOString(), cfg)[0].items[0].skipped), 'Cold is off')
   await station('Grill', false)
   assert.deepEqual(await sent(), ['Pass'])
   await station('Cold', true); await station('Grill', true)
@@ -85,12 +90,13 @@ test('a dish never skips straight to the guests\' board: somebody makes it, or i
 test('the venue hub, the kitchen screens and the test kitchen get what they need for it', async () => {
   await station('Cold', false)
   const now = await inTenant(kitchenConfigNow)
-  assert.deepEqual([Object.keys(now.stations).length, now.off], [2, { [st.Cold.id]: 'prep' }])
+  assert.deepEqual([Object.keys(now.stations).length, now.off, now.off_names], [2, { [st.Cold.id]: 'prep' }, { [st.Cold.id]: 'Cold' }])
   assert.deepEqual(names(itemRoute({}, now)), ['Grill', 'Pass'], 'what the hub routes with')
   const screen = await inTenant(kdsConfig), flow = screen.flows.find(f => f.id === main)
-  assert.deepEqual([flow.station_ids, flow.ready, screen.stations.length], [[st.Grill.id, st.Pass.id], true, 2])
+  assert.deepEqual([flow.station_ids, flow.ready, screen.stations.length, screen.off, screen.off_names], [[st.Grill.id, st.Pass.id], true, 2, now.off, now.off_names])
   const bench = createBench(await inTenant(kitchenTestData))
   assert.deepEqual(names(itemRoute({}, bench.cfg())), ['Grill', 'Pass'])
+  assert.deepEqual([bench.cfg().off_names, bench.screenConfig({ id: 'x', name: 'X' }).off_names], [now.off_names, now.off_names])
   // Everything off but the Pass: dishes still come in. The Pass off too, and nothing does.
   await station('Grill', false)
   assert.equal((await inTenant(kdsConfig)).flows.find(f => f.id === main).ready, true)

@@ -40,7 +40,7 @@ export const KITCHEN_COLOURS = [
   { key: 'head', group: 'head', label: 'Ticket', hint: 'An order being made.', bg: '#2b7a4b', ink: '#ffffff' },
   { key: 'head_new', group: 'head', label: 'New', hint: 'For 30 seconds after new dishes arrive.', bg: '#8f8a4b', ink: '#ffffff' },
   { key: 'head_rush', group: 'head', label: 'Rush', hint: 'An order made a rush.', bg: '#b45309', ink: '#ffffff' },
-  { key: 'head_prepared', group: 'head', label: 'Prepared', hint: 'At the pass or a runner: every dish has reached it.', bg: '#1d9a52', ink: '#ffffff' },
+  { key: 'head_prepared', group: 'head', label: 'Prepared', hint: 'At the pass or a runner: every dish is made and has reached it.', bg: '#1d9a52', ink: '#ffffff' },
   { key: 'head_checked', group: 'head', label: 'All ticked off', hint: 'At the pass or a runner: every dish ticked off, waiting for READY or DONE.', bg: '#2563eb', ink: '#ffffff' },
   { key: 'timer_warn', group: 'timer', label: 'Amber', hint: 'The timer from the station\'s amber time.', bg: '#fbbf24', ink: '#000000' },
   { key: 'timer_late', group: 'timer', label: 'Late', hint: 'The timer from the station\'s red time.', bg: '#dc2626', ink: '#ffffff' },
@@ -77,11 +77,12 @@ export function rowLook(item) {
  * checked }. key: 'head_rush' > 'head_new' (fresh: new dishes in the last 30
  * seconds, the screen's own alert) > 'head_checked' (the pass or a runner:
  * every dish ticked off) > 'head_prepared' (the pass or a runner: every dish
- * has reached it) > 'head'.
+ * has reached it, and somebody made each of them: not one that skipped a
+ * closed station and was made at no other) > 'head'.
  */
 export function ticketLook(t, station, fresh = false) {
   const live = t.items.filter(i => i.state !== 'voided' && i.state !== 'held')
-  const prepared = orderLevel(station) && live.length > 0 && live.every(i => i.state === 'active' || i.state === 'done')
+  const prepared = orderLevel(station) && live.length > 0 && live.every(i => i.state === 'done' || (i.state === 'active' && !i.unmade))
   const checked = orderLevel(station) && !!t.all_ticked
   const key = t.order.priority ? 'head_rush' : fresh ? 'head_new' : checked ? 'head_checked' : prepared ? 'head_prepared' : 'head'
   return { key, prepared, checked }

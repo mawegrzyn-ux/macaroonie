@@ -47,7 +47,8 @@
 // o.allergy_printed = { [stationId]: allergy text ('' for none) }.
 
 import { kitchenTicket, kitchenSlips } from './tickets.js'
-import { isFired, flowTimes, START, isBumpKind, resolveBalances, routeOrder } from './kitchen.js'
+import { isFired, flowTimes, START, isBumpKind, resolveBalances, routeOrder, skippedBy } from './kitchen.js'
+import { skipWords } from './flowWords.js'
 
 const SOURCE_NAMES = { online: 'ONLINE', gloriafood: 'GLORIAFOOD' }
 
@@ -118,21 +119,27 @@ function printedWays(item, sid) {
   return ways
 }
 
-/** One dish as a ticket line; with `parts`, only the meal parts going to this printer. */
-function ticketLine(item, parts) {
+/**
+ * One dish as a ticket line; with `parts`, only the meal parts going to this
+ * printer. cfg (not on a VOID): says which closed stations it skipped.
+ */
+function ticketLine(item, parts, cfg = null) {
   const mods = (item.mods || []).filter(m => m.kind !== 'base' || m.label).map(m => modLine(m))
   const groups = []
   for (const p of parts || []) {
-    const key = p.name + '|' + (p.mods || []).map(m => m.text).join(',')
+    const words = cfg ? skipWords(skippedBy(p, cfg, item, item.parts.indexOf(p))) : ''
+    const key = p.name + '|' + (p.mods || []).map(m => m.text).join(',') + '|' + words
     const g = groups.find(x => x.key === key)
     if (g) g.count++
-    else groups.push({ key, part: p, count: 1 })
+    else groups.push({ key, part: p, count: 1, words })
   }
-  for (const { part, count } of groups) {
+  for (const { part, count, words } of groups) {
     mods.push({ kind: 'part', text: (count > 1 ? count + ' x ' : '') + part.name })
+    if (words) mods.push({ kind: 'skipped', text: words, depth: 1 })
     for (const m of part.mods || []) mods.push(modLine(m, 1))
   }
-  return { qty: item.qty, name: item.name, seat: item.seat ?? null, note: item.note || null, allergies: item.allergies || [], modifiers: mods }
+  const skipped = cfg && !item.parts ? skipWords(skippedBy(item, cfg)) : ''
+  return { qty: item.qty, name: item.name, seat: item.seat ?? null, note: item.note || null, allergies: item.allergies || [], modifiers: mods, ...(skipped ? { skipped } : {}) }
 }
 
 /** Ticket courses from [{ item, line, hold }], in course order. */
@@ -196,7 +203,7 @@ export function kitchenPrintJobs(orders, cfg, at) {
         if (isHeld(item)) {
           // HOLD only on the Orders in way, before the course is fired.
           if (ways.includes(START) && !via[START] && !item.hold_printed?.[sid]) {
-            holds.push({ sid, entry: { item, line: ticketLine(item, partsTo(item, sid, [START])), hold: true } })
+            holds.push({ sid, entry: { item, line: ticketLine(item, partsTo(item, sid, [START]), cfg), hold: true } })
           }
           continue
         }
@@ -207,7 +214,7 @@ export function kitchenPrintJobs(orders, cfg, at) {
         if (!due.length) continue
         // A held course fired later prints as FIRE on the Orders in way
         // (only where the hold was printed); any other way is a plain ticket.
-        add(sid, due.includes(START) && item.hold_printed?.[sid] ? 'fire' : 'kitchen', { item, line: ticketLine(item, partsTo(item, sid, due)) })
+        add(sid, due.includes(START) && item.hold_printed?.[sid] ? 'fire' : 'kitchen', { item, line: ticketLine(item, partsTo(item, sid, due), cfg) })
         if (!item.printed?.[sid]) mark(item, 'printed', sid)
         item.printed_via = { ...(item.printed_via || {}), [sid]: { ...via, ...Object.fromEntries(due.map(w => [w, at])) } }
         changed.add(o.id)

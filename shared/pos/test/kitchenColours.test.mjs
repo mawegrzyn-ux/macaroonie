@@ -5,7 +5,7 @@
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {
+import { ticketLook,
   KITCHEN_COLOURS, KITCHEN_COLOUR_KEYS, KITCHEN_COLOUR_GROUPS, SECTION_COLOURS_MAX,
   normaliseKitchenColours, ticketColours, sectionColour, sectionColoursById, sectionKey, inkOn,
   ORDER_TYPE_COLOURS, orderTypeLook,
@@ -96,4 +96,12 @@ test('kitchen colours: an order type badge takes its own colour or one by its pl
   assert.deepEqual(orderTypeLook([{ id: 'x', colour: 'teal' }], 'x'), { bg: 'teal', ink: '#ffffff' }, 'not a colour code: drawn as given, white words')
   // Words by contrast (K2): black on the teal and the rose too (7.16 and 5.51 to 1, white read 2.93 and 3.81).
   assert.deepEqual(ORDER_TYPE_COLOURS.map(inkOn), ['#000000', '#000000', '#ffffff', '#000000', '#000000'])
+})
+
+test('a ticket with a dish that skipped a closed station isn\'t prepared: nobody made it', () => {
+  const pass = { kind: 'expo' }, top = (...items) => ticketLook({ order: {}, items }, pass).key
+  const made = { state: 'active', unmade: false }, skipped = { state: 'active', unmade: true }
+  assert.equal(top(made, made), 'head_prepared')
+  assert.equal(top(made, skipped), 'head')
+  assert.equal(top(made, { ...skipped, state: 'done' }), 'head_prepared', 'finished at the pass')
 })

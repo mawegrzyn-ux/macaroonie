@@ -435,7 +435,7 @@ export function StationModal({ venueId, setup, station, kind: newKind, onClose }
         <ColourPick value={form.colour} onChange={v => set({ colour: v })} />
       </Fold>
       {station && (
-        <Check label="In use" hint={'Switched off, ' + offWords(form.kind) + '.' + (isBumpKind(form.kind) ? ' They go on to the next station. With none after it, and no other link that takes them, they show on no screen.' : '')} checked={form.is_active} onChange={v => set({ is_active: v })} testid="station-active" />
+        <Check label="In use" hint={'Switched off, ' + offWords(form.kind) + '.' + (isBumpKind(form.kind) ? (form.kind === 'prep' ? ' Their tickets say it is off.' : '') + ' They go on to the next station. With none after it, and no other link that takes them, they show on no screen.' : '')} checked={form.is_active} onChange={v => set({ is_active: v })} testid="station-active" />
       )}
       {station && (asking
         ? (

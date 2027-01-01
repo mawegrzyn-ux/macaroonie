@@ -411,6 +411,8 @@ export function kitchenOrdersForCheckEvent(e) {
 // cfg.stations  { [id]: { id, name, kind, settings } }  (stations in use)
 // cfg.off       { [id]: kind } the ones switched off (In use off): a dish
 //               sent to one goes on to the stations after it (nextStations())
+// cfg.off_names { [id]: name } what they are called, for the mark on a dish
+//               that skipped one (skippedBy())
 // cfg.flows     [{ id, name, links }] every flow the venue may use (its own,
 //               then the shared ones), in their order: the sequencer's
 //               context. Which one is in use is sequencer state (the
@@ -461,6 +463,9 @@ export const offStations = stations => Object.fromEntries((stations || []).filte
 
 // Boxes in use that send a dish on with nobody working at them.
 const PASSERS = ['sleeper', 'setter', 'balance']
+
+/** cfg.off_names of them: what they are called. */
+export const offNames = stations => Object.fromEntries((stations || []).filter(s => s.is_active === false).map(s => [s.id, s.name]))
 
 /**
  * A flow's links that can take a dish somewhere: between stations in use, and
@@ -605,6 +610,76 @@ function pickRoute(pick, dish, target, cfg) {
     : { item_id: dish?.item_id || null, section_id: dish?.section_id || null }
   return itemRoute({ ...target, ...own }, cfg)
 }
+
+// ── The mark on a dish that skipped a closed station ───────────
+//
+// Kept on the dish, or on a meal deal's part, as skips: [{ id, name, from }]:
+// prep stations nobody made it at because they were switched off. Written as
+// it is sent (skipsOf()), settled when its Splitters are (settleSkips()), and
+// added to when a later station works on a dish that passed one closed since
+// (keepSkips()). Read with skippedBy().
+
+/**
+ * The closed prep stations a dish skips as it is sent: the ones it passes on
+ * its way; and, when nobody on that way makes it, the ones it would have gone
+ * to had they been open (its link wasn't there, and another only took it to
+ * the pass or a printer). way: the route it was given. { skips } or {}.
+ * from: what it came from there, for settleSkips().
+ */
+function skipsOf(pick, dish, target, cfg, way) {
+  const shut = Object.keys(cfg.off || {}).filter(id => cfg.off[id] === 'prep')
+  if (!shut.length) return {}
+  const drawn = pickRoute(pick, dish, target, { ...cfg, show_off: true }), skips = new Map()
+  const from = (id, k = 0) => [...new Set((drawn[id] || []).flatMap(p => (p === START || way[p] || k > 40 ? [p] : from(p, k + 1))))]
+  for (const id of shut) if (drawn[id] && !way[id]) skips.set(id, { id, name: cfg.off_names?.[id] || 'A station', from: from(id) })
+  if (!Object.keys(way).some(id => cfg.stations?.[id]?.kind === 'prep')) {
+    const open = { ...cfg, off: {}, stations: { ...cfg.stations, ...Object.fromEntries(Object.entries(cfg.off).map(([id, kind]) => [id, { kind }])) } }
+    const ideal = pickRoute(pick, dish, target, open)
+    for (const id of shut) if (ideal[id] && !skips.has(id)) skips.set(id, { id, name: cfg.off_names?.[id] || 'A station', from: [START] })
+  }
+  return skips.size ? { skips: [...skips.values()] } : {}
+}
+
+/** Its Splitters decided: a skip on the way of a station not picked isn't one. */
+function settleSkips(thing) {
+  if (!thing.skips) return
+  const left = thing.skips.filter(s => !s.from || s.from.some(f => f === START || thing.route?.[f]))
+  if (left.length) thing.skips = left
+  else delete thing.skips
+}
+
+/** Did someone make it at this station? index: one part of a meal deal. A done the pass wrote past a closed station isn't (timeDone()). */
+const madeAt = (item, id, index = null) => !!item.timed?.[id] || (index != null && item.part_ticks?.[id]?.[index] != null)
+
+/** `node` works on a dish now: the closed prep stations before it that nobody made it at are kept on it. */
+function keepSkips(item, node, cfg) {
+  const shut = ancestors(item.route, node).filter(id => cfg.off?.[id] === 'prep')
+  const keep = (thing, index) => {
+    const more = shut.filter(id => thing.route?.[id] && !madeAt(item, id, index) && !(thing.skips || []).some(s => s.id === id))
+    if (more.length) thing.skips = [...(thing.skips || []), ...more.map(id => ({ id, name: cfg.off_names?.[id] || 'A station' }))]
+  }
+  if (shut.length && item.parts) item.parts.forEach(keep)
+  else if (shut.length) keep(item, null)
+}
+
+/**
+ * The prep stations nobody made this dish at because they were closed: the
+ * ones kept on it, and ones on its way switched off now. [{ id, name, off }],
+ * off: still switched off. A meal deal's part: thing is the part, item the
+ * dish, index its place. While a Splitter on its way isn't decided (a held
+ * course) nobody can say, so none.
+ */
+export function skippedBy(thing, cfg, item = thing, index = null) {
+  if (routeHasBalance(thing.route, cfg || {})) return []
+  const kept = (thing.skips || []).filter(s => !(thing.route?.[s.id] && madeAt(item, s.id, index)))
+  const now = Object.keys(thing.route || {}).filter(id => cfg?.off?.[id] === 'prep' && !madeAt(item, id, index) && !kept.some(s => s.id === id))
+  return [...kept, ...now.map(id => ({ id, name: 'A station' }))]
+    .map(s => ({ id: s.id, name: cfg?.off_names?.[s.id] || cfg?.stations?.[s.id]?.name || s.name, off: !!cfg?.off?.[s.id] }))
+}
+
+/** It skipped a closed station, and nobody made it at another: the ticket isn't prepared (ticketLook()). */
+const unmadeBy = (thing, skipped, cfg, item = thing, index = null) => skipped.length > 0
+  && !Object.keys(thing.route || {}).some(id => cfg?.stations?.[id]?.kind === 'prep' && madeAt(item, id, index))
 
 /**
  * A menu dish's way through the kitchen, as the kitchen routes it
@@ -1134,10 +1209,11 @@ export function balanceTicket(items, cfg, at, ko = null) {
   for (const item of items) {
     const mine = units.filter(u => u.item === item)
     if (item.parts && item.parts.length) {
-      for (const u of mine) u.part.route = u.route
+      for (const u of mine) { u.part.route = u.route; settleSkips(u.part) }
       item.route = mergeRoutes(item.parts.map(pt => pt.route))
     } else if (mine.length) {
       item.route = mine[0].route
+      settleSkips(item)
     }
   }
 }
@@ -1441,11 +1517,14 @@ function itemFromLine(line, check, cfg, at, held, type, deviceId) {
     // Each pick goes where that dish goes; a typed-in choice (no dish)
     // goes where the combo itself goes (pickRoute()), and takes the combo's
     // section (for the screens' section colours, kitchenColours.js).
-    parts = line.combo.map(p => ({
-      item_id: p.item_id || null, section_id: (p.item_id ? p.section_id : line.section_id) || null,
-      name: p.kitchen_name || p.name, mods: kitchenMods(p.modifiers),
-      route: pickRoute(p, dish, target, cfg),
-    }))
+    parts = line.combo.map(p => {
+      const way = pickRoute(p, dish, target, cfg)
+      return {
+        item_id: p.item_id || null, section_id: (p.item_id ? p.section_id : line.section_id) || null,
+        name: p.kitchen_name || p.name, mods: kitchenMods(p.modifiers),
+        route: way, ...skipsOf(p, dish, target, cfg, way),
+      }
+    })
     route = mergeRoutes(parts.map(p => p.route))
   } else {
     route = dishRoute(dish, target, cfg)
@@ -1456,7 +1535,7 @@ function itemFromLine(line, check, cfg, at, held, type, deviceId) {
     mods: kitchenMods(line.modifiers), parts,
     note: line.note || null, allergies: line.allergies || [], seat: line.seat ?? null,
     course_id: line.course_id || null, course: course?.name || null, course_sort: course?.sort_order ?? null,
-    route,
+    route, ...(parts ? {} : skipsOf(null, dish, target, cfg, route)),
     sent_at: at, fired_at: held ? null : at, fire_at: null, since: held ? null : at,
     done: {}, reset: {}, voided_at: null, void_reason: null, void_seen: {}, remakes: 0, added: false,
   }
@@ -1467,17 +1546,21 @@ function itemFromOnline(i, cfg, at, fireAt, type) {
   const target = { revenue_stream_id: i.revenue_stream_id || null, order_type_id: type }
   const dish = { item_id: i.item_id, section_id: i.section_id }
   // A combo's picks, each to its own stations (a typed-in choice goes with the combo: pickRoute()).
-  const parts = Array.isArray(i.parts) && i.parts.length ? i.parts.map(p => ({
-    item_id: p.item_id || null, section_id: (p.item_id ? p.section_id : i.section_id) || null,
-    name: p.kitchen_name || p.name, mods: onlineMods(p.options),
-    route: pickRoute(p, dish, target, cfg),
-  })) : null
+  const parts = Array.isArray(i.parts) && i.parts.length ? i.parts.map(p => {
+    const way = pickRoute(p, dish, target, cfg)
+    return {
+      item_id: p.item_id || null, section_id: (p.item_id ? p.section_id : i.section_id) || null,
+      name: p.kitchen_name || p.name, mods: onlineMods(p.options),
+      route: way, ...skipsOf(p, dish, target, cfg, way),
+    }
+  }) : null
+  const route = parts ? mergeRoutes(parts.map(p => p.route)) : dishRoute(dish, target, cfg)
   return {
     id: String(i.id), item_id: i.item_id || null, section_id: i.section_id || null, name: i.name, qty: i.qty,
     mods: onlineMods(i.options),
     parts, note: i.note || null, allergies: [], seat: null,
     course_id: null, course: null, course_sort: null,
-    route: parts ? mergeRoutes(parts.map(p => p.route)) : dishRoute(dish, target, cfg),
+    route, ...(parts ? {} : skipsOf(null, dish, target, cfg, route)),
     sent_at: at, fired_at: fireAt ? null : at, fire_at: fireAt || null, since: fireAt ? null : at,
     done: {}, reset: {}, voided_at: null, void_reason: null, void_seen: {}, remakes: 0, added: false,
   }
@@ -2292,6 +2375,7 @@ function notDone(item, node) {
 
 /** Mark a dish done everywhere before `node` (it is at `node` now): a later station took it through. */
 function finishBefore(item, node, at, set, cfg) {
+  keepSkips(item, node, cfg)
   timeDone(item, markBefore(item, node, at, set), cfg, at)
 }
 
@@ -2305,6 +2389,7 @@ function markBefore(item, node, at, set) {
 
 /** Mark a dish done at `node` (`how`, timeDone()) and, for a forced finish, everywhere before it. */
 function finish(item, node, at, set, force, how, cfg) {
+  keepSkips(item, node, cfg)
   const done = force ? markBefore(item, node, at, set) : []
   if (!item.done[node]) { item.done[node] = at; set.push([item.id, node]); done.push([node, how]) }
   timeDone(item, done, cfg, at)
@@ -2576,6 +2661,7 @@ export function applyKitchenEvent(orders, e, cfg = {}) {
         dropPartTicks(item, [station.id])
         // In front of the pass now: done wherever it was still waiting.
         if (state === 'upcoming') finishBefore(item, station.id, at, [], cfg)
+        else keepSkips(item, station.id, cfg)
         item.checked = { ...(item.checked || {}), [station.id]: at }
         // Every dish ticked off: the ticket waits for READY, or with
         // bump_when_checked it is bumped now.
@@ -2781,8 +2867,13 @@ export function stationTickets(orders, station, now, cfg) {
       const whole = state === 'done' || ticked
       const partTicks = i.part_ticks?.[station.id] || {}
       const parts = i.parts
-        ? stationPartIndexes(i, station).map(index => ({ ...i.parts[index], index, ticked: whole || !!partTicks[index] }))
+        ? stationPartIndexes(i, station).map(index => {
+          const part = i.parts[index], skipped = skippedBy(part, cfg, i, index).filter(s => s.id !== station.id)
+          return { ...part, index, ticked: whole || !!partTicks[index], skipped, unmade: unmadeBy(part, skipped, cfg, i, index) }
+        })
         : null
+      // The closed stations it skipped (a meal deal's are on its parts), at its own station nothing.
+      const skipped = i.parts ? [] : skippedBy(i, cfg).filter(s => s.id !== station.id)
       return {
         ...i, state,
         entry,
@@ -2792,6 +2883,7 @@ export function stationTickets(orders, station, now, cfg) {
         from: (i.route[station.id] || []).filter(x => x !== START),
         next: routeNext(i.route, station.id),
         parts,
+        skipped, unmade: parts ? parts.some(pt => pt.unmade) : unmadeBy(i, skipped, cfg),
         parts_ticked: parts ? parts.filter(pt => pt.ticked).length : 0,
       }
     })
@@ -2846,11 +2938,13 @@ export function stationTickets(orders, station, now, cfg) {
  * A ticket dish's parts (stationTickets() items' parts) as the screen shows
  * them: the same part twice ("2 x Ketchup pot") once, with the places a tap
  * on it ticks off together. [{ part, count, indexes, ticked }]: ticked when
- * all of them are.
+ * all of them are. One that skipped a closed station apart from one that didn't.
  */
 export function partRows(parts) {
   const list = Array.isArray(parts) ? parts : []
-  return countParts(list).map(r => ({
+  const skips = k => (list[k].skipped || []).map(s => s.id).sort().join()
+  const rows = countParts(list).flatMap(r => [...new Set(r.indexes.map(skips))].map(key => r.indexes.filter(k => skips(k) === key)))
+  return rows.map(indexes => ({ part: list[indexes[0]], count: indexes.length, indexes })).map(r => ({
     part: r.part,
     count: r.count,
     indexes: r.indexes.map(k => list[k].index ?? k),

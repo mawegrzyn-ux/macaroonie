@@ -32,7 +32,8 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - A new shared flow is at once in use at a venue that has no flow of its own (one whose Kitchen screens were never opened); its card doesn't say so.
 
 **884. A station switched off: what is left** *(1 Jan 2027; skipped since then on the owner's yes, `docs/claude/areas/kitchen.md`)*
-- Nobody is told that a dish at the Pass was made by nobody: the ticket looks like any other. A mark on it ("Grill is off") would say so.
+- The mark "Grill is off" is on kitchen screens and printed kitchen tickets. The live view's order list, Pepper and the reports don't say it, and a printed ticket says what was so when it printed.
+- A dish sent while the grill was on, passed it closed and was worked on by a later station shows at the grill again once it is on (as before 1 Jan). Its later tickets say "Grill was off" until the grill makes it.
 - A dish whose link led to the closed station used to fall to the next closest link (desserts to the Grill with Cold off). Now it skips to what follows Cold, as the owner chose; only when nobody works after Cold does it still fall to the next link.
 - A venue hub with older code stops dishes before the closed station until it updates itself, at its next quiet moment. Meanwhile it also lets a screen switch to a flow whose way in is closed, which it used to refuse.
 - The designer's Check a dish reads the menu's draft, while the tills send a dish with its published section.
