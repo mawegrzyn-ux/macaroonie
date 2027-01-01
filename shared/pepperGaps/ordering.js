@@ -385,7 +385,7 @@ export const lines = [
     buildOn: 'special_days on PUT /api/orders/settings/:venueId (date, name, times, early); newDay() and daysProblem() in setupWords.js hold the page\'s rules. close_dates in venue.js is the neighbour for bookings.',
     size: 'medium', worth: 'medium', who: 'Every venue, before each holiday',
     risk: ['guests_see'],
-    note: 'A trap: close_dates closes bookings only, and Help says closed days set for bookings don\'t close online ordering, so a venue Pepper closed for 1 January still takes online orders. Added 29 Dec 2026 (migration 433).',
+    note: 'close_dates closes bookings only. Since 1 Jan 2027 its card and answer say on which of the days online orders stay open; closing them too is still done on this page. Added 29 Dec 2026 (migration 433).',
     proof: 'docs/claude/outstanding/ordering.md 803: Pepper can\'t set areas or special days; no tool sends special_days.',
     check: 'second',
   },

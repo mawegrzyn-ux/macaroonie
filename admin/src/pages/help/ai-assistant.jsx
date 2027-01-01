@@ -43,6 +43,10 @@ export function Section() {
         asks which.
       </P>
       <P>
+        If you ask for a detail Pepper can&apos;t take (a stock count dated last night, half a transfer), it tells you,
+        and doesn&apos;t leave it out quietly.
+      </P>
+      <P>
         Pepper never changes anything on its own. When it wants to make a change it shows a
         card with the exact details and a button that says what it does (such as{' '}
         <strong>Save rota</strong> or <strong>Refund</strong>). Nothing happens until you press
@@ -388,7 +392,7 @@ export function Section() {
         head={['You can', 'Notes']}
         rows={[
           ['See the day\'s H&S status', 'Which checklists are done and how many fridge, hold and cooking checks are logged, the same as the Overview H&S tiles. It can also list each reading and the checks still missing.'],
-          ['Log a fridge, freezer or hold temperature', 'For the check due now unless you name one ("evening check"). Logging the same check again replaces the reading.'],
+          ['Log a fridge, freezer or hold temperature', 'For the check due now unless you name one ("evening check"). Logging the same check again puts the reading right: what was done about it and the notes stay, unless you say something new. With no check times set, it puts the day\'s one reading right.'],
           ['Log a cooking check', 'Matched to your cooking-check dish list; anything else is logged by its name. Under 75°C fails.'],
           ['Log a delivery check', 'Supplier, what was OK, product temperature, accepted or rejected.'],
           ['Add a corrective action', 'For a reading that was out of range or a failed check.'],
@@ -433,7 +437,7 @@ export function Section() {
           ['Change, split or send back an order waiting for approval', 'Order approval', 'Change quantities, move part of it to a second order for another day, or send it back with the reason.'],
           ['Send, change, split or cancel an order to a supplier', 'Supplier orders Manage (send, date, reference); Order approval (quantities, split, cancel)', 'Email it, or mark it sent by printout, PDF, Excel, phone or their website, with the supplier\'s order reference (needed for suppliers set to need it) and, if it went earlier, when. Quantities can change while it is waiting to be sent (what to change or add can be named by its product code); the date and notes until it is booked in; the supplier\'s reference any time. A split moves part of it to a second order for another day. Asking for one ("order 12", or PO-00012 as its paper has it) gives its quick order codes ("MEA161:20,POR106:7") for the supplier\'s website, and an order can be found by a product code on it.'],
           ['Find orders running late', 'Supplier orders, its setup or Order approval', 'Orders still to send after the time to order by and deliveries never booked in after their day ("which orders are late?"). Also in the day briefing. An order can be found by the supplier\'s reference.'],
-          ['Book a delivery in', 'Supplier orders Manage', 'Say what was short or missing and the probe temperatures; everything else counts as arrived. This also saves the delivery check in Food safety.'],
+          ['Book a delivery in', 'Supplier orders Manage', 'Say what was short or missing and the probe temperatures; everything else counts as arrived. This also saves the delivery check in Food safety. To correct one already booked in, say only what was wrong: the checks, the temperatures, Rejected, what was done about it and the notes stay as they were.'],
           ['Return goods to the supplier', 'Supplier orders (Use) or Order approval', '"Send back the two crushed cases of chicken from today\'s Brakes delivery": the return against the delivery that was booked in, with why. The card shows what goes back (and the credit expected, if you see prices); it comes off stock at once. Name no items to return what was booked in as damaged.'],
           ['Send a return, keep its credit note', 'Order approval', '"Email the return to Brakes" or "I gave it to the driver"; then "their credit note is CN-204, £7.50 before VAT". The card shows the credit expected beside it, if you see prices. "Which credits are we still owed?" lists them (anyone who sees supplier orders).'],
           ['Fill an order with what is suggested', 'Supplier orders (Use) or Order approval, and Stock view', '"Fill the dry goods order with what you suggest from Brakes": the card lists each amount and why. Nothing goes to the supplier until the order is placed.'],
@@ -575,7 +579,7 @@ export function Section() {
           ['Find and see customers', 'Customers view', 'Contact details, visits, newsletter, staff notes, their next and past bookings.'],
           ['Change a customer', 'Customers manage', 'Name, email, phone or staff notes; take them off the newsletter (only the guest can sign up again).'],
           ['Anonymise a customer', 'Customers manage', 'For a request to delete someone\'s details (GDPR). Their details on the profile, bookings and online orders are replaced; it can\'t be undone, and the card says so.'],
-          ['See and change opening times', 'Booking hours view, manage to change', 'Each weekday\'s booking times and coming closures. Close a venue for dates (Christmas, a private event): the card says how many bookings are already in them, and they stay. Remove a closure to reopen.'],
+          ['See and change opening times', 'Booking hours view, manage to change', 'Each weekday\'s booking times and coming closures. Close a venue for dates (Christmas, a private event): the card says how many bookings are already in them, and they stay. This closes table bookings only. If online orders are still open on those days, Pepper says so and where to close them too. Remove a closure to reopen.'],
           ['See tables and booking rules', 'Tables view, Rules view', 'Tables by section with their covers and combinations; party sizes, how far ahead, when online bookings close, booking length and the rest.'],
           ['Change booking rules', 'Rules manage', 'Only what you say changes; the card shows each rule before and after.'],
         ]}

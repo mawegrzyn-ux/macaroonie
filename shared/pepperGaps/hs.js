@@ -46,15 +46,10 @@ export const lines = [
   {
     id: 'hs.reading-correct', page: '/food-safety', where: 'Food safety, Fridges and freezers, Hot and cold holding', kind: 'change',
     what: 'Correct a fridge, freezer or holding temperature already logged',
-    pepper: 'part', tools: ['log_temperature', 'log_hold_check'],
+    pepper: 'yes', tools: ['log_temperature', 'log_hold_check'],
     routes: ['PATCH /api/food-safety/temp-logs/:id', 'PATCH /api/food-safety/holds/:id'],
-    missing: 'Pepper can only log the check again. That replaces a reading taken at a set check time, but wipes what was written about the first one unless it is said again. At a venue with no check times it adds a second reading beside the first.',
-    says: 'The walk-in was 4, not 14. Put it right.',
-    buildOn: 'PATCH /api/food-safety/temp-logs/:id and /holds/:id take temperature_c alone and keep the action (api/src/routes/foodSafety.js 458 and 799). tempPlan() in api/src/ai/tools/hs.js already finds the reading logged for the check (previous) and shows it on the card.',
-    size: 'small', worth: 'medium', who: 'Whoever does the round, when a number was typed wrong',
-    risk: [], riskNote: 'It changes a compliance record; the route stamps who took the new reading and when.',
-    note: 'docs/claude/outstanding/pepper.md says a reading is replaced only by logging the same check again. Read in the code, not run. There is a way round today: open_form with the temps or holds form and the corrected number puts it, marked, in the reading\'s own box; when the person presses OK only the temperature is changed, as on the page, so what was written stays, at a venue with no check times too.',
-    proof: 'hs.js runTemp() always POSTs. foodSafety.js 430 to 451: a reading with no check time always inserts a new row, and the upsert sets corrective_action and notes from the new body. readings.jsx send() PATCHes only temperature_c when a reading is kept.',
+    note: 'Logging the check again puts the reading right, as the page does: what was done about it and the notes stay unless they are said again, and with no check times set the day keeps its one reading.',
+    proof: 'api/src/ai/tools/hs.js tempPlan() finds the reading as the page\'s readingFor() does, and runTemp() sends PATCH with what was said; api/test/pepper-corrections.test.mjs.',
     check: 'ran',
   },
   {
@@ -485,11 +480,9 @@ export const skipped = [
 
 // What was found about a tool beside the lines.
 export const toolNotes = [
-  { tool: 'log_temperature', kind: 'bug', note: 'At a venue with no check times every call adds a new reading (a reading with no check time always inserts) and the card calls it an extra reading. The description says logging the same check again replaces the earlier one; the page does replace the day\'s one reading.' },
-  { tool: 'log_temperature', kind: 'bug', note: 'Logging a set check again goes through the route\'s upsert, which takes corrective_action and notes from the new call: what was written about the first reading is wiped unless it is said again, and the card (Replaces X already logged) doesn\'t say so. The page sends only the temperature, so the action stays.' },
   { tool: 'log_temperature', kind: 'limit', note: 'One reading a card, and no Undo. The notes give the reason for no Undo: a food safety record, deleting a reading needs Manage and leaves a hole in a compliance log, and logging the check again replaces it.' },
   { tool: 'log_temperature', kind: 'words', note: 'The head of hs.js says the logging tools, tick_checklist and the action log tools need Manage; the code asks for Use, as the routes do.' },
-  { tool: 'log_hold_check', kind: 'limit', note: 'Nothing can be changed on its card, though log_temperature, drawn by the same tempCard(), lets the person change the reading and what was done. It has the same two faults as log_temperature when a check is logged again (the upsert wipes the action; with no check times a second reading is added). No Undo.' },
+  { tool: 'log_hold_check', kind: 'limit', note: 'Nothing can be changed on its card, though log_temperature, drawn by the same tempCard(), lets the person change the reading and what was done. No Undo.' },
   { tool: 'log_cooking_check', kind: 'stale', note: 'The route takes hold_seconds (how long the dish was held; reports show it as Held for). The tool can\'t set it, and nor does the page.' },
   { tool: 'log_cooking_check', kind: 'limit', note: 'Nothing editable on the card and no Undo. Logging the same dish again always makes a second check, so a wrong temperature can\'t be put right through Pepper.' },
   { tool: 'log_delivery', kind: 'limit', note: 'The four checks and accepted default to true when the model leaves them out, so a card can say Packaging, damage, quality and temperature OK when nobody said so. The product temperature isn\'t checked against the person\'s own words either: open_form checks its measured values, the logging tools take them unchecked (the prompt and the card are the only guard). Both are written down as open. No Undo, nothing editable, and a spoken yes doesn\'t confirm it.' },

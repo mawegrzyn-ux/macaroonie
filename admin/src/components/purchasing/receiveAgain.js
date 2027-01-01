@@ -8,9 +8,10 @@
 //   sameDelivery(po, body)      does this order say the lines and notes that were sent
 //   sameCheck(po, body)         and the food safety check that was sent
 //   gotIn(po, body)             the order as read now is what `body` (receive) made of it
-//   tempsOf(po)                 { chilled, frozen }: the temperatures its check has, or null
 //   madeAlready(api, po, sent)  sent: { at, body }, the last try with no answer -> the
 //                               delivery it made, or null when it never got there
+
+import { tempsOf } from '../../../../shared/procurement.js'
 
 // A device's clock may be off by some minutes from the server's.
 const CLOCK_MS = 30 * 60_000
@@ -38,12 +39,6 @@ export function sameDelivery(po, body) {
     extras.splice(i, 1)
     return true
   })
-}
-
-/** The temperatures of an order's delivery check: its items carry them, by how each is stored. */
-export function tempsOf(po) {
-  const of = storage => po.delivery_check?.items?.find(i => i.temp_c != null && po.lines.find(l => l.item_name === i.name)?.storage === storage)?.temp_c ?? null
-  return { chilled: of('chilled'), frozen: of('frozen') }
 }
 
 export function sameCheck(po, body) {

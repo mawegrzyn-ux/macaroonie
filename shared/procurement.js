@@ -107,6 +107,12 @@ export function receiveStatusFor(ordered, received) {
 /** What of a delivery line arrived: Not delivered is none of it, whatever quantity came with the word (the stock ledger adds it). */
 export const arrivedQty = (received, status) => (status === 'missing' ? 0 : received)
 
+/** The temperatures of an order's delivery check, { chilled, frozen }: its items carry them, by how each is stored. */
+export function tempsOf(po) {
+  const of = storage => po.delivery_check?.items?.find(i => i.temp_c != null && po.lines.find(l => l.item_name === i.name)?.storage === storage)?.temp_c ?? null
+  return { chilled: of('chilled'), frozen: of('frozen') }
+}
+
 /** A line of the booking-in form ({ received_qty, status, note }) with another quantity: some of it came, so Not delivered goes. */
 export const withArrived = (row, qty) => ({ ...row, received_qty: qty, status: Number(qty) > 0 && row.status === 'missing' ? null : row.status })
 
