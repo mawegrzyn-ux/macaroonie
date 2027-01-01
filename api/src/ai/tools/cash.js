@@ -81,6 +81,9 @@ function currentAmounts(report) {
   return out
 }
 
+/** Nobody typed it: no row, or a nought, which is how the page saves an empty box. */
+const notTyped = (amounts, f) => !amounts[f.id]
+
 async function dayData(ctx, venue, date) {
   const [config, report, week] = await Promise.all([
     callApi(ctx, 'GET', base(venue) + '/config'),
@@ -189,7 +192,7 @@ async function wagesPlan(ctx, input) {
       continue
     }
     changes.set(e.id, { cash_amount: amount, paid_date: amount > 0 ? paidOn : null })
-    lines.push(e.name + ': ' + money(amount, cur) + ' in cash, paid on ' + shortDate(paidOn) +
+    lines.push(e.name + ': ' + (amount > 0 ? money(amount, cur) + ' in cash, paid on ' + shortDate(paidOn) : 'not paid in cash yet: the payment is taken back') +
       (num(e.cash_amount) ? ' (was ' + money(num(e.cash_amount), cur) + ')' : ''))
   }
   if (!changes.size) throw new ToolError('Nothing to change: ' + warnings.join(' '), 422)
@@ -294,7 +297,7 @@ export const cashTools = [
       const cur = venue.currency
       const amounts = currentAmounts(report)
       const fields = fieldsOf(config)
-      const listOf = group => fields.filter(f => f.group === group && amounts[f.id] != null)
+      const listOf = group => fields.filter(f => f.group === group && !notTyped(amounts, f))
         .map(f => ({ name: f.name, amount: money(amounts[f.id], cur),
           ...(group === 'income' ? incomeTag(f.source) : {}),
           ...(group === 'takings' && f.source.counts_as_cash === false ? { not_cash: true } : {}),
@@ -322,7 +325,8 @@ export const cashTools = [
           variance: varianceText(summary.variance, cur),
         } : null,
         ...(report?.notes ? { note: report.notes } : {}),
-        not_entered: fields.filter(f => amounts[f.id] == null).map(f => f.full),
+        not_entered: fields.filter(f => notTyped(amounts, f)).map(f => f.full),
+        not_entered_note: 'Empty or nought: the page saves an empty box as 0.00, so nobody can tell the two apart.',
       }
     },
   },
@@ -482,7 +486,8 @@ export const cashTools = [
       const { other_money_in: other } = otherIn(p.summary.total_other_in, cur)
       const warnings = [
         ...(Math.abs(num(p.summary.variance)) >= 0.005 ? ['Variance ' + varianceText(p.summary.variance, cur) + '.'] : []),
-        ...(p.missing.length ? ['Not entered: ' + p.missing.join(', ') + '.'] : []),
+        ...(p.empty ? ['Nothing is entered for this day: every line is empty or nought.']
+          : p.missing.length ? ['Not entered, or nought: ' + p.missing.join(', ') + '.'] : []),
       ]
       return {
         title: 'Send in ' + shortDate(p.date) + '?',
@@ -706,8 +711,10 @@ async function submitPlan(ctx, input) {
   if (!report) throw new ToolError('Nothing is entered for ' + longDate(date) + ' yet.', 422)
   if (report.status === 'submitted') throw new ToolError(longDate(date) + ' is already sent in.', 422)
   const amounts = currentAmounts(report)
-  const missing = fieldsOf(config).filter(f => amounts[f.id] == null).map(f => f.full)
-  return { venue, date, summary, missing }
+  const fields = fieldsOf(config)
+  const missing = fields.filter(f => notTyped(amounts, f)).map(f => f.full)
+  const empty = missing.length === fields.length && !(report.expenses || []).some(e => num(e.amount) > 0)
+  return { venue, date, summary, missing, empty }
 }
 
 // What submit_cash_week would do: the days with figures not yet submitted

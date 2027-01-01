@@ -10,6 +10,7 @@ import { checkValues, valueText } from '../../../../shared/customFields.js'
 import { bookingInstant } from '../../services/guestBookingSvc.js'
 import { stampOf } from '../../services/stamp.js'
 import { ASSISTANT_NAME } from '../../../../shared/assistant.js'
+import { packLabel } from '../../../../shared/procurement.js'
 
 export const DateStr  = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD')
 /** A day that exists: 31 February is refused, not rolled into March. */
@@ -55,6 +56,29 @@ export async function zonedInstant(date, time, tz) {
 }
 
 export const reference = id => String(id).slice(0, 8).toUpperCase()
+/**
+ * A booking goes by three references: the one on its panel, in the Bookings
+ * search and in reports (bookings.reference), the first 8 characters of its id
+ * (the website's and the guests' chat), and the one in the guest's emails (two
+ * letters of the venue's name and 4 characters, CO-A3F2, shared/emails/bookings.js).
+ * Staff are shown the first, and any of them finds it.
+ */
+export const staffReference = b => b.reference || reference(b.id)
+/** What a typed reference could be: { eight } | { four, venue } | null. */
+export function refParts(text) {
+  const t = String(text ?? '').trim().replace(/^#/, '').toUpperCase()
+  if (/^[0-9A-F]{8}$/.test(t)) return { eight: t }
+  const m = t.match(/^(.{2})-([0-9A-F]{4})$/)
+  return m ? { venue: m[1], four: m[2] } : null
+}
+/** Is this the booking a typed reference names? b: { id, reference, venue_name }. */
+export function isReference(b, text) {
+  const r = refParts(text)
+  if (!r) return false
+  const id = String(b.id).toUpperCase()
+  return r.eight ? id.startsWith(r.eight) || String(b.reference || '').toUpperCase() === r.eight
+    : id.startsWith(r.four) && (b.venue_name == null || b.venue_name.slice(0, 2).toUpperCase() === r.venue)
+}
 
 // ── Shared by the section tools (rota, cash, orders, ...) ─────────────
 
@@ -440,3 +464,32 @@ export function saidNumbers(text) {
 /** Is n one of the said numbers (saidNumbers())? */
 export const isSaid = (n, said) => said.some(s => Math.abs(s - n) < 1e-9)
 
+// ── An item's supplier prices ─────────────────────────────────
+
+export const quoteLabel = q => q.pack_label || packLabel(q)
+export const quoteName = q => q.supplier_name + ', ' + (q.product_name ? q.product_name + ', ' : '') + quoteLabel(q) + (q.supplier_code ? ' [' + q.supplier_code + ']' : '')
+
+/**
+ * One of an item's prices: by supplier name, then `which` (supplier code or
+ * words of the pack, "6 x 2 kg", "box"). Asks when it is still ambiguous.
+ */
+export function pickQuote(itemName, quotes, supplierText, which) {
+  if (!quotes.length) throw new ToolError(itemName + ' has no supplier prices yet. Add one with add_supplier_price.', 404)
+  let pool = quotes
+  if (supplierText) {
+    const sups = [...new Map(quotes.map(q => [q.supplier_id, { id: q.supplier_id, name: q.supplier_name }])).values()]
+    const s = pickByName(sups, supplierText, x => x.name, 'supplier of ' + itemName)
+    pool = quotes.filter(q => q.supplier_id === s.id)
+  }
+  if (which) {
+    const w = String(which).trim().toLowerCase()
+    const words = w.split(/[^a-z0-9.]+/).filter(Boolean)
+    const hits = pool.filter(q => q.id === which || (q.supplier_code || '').toLowerCase() === w ||
+      words.every(x => ((q.product_name || '') + ' ' + quoteLabel(q)).toLowerCase().replace(/×/g, 'x').includes(x)))
+    if (!hits.length) throw new ToolError('No price for ' + itemName + ' matches "' + which + '". Its prices: ' + pool.map(quoteName).join('; ') + '.', 404)
+    pool = hits
+  }
+  if (pool.length === 1) return pool[0]
+  throw new ToolError(itemName + ' has several prices' + (supplierText ? ' from ' + pool[0].supplier_name : '') + ': ' +
+    pool.map(quoteName).join('; ') + '. Say which one (supplier, supplier code, product name or pack).', 409)
+}

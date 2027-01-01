@@ -77,7 +77,8 @@ function customerView(c, tz) {
     name: c.name,
     email: c.email || null,
     phone: c.phone || null,
-    visits: c.visit_count,
+    // As the customer's page counts them: what was typed in from before, and every booking they came to.
+    visits: (c.visit_count || 0) + bookings.filter(b => new Date(b.starts_at) <= now && !['cancelled', 'no_show'].includes(b.status)).length,
     newsletter: c.marketing_opt_in ? 'subscribed' + (c.marketing_opt_in_at ? ' since ' + shortDate(String(c.marketing_opt_in_at).slice(0, 10)) : '') : 'not subscribed',
     ...(c.notes ? { notes: c.notes } : {}),
     upcoming_bookings: upcoming.reverse().map(line),
@@ -243,7 +244,7 @@ export const venueTools = [
       return {
         customers: res.rows.map(c => ({
           customer_id: c.id, name: c.name, email: c.email || null, phone: c.phone || null,
-          visits: c.visit_count, newsletter: c.marketing_opt_in ? 'subscribed' : 'no',
+          visits: c.visits ?? c.visit_count, newsletter: c.marketing_opt_in ? 'subscribed' : 'no',
           next_booking: nextBy.get(c.id) || null,
         })),
         total: res.total,

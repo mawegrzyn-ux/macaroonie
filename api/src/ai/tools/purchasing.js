@@ -78,7 +78,7 @@ import {
   minutesToCutoff, deliveryTempOk, receiveStatusFor, arrivedQty, tempsOf, asShown, itsName, itsNo, orderNo, orderNoIn, convertQty, splitProblem, noticeWords, SEND_METHODS,
   deliveryDayProblem, bankHolidayNote, deadlineText, slotText, deadlinePassed, supplierQuickOrder, outOfStock,
 } from '../../../../shared/procurement.js'
-import { DateStr, TimeStr, localParts, longDate, pickByName, zonedInstant, remember, CustomIn, customPlan, VenueText, venueFor } from './util.js'
+import { DateStr, TimeStr, localParts, longDate, pickByName, zonedInstant, remember, CustomIn, customPlan, VenueText, venueFor, quoteLabel, quoteName, pickQuote } from './util.js'
 import { ASSISTANT_NAME } from '../../../../shared/assistant.js'
 import { CLOSURES_COL } from '../../services/purchasingSvc.js'
 import { barcodeProblem } from '../../../../shared/catalogue.js'
@@ -117,8 +117,6 @@ function priceText(q, price, baseUnit, cur) {
   return money(price, cur) + ' ex VAT' + (per != null && Number.isFinite(per) ? ' (' + money(per, cur) + ' per ' + perUnitLabel(baseUnit) + ')' : '')
 }
 
-const quoteLabel = q => q.pack_label || packLabel(q)
-const quoteName = q => q.supplier_name + ', ' + (q.product_name ? q.product_name + ', ' : '') + quoteLabel(q) + (q.supplier_code ? ' [' + q.supplier_code + ']' : '')
 
 function parseDays(names) {
   if (names === null || names === undefined) return names
@@ -299,31 +297,6 @@ function liveCodeOwner(items, supplierId, code, exceptQuoteId = null) {
 
 const codeClash = (o, code) => new ToolError(o.quote.supplier_name + ' already has code ' + code + ' on ' + o.item.name +
   '. A product code names one product: change one of the codes, or switch that price off first.', 409)
-
-/**
- * One of an item's prices: by supplier name, then `which` (supplier code or
- * words of the pack, "6 x 2 kg", "box"). Asks when it is still ambiguous.
- */
-function pickQuote(itemName, quotes, supplierText, which) {
-  if (!quotes.length) throw new ToolError(itemName + ' has no supplier prices yet. Add one with add_supplier_price.', 404)
-  let pool = quotes
-  if (supplierText) {
-    const sups = [...new Map(quotes.map(q => [q.supplier_id, { id: q.supplier_id, name: q.supplier_name }])).values()]
-    const s = pickByName(sups, supplierText, x => x.name, 'supplier of ' + itemName)
-    pool = quotes.filter(q => q.supplier_id === s.id)
-  }
-  if (which) {
-    const w = String(which).trim().toLowerCase()
-    const words = w.split(/[^a-z0-9.]+/).filter(Boolean)
-    const hits = pool.filter(q => q.id === which || (q.supplier_code || '').toLowerCase() === w ||
-      words.every(x => ((q.product_name || '') + ' ' + quoteLabel(q)).toLowerCase().replace(/×/g, 'x').includes(x)))
-    if (!hits.length) throw new ToolError('No price for ' + itemName + ' matches "' + which + '". Its prices: ' + pool.map(quoteName).join('; ') + '.', 404)
-    pool = hits
-  }
-  if (pool.length === 1) return pool[0]
-  throw new ToolError(itemName + ' has several prices' + (supplierText ? ' from ' + pool[0].supplier_name : '') + ': ' +
-    pool.map(quoteName).join('; ') + '. Say which one (supplier, supplier code, product name or pack).', 409)
-}
 
 function itemView(it, { venue, venueName, cur }) {
   const pref = it.preferred || { default: null, venues: {} }
@@ -792,7 +765,7 @@ export async function supplierInfo(ctx, venue, ids) {
   const rows = await withTenant(ctx.tenantId, tx => tx`
     SELECT s.id, s.name, s.email, s.cc_emails, s.send_method, s.email_attachment, s.ref_required,
            s.min_order::float8 AS min_order, s.cutoff_time::text AS cutoff_time, s.lead_days, s.delivery_days,
-           s.no_bank_holidays, ${CLOSURES_COL(tx)}, s.account_ref, sv.account_ref AS v_account, sv.delivery_days AS v_days, sv.cutoff_time::text AS v_cutoff,
+           s.no_bank_holidays, ${CLOSURES_COL(tx)}, s.account_ref, s.quick_order, sv.account_ref AS v_account, sv.delivery_days AS v_days, sv.cutoff_time::text AS v_cutoff,
            sv.lead_days AS v_lead, sv.delivery_phone AS v_phone, sv.driver_instructions AS v_instructions,
            sv.slot_from::text AS v_from, sv.slot_to::text AS v_to
       FROM suppliers s
@@ -3159,7 +3132,7 @@ async function itemChangePlan(ctx, input) {
     if ((now == null ? null : Number(now)) !== input.kcal) {
       body[each ? 'kcal_each' : 'kcal_per_100g'] = input.kcal
       // A new figure never keeps the old one's source: what Pepper was told, or Pepper's.
-      body.kcal_source = (input.kcal_source?.trim() || 'Told to ' + ASSISTANT_NAME).slice(0, 200)
+      body.kcal_source = input.kcal == null ? null : (input.kcal_source?.trim() || 'Told to ' + ASSISTANT_NAME).slice(0, 200)
       const per = each ? ' each' : item.base_unit === 'ml' ? ' per 100 ml' : ' per 100 g'
       lines.push('Energy: ' + (now == null ? 'not known' : now + ' kcal' + per) + ' to ' + (input.kcal == null ? 'not known' : input.kcal + ' kcal' + per))
     }
@@ -3832,6 +3805,8 @@ async function receivePlan(ctx, input) {
   // The card says what is saved: a line Not delivered has none received, whatever number was given with it.
   const lines = poLines.map(line => {
     const g = given.get(line.id)
+    // Nothing was ordered, so nothing is short or missing (the route's rule): a line is OK or damaged, and fewer is only fewer.
+    if (g && d.no_order) return { line, received: arrivedQty(g.received, g.status), status: g.status === 'damaged' ? 'damaged' : 'ok', note: g.note ?? null }
     if (g) {
       return { line, received: arrivedQty(g.received, g.status), status: g.status || receiveStatusFor(line.qty, g.received), note: g.note ?? null }
     }

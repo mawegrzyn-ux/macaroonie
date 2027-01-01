@@ -443,7 +443,7 @@ export const lines = [
     what: 'Read a supplier product\'s allergens off its spec sheet or label, check the reading and save it',
     pepper: 'part', tools: ['read_product_allergens'],
     routes: ['POST /api/ai/allergens/read'],
-    missing: 'In the chat only a PDF or photos are read, not a Word file or a spreadsheet as on the page. The card can\'t be corrected before saving: an allergen the sheet does not mention is saved as not contained. The sheet\'s energy figure is not offered for the item.',
+    missing: 'In the chat only a PDF or photos are read, not a Word file or a spreadsheet as on the page. The card asks for a typed word, and can\'t be corrected before saving: an allergen the sheet does not mention is saved as not contained. The sheet\'s energy figure is not offered for the item.',
     says: 'Read this spec sheet for the oyster sauce, and add sesame as may contain: the sheet is an old one.',
     buildOn: 'read_product_allergens pins its reading (pin.reading) and saves with PUT /api/inventory/quotes/:id/allergens; the page\'s form (admin/src/components/purchasing/allergens.jsx) lets the person change each level and saves the energy with PATCH /api/inventory/items/:id.',
     size: 'small', worth: 'medium', who: 'Whoever keeps supplier products, for each new product or spec sheet',
@@ -872,8 +872,4 @@ export const toolNotes = [
   { tool: 'accept_allergen_check', kind: 'limit', note: 'One dish a card and the staff chat only, both by decision. A dismissed check must be opened again on the page first: no tool reopens or dismisses.' },
   { tool: 'why_cost_changed', kind: 'limit', note: 'It takes a venue and an order type but no revenue stream, and no section for two dishes of one name on a menu. Otherwise it gives more than the page\'s alert list does.' },
   { tool: 'recipe', kind: 'words', note: 'Its description says it gives where the recipe is used and speaks of its notes. used_inside is only the recipes it sits in, never the menu dishes (GET /api/recipe-links/recipes/:recipeId is not called), and only the notes beside ingredients are returned. The recipe\'s own notes, where the lines read but not matched are kept, can be read only through ask_data on the subject Recipes, which the description doesn\'t say.' },
-  { tool: 'read_product_allergens', kind: 'bug', note: 'With more than four files in the chat it reads the first four, but the source it saves on the supplier price names every file as read (got.files.map, not the four sent). The record of where the allergens came from is then wrong.' },
-  { tool: 'dish_cost', kind: 'bug', note: 'For a dish with no price it answers null (20% VAT) as the price net of VAT: money(null) is null and is joined to the words. The line above it says no price rightly.' },
-  { tool: 'why_cost_changed', kind: 'bug', note: 'It says crossed for every price alert since the day, also for one that fell back under its target or limit (direction down): good news reads as bad. The page and mark_cost_alerts_seen say back under.' },
-  { tool: 'dish_cost', kind: 'bug', note: 'With an option named, the cost is right and the steps go on to end with the plain dish\'s cost and margin (cost £0.70, then "Cost: £0.45" and "21.5%: on target"). The page says 33.6%, over the limit. Seen when the tool was run.' },
 ]

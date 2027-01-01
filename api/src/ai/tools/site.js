@@ -255,11 +255,13 @@ export const siteTools = [
       await requireStaffPermission(ctx, 'website', 'manage')
       return audited(ctx, 'set_website_banner', input, async () => {
         const body = { banner_enabled: input.on }
-        if (input.text !== undefined) body.banner_text = input.text
+        // Empty words keep the ones saved, as the card shows them: a notice never goes up with nothing to say.
+        if (input.text) body.banner_text = input.text
         if (input.severity) body.banner_severity = input.severity
         if (input.link_url !== undefined) body.banner_link_url = input.link_url || null
         if (input.link_text !== undefined) body.banner_link_text = input.link_text || null
         const was = await callApi(ctx, 'GET', '/api/website/tenant-site')
+        if (input.on && !(input.text || was.banner_text)) throw new ToolError('What should the notice say?', 422)
         await callApi(ctx, 'PATCH', '/api/website/tenant-site', { body })
         // Undo (step 4d): the banner as it was.
         return { banner: input.on ? 'on' : 'off', message: 'Saved.', _undo: Object.fromEntries(SITE_BANNER_FIELDS.map(k => [k, was[k] ?? null])) }
@@ -519,14 +521,14 @@ export const siteTools = [
       await requireStaffPermission(ctx, 'screens', 'view')
       const venue = input.venue ? await venueFor(ctx, input.venue) : null
       const res = await callApi(ctx, 'GET', '/api/screens/screens')
-      const tz = await tzOf(ctx)
+      const zones = new Map((await tenantVenueList(ctx)).map(v => [v.id, v.timezone]))
       const list = res.screens.filter(s => !venue || s.venue_id === venue.id)
       return {
         screens: list.map(s => ({
           screen: s.name + ' (' + s.short_code + ')', venue: s.venue_name, ...(s.place ? { hangs: s.place } : {}),
           status: !s.paired ? 'not paired yet' : s.online ? 'online' : 'offline',
           shows: s.wall ? 'wall ' + s.wall.name + (s.shows ? ': ' + s.shows.kind + ' ' + (s.shows.name || '') : '') : s.shows ? s.shows.kind + ' ' + (s.shows.name || '') : 'nothing picked',
-          ...(s.last_seen_at ? { last_seen: when(s.last_seen_at, tz) } : {}),
+          ...(s.last_seen_at ? { last_seen: when(s.last_seen_at, zones.get(s.venue_id) || 'Europe/London') } : {}),
         })),
         ...(list.some(s => s.paired && !s.online) ? { note: 'An offline screen keeps showing what it had; check its power and Wi-Fi.' } : {}),
       }

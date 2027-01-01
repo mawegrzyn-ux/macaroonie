@@ -1794,6 +1794,27 @@ export function menuMargins(menu, scope, ctx, { rates = [], settings = null, wit
   return rows
 }
 
+/**
+ * A dishMargin() row with options picked: dishCost()'s cost with them (dc)
+ * against the price with them. A base option's price is the dish's, an
+ * extra's is added to it, as Menu margins lists them (row.options); `no` and
+ * `light` of something charge nothing. picks: [{ option_id, prefix }]. A meal
+ * deal keeps its range: its options are its picks.
+ */
+export function marginWithOptions(row, dc, picks = []) {
+  if (!picks.length || row.kind === 'deal') return row
+  const priced = picks.filter(p => !['no', 'light'].includes(p.prefix)).map(p => (row.options || []).find(o => o.option_id === p.option_id)).filter(Boolean)
+  const base = priced.find(o => o.mode !== 'extra')
+  const from = base ? base.price_pence : row.price_pence
+  const price = from == null ? null : from + priced.filter(o => o.mode === 'extra').reduce((n, o) => n + o.price_pence, 0)
+  const mg = price == null ? null : margin({ gross_pence: price, vat_rate: row.vat_rate, cost: dc.cost })
+  return {
+    ...row, coverage: dc.coverage, gaps: dc.gaps, price_pence: price, price_varies: base ? false : row.price_varies, cost: dc.cost,
+    net_pence: mg?.net_pence ?? null, vat_pence: mg?.vat_pence ?? null, cost_pence: mg?.cost_pence ?? (dc.cost == null ? null : Math.round(dc.cost * 100)),
+    gp_pence: mg?.gp_pence ?? null, cost_pct: mg?.cost_pct ?? null, gp_pct: mg?.gp_pct ?? null, band: costBand(mg?.cost_pct, row.thresholds),
+  }
+}
+
 /** The price, VAT and margin steps of a dishMargin() row, to show after dishCost()'s: [{ label, text, amount_pence }]. */
 export function marginSteps(row) {
   const money = p => (p == null ? '' : pounds(p / 100))

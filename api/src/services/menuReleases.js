@@ -409,6 +409,7 @@ export async function publishStatus(tx, tenantId, menuId) {
     live: live ? { release_id: live.release_id, goes_live_at: live.release_goes_live_at, is_published: !!live.is_published } : null,
     scheduled,
     in_sync: inSync,
+    draft_hash: contentHash(releaseContent(draft)),   // the draft as these changes were worked out from it
     changes: inSync ? [] : changes,
     history,
   }

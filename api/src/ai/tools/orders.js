@@ -115,11 +115,18 @@ function otherTillDay(venue, o) {
 
 // ── update_online_order ─────────────────────────────────────
 
+const CHECKS_SHOWN = 300   // the most checks till_checks lists
+
 const ACTIONS = ['accept', 'preparing', 'ready', 'collected', 'reject', 'cancel', 'retime', 'paid_cash', 'paid_card']
 const TO = { accept: 'accepted', preparing: 'preparing', ready: 'ready', collected: 'completed', reject: 'rejected', cancel: 'cancelled' }
 const ACTION_WORD = {
   accept: 'Accept', preparing: 'Mark preparing', ready: 'Mark ready', collected: 'Mark collected',
   reject: 'Turn down', cancel: 'Cancel', retime: 'Change the time', paid_cash: 'Paid in cash', paid_card: 'Paid by card at the counter',
+}
+
+// What an order can't be, in a refusal: "it can't be marked ready".
+const ACTION_DONE = {
+  accept: 'accepted', preparing: 'marked preparing', ready: 'marked ready', collected: 'marked collected', reject: 'turned down', cancel: 'cancelled',
 }
 
 async function orderPlan(ctx, input) {
@@ -140,7 +147,7 @@ async function orderPlan(ctx, input) {
   } else if (TO[input.action]) {
     const to = TO[input.action]
     const allowed = { pending_payment: ['cancelled'], placed: ['accepted', 'rejected', 'cancelled'], accepted: ['preparing', 'ready', 'cancelled'], preparing: ['ready', 'cancelled'], ready: ['completed', 'cancelled'] }[order.status] || []
-    if (!allowed.includes(to)) throw new ToolError(numberOf(order) + ' is ' + (STATUS_WORD[order.status] || order.status) + ': it can\'t be ' + ACTION_WORD[input.action].toLowerCase() + 'ed.', 409)
+    if (!allowed.includes(to)) throw new ToolError(numberOf(order) + ' is ' + (STATUS_WORD[order.status] || order.status) + ': it can\'t be ' + ACTION_DONE[input.action] + '.', 409)
     if ((to === 'rejected' || to === 'cancelled') && !input.reason) throw new ToolError('Give a reason: the guest is told.', 422)
     const paid = Number(order.paid_pence || 0) - Number(order.refunded_pence || 0)
     if ((to === 'rejected' || to === 'cancelled') && paid > 0) warnings.push(pence(paid, cur) + ' paid is refunded to the guest.')
@@ -363,7 +370,7 @@ export const orderTools = [
     class: 'reversible',
     section: 'orders',
     title: 'Pause online orders',
-    description: 'Stops (paused true) or starts again (paused false) taking online orders at a venue, with an optional message for guests.',
+    description: 'Stops (paused true) or starts again (paused false) taking online orders at a venue, with an optional message for guests (left out, the message from last time stays; "" takes it off).',
     input: z.object({ venue: VenueText, paused: z.boolean(), message: z.string().trim().max(300).optional() }),
     confirm: true,
     // Undo: the pause and its message as they were.
@@ -378,7 +385,9 @@ export const orderTools = [
       const was = await pauseState(ctx, venue)
       return {
         title: input.paused ? 'Pause online orders?' : 'Take online orders again?',
-        lines: [venue.name, ...(input.message ? ['Message for guests: ' + input.message] : [])],
+        // With no new one the last message is still there, and guests are told it again.
+        lines: [venue.name, ...(input.message ? ['Message for guests: ' + input.message]
+          : input.paused ? [was.pause_message ? 'Message for guests, the one from last time: ' + was.pause_message : 'No message for guests'] : [])],
         before: [pauseLine(was.is_paused)],
         after:  [pauseLine(input.paused)],
         ...(was.is_paused === input.paused ? { warningTitle: 'Check', warnings: [input.paused ? 'Online orders are already paused.' : 'Online orders are already being taken.'] } : {}),
@@ -390,7 +399,7 @@ export const orderTools = [
       return audited(ctx, 'pause_online_orders', input, async () => {
         const venue = await venueFor(ctx, input.venue)
         const was = await pauseState(ctx, venue)
-        const row = await callApi(ctx, 'POST', `/api/orders/pause/${venue.id}`, { body: { paused: input.paused, message: input.message ?? null } })
+        const row = await callApi(ctx, 'POST', `/api/orders/pause/${venue.id}`, { body: { paused: input.paused, ...(input.message !== undefined ? { message: input.message || null } : {}) } })
         return {
           venue: venue.name, paused: row.is_paused, message: row.is_paused ? 'Online orders paused.' : 'Taking online orders again.',
           _undo: { venue_id: venue.id, paused: was.is_paused, message: was.pause_message },
@@ -558,13 +567,14 @@ export const orderTools = [
         ...(f.voids.count ? { voids: plural(f.voids.count, 'void') + ', ' + pence(f.voids.value, cur) } : {}),
         discounts: f.discounts.map(d => d.name + ': ' + pence(d.amount, cur) + ' (' + d.count + ')'),
         top_dishes: f.items.slice(0, 10).map(i => i.qty + ' x ' + i.name),
-        revenue_streams: f.revenue_streams.map(s => nm('revenue_streams', s.id) + ': ' + pence(s.gross, cur)),
-        order_types: f.order_types.map(t => nm('order_types', t.id) + ': ' + plural(t.checks, 'check') + ', ' + pence(t.total, cur)),
+        revenue_streams: f.revenue_streams.map(s => nm('revenue_streams', s.id) + ': ' + pence(s.net, cur)),
+        order_types: f.order_types.map(t => nm('order_types', t.id) + ': ' + plural(t.checks, 'check') + ', ' + pence(t.net, cur)),
+        net_note: 'Revenue streams and order types are net, as on the Z: after discounts, without VAT or charges. They add up to sales.net, not sales.total.',
         staff: f.staff.filter(s => s.checks || s.tips).map(s => nm('staff', s.id) + ': ' + plural(s.checks, 'check') + ', ' + pence(s.total, cur) + (s.tips ? ', tips ' + pence(s.tips, cur) : '')),
         ...(f.open_checks.length ? { open_checks: f.open_checks.map(c => (c.order_no != null ? 'order ' + c.order_no : 'check ' + c.number) + ' ' + pence(c.balance, cur) + ' to pay') } : {}),
         cash_expected: pence(f.cash_expected, cur),
         ...(r.declared_cash != null ? { cash_declared: pence(r.declared_cash, cur) } : {}),
-        cash_recon: r.recon_filled_at ? 'filled' : r.recon_error ? 'not filled: ' + r.recon_error : r.live ? 'fills when the day is closed' : 'not filled',
+        cash_recon: r.recon_filled_at ? 'filled' : r.recon_error ? 'not filled: ' + r.recon_error : !r.live ? 'not filled' : r.recon_auto_fill ? 'fills when the day is closed' : 'not filled by itself: Till to cash-up has the automatic fill switched off, so it is filled from the day\'s page',
       }
     },
   },
@@ -587,11 +597,11 @@ export const orderTools = [
       const days = await callApi(ctx, 'GET', `/api/pos/venues/${venue.id}/days?limit=120`)
       const day = input.date ? days.find(d => d.business_date === input.date) : days[0]
       if (!day) throw new ToolError(input.date ? 'No trading day on ' + longDate(input.date) + '.' : venue.name + ' has no till trading days yet.', 404)
-      const checks = await callApi(ctx, 'GET', `/api/pos/venues/${venue.id}/checks?day_id=${day.id}${input.status ? '&status=' + input.status : ''}&limit=300`)
+      const checks = await callApi(ctx, 'GET', `/api/pos/venues/${venue.id}/checks?day_id=${day.id}${input.status ? '&status=' + input.status : ''}&limit=${CHECKS_SHOWN + 1}`)
       const cur = venue.currency
       return {
         venue: venue.name, day: longDate(day.business_date),
-        checks: checks.map(c => ({
+        checks: checks.slice(0, CHECKS_SHOWN).map(c => ({
           number: numberText(c) + (c.order_no ? ' (order ' + c.order_no + ')' : ''),
           ...(c.table_label ? { table: c.table_label } : {}), ...(c.tab_name ? { name: c.tab_name } : {}),
           ...(c.server_name ? { server: c.server_name } : {}), ...(c.order_type_name ? { type: c.order_type_name } : {}),
@@ -599,7 +609,10 @@ export const orderTools = [
           ...(Number(c.tips) ? { tips: pence(c.tips, cur) } : {}), ...(Number(c.refunded) ? { refunded: pence(c.refunded, cur) } : {}),
           opened: c.opened_at ? localParts(c.opened_at, venue.timezone).time : null,
         })),
-        count: plural(checks.length, 'check'),
+        ...(checks.length <= CHECKS_SHOWN ? { count: plural(checks.length, 'check') } : {
+          count: input.status ? 'more than ' + CHECKS_SHOWN : plural(day.checks, 'check'),
+          note: 'Only the latest ' + CHECKS_SHOWN + ' are listed: the earlier ones are on the Till reports page.',
+        }),
       }
     },
   },

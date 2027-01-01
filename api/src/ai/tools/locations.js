@@ -26,9 +26,12 @@ const OpeningText = z.string().trim().min(1).max(120).describe('The opening: its
 const WAY = { copy: 'copy', new: 'new', skip: 'later' }
 const WAY_IN = { copy: 'copy', new: 'new', later: 'skip', skip: 'skip' }
 
+/** What an opening is called: the name it has now, which one begun on the New venue page gets after its title. */
+const openingName = r => [...new Set([r.name || r.title, r.venue_name].filter(Boolean))].join(' ')
+
 async function pickOpening(ctx, text) {
   const rows = await callApi(ctx, 'GET', BASE)
-  const hit = pickByName(rows, text, r => r.title + (r.venue_name ? ' ' + r.venue_name : ''), 'opening', 'No new locations are being planned yet.')
+  const hit = pickByName(rows, text, r => openingName(r), 'opening', 'No new locations are being planned yet.')
   return callApi(ctx, 'GET', `${BASE}/${hit.id}`)
 }
 
@@ -212,7 +215,7 @@ export const locationTools = [
       if (input.opening) return brief(await pickOpening(ctx, input.opening))
       const rows = await callApi(ctx, 'GET', BASE)
       return {
-        openings: rows.map(r => ({ opening_id: r.id, title: r.title, status: r.status, ...(r.venue_name ? { location: r.venue_name } : {}), updated: String(r.updated_at).slice(0, 10), link: '/new-location/' + r.id })),
+        openings: rows.map(r => ({ opening_id: r.id, title: r.name || r.title, status: r.status, ...(r.venue_name ? { location: r.venue_name } : {}), updated: String(r.updated_at).slice(0, 10), link: '/new-location/' + r.id })),
         ...(rows.length ? {} : { message: 'None yet: plan_new_location starts one.' }),
       }
     },

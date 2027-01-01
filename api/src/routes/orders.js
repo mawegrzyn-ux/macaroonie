@@ -10,7 +10,8 @@
 //   GET    /address-lookup                   the group's Ideal Postcodes key (its last four), limit and use
 //   PUT    /address-lookup                   { api_key? , daily_limit? }: the key is checked with the service
 //   DELETE /address-lookup                   guests type their address again
-//   POST   /pause/:venueId                   pause / resume taking orders
+//   POST   /pause/:venueId                   pause / resume taking orders (message: null clears the one
+//                                            guests are told, left out keeps it)
 //   POST   /hours/:venueId                   { until: 'HH:MM' | null } take orders later
 //                                            today (or back to the usual hours), migration 223
 //   GET    /availability/:venueId            orderable dishes with sold-out state
@@ -284,7 +285,7 @@ export default async function ordersRoutes(app) {
         VALUES (${req.params.venueId}, ${req.tenantId}, ${b.paused}, ${b.message ?? null})
         ON CONFLICT (venue_id) DO UPDATE SET
           is_paused = EXCLUDED.is_paused,
-          pause_message = COALESCE(EXCLUDED.pause_message, ordering_settings.pause_message),
+          pause_message = ${b.message === undefined ? tx`ordering_settings.pause_message` : tx`EXCLUDED.pause_message`},
           updated_at = now()
         RETURNING is_paused, pause_message, is_enabled
       `

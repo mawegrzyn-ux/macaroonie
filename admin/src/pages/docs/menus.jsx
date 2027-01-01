@@ -570,7 +570,7 @@ export function Section() {
         Every dish row in <Mono>AllergenLookup</Mono> is a button that expands to the description
         and each tag by name, grouped Contains / May contain / Can be left out / Dietary (one open
         at a time). It asks and answers as the Allergy check page does, from{' '}
-        <Mono>components/menus/allergyWords.js</Mono>: <Mono>nextPick(tag, mode)</Mono> is what a tap asks (an
+        <Mono>shared/allergyWords.js</Mono>: <Mono>nextPick(tag, mode)</Mono> is what a tap asks (an
         allergen: can&apos;t have it, then off; a diet: must be, must not be, then off),{' '}
         <Mono>pickSays()</Mono> the words on the tile, <Mono>pickChip()</Mono> on the chip (&quot;No milk
         recorded&quot;), <Mono>dishFit()</Mono> which dishes are left out and what the others say, and{' '}
@@ -705,7 +705,7 @@ export function Section() {
         <Mono>pages/Allergens.jsx</Mono> (<Mono>/allergens</Mono>), for the{' '}
         <Mono>allergens</Mono> module (see RBAC: Allergy check): tiles for what the guest can&apos;t have, and
         the live menu&apos;s dishes grouped by <Mono>dishFit()</Mono> in{' '}
-        <Mono>components/menus/allergyWords.js</Mono> (clear, ask, unknown: no allergen recorded at all, no).
+        <Mono>shared/allergyWords.js</Mono> (clear, ask, unknown: no allergen recorded at all, no).
         The small lookup on the dashboards and the phone stays <Mono>AllergenLookup</Mono>. The live read
         gives a dish <Mono>options: true</Mono> when it has option groups or options of its own, and a combo when a
         dish it can hold does: no allergen is recorded on an option, so <Mono>recordedWords()</Mono> says they

@@ -262,10 +262,15 @@ test('booking_change finds the booking by the guest\'s name or its reference, on
   const bob = day.find(b => / Bob$/.test(b.guest_name))
   assert.ok(bob, 'the fixtures book Bob')
   const byName = await tool(A.owner, { form: 'booking_change', venue: venueName, date: MONDAY, booking: bob.guest_name })
-  assert.deepEqual(byName.form_card.ref.booking, { id: bob.id, guest_name: bob.guest_name, reference: bob.id.slice(0, 8).toUpperCase() })
+  assert.deepEqual(byName.form_card.ref.booking, { id: bob.id, guest_name: bob.guest_name, reference: bob.reference }, 'the reference on the booking\'s panel')
   assert.match(byName.form_card.title, /^Booking for .* Bob, /)
   const byRef = await tool(A.owner, { form: 'booking_change', venue: venueName, date: MONDAY, booking: '#' + bob.id.slice(0, 8) })
   assert.equal(byRef.form_card.ref.booking.id, bob.id)
+  // The panel's own, and the one in the guest's email (two letters of the venue and 4 characters).
+  const email = bob.venue_name ? bob.venue_name : venueName
+  for (const ref of [bob.reference, email.slice(0, 2) + '-' + bob.id.slice(0, 4)]) {
+    assert.equal((await tool(A.owner, { form: 'booking_change', venue: venueName, date: MONDAY, booking: ref })).form_card.ref.booking.id, bob.id, ref)
+  }
   await assert.rejects(tool(A.owner, { form: 'booking_change', venue: venueName, date: MONDAY }), /Which booking/)
   await assert.rejects(tool(A.owner, { form: 'booking_change', venue: venueName, date: MONDAY, booking: 'Nobody At All' }), /No booking on .* called/)
 })

@@ -2597,16 +2597,17 @@ export default async function posSetupRoutes(app) {
       await ownVenue(tx, req.tenantId, venueId)
       const day = await dayReport(tx, req.tenantId, venueId, dayId)
       // A kiosk's orders name the kiosk as their server (shared/kiosk.js kioskStaff()).
-      const [staff, kiosks, streams, types, rates] = await Promise.all([
+      const [staff, kiosks, streams, types, rates, [settings]] = await Promise.all([
         tx`SELECT id, name FROM cash_staff WHERE tenant_id = ${req.tenantId} AND venue_id = ${venueId}`,
         tx`SELECT id, name FROM pos_devices WHERE tenant_id = ${req.tenantId} AND venue_id = ${venueId} AND kind = 'kiosk'`,
         tx`SELECT id, name FROM pos_revenue_streams WHERE tenant_id = ${req.tenantId} AND venue_id = ${venueId}`,
         tx`SELECT id, name FROM order_types WHERE tenant_id = ${req.tenantId}`,
         tx`SELECT id, name FROM tax_rates WHERE tenant_id = ${req.tenantId}`,
+        tx`SELECT recon_auto_fill FROM pos_settings WHERE tenant_id = ${req.tenantId} AND venue_id = ${venueId}`,
       ])
       const names = rows => Object.fromEntries(rows.map(r => [r.id, r.name]))
       return {
-        ...day,
+        ...day, recon_auto_fill: !!settings?.recon_auto_fill,
         names: { staff: names([...kiosks, ...staff]), revenue_streams: names(streams), order_types: names(types), tax_rates: names(rates) },
       }
     })

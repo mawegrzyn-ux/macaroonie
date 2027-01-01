@@ -646,11 +646,14 @@ export const tools = [
       return {
         venue: venue.name, from: longDate(s.from), to: longDate(s.to), by: s.by,
         entries: s.entries, ...(s.till_voids ? { of_which_till_voids: s.till_voids } : {}),
-        ...(s.value != null ? { value: pounds(s.value) } : {}),
+        // A value only covers what has a price paid: nothing known is never £0.00.
+        ...(s.value == null ? {} : s.unvalued >= s.entries && s.entries > 0 ? { value: 'not known: nothing wasted has a price paid for it yet' } : { value: pounds(s.value) }),
+        ...(s.unvalued && s.unvalued < s.entries ? { value_leaves_out: plural(s.unvalued, 'entry', 'entries') + ' with no price paid yet, so more was lost than this' } : {}),
         rows: s.rows.slice(0, MAX_SHOWN).map(r => ({
           [s.by]: s.by === 'kind' ? (WASTE_KINDS[r.key]?.label || r.label) : r.label, entries: r.entries,
           ...(r.qty != null && s.by === 'item' ? { qty: formatBase(r.qty, r.unit) } : {}),
           ...(r.value != null ? { value: pounds(r.value) } : {}),
+          ...(s.value != null && r.unvalued ? { with_no_price: r.unvalued } : {}),
         })),
         ...(!s.rows.length ? { message: 'Nothing was logged as waste at ' + venue.name + ' in those days.' } : {}),
       }
