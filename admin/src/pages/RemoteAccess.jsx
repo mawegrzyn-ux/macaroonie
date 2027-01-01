@@ -21,7 +21,7 @@ import { inRole } from '@/components/InRole'
 import { Btn, Chip, EmptyPage, ErrorNote, Field, Modal, PageHeader, Pick, Section, Segmented, ViewOnly, btnCls, inputCls } from '@/components/kit'
 import { Fold, usePosVenue } from '@/components/pos/shared'
 import { AskFirst, CopyLine, Facts, Step, Steps, WindowFoot, useAtVenue, useNow } from '@/components/pos/deviceParts'
-import { agoWords, cap, remoteSentence, sessionOutcome, sessionVerb } from '@/components/pos/deviceWords'
+import { agoWords, cap, remoteSentence, sessionOutcome, sessionVerb } from '@shared/deviceWords.js'
 import { PLATFORM_NAMES } from '@shared/remote.js'
 
 export function useRemoteVenue(venueId) {

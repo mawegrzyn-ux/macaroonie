@@ -38,7 +38,7 @@ import { addressLine } from '@shared/delivery.js'
 import { needsSignIn } from '@shared/signIn.js'
 import {
   STATUS, dueWords, eventWords, isOpen, methodWords, paymentWords, refundAmount, salesWords, shortDay, stillDue, windowsWords, delivers, statusOf, laterWords,
-} from './orderWords'
+} from '@shared/orderWords.js'
 
 export { STATUS }
 

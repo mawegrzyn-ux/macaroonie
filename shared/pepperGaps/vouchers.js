@@ -102,15 +102,10 @@ export const lines = [
   {
     id: 'vouchers.one-voucher', page: '/vouchers', where: 'Gift vouchers, Vouchers, one voucher', kind: 'see',
     what: 'Open one voucher: what is left, who it is for and from, where it can be spent, how it was sold and paid, its emails and its history',
-    pepper: 'part', tools: ['find_voucher', 'ask_data'],
+    pepper: 'yes', tools: ['voucher_details', 'find_voucher'],
     routes: ['GET /api/vouchers/:voucherId', 'GET /api/vouchers/:voucherId/history', 'GET /api/vouchers/:voucherId/emails'],
-    missing: 'find_voucher gives what is left, its status, expiry, where it was sold and the names. Not its emails (each one waiting, sent or failed, with the reason), the message and who it is from, or where it can be spent. How its sale was paid, and its history, come only as report questions, and the history there is only what changed its value: not when it was extended, sent again, printed or put on hold, and not who did it.',
-    says: 'Why didn\'t the email for voucher V10000234 go, and when will it be tried again?',
-    buildOn: 'GET /api/vouchers/:voucherId/emails and /history, and the detail find_voucher already loads (rules, message, from_name, sale); voucherLine() in api/src/ai/tools/vouchers.js is where they would be added.',
-    size: 'small', worth: 'high', who: 'Managers and front of house, whenever a guest says a voucher never came',
-    risk: ['guest_data'], riskNote: 'The page shows emails as hints only (s***@...); a tool should keep to the hints.',
-    note: 'ask_data on vouchers.history for the history; vouchers.vouchers has Emailed at, Page opened and Page views, and leads to its purchase (paid by, reference).',
-    proof: 'vouchers.js voucherLine() returns voucher, design, kind, status, value, sold, sold_on, expires, bought_by and for; nothing calls GET /api/vouchers/:voucherId/emails or /history, and voucher_emails is decided out of reports (catalogue/vouchers.js decisions).',
+    note: 'Emails show as hints, as on the page, and a reason or a message that holds a code is left out.',
+    proof: 'api/src/ai/tools/vouchers.js voucher_details reads the voucher, its history and its emails; the words of an email are emailStateWords() in shared/vouchers.js, the drawer\'s own; api/test/pepper-in-full.test.mjs.',
     check: 'ran',
   },
   {
@@ -530,7 +525,6 @@ export const skipped = [
 
 // What was found about a tool beside the lines.
 export const toolNotes = [
-  { tool: 'find_voucher', kind: 'stale', note: 'It words every voucher as "£X left of £Y" with its raw status. A voucher never sold (a website purchase given up, a till sale taken off) reads Cancelled, £0.00 left of £50.00, sold on the website; one a till is selling reads Waiting, £0.00 left of £25.00; one topped up past its face reads £60.00 left of £50.00. The page says Never sold, £25 when paid and £60 left (sold for £50): valueLine(), neverSold() and leftWords() were added after the tool.' },
   { tool: 'find_voucher', kind: 'limit', note: 'No filter by status, design, kind or where sold, and at most 10 rows; it returns no link to the voucher (and /vouchers accepts only a tab in a link, so open_page can\'t open one either). The last 4 alone is refused on purpose (docs/VOUCHERS.md 11).' },
   { tool: 'resend_voucher', kind: 'limit', note: 'The 5 in 24 hours limit is met only at Confirm (429): the card can\'t say how many sends are left. No Undo (an email can\'t be taken back).' },
   { tool: 'extend_voucher', kind: 'words', note: 'The description says the date must be after today and after its expiry now. The rule also refuses a date more than 5 years on, and a used voucher unless its date has passed.' },

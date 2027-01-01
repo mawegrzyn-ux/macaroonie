@@ -14,6 +14,7 @@ import * as brand_ from './brand.js'
 import * as briefing_ from './briefing.js'
 import * as cash_ from './cash.js'
 import * as costingChanges_ from './costingChanges.js'
+import * as devices_ from './devices.js'
 import * as forecast_ from './forecast.js'
 import * as forms_ from './forms.js'
 import * as general_ from './general.js'
@@ -21,6 +22,7 @@ import * as hs_ from './hs.js'
 import * as kitchen_ from './kitchen.js'
 import * as localInfo_ from './localInfo.js'
 import * as locations_ from './locations.js'
+import * as loyalty_ from './loyalty.js'
 import * as menus_ from './menus.js'
 import * as orders_ from './orders.js'
 import * as purchasing_ from './purchasing.js'
@@ -49,6 +51,7 @@ export const FILES = [
   ['briefing.js', briefing_],
   ['cash.js', cash_],
   ['costingChanges.js', costingChanges_],
+  ['devices.js', devices_],
   ['forecast.js', forecast_],
   ['forms.js', forms_],
   ['general.js', general_],
@@ -56,6 +59,7 @@ export const FILES = [
   ['kitchen.js', kitchen_],
   ['localInfo.js', localInfo_],
   ['locations.js', locations_],
+  ['loyalty.js', loyalty_],
   ['menus.js', menus_],
   ['orders.js', orders_],
   ['purchasing.js', purchasing_],

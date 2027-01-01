@@ -13,7 +13,7 @@ import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { Btn, Check, Chip, DateButton, EmptyPage, ErrorNote, Pick, Section, Segmented } from '@/components/kit'
 import { money, timeOf, GloriaFoodBadge } from '@/components/orders/shared'
-import { shortDay } from '@/components/orders/orderWords'
+import { shortDay } from '@shared/orderWords.js'
 
 const PAGE = 100
 const MAX_DAYS = 366

@@ -8,7 +8,7 @@ import { ChevronRight, Download, Plus, Search, SlidersHorizontal, Users, X } fro
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { Btn, Check, Chip, EmptyPage, ErrorNote, Field, IconBtn, Modal, Pick, inputCls } from '@/components/kit'
-import { balanceLine, memberState, membersCount, visitLine, whoLine } from './loyaltyWords'
+import { balanceLine, memberState, membersCount, visitLine, whoLine } from '@shared/loyaltyWords.js'
 import { ReadToThem, Spinner } from './parts'
 
 const SORTS = [

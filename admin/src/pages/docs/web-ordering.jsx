@@ -416,7 +416,7 @@ export function Section() {
         Menu times, Promotions and the menu screens&apos; playlists.
       </P>
       <P>
-        What the board says is <Mono>components/orders/orderWords.js</Mono>, with no React in it (
+        What the board says is <Mono>shared/orderWords.js</Mono>, with no React in it (
         <Mono>api/test/ordering-office-pages.test.mjs</Mono> reads it): <Mono>boardSentence()</Mono> under the
         page&apos;s name, <Mono>dueWords()</Mono> (how far off an order is; late only while it is still to be
         made), <Mono>hoursWords()</Mono>, <Mono>daySales()</Mono>, <Mono>stillDue()</Mono>,{' '}

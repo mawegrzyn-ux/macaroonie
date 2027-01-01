@@ -4,7 +4,7 @@
 // status words are shared/vouchers.js.
 
 import {
-  moneyShort, leftWords, neverSold, dayWords, NEVER_SOLD_WORDS, SELL_WORDS, SALE_STATUS_WORDS, EMAIL_HELD,
+  moneyShort, leftWords, neverSold, dayWords, NEVER_SOLD_WORDS, SELL_WORDS, SALE_STATUS_WORDS, emailStateWords,
 } from '../../../../shared/vouchers.js'
 
 export const pounds = moneyShort
@@ -106,14 +106,5 @@ export const cardValueWords = b => (b.kind === 'item' ? 'what it buys' : b.value
 
 export const saleState = s => SALE_STATUS_WORDS[s] || s
 
-/** Where one of a voucher's emails is up to: { words, tone, held }. now: a Date. */
-export function emailState(e, now) {
-  // Held back while the voucher is on hold (the job's EMAIL_HELD): it goes once it is taken off hold.
-  const held = e.state === 'due' && e.last_error === EMAIL_HELD
-  const words = e.state === 'sent' ? 'Sent ' + when(e.sent_at)
-    : e.state === 'failed' ? 'Not sent'
-    : held ? 'Not sent yet'
-    : e.tries > 0 ? 'Not sent yet: tries again ' + when(e.due_at)
-    : new Date(e.due_at) > new Date(now.getTime() + 60_000) ? 'Goes ' + when(e.due_at) : 'Going now'
-  return { words, tone: e.state === 'failed' ? 'late' : 'plain', held }
-}
+/** Where one of a voucher's emails is up to (shared/vouchers.js emailStateWords()), on this browser's clock. */
+export const emailState = (e, now) => emailStateWords(e, now, when)
