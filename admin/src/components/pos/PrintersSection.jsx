@@ -26,7 +26,7 @@ import { useUnsavedWork } from '@/components/layout/leaveGuard'
 import { Fold } from './shared'
 import { TechPage } from './TechPage'
 import { AskFirst, WindowFoot, useAtVenue, useLiveSetup, useSetupChanged } from './deviceParts'
-import { DEVICE_WORDS, JOB_WORDS, agoWords, printerNow, printerPlace, printerUsers, printersSentence, testPrintWords } from './deviceWords'
+import { DEVICE_WORDS, JOB_WORDS, agoWords, printerNow, printerPlace, printerUsers, printersSentence, testPrintWords } from '@shared/deviceWords.js'
 import { deviceOnline, printerState, onHub, liveHubs } from '@shared/techBoard.js'
 
 const KINDS = [

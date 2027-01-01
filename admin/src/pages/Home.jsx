@@ -36,6 +36,7 @@ import { format } from 'date-fns'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { usePepperPage } from '@/lib/pepperPage'
+import { keepVenue, readVenue } from '@/lib/todayVenue'
 import { FormSheet, Go } from '@/components/forms/FormSheet'
 import PinStrip from '@/components/home/Pins'
 import Suggestions from '@/components/home/Suggestions'
@@ -52,7 +53,6 @@ import { addDays } from '@shared/localInfo.js'
 import { LocalInfoIcon, SEV_CHIP } from '@/components/localInfo/shared'
 import { WeatherIcon, HourStrip, HourLegend, hoursFrom } from '@/components/localInfo/weather'
 
-export const VENUE_KEY = 'maca_today_venue'
 
 const GROUPS = [
   { key: 'late',  label: 'Late',  dot: 'bg-red-500',   note: 'Past their time' },
@@ -84,9 +84,6 @@ const AREA_NAMES = {
   costing: 'dishes over their cost target', allergen_checks: 'allergen checks to review',
   vouchers: 'gift vouchers',
 }
-
-export function readVenue() { try { return localStorage.getItem(VENUE_KEY) || '' } catch { return '' } }
-export function keepVenue(id) { try { id ? localStorage.setItem(VENUE_KEY, id) : localStorage.removeItem(VENUE_KEY) } catch {} }
 
 export function greeting(now) {
   const h = Number(String(now || '12:00').slice(0, 2))

@@ -22,7 +22,7 @@ import { TechPage } from './TechPage'
 import { CodeStep, LinkDeviceModal, LinkDeviceButton, linkShownCode, codeReady, ReusePick, defaultReuse, reuseLabel, RemovedDevices, TakeOff } from './TillsSection'
 import { PrinterModal, liveHubs, onHub } from './PrintersSection'
 import { CopyLine, Facts, Step, Steps, WindowFoot, useAtVenue, useLiveSetup, useSetupChanged } from './deviceParts'
-import { agoWords, cap, deviceNow, hubFirstWait, hubSentence, hubTrading, hubUpdate } from './deviceWords'
+import { agoWords, cap, deviceNow, hubFirstWait, hubSentence, hubTrading, hubUpdate } from '@shared/deviceWords.js'
 
 const NAME_HINT = 'Only people in Store tech see it.'
 const AUTO_HINT = 'It installs a new version at a quiet moment, when nothing is printing, and goes back to the one before if the new one doesn\'t run. Off: it waits for Update now.'

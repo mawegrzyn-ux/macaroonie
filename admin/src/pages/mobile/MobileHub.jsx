@@ -10,7 +10,7 @@
 import { Link } from 'react-router-dom'
 import { cn } from '@/lib/utils'
 import { MOBILE_MODULES } from '@/mobile/registry'
-import { readVenue } from '@/pages/Home'
+import { readVenue } from '@/lib/todayVenue'
 import { useTodayFeed, tileBadge, todayLine } from '@/mobile/today'
 import { useQuery } from '@tanstack/react-query'
 import { useApi } from '@/lib/api'

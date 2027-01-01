@@ -1,8 +1,8 @@
 // The Online orders board in words: how the day stands, how far off an order
-// is, how it was paid, what happened to it. Relative imports only: api/test
-// reads this file. Nothing here decides how an order moves.
+// is, how it was paid, what happened to it. The office's and the phone's orders
+// board and Pepper's online_order read it. Nothing here decides how an order moves.
 
-import { formatPence } from '../../../../shared/orderPricing.js'
+import { formatPence } from './orderPricing.js'
 
 const count = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : many)
 

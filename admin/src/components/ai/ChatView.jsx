@@ -31,7 +31,7 @@
 // or date; on a report page, which report and period are open. A chip above
 // the message box shows what goes; tapping it stops sending it for this chat.
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useLocation } from 'react-router-dom'
+import { useLocation } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { format, parseISO } from 'date-fns'
 import { Send, Loader2, Check, X, Sparkles, Search, CircleAlert, Paperclip, Camera, Upload, MapPin, Globe, ExternalLink, ClipboardCheck, Volume2, VolumeX } from 'lucide-react'
@@ -161,7 +161,7 @@ export function useAiStatus() {
   return useQuery({ queryKey: ['ai-status'], queryFn: () => api.get('/ai/status'), staleTime: 60_000 })
 }
 
-export default function ChatView({ conversationId, onConversationId, className, pageAware = false, suggestions = SUGGESTIONS, linkFor = null, talkMode = false, ask = null, onAsked = null, start = null, onStarted = null }) {
+export default function ChatView({ conversationId, onConversationId, className, pageAware = false, suggestions = SUGGESTIONS, linkFor = null, talkMode = false, ask = null, onAsked = null, start = null, onStarted = null, sendFrom = null }) {
   const api = useApi()
   const qc  = useQueryClient()
   const [draft, setDraft]     = useState('')
@@ -182,7 +182,8 @@ export default function ChatView({ conversationId, onConversationId, className, 
   const att = useAttachments()
   const [usePage, setUsePage] = useState(true)
   const pageCtx = usePageContext(pageAware)
-  const sentPage = usePage ? pageCtx?.page : undefined
+  // sendFrom: the phone's own place ({ path, venue_id }), where there is no page to be asked about.
+  const sentPage = sendFrom ?? (usePage ? pageCtx?.page : undefined)
   const { data: status } = useAiStatus()
   // Voice (OUTSTANDING 44 item 12): the mic (./mic.jsx: tap to dictate into
   // the box, hold to talk and send on release), answers read aloud on this
@@ -593,7 +594,7 @@ function ChatItem({ item, decide, busy = false, linkFor = null, onFormSaved = nu
     if (!item.text.trim()) return null
     return (
       <div className="max-w-[92%] text-sm leading-relaxed" data-testid="chat-answer">
-        <RichText text={item.text} />
+        <RichText text={item.text} linkFor={linkFor} />
         <Sources sources={item.sources} />
       </div>
     )
@@ -800,7 +801,7 @@ function UserBubble({ text, files, local = false }) {
 /** Paragraphs, "- " / "1. " lists, **bold** and [links](/page); everything
  *  else plain text. Only links to a page of the app (a path starting with
  *  one /) are clickable: Pepper's open_page links. */
-export function RichText({ text }) {
+export function RichText({ text, linkFor = null }) {
   const blocks = String(text || '').split(/\n{2,}/)
   return (
     <div className="space-y-2">
@@ -810,9 +811,9 @@ export function RichText({ text }) {
         if (md) {
           return (
             <div key={i} className="space-y-2">
-              {md.before && <p className="whitespace-pre-wrap break-words"><Inline text={md.before} /></p>}
-              <MarkdownTable table={md} />
-              {md.after && <p className="whitespace-pre-wrap break-words"><Inline text={md.after} /></p>}
+              {md.before && <p className="whitespace-pre-wrap break-words"><Inline text={md.before} linkFor={linkFor} /></p>}
+              <MarkdownTable table={md} linkFor={linkFor} />
+              {md.after && <p className="whitespace-pre-wrap break-words"><Inline text={md.after} linkFor={linkFor} /></p>}
             </div>
           )
         }
@@ -821,11 +822,11 @@ export function RichText({ text }) {
           const List = ordered ? 'ol' : 'ul'
           return (
             <List key={i} className={cn('pl-5 space-y-0.5', ordered ? 'list-decimal' : 'list-disc')}>
-              {lines.map((l, j) => <li key={j}><Inline text={l.replace(/^\s*([-*]|\d+\.)\s+/, '')} /></li>)}
+              {lines.map((l, j) => <li key={j}><Inline text={l.replace(/^\s*([-*]|\d+\.)\s+/, '')} linkFor={linkFor} /></li>)}
             </List>
           )
         }
-        return <p key={i} className="whitespace-pre-wrap break-words"><Inline text={b} /></p>
+        return <p key={i} className="whitespace-pre-wrap break-words"><Inline text={b} linkFor={linkFor} /></p>
       })}
     </div>
   )
@@ -862,17 +863,17 @@ function markdownTable(lines) {
   }
 }
 
-function MarkdownTable({ table }) {
+function MarkdownTable({ table, linkFor }) {
   return (
     <div className="overflow-x-auto rounded-md border" data-testid="chat-md-table">
       <table className="w-full text-sm border-collapse">
         <thead className="bg-muted">
-          <tr>{table.head.map((h, j) => <th key={j} scope="col" className={cn('px-3 py-1.5 text-xs font-semibold whitespace-nowrap', table.align[j] === 'right' ? 'text-right' : 'text-left')}><Inline text={h} /></th>)}</tr>
+          <tr>{table.head.map((h, j) => <th key={j} scope="col" className={cn('px-3 py-1.5 text-xs font-semibold whitespace-nowrap', table.align[j] === 'right' ? 'text-right' : 'text-left')}><Inline text={h} linkFor={linkFor} /></th>)}</tr>
         </thead>
         <tbody>
           {table.rows.map((r, i) => (
             <tr key={i} className="border-t">
-              {r.map((c, j) => <td key={j} className={cn('px-3 py-1.5 align-top', table.align[j] === 'right' ? 'text-right tabular-nums whitespace-nowrap' : 'break-words')}><Inline text={c} /></td>)}
+              {r.map((c, j) => <td key={j} className={cn('px-3 py-1.5 align-top', table.align[j] === 'right' ? 'text-right tabular-nums whitespace-nowrap' : 'break-words')}><Inline text={c} linkFor={linkFor} /></td>)}
             </tr>
           ))}
         </tbody>
@@ -892,14 +893,14 @@ const appPath = href => (typeof href === 'string' && href.startsWith('/')
   ? sameOriginPath(href, window.location.origin)
   : null)
 
-function Inline({ text }) {
+function Inline({ text, linkFor }) {
   return String(text).split(LINK_RE).flatMap((chunk, i) => {
     const link = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(chunk)
     if (link) {
       const [, label, href] = link
       const path = appPath(href)
       return path
-        ? [<Link key={'l' + i} to={path} className="text-primary underline underline-offset-2 font-medium">{label}</Link>]
+        ? [<Go key={'l' + i} to={path} linkFor={linkFor} className="text-primary underline underline-offset-2 font-medium">{label}</Go>]
         : [<span key={'l' + i}>{label} ({href})</span>]
     }
     return chunk.split(/(\*\*[^*]+\*\*)/g).map((p, j) => p.startsWith('**') && p.endsWith('**') && p.length > 4

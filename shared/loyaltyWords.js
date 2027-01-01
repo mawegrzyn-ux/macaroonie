@@ -1,17 +1,17 @@
 // The Loyalty page in words: how the programme stands, and what a member has.
-// Relative imports only: api/test reads this file.
+// The office's page and Pepper's loyalty_member read it.
 
-import { formatMemberNo } from '../../../../shared/loyalty.js'
+import { formatMemberNo } from './loyalty.js'
 
 const count = (n, one, many = one + 's') => Number(n || 0).toLocaleString('en-GB') + ' ' + (n === 1 ? one : many)
 /** "points" at the start of a line. */
 export const capital = s => (s ? s[0].toUpperCase() + s.slice(1) : s)
 
-/** A moment or a day as "3 Dec 2026"; `time` adds the time of day. */
-export function dayWords(v, time = false) {
+/** A moment or a day as "3 Dec 2026"; `time` adds the time of day. tz: whose clock, the browser's when left out (Pepper gives the venue's). */
+export function dayWords(v, time = false, tz = undefined) {
   if (!v) return ''
   const d = new Date(typeof v === 'string' && v.length === 10 ? v + 'T12:00:00' : v)
-  return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', ...(time ? { hour: '2-digit', minute: '2-digit' } : {}) }).format(d)
+  return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', ...(time ? { hour: '2-digit', minute: '2-digit' } : {}), ...(tz ? { timeZone: tz } : {}) }).format(d)
 }
 
 export const pounds = p => '£' + ((Number(p) || 0) / 100).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -76,8 +76,8 @@ export const balanceLine = (m, label) => (m.in_programme ? Number(m.points || 0)
 export const whoLine = m => [m.email, m.phone, 'member ' + formatMemberNo(m.member_no)].filter(Boolean).join(', ')
 
 /** When they were last here: "3 visits, last here 2 Dec 2026". */
-export const visitLine = m => (m.visits ? count(m.visits, 'visit') : 'No visits yet')
-  + (m.last_visit_at ? ', last here ' + dayWords(m.last_visit_at) : ', joined ' + dayWords(m.joined_at))
+export const visitLine = (m, tz) => (m.visits ? count(m.visits, 'visit') : 'No visits yet')
+  + (m.last_visit_at ? ', last here ' + dayWords(m.last_visit_at, false, tz) : ', joined ' + dayWords(m.joined_at, false, tz))
 
 /** What the list holds, members and accounts only told apart (an account only isn't a member; the API counts them among the matches). */
 export function membersCount(total, accounts, programme) {
@@ -97,21 +97,21 @@ export const JOINED_WORDS = {
 export const CHANNEL_WORDS = { till: 'at the till', kiosk: 'at the kiosk', online: 'online', web: 'on the web app', staff: 'by staff' }
 
 /** One line of a member's history: { what, change, where }. */
-export function ledgerLine(l) {
+export function ledgerLine(l, tz) {
   return {
     what: (LEDGER_WORDS[l.kind] || l.kind) + (l.card_name ? ': ' + l.card_name : '') + (l.stamps ? ', ' + (l.stamps > 0 ? '' : 'minus ') + count(Math.abs(l.stamps), 'stamp') : ''),
     change: l.points ? (l.points > 0 ? '+' : '−') + Math.abs(l.points).toLocaleString('en-GB') : '',
-    where: [dayWords(l.created_at, true), l.venue_name, CHANNEL_WORDS[l.channel], l.spend_pence ? 'spent ' + pounds(l.spend_pence) : null, l.note].filter(Boolean).join(', '),
+    where: [dayWords(l.created_at, true, tz), l.venue_name, CHANNEL_WORDS[l.channel], l.spend_pence ? 'spent ' + pounds(l.spend_pence) : null, l.note].filter(Boolean).join(', '),
   }
 }
 
 /** A reward they hold: where it came from and until when. */
-export const heldLine = r => (r.source === 'stamp_card' ? 'From a stamp card, ' : r.source === 'staff' ? 'Given by staff, ' : 'Bought ') + dayWords(r.issued_at)
-  + (r.expires_at ? '. Can be used until ' + dayWords(r.expires_at) : '') + (r.status === 'reserved' ? '. Being used now' : '') + (r.note ? '. ' + r.note : '')
+export const heldLine = (r, tz) => (r.source === 'stamp_card' ? 'From a stamp card, ' : r.source === 'staff' ? 'Given by staff, ' : 'Bought ') + dayWords(r.issued_at, false, tz)
+  + (r.expires_at ? '. Can be used until ' + dayWords(r.expires_at, false, tz) : '') + (r.status === 'reserved' ? '. Being used now' : '') + (r.note ? '. ' + r.note : '')
 
 const USED_WORDS = { reserved: 'Waiting to be used', used: 'Used', released: 'Put back' }
 /** A reward used, or put back. label: what the group calls its points. */
-export const usedLine = (r, label = 'points') => [
-  (USED_WORDS[r.status] || r.status) + ' ' + (CHANNEL_WORDS[r.channel] || r.channel), dayWords(r.used_at || r.released_at || r.reserved_at, true),
+export const usedLine = (r, label = 'points', tz = undefined) => [
+  (USED_WORDS[r.status] || r.status) + ' ' + (CHANNEL_WORDS[r.channel] || r.channel), dayWords(r.used_at || r.released_at || r.reserved_at, true, tz),
   r.points ? r.points.toLocaleString('en-GB') + ' ' + label : null, r.release_reason,
 ].filter(Boolean).join(', ')

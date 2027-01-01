@@ -4,6 +4,7 @@
 // assistant and staff MCP). Permissions are the pages':
 //
 //   online_orders          a day's online orders (incl. GloriaFood on the board)   web_orders, view
+//   online_order           one order in full, as its page shows it                 web_orders, view
 //   update_online_order    accept / preparing / ready / collected / reject /
 //                          cancel / retime / paid at the counter                   web_orders, manage
 //   refund_online_order    give money back (all or part)                           web_orders, manage
@@ -28,6 +29,8 @@ import { soldOutRows } from '../../services/soldOut.js'
 import { numberText } from '../../../../shared/pos/numbers.js'
 import { APPS } from '../../../../shared/deliveryApps.js'
 import { addressLine } from '../../../../shared/delivery.js'
+import { countParts } from '../../../../shared/combos.js'
+import { dueWords, eventWords, methodWords, paymentWords, statusOf, stillDue } from '../../../../shared/orderWords.js'
 import {
   DateStr, TimeStr, VenueText, venueFor, venueToday, longDate, shortDate, localParts, zonedInstant,
   pence, plural, pickByName, audited,
@@ -67,6 +70,65 @@ function orderLine(o, tz, cur) {
   }
 }
 
+/** One dish of an order as its page shows it: options, a meal deal's parts, its note, its price. */
+function itemInFull(i, cur) {
+  const options = list => list.map(x => x.label).join(', ')
+  return {
+    dish: (i.qty > 1 ? i.qty + ' x ' : '') + i.name,
+    ...(i.options?.length ? { options: options(i.options) } : {}),
+    ...(i.parts?.length ? { with: countParts(i.parts).map(({ part: p, count }) => (count > 1 ? count + ' x ' : '') + p.name + (p.options?.length ? ' (' + options(p.options) + ')' : '')) } : {}),
+    ...(i.note ? { note: i.note } : {}),
+    price: i.line_total_pence == null ? 'not shown' : pence(i.line_total_pence, cur),
+  }
+}
+
+/** One order as its page shows it (the order's window on Online orders), in words. */
+function orderInFull(o, venue, now = Date.now()) {
+  const tz = venue.timezone, cur = o.currency || venue.currency
+  const at = i => localParts(i, tz)
+  const home = toHome(o)
+  const due = dueWords(o, now)
+  // GloriaFood's, Deliveroo's and Just Eat's orders: the amounts as they give them, in fields of their own.
+  const other = isGf(o) || isApp(o)
+  const owed = other ? 0 : stillDue(o)
+  const promised = o.promised_at ? at(o.promised_at) : null
+  const held = o.voucher_pence > 0 && ['pending_payment', 'expired'].includes(o.status)
+  return {
+    order: numberOf(o), venue: venue.name, status: statusOf(o)?.label ?? o.status,
+    ...(isGf(o) ? { from: 'GloriaFood' + (o.imported ? ' (imported)' : ''), ...(o.is_test ? { test_order: 'a GloriaFood test order, not counted in Cash-up' } : {}) } : {}),
+    ...(isApp(o) ? { from: APPS[o.source] + ', sent here after the day to look at only', ...(o.counted ? {} : { not_counted: 'not a sale: ' + (o.app_status || 'no status came with it') }) } : {}),
+    how: (other && o.type_label) || (home ? 'delivery' : 'collection'), ...(o.table_number ? { table: o.table_number } : {}),
+    ...(promised && isApp(o) ? { placed: longDate(promised.date) + ' at ' + promised.time } : promised ? { for: longDate(promised.date) + ' at ' + promised.time + (o.is_asap ? ' (as soon as possible)' : ''), ...(due ? { due: due.text } : {}) } : {}),
+    ...(home && o.delivery ? {
+      address: addressLine(o.delivery) || 'The address was erased',
+      ...(o.delivery.area_name ? { area: o.delivery.area_name } : {}),
+      ...(o.delivery.travel_mins && o.promised_at ? { leaves_about: at(new Date(new Date(o.promised_at).getTime() - o.delivery.travel_mins * 60_000)).time } : {}),
+      ...(o.delivery.instructions ? { for_the_driver: o.delivery.instructions } : {}),
+    } : home && o.address ? { address: o.address } : {}),
+    name: guestOf(o), phone: o.guest_phone || null, email: o.guest_email || null,
+    ...(o.allergy_note ? { allergies: o.allergy_note } : {}),
+    ...(o.notes ? { notes: o.notes } : {}),
+    items: (o.items || []).map(i => itemInFull(i, cur)),
+    ...(o.subtotal_pence != null ? { subtotal: pence(o.subtotal_pence, cur) } : {}),
+    ...(o.promotions?.length ? { discounts: o.promotions.map(p => p.name + (p.code ? ' (' + p.code + ')' : '') + ': -' + pence(p.discount_pence, cur)) } : {}),
+    ...(o.charges?.length ? { charges: o.charges.map(c => (c.label || c.name) + ': ' + pence(c.amount_pence, cur)) } : {}),
+    ...(other && o.discount_pence > 0 ? { discounts: '-' + pence(o.discount_pence, cur) } : {}),
+    ...(other && o.delivery_fee_pence > 0 ? { delivery_fee: pence(o.delivery_fee_pence, cur) } : {}),
+    ...(other && o.service_fee_pence > 0 ? { service_fee: pence(o.service_fee_pence, cur) } : {}),
+    ...(o.tip_pence > 0 ? { tip: pence(o.tip_pence, cur) } : {}),
+    total: o.total_pence == null ? 'not shown' : pence(o.total_pence, cur),
+    payment: isApp(o) ? o.payment_label : isGf(o) ? (o.paid_online ? 'Paid online' : o.payment_label || 'Pay on collection')
+      : [paymentWords(o), methodWords(o.payment_method, home)].filter(Boolean).join(', '),
+    ...(o.voucher_pence > 0 ? { gift_voucher: pence(o.voucher_pence, cur) + (held ? (o.status === 'expired' ? ' held, then let go' : ' held until the order is paid') : ' paid by gift voucher') } : {}),
+    ...(o.refunded_pence > 0 ? { refunded: pence(o.refunded_pence, cur) } : {}),
+    ...(owed > 0 ? { still_to_take: pence(owed, cur) + (home ? ' by the driver' : ' at the counter') } : {}),
+    ...(o.events?.length ? {
+      // The day as well when it isn't the day it is for: an order can be placed days ahead.
+      history: o.events.map(e => (promised && at(e.created_at).date !== promised.date ? shortDate(at(e.created_at).date) + ' ' : '') + at(e.created_at).time + ' ' + eventWords(e, cur, o) + (e.actor && e.actor !== 'system' ? ', by ' + e.actor : '')),
+    } : {}),
+  }
+}
+
 async function dayOrders(ctx, venue, date) {
   return callApi(ctx, 'GET', `/api/orders?venue_id=${venue.id}&date=${date}`)
 }
@@ -77,6 +139,10 @@ async function findOrder(ctx, venue, text, date) {
   const board = await dayOrders(ctx, venue, date)
   const byId = board.orders.find(o => o.id === raw)
   if (byId) return { order: byId, board }
+  // Deliveroo and Just Eat by the app's name: their numbers are their own.
+  const words = s => s.toLowerCase().replace(/#/g, ' ').replace(/\s+/g, ' ').trim()
+  const app = board.orders.filter(o => isApp(o) && words(numberOf(o)) === words(raw))
+  if (app.length === 1) return { order: app[0], board }
   const gf = /^gf\s*#?\s*(\d+)$/i.exec(raw)
   const n = /^#?\s*(\d+)$/.exec(raw)
   const hits = board.orders.filter(o => gf ? (isGf(o) && String(o.order_number) === gf[1])
@@ -226,7 +292,7 @@ export const sections = {
 }
 // The file's line(s) in the list of what Pepper can do.
 export const promptLines = [
-  'Online orders and the till: online_orders, update_online_order, refund_online_order, pause_online_orders, ' +
+  'Online orders and the till: online_orders, online_order (one in full), update_online_order, refund_online_order, pause_online_orders, ' +
     'online_orders_report, sold_out / set_sold_out (till, online and signage screens), till_day (X / Z figures), ' +
     'till_checks, kitchen_report.',
 ]
@@ -269,6 +335,31 @@ export const orderTools = [
         count: plural(list.length, 'order'),
         ...(board.later?.length ? { days_to_come: board.later.map(d => longDate(d.date) + ': ' + plural(d.orders, 'order') + (d.fresh ? ', ' + d.fresh + ' to accept' : '')) } : {}),
       }
+    },
+  },
+
+  {
+    name: 'online_order',
+    activity: 'Opened the order',
+    section: 'orders',
+    title: 'One online order',
+    description:
+      'One online order in full, as its page shows it: each dish with the options picked, a meal deal\'s dishes and any note, the ' +
+      'guest\'s name, phone and email, allergies, when it is for and when a delivery should leave, discounts, charges, tip, how it was ' +
+      'paid, a gift voucher, what is still to take, refunds, and who did what when. The order is its number on the day ("12"), ' +
+      '"GF 3" for GloriaFood, "Deliveroo 1234" or "Just Eat 1234", or the guest\'s name. A day\'s orders in a list are online_orders.',
+    input: z.object({
+      venue: VenueText,
+      order: z.string().trim().min(1).max(100),
+      date: DateStr.optional().describe('The day it is for (default today)'),
+    }),
+    readOnly: true,
+    async run(ctx, input) {
+      await requireStaffPermission(ctx, 'web_orders', 'view')
+      const venue = await venueFor(ctx, input.venue)
+      const { order } = await findOrder(ctx, venue, input.order, input.date || venueToday(venue))
+      // GloriaFood's, Deliveroo's and Just Eat's have no page of their own: the board's row is all there is.
+      return orderInFull(isGf(order) || isApp(order) ? order : await callApi(ctx, 'GET', '/api/orders/' + order.id), venue)
     },
   },
 

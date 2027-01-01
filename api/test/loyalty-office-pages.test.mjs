@@ -1,8 +1,8 @@
 // The office's Loyalty page, redrawn (Counter step 7): how the programme
-// stands and what stops it working (components/loyalty/loyaltyWords.js).
+// stands and what stops it working (shared/loyaltyWords.js).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import * as words from '../../admin/src/components/loyalty/loyaltyWords.js'
+import * as words from '../../shared/loyaltyWords.js'
 
 test('the page says whether it is on, and who joined', () => {
   const say = (enabled, figures) => words.loyaltySentence({ programme: { enabled }, figures })

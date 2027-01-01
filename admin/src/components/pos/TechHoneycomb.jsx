@@ -23,7 +23,7 @@ import { Btn, Drawer, btnCls } from '@/components/kit'
 import { honeycomb, fitSize, honeycombParts, legendHtml, markSvg, TECH_HEX_CSS } from '@shared/techHex.js'
 import { TECH_KIND } from '@shared/techBoard.js'
 import { Facts, ToneMark } from './deviceParts'
-import { agoWords, boardSentence, tileFacts, tileNeeds, tileSays } from './deviceWords'
+import { agoWords, boardSentence, tileFacts, tileNeeds, tileSays } from '@shared/deviceWords.js'
 
 // The admin's colours for the labels around the hexagons (the fills are the
 // states' own, shared/techHex.js HEX_COLOURS).

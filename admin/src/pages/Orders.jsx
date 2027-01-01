@@ -5,7 +5,7 @@
 // online sale, GloriaFood included, with its tender:
 // components/orders/TransactionsReport.jsx). The board and its pieces live in
 // components/orders/shared.jsx (also used by the mobile module); what the
-// page says about the day is components/orders/orderWords.js.
+// page says about the day is shared/orderWords.js.
 //
 // ?order=<id> opens that order (a report's row links here: lib/linked.js),
 // on its venue and day.
@@ -16,7 +16,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ChevronLeft, ChevronRight, Settings2, Ban, Loader2, BadgePercent, ShoppingBag } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { OrderBoard, OrderDetailModal, AvailabilityModal, PauseButton, HoursButton, HoursNotice, useOrders, money, todayIn } from '@/components/orders/shared'
-import { boardSentence, methodWords, shortDay, waiting } from '@/components/orders/orderWords'
+import { boardSentence, methodWords, shortDay, waiting } from '@shared/orderWords.js'
 import { Btn, DateButton, EmptyPage, ErrorNote, IconBtn, Note, PageHeader, Section, Segmented, Tabs, ViewOnly, btnCls } from '@/components/kit'
 import { inRole } from '@/components/InRole'
 import { usePermission } from '@/hooks/usePermission'

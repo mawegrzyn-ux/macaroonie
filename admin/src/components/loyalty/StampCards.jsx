@@ -11,7 +11,7 @@ import { Btn, Check, Chip, ConfirmDelete, EmptyPage, ErrorNote, Field, Modal, No
 import { PriceInput } from '@/components/menus/shared'
 import { DishPicker } from '@/components/menus/DishPicker'
 import { STAMP_PER, normaliseStampCard, stampCardProblems } from '@shared/loyalty.js'
-import { stampCardLine } from './loyaltyWords'
+import { stampCardLine } from '@shared/loyaltyWords.js'
 import { WholeNumber } from './parts'
 
 export function StampCardsTab({ data, catalog, canManage, editing, onEdit, onSettings }) {

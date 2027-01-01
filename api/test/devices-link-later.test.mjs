@@ -1,13 +1,13 @@
 // A till, kitchen screen or kiosk added before there is one to link
 // (POST /api/pos/venues/:venueId/devices): it waits with its name, settings and
 // order numbers, and the code of a real one links it later. What the Add
-// windows say about it: laterWords() in admin/src/components/pos/deviceWords.js.
+// windows say about it: laterWords() in shared/deviceWords.js.
 import { test, before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { as, ok, closeApp, getApp } from './support/app.mjs'
 import { resetAndSeed, A, B } from './support/seed.mjs'
 import { linkDevice, showCode } from './support/devices.mjs'
-import { laterWords } from '../../admin/src/components/pos/deviceWords.js'
+import { laterWords } from '../../shared/deviceWords.js'
 
 let owner, other, viewer, V, V2
 const setup = async () => (await ok(owner.get(`/api/pos/venues/${V}/setup`)))
