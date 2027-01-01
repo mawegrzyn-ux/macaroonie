@@ -11,7 +11,8 @@
 //   Counts        starting a count, counting by area, the review, approving
 //   Kitchen       what the other venues asked a central kitchen for, to make and
 //                 send (only a venue that supplies others has it)
-//   Prep          batches of prep recipes kept as stock, and food labels
+//   Prep          what is ready in the kitchen and until when, batches of prep recipes
+//                 kept as stock, and food labels
 //   Waste         logging waste, a day's waste, the last seven days
 //   Transfers     receiving what is on its way here, sending, the history
 //   Adjustments   a figure put right with a reason (Stock manage)
@@ -114,7 +115,7 @@ function Stock() {
                 {tab.key === 'variance' && <Variance venueId={venueId} askedPeriod={params.get('period')} canManage={canManage} onGo={go} />}
                 {tab.key === 'counts' && <Counts venueId={venueId} countId={params.get('count')} onOpenCount={id => set({ count: id })} />}
                 {tab.key === 'kitchen' && <Kitchen venueId={venueId} askedDay={params.get('date')} />}
-                {tab.key === 'prep' && <Prep venueId={venueId} />}
+                {tab.key === 'prep' && <Prep venueId={venueId} onGo={go} />}
                 {tab.key === 'waste' && <Waste venueId={venueId} askedDay={params.get('date')} picked={params.get('waste')} />}
                 {tab.key === 'transfers' && <Transfers venueId={venueId} transferId={params.get('transfer')} onOpenTransfer={id => set({ transfer: id })} />}
                 {tab.key === 'adjustments' && <Adjustments venueId={venueId} canManage={canManage} />}

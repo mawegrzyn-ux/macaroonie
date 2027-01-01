@@ -14,7 +14,7 @@ const { resetAndSeed, A, B } = await import('./support/seed.mjs')
 let ids, owner, viewer, bOwner, soho, leeds, bVenue, sup, bun, mayo, box, bunQ, mayoQ, sauce, menu, burger, printer, lonely
 const label = (body, who = owner, venue = soho) => who.post(`/api/stock/venues/${venue}/labels/preview`, body)
 const print = (body, who = owner, venue = soho) => who.post(`/api/stock/venues/${venue}/labels/print`, body)
-const dish = () => ({ what: 'dish', dish_id: burger })
+const dish = () => ({ dish_id: burger })
 const says = l => l.missing.map(m => m.text).join('\n')
 
 test.before(async () => {
@@ -124,26 +124,26 @@ test('its choices are the live menu\'s, and an allergen of the group\'s own is o
 })
 
 test('a prep batch\'s kitchen label prints with something not known, and says so', async () => {
-  const body = { what: 'recipe', recipe_id: sauce.id }
-  const p = await ok(label(body))
+  const body = { recipe_id: sauce.id, state: 'made' }
+  const kitchen = (b, path = '/preview') => owner.post(`/api/stock/venues/${soho}/ready${path}`, b)
+  const p = await ok(kitchen(body))
   assert.match(toText(p.ops, 42), /KITCHEN USE ONLY[\s\S]*Contains: EGGS\.[\s\S]*May contain: MUSTARD/)
   await ok(owner.put(`/api/inventory/quotes/${mayoQ.id}/allergens`, { known: false, contains: [], may_contain: [], source: null }))
-  const q = await ok(label(body))
+  const q = await ok(kitchen(body))
   assert.equal(q.label.allergens_known, false)
   assert.match(toText(q.ops, 42).replace(/\s+/g, ' '), /ALLERGENS NOT ALL KNOWN/)
-  assert.equal((await print({ ...body, printer_id: printer })).status, 201)
+  assert.equal((await ok(kitchen({ ...body, printer_id: printer }, ''), 201)).printed.copies, 1)
   assert.equal((await label(dish())).json.label.can_print, false, 'the guest\'s label stops again')
 })
 
 test('the printers, who may print, and other groups', async () => {
   const p = await ok(owner.get(`/api/stock/venues/${soho}/labels/pickers`))
-  assert.deepEqual([p.dishes.map(d => d.name), p.recipes.map(r => r.name), p.printers.map(x => x.problem), p.can_print], [['Burger'], ['Burger sauce'], [null], true])
+  assert.deepEqual([p.dishes.map(d => d.name), p.printers.map(x => x.problem), p.can_print], [['Burger'], [null], true])
   const l = await ok(owner.get(`/api/stock/venues/${leeds}/labels/pickers`))
   assert.match(l.printers[0].problem, /No venue hub/)
-  assert.equal((await print({ what: 'recipe', recipe_id: sauce.id, printer_id: lonely }, owner, leeds)).json.code, 'printer')
-  assert.equal((await print({ what: 'recipe', recipe_id: sauce.id, printer_id: lonely })).status, 404, 'another venue\'s printer')
-  assert.equal((await print({ what: 'recipe', recipe_id: sauce.id, printer_id: printer }, viewer)).status, 403)
+  assert.equal((await print({ ...dish(), printer_id: lonely }, owner, leeds)).json.code, 'printer')
+  assert.equal((await print({ ...dish(), printer_id: lonely })).status, 404, 'another venue\'s printer')
+  assert.equal((await print({ ...dish(), printer_id: printer }, viewer)).status, 403)
   assert.equal((await label(dish(), bOwner)).status, 404)
-  assert.equal((await label({ what: 'recipe', recipe_id: sauce.id }, bOwner, bVenue)).status, 404)
   assert.equal((await label(dish(), bOwner, bVenue)).status, 404)
 })

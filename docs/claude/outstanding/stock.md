@@ -168,7 +168,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - **The item's own name is on the label** before a product made of several things: there is no name kept only for labels.
 - **Order is by what goes into the pan**: millilitres count as grams, and nothing allows for water lost in cooking.
 - **Label printers** (a roll of set size) and a label's own design in the print designer aren't built: it prints as a receipt is, on the receipt printers there are. No storage words, address, weight or barcode is on it.
-- **A label printed isn't kept as a record** beyond its print job (`pos_print_jobs`, kind `label`).
+- **A guest's label printed isn't kept as a record** beyond its print job (`pos_print_jobs`, kind `label`). A kitchen label is, since 1 Jan 2027: its container (`work_ready`, item 925).
 - **A meal deal** is labelled dish by dish; an option that adds more of the same can be picked once.
 
 
@@ -189,3 +189,19 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - **A stock report over every venue of a big group takes about a minute** (it reads a venue at a time, 1.5 to 2 seconds each). Before, it ran out of memory or time. nginx gives a page's request 60 seconds, so on screen such a report may still be cut off: filter it to a few venues, or send it on a schedule, which has no page waiting.
 - **A price list that changes every price of a supplier** takes about seven seconds in that group: the cost alerts and the allergen checks work every dish out at every venue and order type inside the save, so that they are never behind.
 - Measured on the build machine (4 cores, 16 GB) with made-up data, not on the live server.
+
+**925. What is ready in the kitchen: limits, and what waits on the owner** *(1 Jan 2027, migration 450, step 7 of `docs/PROCESS_FLOWS.md`)*
+- **Decision 5 was taken as recommended, not asked**: a container logged, label or not, is the record of one tray or tub with its dates, and stock on hand stays per venue. To take it back, stop showing the list; nothing else reads `work_ready` yet but the report subject `stock.ready`.
+- **Owner's check: the figures.** Nobody has typed how long anything keeps. Until the group does, a label for thawed, opened or cut food leaves its use-by empty.
+- **Owner's check: a label out of a real printer** (also 551): the use-by is in big letters, so a long name or a narrow (58 mm) roll is the one to look at.
+
+**926. What is ready in the kitchen: not built** *(1 Jan 2027)*
+- **No page on the phone.** The list and the window are on the office's Stock page only, usable on a tablet at 1015 px. The cook with a phone by the freezer is who it is for: the count page (`/mobile`) is the model.
+- **Nothing on Today or Home** says what is past its use-by or to be used today. `readyState()` has the words; step 8 (the prep and thaw list) brings the source.
+- **Pepper only reads it** by `ask_data`; logging a tray, ending one and setting a figure are in `shared/pepperGaps/stock.js`.
+- **A date on the pack is typed each time**: a delivery's own date isn't read (`inv` lots aren't kept), and two packs with different dates are two logs.
+- **Made from** is one container. A tub made from three takes the soonest by hand, and the other two's allergens only by its recipe.
+- **A label again says "not all known" as soon as either its first label or today's check does**: allergens filled in after a tray was logged don't clear its own label. Log it again, or wait for the next tray.
+- **A batch has a label while one of its tubs is on the list**: one logged before migration 450, or all used, has none.
+- **No label printer of its own, no waste in one go**: throwing away a tray points at Waste, which is filled in again.
+- **Topping up is only words on the label.** Nothing checks that a container was topped up.

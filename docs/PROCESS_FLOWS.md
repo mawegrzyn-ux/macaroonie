@@ -19,7 +19,7 @@ The owner has not gone through the seven one by one, so the one a step leans on 
 | 2 | Over the kitchen flow, making the kitchen flow, or steps in recipes only (section 5)? | Over it | As recommended |
 | 3 | Who may change what? | Head office writes the standard. Safety limits, cooking times, how long things keep and allergy steps are locked. A venue sets its own amounts and equipment and asks for the rest | As recommended; ask again at step 5 |
 | 4 | Opening and closing: processes, or the checklists there are? | Processes replace checklists at step 12, and today's lists are moved over. Until then a process only points at a checklist. Many lines of such lists are another job ("filter the fryers"), and that job can then tick them | As recommended; ask again at step 12 |
-| 5 | May a printed label count as a record of one tray or tub with a date? | Yes. Stock on hand stays per venue (decision D4 in `docs/INVENTORY.md`). Without it the prep list (step 8) only knows what someone counts by hand | As recommended; ask again at step 7 |
+| 5 | May a printed label count as a record of one tray or tub with a date? | Yes. Stock on hand stays per venue (decision D4 in `docs/INVENTORY.md`). Without it the prep list (step 8) only knows what someone counts by hand | As recommended; taken so at step 7 without asking again, in the owner's four hours of 1 Jan 2027 (outstanding stock 925) |
 | 6 | May the pages and pictures of a brand's own manual be put into Macaroonie? | Own words and figures first. Ask the brand before its pages go in. Nobody here can judge the agreement | As recommended |
 | 7 | What is it called? | "How we work" in the menu, "process" for one of them. "Flow" already means kitchen flows and order flows | As recommended |
 
@@ -634,7 +634,7 @@ Sizes are minutes of building with tests, browser check and notes, on the scale 
 | **6** | **A manual's pages, read in** | A few pages at a time, the page beside the draft, every figure confirmed; pages that disagree side by side | 50 to 85 | work, pepper, scene (the page reader made public) | 3, 4 |
 | | **Stop: ten recipes and one chart, used for a week** | | | | |
 | | *Every day* | | | | |
-| **7** | **How long it keeps, and its labels** | Labels for thawed, opened and cut food with the right dates | 50 to 85 | stock | nothing |
+| **7** | **How long it keeps, and its labels** (built 1 Jan 2027) | Labels for thawed, opened and cut food with the right dates | 50 to 85 | stock | nothing |
 | **8** | **Today's prep and thaw list** | Wanted, there, to make, by station and weekday. What is there is typed, or known from labels once step 7 is in; one tap logs it and prints them | 50 to 85 | stock, shell (a source for Today) | 1; thawing, dates and looking ahead need 7 |
 | **9** | **Suggested amounts** | How much, from sales and what is there, beside the typed level | 20 to 35 | stock | 8 |
 | | **Stop: one kitchen, two weeks** | | | | |

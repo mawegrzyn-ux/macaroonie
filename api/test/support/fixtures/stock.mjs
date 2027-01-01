@@ -43,6 +43,8 @@ export const kinds = {
   productionId: ['stock_production'],
   kitchenId: ['central_kitchens'],
   askId: ['kitchen_asks'],
+  keepId: ['food_keeps'],
+  readyId: ['work_ready'],
 }
 
 export async function fill(ctx) {
@@ -53,6 +55,7 @@ export async function fill(ctx) {
   const supplier = await step('stock supplier', () => post('/api/suppliers', { name: mark + ' Poultry Co', send_method: 'print' }))
   if (supplier) await step('stock item price', () => post(`/api/inventory/items/${item.id}/quotes`, { supplier_id: supplier.id, pack_name: 'Case', pack_count: 4, pack_qty: 2.5, pack_unit: 'kg', price: 38 }))
   if (supplier) ids.stockSupplier = supplier.id
+  ids.stockItem = item.id
 
   // Storage areas, ordered, with their items (an item may be in two).
   const walkIn = await step('stock area', () => post(`/api/stock/venues/${V}/areas`, { name: mark + ' Walk-in' }))
@@ -182,6 +185,7 @@ export async function fillLate(ctx) {
   await fillFoodCost(ctx)
   await fillForecast(ctx)
   await fillLabels(ctx)
+  await fillReady(ctx)
   await fillKitchen(ctx)
 }
 
@@ -214,18 +218,41 @@ async function fillKitchen(ctx) {
   await step('kitchen set-up read', () => get(`/api/stock/venues/${ids.venue2}/kitchen/setup`))
 }
 
-// Food labels (inventory.labels, migration 415), late: after the hub's printer is there. The kitchen label of
-// the batch above, whose ingredient's allergens nobody has said: it prints, and says so on itself.
-async function fillLabels(ctx) {
-  const { V, step, get, post, ids, made } = ctx
-  if (!ids.stockBatchRecipe) return
-  const body = { what: 'recipe', recipe_id: ids.stockBatchRecipe }
-  await step('label pickers', () => get(`/api/stock/venues/${V}/labels/pickers`))
-  await step('label preview', () => post(`/api/stock/venues/${V}/labels/preview`, body))
+// How long food keeps and the containers of it (migration 450), late, for its label's printer: a thawed tray on
+// the list, one used and put back, one thrown away; a figure for a prep recipe set and taken away.
+async function fillReady(ctx) {
+  const { V, step, get, post, put, c, ids, made } = ctx
+  if (!ids.stockItem) return
+  await step('keep', () => put('/api/stock/keeps', { item_id: ids.stockItem, state: 'thawed', ready_after_mins: 1440, keeps_mins: 2880, counted_from: 'ready', top_up: 'never' }))
+  if (ids.stockBatchRecipe) {
+    const k = await step('keep for a prep', () => put('/api/stock/keeps', { recipe_id: ids.stockBatchRecipe, state: 'out', keeps_mins: 120 }))
+    if (k) await step('keep removed', () => c.delete('/api/stock/keeps/' + k.id))
+  }
+  await step('keeps read', () => get('/api/stock/keeps'))
+  const url = `/api/stock/venues/${V}/ready`
+  await step('ready pickers', () => get(url + '/pickers'))
+  await step('ready preview', () => post(url + '/preview', { item_id: ids.stockItem, state: 'thawed' }))
+  const logged = await step('ready log', () => post(url, { item_id: ids.stockItem, state: 'thawed', containers: 3, holds_qty: 2.5, holds_unit: 'kg' }))
+  if (!logged) return
+  const [a, b, thrown] = logged.rows
+  ids.ready = a.id
+  await step('ready used', () => post(url + '/end', { ids: [b.id], how: 'used' }))
+  await step('ready put back', () => post(url + '/reopen', { ids: [b.id] }))
+  await step('ready sooner', () => post(url + '/sooner', { ids: [b.id], use_by: new Date(new Date(b.ready_at).getTime() + 3600_000).toISOString() }))
+  await step('ready thrown', () => post(url + '/end', { ids: [thrown.id], how: 'thrown' }))
+  await step('ready read', () => get(url))
   if (!made.printer) return
-  const job = await step('label print', () => post(`/api/stock/venues/${V}/labels/print`, { ...body, printer_id: made.printer.id, copies: 2 }))
-  // Printed, as far as the queue goes: left waiting, the next test's hub would collect it with its own tickets.
-  if (job) await step('label printed', () => sql`UPDATE pos_print_jobs SET status = 'printed', printed_at = now() WHERE id = ${job.id} AND tenant_id = ${ctx.tenantId} RETURNING id`)
+  const job = await step('ready label', () => post(`${url}/${a.id}/label`, { printer_id: made.printer.id }))
+  if (job) await step('ready label printed', () => sql`UPDATE pos_print_jobs SET status = 'printed', printed_at = now() WHERE id = ${job.id} AND tenant_id = ${ctx.tenantId} RETURNING id`)
+}
+
+// A guest's food label (inventory.labels, migration 415), late: what is missing on one of a dish on a live menu.
+// (A label that prints is fillReady()'s.)
+async function fillLabels(ctx) {
+  const { V, step, get, post } = ctx
+  const pickers = await step('label pickers', () => get(`/api/stock/venues/${V}/labels/pickers`))
+  const [dish] = pickers?.dishes || []
+  if (dish) await step('label preview', () => post(`/api/stock/venues/${V}/labels/preview`, { dish_id: dish.id, options: [] }))
 }
 
 // The forecast and the suggested order (phase 9a, migrations 319 and 320), late: after usage from sales

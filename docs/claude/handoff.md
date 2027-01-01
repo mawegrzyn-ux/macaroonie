@@ -8,7 +8,7 @@ Each section is replaced, not added to; git keeps the earlier ones. Check a clai
 code before acting on it, as with a compacted summary. Names and where things live only, never a
 credential or secret value.
 
-Last written: 1 Jan 2027 at about 09:06Z. Merged since the file before this one, on the owner's word and with every
+Last written: 1 Jan 2027 at about 22:00Z. Merged since the file before this one, on the owner's word and with every
 check green on the merged head:
 - The hub's printer test on an address of its own, and the file before this one (#774).
 - The live restaurant's view moves freely: walk and fly inside, full screen (#775, no migration).
@@ -101,14 +101,23 @@ check green on the merged head:
   (migration 447, `shared/checklistDue.js`, outstanding hs 901), the wages list fits a tablet held upright, a page already open
   picks up a new version by itself (`admin/src/lib/newVersion.js`), Pepper's day summary has the weather again, and moving only
   the day a supplier's price is back keeps the note. Tried in a browser at an iPad's size, not on an iPad.
+- 1 Jan: Deliveroo and Just Eat. A tool of the owner's sends each day's figures to an address of its own, and the cash-up
+  has them (#843, migration 448); their orders are in sales, stock use, reports and Online orders once the venue says in
+  Cash-up settings that they aren't rung up on the till (#846, migration 449). Until it says so they count nowhere.
+- 1 Jan: How we work, the steps of a recipe, on the page and by Pepper (#836, step 1 of `docs/PROCESS_FLOWS.md`). Pepper's
+  answers about allergies come from the live menu (#845, no migration).
+- 1 Jan: how long food keeps once thawed, opened or cut, labels with the right dates, and what is ready in the kitchen
+  (step 7 of `docs/PROCESS_FLOWS.md`, migration 450, outstanding stock 925 and 926). Nobody has typed a figure yet, and no
+  label has come out of a real printer.
 
 WhatsApp for guests, steps 1a and 1b, is on `main` (migration 434, the Guest chats page, `docs/WHATSAPP.md`): the owner
 accepted the plan's eight recommendations on 28 Dec and said yes to the merge on 29 Dec. It answers nobody until a number is
 connected. It waits for the owner's own jobs with Meta (section 12 there) and has met neither the real WhatsApp nor the real
 model; steps 2 to 6 are to be started on their word (`docs/claude/outstanding/pepper.md` 804 to 807).
 
-The highest migration on `main` is 446 (two each of 406, 407, 408, 410, 414 and 444; the runner tracks names).
-The next outstanding number is 901 (861 to 879 are free too, for Pepper's gaps; 880 to 899 are the How we work session's, 880 to 884 used).
+The highest migration on `main` is 450 (two each of 406, 407, 408, 410, 414 and 444; the runner tracks names).
+The next outstanding number is 935 (861 to 879 are the Pepper gaps session's, 885 to 899 the How we work session's, 915 to 924 the
+texts session's, 927 to 934 stock's).
 The next session starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be started
 without them.
 
@@ -236,6 +245,10 @@ Questions put to the owner with no answer yet, and the work that stops until the
 - **Texts and phone orders** (`docs/claude/outstanding/texts.md` 845, `ordering.md` 850 and 851): the owner opens a Twilio account and
   types its keys on the Texts page's Set up (never in a chat), sends one test text, switches booking texts on per venue, and takes
   one small phone order paid by card and refunded.
+- **How long food keeps** (stock 925): the group types its figures on Stock, Settings, and looks at a kitchen label out of a
+  real printer. Without figures a label leaves its use-by empty.
+- **Deliveroo and Just Eat** (`docs/claude/outstanding/cash.md` 905 to 907): each venue says in Cash-up settings whether those
+  orders are rung up on the till, the tool gets its key and address, and the lines are mapped to dishes.
 - **The Office app's widgets** (shell 900): a new build on expo.dev (version 1.1.0), then a real phone.
 
 - **nginx restarts on every deploy** (`docs/claude/outstanding/infra.md` item 772): a script doesn't know its own
@@ -243,7 +256,9 @@ Questions put to the owner with no answer yet, and the work that stops until the
   said yes on 24 Dec ("fix pls"), in a small pull request of its own, merged when green. It was begun and not
   finished (a safety filter stopped the reply): nothing of it is on a branch. Ask the owner before starting it again.
 - **How we work** (1 Jan, `docs/claude/outstanding/work.md` items 880 to 884, plan `docs/PROCESS_FLOWS.md`). Step 1 is built:
-  stations and the steps of each dish, on the page and by Pepper. No later step has been asked for. Two questions:
+  stations and the steps of each dish, on the page and by Pepper. Step 7 (how long food keeps, and its labels) was built on
+  the owner's four hours of 1 Jan, when they told every session to go on with planned work and merge it until 00:48Z on 2 Jan;
+  after that a new pull request or merge needs their yes again. Steps 2 to 5 wait for their yes in that session's chat. Two questions:
   - do the group's recipes have ingredients and a typed method yet? Pepper's first drafts lean on them;
   - which restaurant tries it first?
   Pepper changes the kitchen flow too since 1 Jan, on the owner's yes (`docs/claude/areas/kitchen.md`).
