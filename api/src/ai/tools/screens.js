@@ -35,7 +35,7 @@ async function messagePlan(ctx, input) {
   const where = input.every_venue ? 'at any venue' : 'at ' + venues[0].name
   const places = input.places?.length ? placesNamed(at, input.places, where) : null
   const screens = at.filter(s => s.paired && (!places || places.some(p => samePlace(p, s.place))))
-  if (!screens.length) throw new ToolError((at.length ? 'No linked screen hangs there.' : 'There are no signage screens ' + where + '.'), 422)
+  if (!screens.length) throw new ToolError(!at.length ? 'There are no signage screens ' + where + '.' : places ? 'No linked screen hangs in ' + list(places) + '.' : 'No signage screen ' + where + ' is linked yet, so nobody would see it.', 422)
   return { venues, places, screens, where }
 }
 
@@ -149,7 +149,7 @@ export const tools = [
         title: 'Show this on the screens?',
         lines: [
           quoted(input.message),
-          p.places ? 'On the screens in ' + list(p.places) + ' at ' + p.venues[0].name + ' (' + n + ')' : 'On every screen ' + (input.every_venue ? 'at all ' + plural(p.venues.length, 'venue') : p.where) + ' (' + n + ')',
+          p.places ? 'On the screens in ' + list(p.places) + ' at ' + p.venues[0].name + ' (' + n + ')' : 'On every screen ' + (input.every_venue ? (p.venues.length === 2 ? 'at both venues' : 'at all ' + plural(p.venues.length, 'venue')) : p.where) + ' (' + n + ')',
           (input.look === 'full' ? 'Over the whole screen' : 'Along the bottom') + (input.urgent ? ', urgent: white on red' : ''),
           'For: ' + MESSAGE_TIMES.find(t => t.key === input.lasts).label.toLowerCase(),
         ],
@@ -165,7 +165,7 @@ export const tools = [
           body: { venue_ids: p.venues.map(v => v.id), words: input.message, look: input.look, urgent: input.urgent, places: p.places, lasts: input.lasts },
         })
         return {
-          message: 'It is on its way to ' + plural(p.screens.length, 'screen') + '. screens_status says which have it.',
+          message: 'It is on its way to ' + plural(p.screens.length, 'screen') + '.',
           until: messageWhere(rows[0], Date.now(), p.venues[0].timezone), _undo: { ids: rows.map(r => r.id) },
         }
       })

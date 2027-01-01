@@ -216,7 +216,7 @@ export const locationTools = [
       const rows = await callApi(ctx, 'GET', BASE)
       return {
         openings: rows.map(r => ({ opening_id: r.id, title: r.name || r.title, status: r.status, ...(r.venue_name ? { location: r.venue_name } : {}), updated: String(r.updated_at).slice(0, 10), link: '/new-location/' + r.id })),
-        ...(rows.length ? {} : { message: 'None yet: plan_new_location starts one.' }),
+        ...(rows.length ? {} : { note: 'None yet: plan_new_location starts one.' }),
       }
     },
   },

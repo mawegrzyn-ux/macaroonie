@@ -161,3 +161,20 @@ test('a result\'s undo data never reaches the model or a connector', () => {
   assert.deepEqual(idx.shownResult({ message: 'Done.' }), { message: 'Done.' })
   assert.equal(idx.shownResult(null), null)
 })
+
+// A card's lines, its warnings and "Done: ..." are read by the person, who knows no tool by
+// its name. What is for the model alone goes in the description or in `note`.
+test('no card or result tells the person a tool\'s code name', () => {
+  const names = idx.audienceTools('staff').map(t => t.name).filter(n => n.includes('_'))
+  const shown = /\bmessage:|warnings?(\.push\(|:)|\blines:|\btitle:/
+  const leaks = []
+  for (const f of files) {
+    fs.readFileSync(new URL(f, DIR), 'utf8').split('\n').forEach((line, i) => {
+      if (!shown.test(line) || /description:|^\s*(\/\/|\*|\/\*)/.test(line)) return
+      for (const [, s] of line.slice(line.search(shown)).replace(/\\'/g, '').matchAll(/'([^']*)'/g)) {
+        if (s.includes(' ') && names.some(n => new RegExp('\\b' + n + '\\b').test(s))) leaks.push(f + ':' + (i + 1) + ' ' + s.slice(0, 120))
+      }
+    })
+  }
+  assert.deepEqual(leaks, [], 'say what to do in the person\'s words')
+})

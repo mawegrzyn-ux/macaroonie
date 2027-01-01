@@ -938,7 +938,7 @@ export const menuTools = [
           menu_id: row.id, name: row.name, venue: p.venue?.name ?? 'all venues', shown_to_guests: !!row.is_published, live: false,
           sections: p.body.sections.length, dishes: p.add?.added ?? 0,
           ...(groups.length ? { new_option_groups: groups } : {}),
-          message: 'Menu made as a draft. It isn\'t live anywhere until it is published: check it on the Menus page, then publish it (publish_menu, or Publish on the Menus page).',
+          message: 'Menu made as a draft. It isn\'t live anywhere until it is published: check it on the Menus page, then publish it there or here.',
         }
       })
     },
@@ -1366,10 +1366,10 @@ async function planPublish(ctx, input) {
   if (status.in_sync) throw new ToolError('Nothing to publish: the live menu already matches the draft.', 422)
   const warnings = []
   const full = await loadMenu(ctx, m.id)
-  if (!full.is_published) warnings.push('Shown to guests is off, so it stays hidden from guests (the till and the website); turn it on with update_menu first if it should show.')
+  if (!full.is_published) warnings.push('Shown to guests is off, so it stays hidden from guests (the till and the website); turn it on first if it should show.')
   for (const s of status.scheduled || []) {
     if (!at || new Date(s.goes_live_at) > new Date(at)) {
-      warnings.push('A publish is already scheduled for ' + whenText(s.goes_live_at, tz) + '. It still goes live then and replaces this one (cancel it with cancel_menu_publish if it is out of date).')
+      warnings.push('A publish is already scheduled for ' + whenText(s.goes_live_at, tz) + '. It still goes live then and replaces this one (cancel it if it is out of date).')
     }
   }
   const prices = status.changes.filter(c => c.kind === 'price' || c.kind === 'options').length

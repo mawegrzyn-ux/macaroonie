@@ -1528,7 +1528,7 @@ export const purchasingTools = [
         return {
           item_id: item.id, name: item.name, prices_added: p.prices.length - failed.length,
           ...(failed.length ? { prices_failed: failed } : {}),
-          message: 'Added.' + (failed.length ? ' Some prices failed; add them with add_supplier_price.' : ''),
+          message: 'Added.' + (failed.length ? ' Some prices failed: add those again.' : ''),
         }
       })
     },
@@ -2644,7 +2644,7 @@ export const purchasingTools = [
             suppliers: Object.fromEntries(Object.entries(p.dates).map(([sid, d]) => [sid, { delivery_date: d, ...(p.agreed[sid] ? { agreed: true } : {}) }])),
           },
         })
-        return { order_id: p.order.id, new_order_id: res.new_order_id, message: 'Split. Both orders wait for approval; place each with place_order.' }
+        return { order_id: p.order.id, new_order_id: res.new_order_id, message: 'Split. Both orders wait for approval, then each can be placed.' }
       })
     },
   },

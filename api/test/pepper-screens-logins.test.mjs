@@ -56,6 +56,9 @@ test('show_screen_message: the words, where, how long, who won\'t get it; on at 
   await assert.rejects(card('show_screen_message', { message: 'x', every_venue: true, places: ['Bar'] }), /At every venue/)
   assert.match((await card('show_screen_message', { message: 'x', every_venue: true })).lines[1], /^On every screen at all \d venues \(4 screens\)$/)
   assert.throws(() => parseInput(tool('show_screen_message'), { message: 'x'.repeat(201), venue: V.id }))
+  await sql`UPDATE screens SET secret_hash = NULL WHERE venue_id = ${V2.id}`
+  await assert.rejects(card('show_screen_message', { message: 'x', venue: V2.id }), /No signage screen at Zql Second is linked yet/)
+  await sql`UPDATE screens SET secret_hash = md5(id::text) WHERE venue_id = ${V2.id}`
 })
 
 test('screens_status says what is on and which screens have it; take_message_off finds it by its words', async () => {
