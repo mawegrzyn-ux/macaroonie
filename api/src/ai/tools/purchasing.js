@@ -75,7 +75,7 @@ import {
   UNITS, PO_STATUSES, RECEIVE_STATUSES, DAY_LABELS, DELIVERY_TEMP_MAX,
   packBaseQty, packLabel, fmtNum, formatBase, perUnitLabel, unitPrice, quotePrice, chooseQuote,
   fitQty, qtyProblem, packsToPar, parStock, lineAmounts, orderTotals, supplierForVenue, nextDeliveryDate,
-  minutesToCutoff, deliveryTempOk, receiveStatusFor, arrivedQty, asShown, itsName, itsNo, orderNo, orderNoIn, convertQty, splitProblem, noticeWords, SEND_METHODS,
+  minutesToCutoff, deliveryTempOk, receiveStatusFor, arrivedQty, tempsOf, asShown, itsName, itsNo, orderNo, orderNoIn, convertQty, splitProblem, noticeWords, SEND_METHODS,
   deliveryDayProblem, bankHolidayNote, deadlineText, slotText, deadlinePassed, supplierQuickOrder, outOfStock,
 } from '../../../../shared/procurement.js'
 import { DateStr, TimeStr, localParts, longDate, pickByName, zonedInstant, remember, CustomIn, customPlan, VenueText, venueFor } from './util.js'
@@ -2829,7 +2829,8 @@ export const purchasingTools = [
       'status: short, damaged, substituted, missing), the checks (packaging, no damage, quality), the probe ' +
       'temperature of chilled and of frozen goods (needed when they arrived; at most 8°C chilled, -15°C frozen) and ' +
       'whether it was accepted. Also saves the delivery check in Food safety. Anything failed needs a corrective ' +
-      'action. Booking in again corrects it.',
+      'action. Booking in again corrects it: send only what changes, and the rest stays as it was booked in (the lines, ' +
+      'the checks, the temperatures, whether it was accepted, the corrective action and the notes).',
     input: z.object({
       po:                z.string().min(1).max(60),
       lines:             z.array(z.object({
@@ -2838,12 +2839,12 @@ export const purchasingTools = [
         status:   z.enum(['ok', 'short', 'damaged', 'substituted', 'missing']).optional(),
         note:     z.string().max(500).optional(),
       })).max(300).optional().describe('Only lines that differ; the rest arrived as ordered'),
-      packaging_ok:      z.boolean().default(true),
-      damage_ok:         z.boolean().default(true).describe('true when nothing was damaged'),
-      quality_ok:        z.boolean().default(true),
+      packaging_ok:      z.boolean().optional().describe('The checks and accepted: true when left out, or as they were when correcting'),
+      damage_ok:         z.boolean().optional().describe('true when nothing was damaged'),
+      quality_ok:        z.boolean().optional(),
       chilled_temp_c:    z.number().min(-40).max(40).optional(),
       frozen_temp_c:     z.number().min(-40).max(40).optional(),
-      accepted:          z.boolean().default(true),
+      accepted:          z.boolean().optional(),
       corrective_action: z.string().max(2000).optional(),
       notes:             z.string().max(2000).optional(),
       date:              DateStr.optional().describe('Defaults to today at the venue; correcting a delivery keeps its own day'),
@@ -2853,7 +2854,7 @@ export const purchasingTools = [
     async describe(ctx, input) {
       await requireOrderOrApprove(ctx)
       const p = await receivePlan(ctx, input)
-      const { d } = p
+      const { d, said } = p
       const differ = p.lines.filter(l => l.status !== 'ok' || l.note)
       return {
         title: 'Book in ' + itsNo(d) + '?',
@@ -2867,9 +2868,9 @@ export const purchasingTools = [
           ...(p.chilled != null ? ['Chilled goods: ' + p.chilled.toFixed(1) + '°C' + (deliveryTempOk('chilled', p.chilled) ? '' : ' (over ' + DELIVERY_TEMP_MAX.chilled + '°C)')] : []),
           ...(p.frozen != null ? ['Frozen goods: ' + p.frozen.toFixed(1) + '°C' + (deliveryTempOk('frozen', p.frozen) ? '' : ' (over ' + DELIVERY_TEMP_MAX.frozen + '°C)')] : []),
           p.failed.length ? 'Not OK: ' + p.failed.join(', ') : 'Packaging, damage and quality OK',
-          input.accepted ? 'Accepted' : 'Rejected',
-          ...(input.corrective_action ? ['Corrective action: ' + input.corrective_action] : []),
-          ...(input.notes ? ['Notes: ' + input.notes] : []),
+          said.accepted ? 'Accepted' : 'Rejected',
+          ...(said.corrective_action ? ['Corrective action: ' + said.corrective_action] : []),
+          ...(said.notes ? ['Notes: ' + said.notes] : []),
           'Also saved as the delivery check in Food safety',
         ],
         ...(p.warnings.length ? { warningTitle: p.problem ? 'Failed check' : 'Check', warnings: p.warnings } : {}),
@@ -2887,19 +2888,22 @@ export const purchasingTools = [
             // Without a day the route knows it: the check's own when correcting, else today.
             ...(input.date ? { received_date: input.date } : {}),
             ...(input.opened_on ? { stamp: input.opened_on } : {}),
-            notes: input.notes ?? null,
+            notes: p.said.notes,
             lines: p.lines.map(l => ({ id: l.line.id, received_qty: l.received, status: l.status, note: l.note ?? null })),
             check: {
-              packaging_ok: input.packaging_ok, damage_ok: input.damage_ok, quality_ok: input.quality_ok,
+              packaging_ok: p.said.packaging_ok, damage_ok: p.said.damage_ok, quality_ok: p.said.quality_ok,
               chilled_temp_c: p.chilled, frozen_temp_c: p.frozen,
-              accepted: input.accepted, corrective_action: input.corrective_action ?? null,
+              accepted: p.said.accepted, corrective_action: p.said.corrective_action,
             },
           },
         })
         return {
           po: itsName(p.d),
           short_or_missing: p.lines.filter(l => l.status !== 'ok').map(l => l.line.item_name),
-          message: 'Booked in, and the delivery check is saved.' + (p.problem && !input.corrective_action
+          accepted: p.said.accepted,
+          ...(p.failed.length ? { not_ok: p.failed } : {}),
+          ...(p.said.corrective_action ? { corrective_action: p.said.corrective_action } : {}),
+          message: (p.corrects ? 'Corrected: what wasn\'t said again stays as it was booked in.' : 'Booked in, and the delivery check is saved.') + (p.problem && !p.said.corrective_action
             ? ' It failed a check with no corrective action: ask what was done about it.' : ''),
         }
       })
@@ -3831,16 +3835,31 @@ async function receivePlan(ctx, input) {
     if (line.received_qty != null) return { line, received: arrivedQty(line.received_qty, line.receive_status), status: line.receive_status || 'ok', note: line.receive_note ?? null }
     return { line, received: line.qty, status: 'ok', note: null }
   })
-  const { chilled, frozen, failed, problem } = checksOf(input, lines.filter(l => l.received > 0).map(l => ({ name: l.line.item_name, storage: l.line.storage })))
+  // A correction keeps the check's answers, its temperatures, what was done and the notes, but what is said
+  // again: the form on the page opens with them (startForm()). One of a delivery nothing had come of starts new.
+  const came = poLines.some(l => Number(l.received_qty) > 0)
+  const corrects = d.status === 'received' && came
+  const was = corrects ? d.delivery_check : null, temps = corrects ? tempsOf(d) : {}
+  const said = {
+    packaging_ok: input.packaging_ok ?? was?.packaging_ok ?? true,
+    damage_ok:    input.damage_ok ?? was?.damage_ok ?? true,
+    quality_ok:   input.quality_ok ?? was?.quality_ok ?? true,
+    accepted:     input.accepted ?? was?.accepted ?? true,
+    chilled_temp_c: input.chilled_temp_c ?? temps.chilled ?? undefined,
+    frozen_temp_c:  input.frozen_temp_c ?? temps.frozen ?? undefined,
+    corrective_action: (input.corrective_action ?? was?.corrective_action) || null,
+    notes:        (input.notes ?? (corrects ? d.receive_notes : null)) || null,
+  }
+  const { chilled, frozen, failed, problem } = checksOf(said, lines.filter(l => l.received > 0).map(l => ({ name: l.line.item_name, storage: l.line.storage })))
   const warnings = [
-    ...(d.status === 'received' ? ['Already booked in: this replaces what was recorded.'] : []),
-    ...(problem && !input.corrective_action ? ['Add what was done about it (a corrective action).'] : []),
+    ...(corrects ? ['Already booked in: this corrects it. What you don\'t say again stays as it was.']
+      : d.status === 'received' ? ['Already booked in: this replaces what was recorded.'] : []),
+    ...(problem && !said.corrective_action ? ['Add what was done about it (a corrective action).'] : []),
   ]
   // A correction keeps the day of the check it corrects, but one of a delivery nothing had come of yet.
-  const came = poLines.some(l => Number(l.received_qty) > 0)
   const date = input.date || (came && d.delivery_check?.delivery_date) || venueToday(venue)
   if (date > venueToday(venue)) throw new ToolError('That date is in the future.', 422)
-  return { d, lines, chilled, frozen, failed, problem, warnings, date }
+  return { d, lines, said, corrects, chilled, frozen, failed, problem, warnings, date }
 }
 
 /**

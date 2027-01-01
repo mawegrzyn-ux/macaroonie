@@ -358,6 +358,7 @@ export const promptNotes = [
 export const artifactTools = [
   {
     name: 'show_table',
+    drawing: true,
     core: true,
     section: 'artifacts',
     title: 'Show a table',
@@ -389,6 +390,7 @@ export const artifactTools = [
 
   {
     name: 'show_chart',
+    drawing: true,
     core: true,
     section: 'artifacts',
     title: 'Show a chart',
@@ -424,6 +426,7 @@ export const artifactTools = [
 
   {
     name: 'show_diagram',
+    drawing: true,
     section: 'artifacts',
     title: 'Show a diagram',
     description:
@@ -457,6 +460,7 @@ export const artifactTools = [
 
   {
     name: 'make_deck',
+    drawing: true,
     section: 'artifacts',
     title: 'Make a slide deck or handout',
     activity: 'Made a slide deck or handout',

@@ -836,6 +836,5 @@ export const toolNotes = [
   { tool: 'receive_transfer', kind: 'who', note: 'Its card is made for someone with Use in their role and View at this venue, and the route refuses at Confirm, as with count_stock and send_transfer. log_waste says so before the card.' },
   { tool: 'receive_transfer', kind: 'limit', note: 'An item the person doesn\'t mention is received as sent, on the first receipt too: "the rice from Soho is here" takes the oil in as well. The card says as sent beside it.' },
   { tool: 'count_stock', kind: 'limit', note: 'Told while a full count is being taken, its count is the later one, so the full count then changes nothing for those items (on hand starts from each item\'s last count). The card says nothing about the count being taken.' },
-  { tool: 'log_waste', kind: 'limit', note: 'An input a tool doesn\'t have is dropped without a word, here and in the other stock tools: asked with undo: true it logged the waste a second time, and count_stock given last night\'s time dated the count now and said it was recorded.' },
   { tool: 'usage_summary', kind: 'limit', note: 'It leaves out the tab\'s Made again by the kitchen list, which the route sends (remakes). The dish sales report has it with Costing view, and kitchen_report counts remakes.' },
 ]

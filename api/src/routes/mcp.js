@@ -40,7 +40,7 @@ import { ListToolsRequestSchema, CallToolRequestSchema } from '@modelcontextprot
 import { sql, withTenant } from '../config/db.js'
 import { requireAuth, permissionLevel, permissionLevels, ACCESS_TOKEN_PREFIX } from '../middleware/auth.js'
 import { makeContext, addUsage, ToolError } from '../ai/context.js'
-import { audienceTools, staffToolsFor, jsonSchemaOf, parseInput, errorText, toolAllowed, TOOL_MODULE_KEYS, toolDescription, shownResult } from '../ai/tools/index.js'
+import { audienceTools, staffToolsFor, jsonSchemaOf, calledWith, errorText, toolAllowed, TOOL_MODULE_KEYS, toolDescription, shownResult } from '../ai/tools/index.js'
 import { getAiSettings } from '../ai/settings.js'
 import { guestInstructions, staffInstructions, ownFieldsFor } from '../ai/prompts.js'
 import { ASSISTANT_NAME } from '../../../shared/assistant.js'
@@ -80,7 +80,7 @@ function buildServer({ name, instructions, tools, makeCtx, onCall, listed = asyn
       if (!tool) throw new ToolError('Unknown tool ' + request.params.name, 404)
       const why = refuse(tool)
       if (why) throw new ToolError(why, 403)
-      const out = await tool.run(ctx, parseInput(tool, request.params.arguments))
+      const out = await tool.run(ctx, calledWith(tool, request.params.arguments))
       const shown = shownResult(out)
       result = { content: [{ type: 'text', text: JSON.stringify(shown, null, 2) }], structuredContent: shown }
     } catch (err) {

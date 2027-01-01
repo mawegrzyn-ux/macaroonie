@@ -75,7 +75,7 @@ import Anthropic from '@anthropic-ai/sdk'
 import { sql, withTenant } from '../config/db.js'
 import { env } from '../config/env.js'
 import { ToolError, makeContext, isGuestChat, addUsage, searchesIn, callApi, staffPermissionLevels, audit, staffAuthOf, staffPrincipalOf } from './context.js'
-import { toolsFor, findTool, jsonSchemaOf, parseInput, errorText, CORE_TOOLS, audienceTools, toolDescription, classFor, shownResult } from './tools/index.js'
+import { toolsFor, findTool, jsonSchemaOf, parseInput, calledWith, errorText, CORE_TOOLS, audienceTools, toolDescription, classFor, shownResult } from './tools/index.js'
 import { keepAsReport, keepOnDashboard } from './tools/artifacts.js'
 import { chatUnitsLeft, personUnitsLeft, getAiSettings } from './settings.js'
 import { activeKey } from './apiKey.js'
@@ -790,7 +790,7 @@ async function handleToolUse(ctx, conv, block, emit) {
   })
   if (!tool) return result('There is no tool called ' + block.name + '.', true)
   try {
-    const input = parseInput(tool, block.input)
+    const input = calledWith(tool, block.input)
     if (!tool.confirm) {
       // The call as the model wrote it goes too: what the chat's history
       // keeps of it (make_deck counts it against the chat's budget).

@@ -25,6 +25,9 @@
 //                              staff connector, the object registry), and
 //                              refused by its own run(). Every tool of an area
 //                              marked `platform` is; never a core tool
+//   drawing                    only draws what it is given (a table, a deck): a
+//                              field it has no place for is left out, where any
+//                              other tool refuses it (calledWith())
 //   chatOnly                   offered in Pepper's own chat only: the staff
 //                              connector (routes/mcp.js) neither lists nor
 //                              runs it (make_deck: AI apps make their own
@@ -326,6 +329,48 @@ export function jsonSchemaOf(tool) {
   return schemaCache.get(tool)
 }
 
+const isMap = v => !!v && typeof v === 'object' && !Array.isArray(v)
+// Which branch of a union could hold a value: by its JSON type, when the branch says one.
+const fits = (schema, v) => {
+  const types = [schema.type].flat().filter(Boolean)
+  return !types.length || types.includes(v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v === 'object' ? 'object' : typeof v === 'number' ? 'number' : typeof v)
+}
+
+/** The fields of `v` its JSON schema has no place for: [{ path, takes }], `takes` the names it has there. */
+function strays(schema, v, path = '') {
+  if (!isMap(schema)) return []
+  const branches = schema.anyOf || schema.oneOf
+  if (branches) return branches.filter(b => fits(b, v)).map(b => strays(b, v, path)).sort((a, b) => a.length - b.length)[0] || []
+  if (Array.isArray(v)) return isMap(schema.items) ? v.flatMap((x, i) => strays(schema.items, x, path + '[' + i + ']')) : []
+  if (!isMap(v) || !isMap(schema.properties)) {
+    return isMap(v) && isMap(schema.additionalProperties) ? Object.entries(v).flatMap(([k, x]) => strays(schema.additionalProperties, x, path ? path + '.' + k : k)) : []
+  }
+  return Object.entries(v).flatMap(([k, x]) => {
+    const at = path ? path + '.' + k : k
+    if (Object.hasOwn(schema.properties, k)) return strays(schema.properties[k], x, at)
+    return schema.additionalProperties === false ? [{ path: at, takes: Object.keys(schema.properties) }] : []
+  })
+}
+
+/** A call's input as the model or an AI app wrote it: parseInput(), but a detail the tool has no place for is
+ *  refused by name. Zod drops it without a word, and the person was told it was done: last night's count saved
+ *  as now, half a transfer closed. What the app itself puts together (a card's pin, a rule's action, a card
+ *  edited by the person) goes straight to parseInput(). A tool that only draws (`drawing`: a table, a chart,
+ *  a deck) still leaves a stray field out: it is the model's idea of a style, never a detail the person gave,
+ *  they see what was drawn, and a refusal would have the whole deck written again. */
+export function calledWith(tool, input) {
+  const extra = tool.drawing ? [] : strays(jsonSchemaOf(tool), input ?? {})
+  if (!extra.length) return parseInput(tool, input)
+  const names = [...new Set(extra.map(e => '"' + e.path.replace(/\s+/g, ' ').slice(0, 60) + '"'))]
+  const one = names.length === 1
+  const takes = [...new Set(extra.flatMap(e => e.takes))]
+  throw new ToolError(tool.name + ' has no place for ' + names.slice(0, 6).join(', ') + (names.length > 6 ? ' and ' + (names.length - 6) + ' more' : '') +
+    ', so nothing was ' + (tool.readOnly ? 'looked up' : 'done') + '. ' + (takes.length
+      ? 'There it takes: ' + takes.join(', ') + '. If ' + (one ? 'that is' : 'those are') + ' another name for one of these, use its name. If not, call'
+      : 'It takes nothing there. Call') + ' it again without ' + (one ? 'it' : 'them') +
+    ', and tell the person plainly which detail it can\'t take, before or with the result.', 422)
+}
+
 /** Validates input against the tool's schema; throws ToolError listing the problems. */
 export function parseInput(tool, input) {
   try {
@@ -343,7 +388,7 @@ export function parseInput(tool, input) {
 export async function runTool(ctx, name, input) {
   const tool = findTool(ctx, name)
   if (!tool) throw new ToolError('Unknown tool ' + name, 404)
-  return tool.run(ctx, parseInput(tool, input))
+  return tool.run(ctx, calledWith(tool, input))
 }
 
 /** A tool error as text for the model. Unexpected errors don't leak detail. */
