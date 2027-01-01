@@ -80,11 +80,11 @@ function mustBeAt(req, venueId) {
   if (why) throw httpError(403, why, { code: 'venue' })
 }
 
-const unitsOf = thing => (thing.kind === 'recipe' ? recipeUnitChoices(thing.recipe) : Object.keys(UNITS).filter(u => UNITS[u].kind === UNITS[thing.base_unit]?.kind))
+export const unitsOf = thing => (thing.kind === 'recipe' ? recipeUnitChoices(thing.recipe) : Object.keys(UNITS).filter(u => UNITS[u].kind === UNITS[thing.base_unit]?.kind))
 const holdsWords = r => (r.holds_qty ? Number(r.holds_qty) + ' ' + r.holds_unit : null)
 
 /** The item or prep recipe a body names, as the group has it now. */
-async function thingOf(tx, tenantId, b) {
+export async function thingOf(tx, tenantId, b) {
   oneThing(b)
   if (b.item_id) {
     const [i] = await tx`SELECT id, name, base_unit, is_active, not_food, prep_recipe_id FROM inv_items WHERE id = ${b.item_id} AND tenant_id = ${tenantId}`
@@ -97,6 +97,16 @@ async function thingOf(tx, tenantId, b) {
   if (!r) throw httpError(404, 'Recipe not found')
   if (r.kind !== 'prep') throw httpError(422, r.name + ' is a dish recipe: only prep recipes are kept', { code: 'not_prep' })
   return { kind: 'recipe', id: r.id, name: r.name, shelf_life_hours: r.shelf_life_hours, recipe: r, active: r.is_active }
+}
+
+/** What can be labelled, or kept a level of: the group's food items and prep recipes in use. */
+export async function loadThings(tx, tenantId) {
+  const items = await tx`SELECT id, name, base_unit, storage FROM inv_items WHERE tenant_id = ${tenantId} AND is_active AND NOT not_food AND prep_recipe_id IS NULL ORDER BY lower(name)`
+  const recipes = await tx`SELECT id, name, kind, yield_qty, yield_unit, shelf_life_hours FROM recipes WHERE tenant_id = ${tenantId} AND kind = 'prep' AND is_active ORDER BY lower(name)`
+  return [
+    ...items.map(i => ({ kind: 'item', id: i.id, name: i.name, storage: i.storage, units: unitsOf({ kind: 'item', ...i }) })),
+    ...recipes.map(r => ({ kind: 'recipe', id: r.id, name: r.name, shelf_life_hours: r.shelf_life_hours, units: recipeUnitChoices(r) })),
+  ].sort((a, b) => a.name.localeCompare(b.name))
 }
 
 /** What would be logged and its label: { thing, clock, started_at, keep, dates, label, from }. */
@@ -192,15 +202,7 @@ export default async function stockReadyRoutes(app) {
     const access = await stockAccess(req)
     const problem = venueProblem(req, req.params.venueId)
     return withTenant(req.tenantId, async tx => {
-      const [items, recipes, printers] = await Promise.all([
-        tx`SELECT id, name, base_unit, storage FROM inv_items WHERE tenant_id = ${req.tenantId} AND is_active AND NOT not_food AND prep_recipe_id IS NULL ORDER BY lower(name)`,
-        tx`SELECT id, name, kind, yield_qty, yield_unit, shelf_life_hours FROM recipes WHERE tenant_id = ${req.tenantId} AND kind = 'prep' AND is_active ORDER BY lower(name)`,
-        labelPrinters(tx, req.tenantId, req.params.venueId),
-      ])
-      const things = [
-        ...items.map(i => ({ kind: 'item', id: i.id, name: i.name, storage: i.storage, units: unitsOf({ kind: 'item', ...i }) })),
-        ...recipes.map(r => ({ kind: 'recipe', id: r.id, name: r.name, shelf_life_hours: r.shelf_life_hours, units: recipeUnitChoices(r) })),
-      ].sort((a, b) => a.name.localeCompare(b.name))
+      const [things, printers] = await Promise.all([loadThings(tx, req.tenantId), labelPrinters(tx, req.tenantId, req.params.venueId)])
       return { things, printers, containers_max: CONTAINERS_MAX, can_log: access.can_count && !problem, venue_problem: problem }
     })
   })

@@ -197,7 +197,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 
 **926. What is ready in the kitchen: not built** *(1 Jan 2027)*
 - **No page on the phone.** The list and the window are on the office's Stock page only, usable on a tablet at 1015 px. The cook with a phone by the freezer is who it is for: the count page (`/mobile`) is the model.
-- **Nothing on Today or Home** says what is past its use-by or to be used today. `readyState()` has the words; step 8 (the prep and thaw list) brings the source.
+- **Nothing on Today or Home** says what is past its use-by or to be used today. `readyState()` has the words; the prep list's card (927) is beside where it would go in `opsToday.js`.
 - **Pepper only reads it** by `ask_data`; logging a tray, ending one and setting a figure are in `shared/pepperGaps/stock.js`.
 - **A date on the pack is typed each time**: a delivery's own date isn't read (`inv` lots aren't kept), and two packs with different dates are two logs.
 - **Made from** is one container. A tub made from three takes the soonest by hand, and the other two's allergens only by its recipe.
@@ -205,3 +205,20 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - **A batch has a label while one of its tubs is on the list**: one logged before migration 450, or all used, has none.
 - **No label printer of its own, no waste in one go**: throwing away a tray points at Waste, which is filled in again.
 - **Topping up is only words on the label.** Nothing checks that a container was topped up.
+
+**927. Today's prep and thaw list: limits** *(1 Jan 2027, migration 451, step 8 of `docs/PROCESS_FLOWS.md`)*
+- **It knows what people tap.** A tub finished and not tapped Used is still there for the list until its use-by, so the line says done. Count puts it right for the day. Less what sales took, for a prep kept as stock, is in the plan (4.7) and not built.
+- **Owner's check: the amounts.** Nobody has typed any, so the list is empty until the group says what it wants ready (Stock, Settings, How much to have ready). Start with five things at one venue.
+- **Each thing has one time a day.** Two rounds (11:00 and 17:00) need two lines of one thing, which a thing in a state can't have yet.
+- **The card on Home is for whoever can log** (Use on Stock), isn't there on a day the venue is closed, and leaves out the lines to check.
+- **A count typed after the time it was needed asks for the rest again**, unless the tubs used since were tapped Used: the list can't tell "used in service" from "never there".
+- **Done days before for food that doesn't keep that long is asked for again and again**: made 3 days before with a shelf life of 48 hours, it is never good when it is needed. Nothing warns of it when the amount is set.
+- **A short thaw starts before anyone is in**: six hours for 11:00 is 05:00. The window says the time; The day before is the way round it.
+
+**928. Today's prep and thaw list: not built** *(1 Jan 2027)*
+- **How busy it is**: amounts by a band of sales rather than the day of the week, and suggested amounts from sales (step 9 of the plan).
+- **One level, not two**: what a central kitchen keeps back (`central_kitchen_items.keep_base`) is still its own figure, and its list on the Kitchen tab doesn't know this one.
+- **On paper and on the phone**: no print of the list, and no page under `/mobile`.
+- **Pepper** reads Home's card only; the list, a count and the amounts are in `shared/pepperGaps/stock.js`.
+- **What should have been done and wasn't**: food not taken out yesterday for today isn't said today; the list is already on tomorrow's.
+- **No history**: the last count is kept, not each one, and nothing says how often a line was late.
