@@ -21,6 +21,7 @@ import Login from './screens/Login.jsx'
 import Floor from './screens/Floor.jsx'
 import CheckScreen from './screens/Check.jsx'
 import Counter from './screens/Counter.jsx'
+import { usePhoneWatch } from './lib/phoneOrders.js'
 import Closed from './screens/Closed.jsx'
 import Reports from './screens/Reports.jsx'
 import TillSettings from './screens/TillSettings.jsx'
@@ -30,6 +31,7 @@ import TillSettings from './screens/TillSettings.jsx'
 const KitchenApp = lazy(() => import('./kitchen/KitchenApp.jsx'))
 // A self-order kiosk (and the kiosk design editor's preview) runs the kiosk
 // app (src/kiosk), loaded only there.
+const PhoneOrders = lazy(() => import('./screens/PhoneOrders.jsx'))
 const KioskApp = lazy(() => import('./kiosk/KioskApp.jsx'))
 // A customer display (docs/CUSTOMER_DISPLAY.md) runs the display app (src/display), loaded only there.
 const DisplayApp = lazy(() => import('./display/DisplayApp.jsx'))
@@ -179,7 +181,9 @@ function Main() {
     guard.current = fn
     return () => { if (guard.current === fn) guard.current = null }
   }
-  const nav = tillPages(counterMode, tables)
+  const phone = !!config.phone_orders
+  usePhoneWatch(phone)
+  const nav = tillPages(counterMode, tables, phone)
   const active = view.name === 'check' ? (counterMode ? 'counter' : 'floor') : view.name
   // A till layout without the top bar (Store tech > Till layouts): the order
   // screens (a check, the counter) take the whole screen and the till menu is
@@ -221,6 +225,7 @@ function Main() {
           {view.name === 'floor' && <Floor onOpen={(id, then = null) => setView({ name: 'check', id, then })} />}
           {view.name === 'check' && <CheckScreen key={view.id} checkId={view.id} then={view.then || null} onBack={() => setView({ name: home })} onOpen={id => setView({ name: 'check', id })} />}
           {view.name === 'counter' && <Counter onOpenCheck={id => setView({ name: 'check', id })} />}
+          {view.name === 'phone' && (phone ? <Suspense fallback={null}><PhoneOrders /></Suspense> : <div className="p-6 text-muted">Phone orders were switched off.</div>)}
           {view.name === 'closed' && <Closed />}
           {view.name === 'reports' && <Reports />}
           {view.name === 'settings' && <TillSettings />}

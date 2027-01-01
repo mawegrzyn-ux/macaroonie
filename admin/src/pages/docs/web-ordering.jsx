@@ -559,6 +559,23 @@ export function Section() {
         A one-venue promotion links to <Mono>/locations/:slug/order</Mono> when there are several
         ordering venues. The site bundle now carries <Mono>tenant_id</Mono> for this.
       </P>
+
+      <H3>Phone orders (migration 445)</H3>
+      <P>
+        An online order with <Mono>orders.channel = 'phone'</Mono>, taken on a till and paid through a texted link. The design is
+        section 5 of <Mono>docs/TEXT_MESSAGES.md</Mono>.
+      </P>
+      <DataTable
+        head={['Piece', 'What it does']}
+        rows={[
+          ['services/phoneOrderSvc.js', 'What the till asks for and does, the pay page, the text. The order itself is createOrder({ phone }), its payment startPayment() and applyPaymentResult(), as a website order.'],
+          ['/pos-api/phone-orders', 'Tills only: GET (today\'s), GET /menu, GET /slots, POST /quote, POST /addresses, POST / (key: sent twice, one order; replaces: the unpaid order it takes the place of), POST /:id/send, POST /:id/cancel. Till permission phone_orders, or approved_by.'],
+          ['/manage/order/:token', 'The guest\'s page, POST /start and POST /confirm. /manage/:token sends an order\'s link here.'],
+          ['orders', 'pay_by (when the link ends), taken_by, basket (what the till sent, to change or repeat it), replaces_id.'],
+          ['ordering_settings', 'phone_orders, phone_pay_mins.'],
+          ['pos/src/screens/PhoneOrders.jsx', 'The till\'s page; pos/src/lib/phoneOrders.js asks for the list every 10 seconds and says when one is paid.'],
+        ]}
+      />
     </section>
   )
 }

@@ -86,9 +86,10 @@ export function findByCode(promos, code) {
 /**
  * Inside createOrder()'s transaction: lock the applied promotions that have
  * a use limit and make sure each still has a use left. Returns the name of
- * the first one that has run out, or null.
+ * the first one that has run out, or null. exceptOrder: an order this one
+ * takes the place of, whose use comes free.
  */
-export async function lockUses(tx, tenantId, promoIds) {
+export async function lockUses(tx, tenantId, promoIds, exceptOrder = null) {
   if (!promoIds.length) return null
   const rows = await tx`
     SELECT id, name, max_uses FROM promotions
@@ -100,7 +101,7 @@ export async function lockUses(tx, tenantId, promoIds) {
     const [{ n }] = await tx`
       SELECT count(*)::int AS n
         FROM order_promotions op JOIN orders o ON o.id = op.order_id
-       WHERE op.promotion_id = ${p.id} AND o.status <> ALL(${FREE_STATUSES})
+       WHERE op.promotion_id = ${p.id} AND o.status <> ALL(${FREE_STATUSES}) AND (${exceptOrder}::uuid IS NULL OR o.id <> ${exceptOrder}::uuid)
     `
     if (n >= p.max_uses) return p.name
   }

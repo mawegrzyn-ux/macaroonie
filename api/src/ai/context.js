@@ -19,7 +19,7 @@
 // them out of the global rate limit (the outer request is counted).
 
 import { sql, systemSql, withTenant } from '../config/db.js'
-import { permissionLevel, permissionLevels, INTERNAL_CALL_HEADER, INTERNAL_CALL_SECRET } from '../middleware/auth.js'
+import { permissionLevel, permissionLevels, INTERNAL_CALL_HEADER, INTERNAL_CALL_SECRET, VISITOR_HEADER } from '../middleware/auth.js'
 import { PRACTICE_HEADER, outsideRequest, practiceNow } from '../config/venueLimit.js'
 import { MODULES, PERMISSION_RANK } from '../config/modules.js'
 import { sharedHeaders } from '../middleware/sharedDevice.js'
@@ -53,6 +53,8 @@ export class ToolError extends Error {
  *   conversationId  chats only
  *   guestPhone      guest_whatsapp: the number WhatsApp gave for the guest (+44...),
  *                   put on a booking in place of what the model says
+ *   visitor         a guest's chat: who they are for counting (their address or
+ *                   number), as visitorOf() reads it; none on the public connector
  *   rule            a rule's run (step 8B2): { id, name }, named in the audit
  */
 export function makeContext(fields) {
@@ -102,6 +104,7 @@ export function guestGroup(ctx) {
  *  as an upload form's `file` instead of a JSON body. */
 export async function callApi(ctx, method, url, { body, file, headers: extra } = {}) {
   const headers = { ...extra, [INTERNAL_CALL_HEADER]: INTERNAL_CALL_SECRET }
+  if (ctx.visitor) headers[VISITOR_HEADER] = encodeURIComponent(String(ctx.visitor)).slice(0, 100)
   let payload
   if (file) {
     const form = new FormData()

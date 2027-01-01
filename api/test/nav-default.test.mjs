@@ -187,6 +187,10 @@ test('migrations 196 + 202 + 208 + 211 + 216 + 219 + 221 + 225 + 227 + 228 + 230
   // 444: How we work straight after Recipes.
   stock.children.splice(stock.children.findIndex(n => n.route === '/recipes') + 1, 0,
     { label: 'How we work', icon: 'ListOrdered', route: '/how-we-work', module: 'recipes' })
+  // 444: Texts straight after Emails.
+  const web = tree.find(x => (x.children || []).some(n => n.route === '/email-templates'))
+  web.children.splice(web.children.findIndex(n => n.route === '/email-templates') + 1, 0,
+    { label: 'Texts', icon: 'MessageSquareText', route: '/texts', module: 'texts' })
   // 403 and 409: plainer names.
   assert.ok(NAMES_403.length >= 25, 'read ' + NAMES_403.length + ' names')
   const rename = list => list.forEach(n => { if (n.route) n.label = named(n.route, n.label); rename(n.children || []) })

@@ -31,7 +31,7 @@ import { PriceInput } from '@/components/menus/shared'
 import { todayIn } from '@/components/orders/shared'
 import { MAX_AREAS } from '@shared/delivery.js'
 import {
-  DAY_NAMES, DAY_ORDER, daysProblem, deliveryUnpaid, HOURS_TITLE, keepChanges, MOST_WINDOWS, moveDay, newArea, newDay, postcodesProblem, postcodesText, setupProblem, setupSentence,
+  DAY_NAMES, DAY_ORDER, daysProblem, deliveryUnpaid, HOURS_TITLE, keepChanges, MOST_WINDOWS, moveDay, newArea, newDay, phoneStops, postcodesProblem, postcodesText, setupProblem, setupSentence,
   sortDays, tipsOf, tipsProblem, toSave, WAYS, WAYS_HINT, waysOf, whatStops, windowsOf, withDay, withPostcodes, withWays,
 } from '@/components/orders/setupWords'
 import {
@@ -198,6 +198,8 @@ function OrderingSettings() {
   const q = useQuery({ queryKey: ['ordering-settings', venueId], queryFn: () => api.get(settingsPath), enabled: !!venueId })
   const { data: site } = useQuery({ queryKey: ['tenant-site'], queryFn: () => api.get('/website/tenant-site').catch(() => null) })
   const { data: stripe } = useStripeAccount()
+  const { canView: canSeeTexts } = usePermission('texts')
+  const { data: texts } = useQuery({ queryKey: ['texts-account'], queryFn: () => api.get('/texts/account'), enabled: canSeeTexts })
 
   // What is being changed, at the venue it belongs to: `base` is the settings it started from.
   const [form, setForm] = useState(null)
@@ -334,6 +336,17 @@ function OrderingSettings() {
                     </SwitchRow>
                     <SwitchRow title="Accept new orders without asking" checked={f.auto_accept} onChange={v => set('auto_accept', v)} testid="ordering-auto"
                       hint="When this is off, a new order waits on Online orders until someone accepts it." />
+                    <SwitchRow title="Phone orders at the till" checked={f.phone_orders} onChange={v => set('phone_orders', v)} testid="ordering-phone"
+                      hint="A guest rings, staff take the order at the till, and the guest gets a text with a link to pay. It goes to the kitchen once they have paid. It works while online orders are off or paused.">
+                      {f.phone_orders && (
+                        <div className="space-y-2">
+                          <Sentence hint="Then the order is dropped, and staff can send a new link. For a chosen time it ends sooner, when the kitchen would have to start.">
+                            The guest has <NumberBox value={f.phone_pay_mins} min={5} max={240} ariaLabel="Minutes to pay a phone order" onChange={v => set('phone_pay_mins', v ?? 30)} /> minutes to pay.
+                          </Sentence>
+                          {phoneStops({ settings: f, gateways: q.data.gateways, stripeReady: stripe ? !!stripe.ready : null, texts }).map(t => <Note key={t} testid="ordering-phone-stop">{t}</Note>)}
+                        </div>
+                      )}
+                    </SwitchRow>
                   </Section>
                 )}
 

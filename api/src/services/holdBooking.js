@@ -13,6 +13,7 @@ import { httpError } from '../middleware/error.js'
 import { upsertCustomer } from '../routes/customers.js'
 import { notificationQueue } from '../jobs/queues.js'
 import { broadcastBooking } from './broadcastSvc.js'
+import { textNewBooking } from './bookingTexts.js'
 
 /**
  * The booking for a hold that confirm_hold() passed, and the hold gone.
@@ -42,8 +43,8 @@ export async function bookFromHold(tx, h, details = {}) {
   return booking
 }
 
-/** The customer record, the confirmation and reminder emails and the timeline, best effort. */
-export function afterNewBooking(tenantId, booking) {
+/** The customer record, the emails, the text and the timeline, best effort. `ip`: the guest's, whose texts are counted. */
+export function afterNewBooking(tenantId, booking, { ip = null } = {}) {
   withTenant(tenantId, async tx => {
     const customerId = await upsertCustomer(tx, tenantId, {
       name: booking.guest_name, email: booking.guest_email, phone: booking.guest_phone,
@@ -55,6 +56,7 @@ export function afterNewBooking(tenantId, booking) {
     type: 'confirmation', guestEmail: booking.guest_email,
   }).catch(() => {})
   scheduleReminder(tenantId, booking).catch(() => {})
+  textNewBooking(tenantId, booking, { ip }).catch(() => {})
   broadcastBooking('booking.created', booking)
 }
 

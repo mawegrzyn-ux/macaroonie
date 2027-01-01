@@ -30,6 +30,7 @@ import {
   useVenueTables, useFreshBooking, useEditing, lengthText, GuestEditor, TimeEditor, TableEditor, NotesEditor,
 } from '@/components/bookings/editors'
 import { WalkInChip } from '@/components/bookings/walkIn'
+import { GuestAnswerChip } from '@/components/bookings/guestAnswer'
 import DepositRequestPanel, { DepositChip } from '@/components/bookings/DepositRequestPanel'
 
 const dayText = (iso, tz) => new Date(iso).toLocaleDateString('en-GB', { timeZone: safeZone(tz), weekday: 'long', day: 'numeric', month: 'long' })
@@ -41,6 +42,7 @@ export default function BookingDrawer({ booking: given, onClose, onUpdated, inli
     <span className="inline-flex flex-wrap items-center gap-2">
       <span className="tabular-nums">#{booking.reference}</span>
       <WalkInChip booking={booking} />
+      <GuestAnswerChip booking={booking} />
       <DepositChip booking={booking} />
     </span>
   )

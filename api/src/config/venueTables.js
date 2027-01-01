@@ -50,7 +50,7 @@ export const VENUE_TABLES = Object.fromEntries([
     screens shared_devices sitting_slot_caps stock_adjustments stock_areas stock_count_rota stock_counts stock_periods
     stock_production stock_usage_days stock_usage_late stock_usage_marks stock_usage_venues stock_venue_settings
     stock_void_waste stock_waste supplier_venues supply_orders table_combinations table_occupancy tables task_notices
-    tax_rate_values venue_email_settings venue_schedule_templates venue_sections venue_sittings website_config venues`),
+    tax_rate_values venue_email_settings venue_schedule_templates venue_sections venue_sittings website_config venues text_venue_settings text_messages text_links`),
   ...list('every', `
     cost_scenarios email_templates ext_map_rules gloriafood_map_rules inv_preferred kds_flows local_info_items menus
     no_order_rules pepper_rules print_design_uses recipe_links screen_designs screen_playlists stock_key_lists team_suggestions website_pages whatsapp_numbers`),
@@ -77,7 +77,7 @@ export const VENUE_TABLES = Object.fromEntries([
   ...list('hidden', 'allergen_checks calorie_checks ext_documents recipe_pack_items recipe_pack_links recipe_pack_recipes recipe_pack_taken recipe_pack_versions recipe_packs report_data_links store_openings'),
   // Set up once for every venue: read by all, changed only with every venue.
   ...list('shared', `
-    practice_venues address_lookup_settings ai_image_keys ai_settings brand_fonts central_kitchen_items central_kitchens costing_settings custom_fields dashboard_tiles display_designs email_look ext_catalog
+    practice_venues text_settings address_lookup_settings ai_image_keys ai_settings brand_fonts central_kitchen_items central_kitchens costing_settings custom_fields dashboard_tiles display_designs email_look ext_catalog
     hs_action_categories inv_categories inv_item_units inv_items inv_quotes inv_substitutes kds_designs
     kiosk_design_versions kiosk_designs loyalty_programmes loyalty_rewards loyalty_stamp_cards loyalty_wallet_devices
     loyalty_wallet_settings media_categories media_items menu_allergen_notice menu_dietary_tags menu_translations
@@ -93,7 +93,7 @@ export const VENUE_TABLES = Object.fromEntries([
     address_lookup_days ai_access_tokens ai_images ai_oauth_grants ai_requests ai_usage ai_usage_people customers feature_request_upvotes
     feature_requests home_suggestion_hides issue_log loyalty_codes loyalty_member_rewards loyalty_members
     loyalty_sessions pos_pairings push_devices remote_pairings report_schedules report_stars reports scene_models screen_pairings
-    stock_batches usage_events user_notify user_office_pins users voucher_emails voucher_tries vouchers`),
+    stock_batches text_stops usage_events user_notify user_office_pins users voucher_emails voucher_tries vouchers`),
 ])
 
 // The parent of each 'parent' table: [the column, the table]. The first that is set decides.

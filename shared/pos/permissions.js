@@ -27,6 +27,7 @@ export const POS_PERMISSIONS = [
   { key: 'take_over',      label: 'Take over checks',        hint: 'Work on and transfer other people\'s checks.' },
   { key: 'price_override', label: 'Change prices',           hint: 'Type a different price for an item.' },
   { key: 'transfer',       label: 'Move items between checks', hint: 'Split checks, merge checks and move items.' },
+  { key: 'phone_orders',   label: 'Take phone orders',       hint: 'Take an order over the phone and text the guest a link to pay (Online ordering setup, Phone orders).' },
   { key: 'sold_out',       label: 'Mark dishes sold out',    hint: 'Hold a dish down to mark it sold out (till, website, online orders and screens).' },
   { key: 'reports',        label: 'See reports',             hint: 'X report and today\'s figures on the till.' },
   { key: 'close_day',      label: 'Close the day',           hint: 'Run the Z report and end the trading day.' },
@@ -37,19 +38,19 @@ export const PERMISSION_KEYS = POS_PERMISSIONS.map(p => p.key)
 
 /** Default roles for a new tenant (migration 156 and POST /api/pos/roles/defaults). */
 export const DEFAULT_POS_ROLES = [
-  { name: 'Server', permissions: { discount_max_pct: 0, transfer: true } },
+  { name: 'Server', permissions: { discount_max_pct: 0, transfer: true, phone_orders: true } },
   {
     name: 'Supervisor',
     permissions: {
       void: true, comp: true, open_discount: true, discount_max_pct: 25, open_drawer: true, reopen: true,
-      take_over: true, transfer: true, sold_out: true, reports: true, manager: true,
+      take_over: true, transfer: true, phone_orders: true, sold_out: true, reports: true, manager: true,
     },
   },
   {
     name: 'Manager',
     permissions: {
       void: true, refund: true, comp: true, open_discount: true, discount_max_pct: 100, open_drawer: true, reopen: true,
-      take_over: true, price_override: true, transfer: true, sold_out: true, reports: true, close_day: true, manager: true,
+      take_over: true, price_override: true, transfer: true, phone_orders: true, sold_out: true, reports: true, close_day: true, manager: true,
     },
   },
 ]

@@ -69,6 +69,7 @@ import TablePicker from '@/components/bookings/TablePicker'
 import { useNewBooking, LEAST, MOST } from '@/components/bookings/useNewBooking'
 import { movesText, movedText } from '@/components/bookings/staffGrid'
 import { WalkInChip } from '@/components/bookings/walkIn'
+import { GuestAnswerChip } from '@/components/bookings/guestAnswer'
 import DepositRequestPanel, { DepositChip } from '@/components/bookings/DepositRequestPanel'
 
 // Today at a venue moved to venueTime.js with the rest of the venue clock;
@@ -250,6 +251,7 @@ export function BookingSheet({ booking: initial, bookings, day, onDay, onClose }
             <h2 className="text-base font-semibold flex items-center gap-2 min-w-0" data-testid="mbk-sheet-name">
               <span className="truncate">{booking.guest_name}</span>
               <WalkInChip booking={booking} />
+              <GuestAnswerChip booking={booking} />
               <DepositChip booking={booking} />
             </h2>
             <p className="text-xs text-muted-foreground" data-testid="mbk-sheet-day">{format(parseISO(venueDay(booking.starts_at, tz)), 'EEE d MMM')}</p>

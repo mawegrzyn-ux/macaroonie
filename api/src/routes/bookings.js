@@ -23,6 +23,7 @@ import {
 } from '../services/occupancySvc.js'
 import { venueSlots, slotWindowMins } from './slots.js'
 import { scheduleReminder, rescheduleReminder } from '../services/holdBooking.js'
+import { textNewBooking } from '../services/bookingTexts.js'
 import { bookingInstant, bookingLimits, comboForTables, queueBookingEmail } from '../services/guestBookingSvc.js'
 import { cancelDepositIntent } from '../services/depositSvc.js'
 import { closeRequestsFor } from '../services/depositRequestSvc.js'
@@ -503,6 +504,7 @@ export default async function bookingsRoutes(app) {
 
     // Schedule reminder email (delayed job)
     scheduleReminder(req.tenantId, booking).catch(() => {})
+    textNewBooking(req.tenantId, booking).catch(e => req.log.warn({ err: e }, 'text about a new booking not written'))
 
     broadcastBooking('booking.created', booking)
 
@@ -612,6 +614,7 @@ export default async function bookingsRoutes(app) {
       guestEmail: booking.guest_email,
     }).catch(e => req.log.warn({ err: e }, 'notification queue unavailable — booking created but confirmation email skipped'))
     scheduleReminder(req.tenantId, booking).catch(() => {})
+    textNewBooking(req.tenantId, booking).catch(e => req.log.warn({ err: e }, 'text about a new booking not written'))
     broadcastBooking('booking.created', booking)
     return reply.code(201).send(booking)
   })

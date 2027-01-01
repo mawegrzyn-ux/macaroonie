@@ -120,6 +120,8 @@ import { hubFor, hubContext, hubSync, hubTime, HUB_DEVICE_KINDS } from '../servi
 import { loyaltyDeviceRoutes } from './loyaltyPos.js'
 import { voucherDeviceRoutes } from './voucherPos.js'
 import { displayDeviceRoutes } from './displayApi.js'
+import { phoneDeviceRoutes } from './phoneOrders.js'
+import { takesPhoneOrders } from '../services/phoneOrderSvc.js'
 import { displayConfig, displaysForTill } from '../services/displaySvc.js'
 import { setSoldOut, soldOutItemIds, announceSoldOut } from '../services/soldOut.js'
 import { kdsConfig, kitchenSync, onlineMoves, applyOnlineMoves, switchFlow, readKitchenTestToken, kitchenTestData, readKitchenLiveToken, kitchenLiveData } from '../services/kitchenSvc.js'
@@ -690,6 +692,9 @@ export default async function posApiRoutes(app) {
       submit: async (req, device, raw) => (await takeEvents(req, device, [{ raw, device }])).results[0],
     })
 
+    // Phone orders (migration 445, routes/phoneOrders.js): taken at a till, paid through a texted link.
+    phoneDeviceRoutes(scoped)
+
     scoped.post('/kiosk/receipts', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async req => {
       const d = req.posDevice
       if (d.kind !== 'kiosk') throw httpError(403, 'Only a self-order kiosk gives guests receipts this way')
@@ -756,10 +761,12 @@ export default async function posApiRoutes(app) {
         : {}
       // The customer displays that show this till's or kiosk's order (null: none), outside the version too.
       const displays = d.kind === 'terminal' || d.kind === 'kiosk' ? { displays: await withTenant(d.tenant_id, tx => displaysForTill(tx, d.tenant_id, d.venue_id, d.id)) } : {}
+      // Whether this venue takes phone orders (Online ordering setup): the same way.
+      const phone = d.kind === 'terminal' ? { phone_orders: await withTenant(d.tenant_id, tx => takesPhoneOrders(tx, d.venue_id)) } : {}
       if (req.query.version && req.query.version === config.version) {
-        return { unchanged: true, version: config.version, ...(config.prices ? { sold_out: config.sold_out, prices: config.prices } : {}), ...numbers, ...hub, ...displays }
+        return { unchanged: true, version: config.version, ...(config.prices ? { sold_out: config.sold_out, prices: config.prices } : {}), ...numbers, ...hub, ...displays, ...phone }
       }
-      return { ...config, device, ...numbers, ...hub, ...displays }
+      return { ...config, device, ...numbers, ...hub, ...displays, ...phone }
     })
 
     // What changes during service (a till or kiosk asks every 30 s): dishes
