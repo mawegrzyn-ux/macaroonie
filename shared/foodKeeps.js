@@ -18,6 +18,7 @@
 //   goodUntil(row)                    the last moment a container can be good, or null
 //   readyState(row, { now, zone, day_starts_at })   { key, word, tone } of a container
 //   soonerProblem(row, use_by, now)   why a container can't get that use-by, or null
+//   tradingDay(at, zone, day_starts_at) / tradingDayEnd(day, zone, day_starts_at)
 //   spanWords(mins) / spanParts(mins) / spanMins(n, unit)
 
 import { zonedInstant, localDateTime } from './localInfo.js'
@@ -103,11 +104,12 @@ function endOfDay(at, days, zone, dayStartsAt) {
   return end > at ? end : tradingDayEnd(day, zone, dayStartsAt)
 }
 const startsAt = dayStartsAt => String(dayStartsAt || '00:00').slice(0, 5)
-function tradingDay(at, zone, dayStartsAt) {
+/** The trading day a moment falls in, and the moment one ends. */
+export function tradingDay(at, zone, dayStartsAt) {
   const here = localDateTime(at, zone)
   return here.time < startsAt(dayStartsAt) ? addDays(here.date, -1) : here.date
 }
-const tradingDayEnd = (day, zone, dayStartsAt) => zonedInstant(addDays(day, 1), startsAt(dayStartsAt), zone)
+export const tradingDayEnd = (day, zone, dayStartsAt) => zonedInstant(addDays(day, 1), startsAt(dayStartsAt), zone)
 
 /** The last moment of a day written on a pack ("use by 4 Jan"). */
 export const packEnd = (day, zone) => zonedInstant(day, '23:59', zone || 'Europe/London')

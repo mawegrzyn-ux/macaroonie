@@ -6,8 +6,9 @@
 //
 //   loadKeeps(tx, tenantId)                  every food_keeps row with its item's or recipe's name
 //   venueClock(tx, tenantId, venueId)        { zone, day_starts_at }
-//   loadReady(tx, tenantId, venueId, { ids, logId })   the venue's containers: open ones not long past,
-//                                            and those ended in the last day; or the ones named
+//   loadReady(tx, tenantId, venueId, { ids, logId, things })   the venue's containers: open ones not long past,
+//                                            and those ended in the last day; or the ones named. things: every one of
+//                                            those items and recipes, however many
 //   addContainers(tx, tenantId, row, n, mark)   n rows of one save -> log_id
 //   batchContainers(tx, tenantId, batch, n)  the containers a prep batch went into, with its allergens (routes/stockProduction.js)
 //   endBatch(tx, tenantId, productionId, by) they end with the batch when it is undone
@@ -39,17 +40,18 @@ export async function venueClock(tx, tenantId, venueId) {
 }
 
 /** Containers, soonest use-by first, then those ended. One nobody tapped goes off the list FORGET_DAYS after its time. */
-export async function loadReady(tx, tenantId, venueId, { ids = null, logId = null, now = new Date() } = {}) {
+export async function loadReady(tx, tenantId, venueId, { ids = null, logId = null, things = null, now = new Date() } = {}) {
   const ago = days => new Date(now.getTime() - days * DAY_MS)
   return tx`
-    SELECT w.id, w.log_id, w.item_id, w.recipe_id, w.production_id, w.from_id, w.name, w.state, w.started_at, w.ready_at, w.use_by, w.use_by_from, w.not_after, w.top_up,
+    SELECT w.id, w.log_id, w.item_id, w.recipe_id, w.production_id, w.from_id, w.name, w.state, w.created_at, w.started_at, w.ready_at, w.use_by, w.use_by_from, w.not_after, w.top_up,
            w.contains, w.may_contain, w.allergens_known, w.holds_qty::float8 AS holds_qty, w.holds_unit, w.made_by, w.ended_at, w.ended_how, w.ended_by, f.name AS from_name, f.state AS from_state
       FROM work_ready w LEFT JOIN work_ready f ON f.id = w.from_id AND f.tenant_id = w.tenant_id
      WHERE w.tenant_id = ${tenantId} AND w.venue_id = ${venueId}
        ${ids ? tx`AND w.id = ANY(${ids}::uuid[])`
          : logId ? tx`AND w.log_id = ${logId}`
          : tx`AND (w.ended_at > ${ago(1)} OR (w.ended_at IS NULL AND CASE WHEN w.use_by IS NULL THEN w.created_at > ${ago(FORGET_DAYS.undated)} ELSE w.use_by > ${ago(FORGET_DAYS.past)} END))`}
-     ORDER BY w.ended_at NULLS FIRST, COALESCE(w.use_by, w.not_after) NULLS LAST, lower(w.name), w.created_at, w.id LIMIT ${MAX_ROWS}`
+       ${things ? tx`AND (w.item_id = ANY(${things}::uuid[]) OR w.recipe_id = ANY(${things}::uuid[]))` : tx``}
+     ORDER BY w.ended_at NULLS FIRST, COALESCE(w.use_by, w.not_after) NULLS LAST, lower(w.name), w.created_at, w.id LIMIT ${things ? null : MAX_ROWS}`
 }
 
 /** n containers of one save. Only the first carries the save's key, so the same save sent twice finds it (savedBefore()). */

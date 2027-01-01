@@ -436,6 +436,52 @@ export function Section() {
         away on the Waste tab, and the list offers to take you there.
       </InfoBox>
 
+      <H3>What to prep and thaw today</H3>
+      <P>
+        Say how much you want ready, and the Prep tab tells the kitchen what is left to do. In <strong>Settings</strong>,{' '}
+        <strong>How much to have ready</strong>, a person with Manage on Stock adds what you make or thaw every day. Then:
+      </P>
+      <DataTable
+        head={['What to say', 'What it does']}
+        rows={[
+          ['Ready means', 'Made, thawed, opened, cut, portioned or out on the counter'],
+          ['How many', 'Tubs, trays or boxes: the same every day, or a number for each day. 0 is none that day. A day you are closed needs nothing'],
+          ['Ready by', 'The time it has to be ready that day'],
+          ['When it is done', 'On the day, or up to 3 days before. Food that has to thaw first is on the list ahead by itself, from Ready after in How long food keeps. The window says when it has to come out'],
+          ['Station', 'Whose job it is. Stations are set up in How we work'],
+          ['Each holds', 'Optional. With it the list says how many batches to make, and a half-size tray counts as half'],
+        ]}
+      />
+      <P>
+        It is the same for every venue. If one sells more, tap <strong>Only</strong> and its name on the row, and give that
+        venue its own numbers and time. <strong>Same as every venue</strong> takes them away again.
+      </P>
+      <P>
+        <strong>To do today</strong>, at the top of the Prep tab, is the list, station by station: how many are wanted, how
+        many are there, and when to start. Chicken that takes a day to thaw is there the day before: <em>By 11:00, for
+        tomorrow at 11:00</em>. Tap <strong>Make 4</strong> or <strong>Take out 6</strong>. The batch or the label window
+        opens filled in, and once you log it there the line goes to <strong>Done</strong>.
+      </P>
+      <P>
+        What is there comes from the labels: each tray or tub on the Ready in the kitchen list that will still be good when it is
+        needed. A tub used after that time still counts, so the list doesn&apos;t ask you to make it again in the evening. If
+        nobody tapped Used, or a tub has no label, tap <strong>Count</strong> and type how many there really are. Half a
+        tub is 0.5. Your count holds for that day: what you label after it is added, and what is used up or thrown away
+        before it was needed comes off.
+      </P>
+      <P>
+        Closed tomorrow? What the day after needs is on the list today, where it would still be good by then.
+      </P>
+      <P>
+        <em>Check</em> beside a line means there is nothing left to do, but look before you rely on it: it was taken out
+        too late to be ready in time, it is too late today to take out any more, or nobody has said how long it takes to thaw. Say that once in <strong>Settings</strong>,{' '}
+        <strong>How long food keeps</strong>, under Ready after, and the list knows when to take it out.
+      </P>
+      <InfoBox type="info">
+        Home shows one card for the whole list while anything on it is left, red once something should have been
+        started. Seeing the list needs View on Stock, counting and logging need Use.
+      </InfoBox>
+
       <H3>Waste</H3>
       <P>
         The <strong>Waste</strong> tab is where you log what was thrown away, and see each day&apos;s waste. It takes three

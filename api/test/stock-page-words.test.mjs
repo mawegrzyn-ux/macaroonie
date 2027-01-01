@@ -219,3 +219,32 @@ test('the last of it received with no answer, received or cancelled by somebody 
   assert.equal(again.sinceWords(part, again.sinceOpened(was, part), when).text, '1 kg of Rice was received by Kim while you had this open. What you typed isn\'t saved yet.')
   assert.deepEqual(again.keptFor({ r: { qty: 3 }, o: { qty: 1 } }, was, part), { o: { qty: 1 } }, 'what was typed on the line that moved goes')
 })
+
+test('today\'s prep and thaw list, as a person reads it', () => {
+  const clock = t => new Date(t).toISOString().slice(11, 16)
+  const l = { state: 'thawed', make: 4, ahead: 1, day: '2027-01-09', wait_mins: 1440, need_at: '2027-01-09T11:00:00Z', start_by: '2027-01-08T11:00:00Z', wanted: 4, there: 0, here_now: 3, from: 'labels', key: 'todo', station_id: 'f', station: 'Freezer' }
+  assert.equal(w.prepDo(l), 'Take out 4')
+  assert.equal(w.prepDue(l, clock), 'By 11:00, for tomorrow at 11:00.')
+  assert.equal(w.prepThere(l, clock), '4 wanted, none there for tomorrow (3 here now, for before then).')
+  const made = { ...l, state: 'made', ahead: 0, wait_mins: 0, day: '2027-01-08', need_at: '2027-01-08T11:00:00Z', make_batches: 1, there: 1.5, here_now: 2, from: 'count', counted_by: 'Sam', counted_at: '2027-01-08T09:05:00Z', station_id: null, station: null }
+  assert.equal(w.prepDue(made, clock), 'Ready by 11:00, 1 batch.')
+  assert.equal(w.prepThere(made, clock), '4 wanted, 1.5 there, counted by Sam at 09:05.')
+  assert.equal(w.prepDue({ ...made, ahead: 2, day: '2027-01-10', start_by: null, make_batches: null }, clock), 'Any time today, for Sunday at 11:00.')
+  assert.deepEqual(w.prepStations([l, { ...l, make: 2 }, made]).map(s => [s.name, s.lines.length]), [['Freezer', 2], [null, 1]])
+  assert.equal(w.prepListSays({ lines: [l, made] }, clock), '2 things left, the first by 11:00.')
+  assert.equal(w.prepListSays({ lines: [{ ...l, key: 'late' }] }, clock), '1 thing left, 1 late.')
+  assert.equal(w.prepListSays({ lines: [{ ...l, key: 'done' }] }, clock), 'All done.')
+  assert.equal(w.prepListSays({ lines: [] }, clock), 'Nothing is wanted today.')
+  // In service: the two used were there when they were needed, and a count starts from what is left.
+  const served = { ...made, there: 3, used: 2, from: 'labels' }
+  assert.equal(w.prepThere(served, clock), '4 wanted, 1 there, 2 used since 11:00.')
+  assert.equal(w.prepHere(served), 1)
+  // Nothing left to do, and not done either.
+  const slow = { ...l, key: 'check', make: 0, there: 4, here_now: 4, ready_late: true }
+  assert.equal(w.prepCheck(slow, clock), 'Some of it is only ready after 11:00.')
+  assert.match(w.prepCheck({ ...slow, ready_late: false, wait_unknown: true }, clock), /^How long it takes to thaw isn't known/)
+  assert.match(w.prepCheck({ ...slow, too_late: true }, clock), /^Too late/)
+  assert.equal(w.prepCheck(l, clock), '')
+  assert.equal(w.prepListSays({ lines: [slow] }, clock), 'Nothing left to do. 1 thing to check.')
+  assert.equal(w.prepListSays({ lines: [l, slow] }, clock), '1 thing left, the first by 11:00. 1 thing to check.')
+})

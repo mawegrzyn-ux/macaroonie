@@ -45,6 +45,7 @@ export const kinds = {
   askId: ['kitchen_asks'],
   keepId: ['food_keeps'],
   readyId: ['work_ready'],
+  levelId: ['work_levels'],
 }
 
 export async function fill(ctx) {
@@ -186,6 +187,7 @@ export async function fillLate(ctx) {
   await fillForecast(ctx)
   await fillLabels(ctx)
   await fillReady(ctx)
+  await fillPrepList(ctx)
   await fillKitchen(ctx)
 }
 
@@ -244,6 +246,29 @@ async function fillReady(ctx) {
   if (!made.printer) return
   const job = await step('ready label', () => post(`${url}/${a.id}/label`, { printer_id: made.printer.id }))
   if (job) await step('ready label printed', () => sql`UPDATE pos_print_jobs SET status = 'printed', printed_at = now() WHERE id = ${job.id} AND tenant_id = ${ctx.tenantId} RETURNING id`)
+}
+
+// The prep and thaw list (migration 451), late: trays to have thawed, this venue's own amount and a count of what is
+// there; one of a prep recipe changed and taken away.
+async function fillPrepList(ctx) {
+  const { V, step, get, post, put, c, ids } = ctx
+  if (!ids.stockItem) return
+  const every = n => [n, n, n, n, n, n, n]
+  const level = await step('prep level', () => post('/api/stock/prep-levels', { item_id: ids.stockItem, state: 'thawed', amounts: every(4), need_at: '11:00', each_qty: 2.5, each_unit: 'kg' }))
+  if (!level) return
+  ids.prepLevel = level.id
+  const own = `/api/stock/venues/${V}/prep-levels/${level.id}`
+  await step('prep level of the venue', () => put(own, { amounts: every(6), need_at: '10:00' }))
+  const list = await step('prep list', () => get(`/api/stock/venues/${V}/prep-list`))
+  const line = list?.lines.find(l => l.level_id === level.id)
+  if (line) await step('prep count', () => put(`/api/stock/venues/${V}/prep-list/${level.id}/count`, { day: line.day, left: 1 }))
+  await step('prep levels read', () => get(`/api/stock/venues/${V}/prep-levels`))
+  if (!ids.stockBatchRecipe) return
+  const made = { recipe_id: ids.stockBatchRecipe, state: 'made', amounts: every(2), need_at: '11:00' }
+  const second = await step('prep level of a recipe', () => post('/api/stock/prep-levels', made))
+  if (!second) return
+  await step('prep level changed', () => put('/api/stock/prep-levels/' + second.id, { ...made, amounts: every(3) }))
+  await step('prep level removed', () => c.delete('/api/stock/prep-levels/' + second.id))
 }
 
 // A guest's food label (inventory.labels, migration 415), late: what is missing on one of a dish on a live menu.
