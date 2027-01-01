@@ -8,7 +8,8 @@
 // figures are shared/prepList.js's, worked out by the API.
 //
 //   PrepList({ venueId, onLog })   onLog(line): open its window
-//   API GET /api/stock/venues/:id/prep-list, PUT .../prep-list/:levelId/count
+//   useSuggested(venueId)         what sales say to have ready, for the list and for the settings
+//   API GET /api/stock/venues/:id/prep-list, GET .../prep-levels/suggested, PUT .../prep-list/:levelId/count
 
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -17,11 +18,17 @@ import { ArrowRight } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { Btn, Chip, ErrorNote, Field, NumberBox, Section, btnCls } from '@/components/kit'
 import { HowItWorks } from '@/components/stock/shared'
-import { prepCheck, prepDay, prepDo, prepDue, prepHere, prepListSays, prepStations, prepThere } from '@/components/stock/stockWords'
+import { prepCheck, prepDay, prepDo, prepDue, prepHere, prepListSays, prepStations, prepSuggest, prepThere } from '@/components/stock/stockWords'
 import { STATES } from '@shared/foodKeeps.js'
 
 // Under the containers' own query, so that whatever changes them asks for this again.
 const keyOf = venueId => ['stock', venueId, 'ready', 'prep-list']
+
+/** It reads weeks of sales: nothing waits for it, and nothing is said where it fails. */
+export function useSuggested(venueId, enabled = true) {
+  const api = useApi()
+  return useQuery({ queryKey: ['stock', venueId, 'prep-levels', 'suggested'], queryFn: () => api.get(`/stock/venues/${venueId}/prep-levels/suggested`), enabled: !!venueId && enabled, staleTime: 10 * 60_000 }).data?.levels || null
+}
 
 function CountBox({ venueId, line, onClose }) {
   const api = useApi()
@@ -49,17 +56,18 @@ function CountBox({ venueId, line, onClose }) {
 
 const CHIP = { late: { tone: 'late', word: 'Late' }, check: { tone: 'due', word: 'Check' }, done: { tone: 'done', word: 'Done' } }
 
-function Line({ venueId, l, clock, can, onLog }) {
+function Line({ venueId, l, clock, can, suggested, onLog }) {
   const [counting, setCounting] = useState(false)
   const left = l.key === 'todo' || l.key === 'late'
   const check = prepCheck(l, clock)
+  const suggest = prepSuggest(l, suggested)
   return (
     <div className="px-4 py-3 text-sm space-y-2" data-testid="prep-line" data-name={l.name} data-state={l.key}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <div className="flex-1 min-w-[12rem]">
           <p className="font-semibold">{l.name}{l.state === 'made' ? '' : ', ' + STATES[l.state].past}</p>
           {left && <p className="font-medium">{prepDue(l, clock)}</p>}
-          <p className="text-[13px] text-muted-foreground">{prepThere(l, clock)}{l.each_qty ? ' Each holds ' + l.each_qty + ' ' + l.each_unit + '.' : ''}</p>
+          <p className="text-[13px] text-muted-foreground">{prepThere(l, clock)}{suggest && ' ' + suggest}{l.each_qty ? ' Each holds ' + l.each_qty + ' ' + l.each_unit + '.' : ''}</p>
           {check && <p className="text-[13px] font-medium text-amber-800" data-testid="prep-line-check">{check}</p>}
         </div>
         {l.key !== 'todo' && <Chip tone={CHIP[l.key].tone} testid="prep-line-state">{CHIP[l.key].word}</Chip>}
@@ -74,13 +82,14 @@ function Line({ venueId, l, clock, can, onLog }) {
 export function PrepList({ venueId, onLog }) {
   const api = useApi()
   const { data, error } = useQuery({ queryKey: keyOf(venueId), queryFn: () => api.get(`/stock/venues/${venueId}/prep-list`), enabled: !!venueId, refetchInterval: 60_000 })
+  const suggested = useSuggested(venueId, !!data?.lines.length)
   if (error) return <ErrorNote error={error} />
   // Nothing is set up: whoever can set it up is told of it, and nobody else has a use for it.
   if (!data || (!data.levels && !data.can_manage)) return null
   const clock = at => new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: data.zone })
   const stations = prepStations(data.lines.filter(l => l.key !== 'done'))
   const done = data.lines.filter(l => l.key === 'done')
-  const row = l => <Line key={l.level_id + l.day} venueId={venueId} l={l} clock={clock} can={data.can_log} onLog={onLog} />
+  const row = l => <Line key={l.level_id + l.day} venueId={venueId} l={l} clock={clock} can={data.can_log} suggested={suggested} onLog={onLog} />
   const settings = <Link to="/stock?tab=settings&part=levels" className={btnCls('plain', 'h-12')} data-testid="prep-list-settings">{data.levels ? 'Change the amounts' : 'Say how much to have ready'}</Link>
   if (!data.levels) {
     return (

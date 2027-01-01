@@ -56,6 +56,7 @@ export const answers = {
     'POST /api/stock/venues/:venueId/production',
     'POST /api/stock/venues/:venueId/production/preview',
     'GET /api/stock/venues/:venueId/prep-levels',
+    'GET /api/stock/venues/:venueId/prep-levels/suggested',
     'PUT /api/stock/venues/:venueId/prep-levels/:levelId',
     'DELETE /api/stock/venues/:venueId/prep-levels/:levelId',
     'GET /api/stock/venues/:venueId/prep-list',

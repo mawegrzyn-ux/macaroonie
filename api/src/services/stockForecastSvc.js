@@ -28,6 +28,7 @@
 //   loadIncoming(tx, tenantId, venueId, itemIds, { exceptOrderId })   Map item -> [{ day | null, qty, from }]
 //   loadOtherMoves(tx, tenantId, venueId, itemIds, days, { timezone, day_starts_at })   Map item -> waste and transfers out by trading day
 //   venuePars(tx, tenantId, venueId, itemIds)                  Map item -> the highest par on the venue's active lists
+//   usageAhead(tx, tenantId, { venueId, ids, days, now })      what sales will use of some items on the days ahead
 //   suggestFor(tx, tenantId, { venue, supplier, items, deliveryDate, orderId, now })
 //   supplierItems(tx, tenantId, venue, supplierId, { today })  what a supplier sells the venue that it orders or sales use
 //
@@ -245,33 +246,22 @@ export async function venuePars(tx, tenantId, venueId, itemIds) {
 }
 
 /**
- * The suggested order for a supplier at a venue (suggestedOrder() per item):
- * supplier = loadSuppliersForVenue()'s row for the venue (its delivery days
- * and next delivery there); items = [{ item_id, name, base_unit, quote
- * (the price it is ordered on, of this supplier), par_base }]. The order
- * arrives on `deliveryDate` (the supplier's next delivery when not given)
- * and has to last until the delivery after it. orderId: a restaurant order
- * whose own purchase orders aren't on order for it.
- * -> { supplier_id, supplier_name, today, next_delivery, after, window: { from, to, days },
- *      buffer_pct, covers: [{ day, pct, words }] (booked against the usual, on days worked from covers),
- *      outlook: [{ day, pct, words, closed }] (the sales forecast against the usual: shares, no pounds), lines: [...] }
+ * What sales will use of some items at a venue on the days ahead, one reading
+ * for everything that plans by it (the suggested order here, the prep list's
+ * suggested amounts in prepListSvc.js). days: trading days from today on, or
+ * later.
+ * -> { today, whole (the venue's history for the rules), outlook: Map day -> the sales forecast's | { closed } | null,
+ *      covers: Map day -> { booked, usual }, forecastOf({ item_id, base_unit, since }) -> forecastUsage() }
  */
-export async function suggestFor(tx, tenantId, { venue, supplier, items, deliveryDate = null, orderId = null, exceptAskId = null, now = new Date() }) {
-  const { today, timezone, day_starts_at } = await venueToday(tx, tenantId, venue.id, now)
-  const next = deliveryDate || supplier.next_delivery
-  const after = deliveryAfter(supplier, next)
-  const days = windowDays(today, after)
-  const ids = items.map(i => i.item_id)
+export async function usageAhead(tx, tenantId, { venueId, ids, days, now = new Date() }) {
+  const { today, timezone, day_starts_at } = await venueToday(tx, tenantId, venueId, now)
   const back = historyDays(today)
-  const [history, sales, open, hand, incoming, buffer, others, kitchen] = await Promise.all([
-    loadHistory(tx, tenantId, venue.id, ids, today),
-    salesOutlookFor(tx, tenantId, { venueId: venue.id, days, from: back[0], to: back[back.length - 1], now }),
-    openDatesOrNull(tx, tenantId, venue.id, days),
-    ids.length ? loadStockOnHand(tx, tenantId, { venueIds: [venue.id], itemIds: ids }) : [],
-    loadIncoming(tx, tenantId, venue.id, ids, { exceptOrderId: orderId, exceptAskId }),
-    loadBuffer(tx, tenantId),
-    loadOtherMoves(tx, tenantId, venue.id, ids, [...back, today], { timezone, day_starts_at }),
-    isCentralKitchen(tx, tenantId, venue.id),
+  const [history, sales, open, others, kitchen] = await Promise.all([
+    loadHistory(tx, tenantId, venueId, ids, today),
+    salesOutlookFor(tx, tenantId, { venueId, days, from: back[0], to: back[back.length - 1], now }),
+    openDatesOrNull(tx, tenantId, venueId, days),
+    loadOtherMoves(tx, tenantId, venueId, ids, [...back, today], { timezone, day_starts_at }),
+    isCentralKitchen(tx, tenantId, venueId),
   ])
   // A central kitchen uses what it sends: a thing only passed on would read as never used.
   if (kitchen) sentAsUse(history, others, today)
@@ -287,7 +277,7 @@ export async function suggestFor(tx, tenantId, { venue, supplier, items, deliver
   // (takeaway, the till) isn't closed. A date closed on purpose is, whatever its weekday did.
   const soldOn = new Set(back.filter(traded).map(weekdayOf))
   const doubtful = openSet ? days.filter(d => !openSet.has(d) && soldOn.has(weekdayOf(d))) : []
-  const onPurpose = await datedClosures(tx, tenantId, venue.id, doubtful)
+  const onPurpose = await datedClosures(tx, tenantId, venueId, doubtful)
   for (const d of doubtful) if (!onPurpose.has(d)) openSet.add(d)
   const outlook = new Map(days.map(d => {
     if (kitchen) return [d, null]
@@ -295,18 +285,48 @@ export async function suggestFor(tx, tenantId, { venue, supplier, items, deliver
     // A run kept before the opening times changed had the day closed: covers stand for it.
     return [d, isClosed ? { closed: true } : sales.ahead[d]?.closed ? null : sales.ahead[d]]
   }))
-  const covers = kitchen ? new Map() : await loadCovers(tx, tenantId, venue.id, days, { timezone, day_starts_at, now, closed })
+  const covers = kitchen ? new Map() : await loadCovers(tx, tenantId, venueId, days, { timezone, day_starts_at, now, closed })
   const whole = { marked, sales: sales.sold, today }
-  const handOf = new Map(hand.map(h => [h.item_id, h.on_hand]))
-  const lines = items.map(it => {
+  const forecastOf = it => {
     // since: a batch has history of its own from when it was kept; before that its ingredients were used.
     const own = { ...whole, ...(it.since ? { marked: marked.filter(d => d >= it.since) } : {}), usage: history.usage.get(it.item_id) || {}, channels: history.channels.get(it.item_id) || {} }
-    const forecast = forecastUsage({
+    return forecastUsage({
       history: own,
       other: otherUse(others.get(it.item_id), own),
       days: days.map(d => ({ day: d, covers: covers.get(d) || null, sales: outlook.get(d) || null, used: d === today ? history.usedToday.get(it.item_id) ?? 0 : null })),
       unit: it.base_unit, todayDay: today,
     })
+  }
+  return { today, whole, outlook, covers, forecastOf }
+}
+
+/**
+ * The suggested order for a supplier at a venue (suggestedOrder() per item):
+ * supplier = loadSuppliersForVenue()'s row for the venue (its delivery days
+ * and next delivery there); items = [{ item_id, name, base_unit, quote
+ * (the price it is ordered on, of this supplier), par_base }]. The order
+ * arrives on `deliveryDate` (the supplier's next delivery when not given)
+ * and has to last until the delivery after it. orderId: a restaurant order
+ * whose own purchase orders aren't on order for it.
+ * -> { supplier_id, supplier_name, today, next_delivery, after, window: { from, to, days },
+ *      buffer_pct, covers: [{ day, pct, words }] (booked against the usual, on days worked from covers),
+ *      outlook: [{ day, pct, words, closed }] (the sales forecast against the usual: shares, no pounds), lines: [...] }
+ */
+export async function suggestFor(tx, tenantId, { venue, supplier, items, deliveryDate = null, orderId = null, exceptAskId = null, now = new Date() }) {
+  const { today } = await venueToday(tx, tenantId, venue.id, now)
+  const next = deliveryDate || supplier.next_delivery
+  const after = deliveryAfter(supplier, next)
+  const days = windowDays(today, after)
+  const ids = items.map(i => i.item_id)
+  const [{ outlook, covers, whole, forecastOf }, hand, incoming, buffer] = await Promise.all([
+    usageAhead(tx, tenantId, { venueId: venue.id, ids, days, now }),
+    ids.length ? loadStockOnHand(tx, tenantId, { venueIds: [venue.id], itemIds: ids }) : [],
+    loadIncoming(tx, tenantId, venue.id, ids, { exceptOrderId: orderId, exceptAskId }),
+    loadBuffer(tx, tenantId),
+  ])
+  const handOf = new Map(hand.map(h => [h.item_id, h.on_hand]))
+  const lines = items.map(it => {
+    const forecast = forecastOf(it)
     const coming = arrivingBefore(incoming.get(it.item_id), after)
     const stock = { on_hand: handOf.get(it.item_id) ?? null, on_order: coming.in_time, later: coming.later }
     const s = suggestedOrder({ forecast, par_base: it.par_base ?? null, stock, quote: it.quote, buffer_pct: buffer, unit: it.base_unit, after })

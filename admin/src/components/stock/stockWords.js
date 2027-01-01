@@ -7,7 +7,8 @@ import { formatBase } from '../../../../shared/procurement.js'
 import { pounds } from '../../../../shared/costing.js'
 import { notCounted } from '../../../../shared/stock.js'
 import { STATES, goodUntil } from '../../../../shared/foodKeeps.js'
-import { DO, listSays } from '../../../../shared/prepList.js'
+import { FORECAST_WEEKS } from '../../../../shared/forecast.js'
+import { DO, listSays, weekText } from '../../../../shared/prepList.js'
 
 const list = a => (a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1])
 export const count = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : many)
@@ -252,6 +253,18 @@ export function prepThere(l, clock) {
 export const prepCheck = (l, clock) => (l.too_late ? 'Too late: what you start now won\'t be ready before the day ends.'
   : l.wait_unknown ? 'How long it takes to thaw isn\'t known, so this can\'t say when to take it out. Check it is thawed before you use it.'
   : l.ready_late ? 'Some of it is only ready after ' + clock(l.need_at) + '.' : '')
+/** What sales suggest beside what is wanted on a line's day, or '' where that is the same or not known. suggested: GET .../prep-levels/suggested's levels. */
+export function prepSuggest(l, suggested) {
+  const n = suggested?.find(s => s.level_id === l.level_id)?.days[l.day]
+  return n == null || n === l.wanted ? '' : 'Sales suggest ' + n + '.'
+}
+/** The same for a level's week, or what has to be known first (told to whoever can say it). */
+export function levelSuggest(s, amounts, here, canManage) {
+  if (!s) return ''
+  if (!s.why) return s.week.every((n, d) => n == null || n === amounts[d]) ? 'Sales at ' + here + ' suggest the same.' : 'Sales at ' + here + ' suggest ' + weekText(s.week.map(n => n || 0)) + '.'
+  if (s.why === 'no_sales') return 'Sales at ' + here + ' used none of it in the last ' + FORECAST_WEEKS + ' weeks.'
+  return !canManage ? '' : s.why === 'size' ? 'Say what each holds to see what sales suggest.' : 'Keep it as stock on the Prep tab to see what sales suggest.'
+}
 /** Lines by station, in the order they come; the ones with no station last, under null. */
 export function prepStations(lines) {
   const by = new Map()

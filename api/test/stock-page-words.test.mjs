@@ -220,6 +220,21 @@ test('the last of it received with no answer, received or cancelled by somebody 
   assert.deepEqual(again.keptFor({ r: { qty: 3 }, o: { qty: 1 } }, was, part), { o: { qty: 1 } }, 'what was typed on the line that moved goes')
 })
 
+test('what sales suggest, beside what is typed', () => {
+  const s = [{ level_id: 'L', why: null, week: [null, 3, 3, 3, 3, 4, 6], days: { '2027-01-08': 4, '2027-01-09': 6 } }, { level_id: 'M', why: 'size', week: null, days: {} }]
+  assert.equal(w.prepSuggest({ level_id: 'L', day: '2027-01-09', wanted: 4 }, s), 'Sales suggest 6.')
+  assert.equal(w.prepSuggest({ level_id: 'L', day: '2027-01-08', wanted: 4 }, s), '', 'the same is not said')
+  for (const l of [{ level_id: 'L', day: '2027-02-01', wanted: 4 }, { level_id: 'M', day: '2027-01-08', wanted: 4 }, { level_id: 'X', day: '2027-01-08', wanted: 4 }]) assert.equal(w.prepSuggest(l, s), '')
+  assert.equal(w.prepSuggest({ level_id: 'L', day: '2027-01-08', wanted: 1 }, null), '', 'not read yet')
+  assert.equal(w.levelSuggest(s[0], [4, 4, 4, 4, 4, 4, 4], 'Soho', true), 'Sales at Soho suggest Mon to Thu 3, Fri 4, Sat 6, Sun none.')
+  assert.equal(w.levelSuggest(s[0], [9, 3, 3, 3, 3, 4, 6], 'Soho', true), 'Sales at Soho suggest the same.', 'a day it is closed doesn\'t count')
+  assert.match(w.levelSuggest(s[1], [], 'Soho', true), /^Say what each holds/)
+  assert.equal(w.levelSuggest(s[1], [], 'Soho', false), '', 'whoever can\'t say it isn\'t asked')
+  assert.match(w.levelSuggest({ why: 'not_kept' }, [], 'Soho', true), /Keep it as stock on the Prep tab/)
+  assert.equal(w.levelSuggest({ why: 'no_sales' }, [], 'Soho', false), 'Sales at Soho used none of it in the last 4 weeks.')
+  assert.equal(w.levelSuggest(null, [], 'Soho', true), '')
+})
+
 test('today\'s prep and thaw list, as a person reads it', () => {
   const clock = t => new Date(t).toISOString().slice(11, 16)
   const l = { state: 'thawed', make: 4, ahead: 1, day: '2027-01-09', wait_mins: 1440, need_at: '2027-01-09T11:00:00Z', start_by: '2027-01-08T11:00:00Z', wanted: 4, there: 0, here_now: 3, from: 'labels', key: 'todo', station_id: 'f', station: 'Freezer' }

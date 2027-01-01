@@ -2,7 +2,7 @@
 // Friday 8 Jan 2027, London (UTC). Trading days start at 04:00.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { atVenue, levelProblem, listSays, needAt, prepLines, startWords, weekText, weekdayOf } from '../prepList.js'
+import { atVenue, containerBase, levelProblem, listSays, needAt, prepLines, startWords, suggestAmounts, weekdayOf, weekText } from '../prepList.js'
 
 const clock = { zone: 'Europe/London', day_starts_at: '04:00:00' }
 const at = s => new Date('2027-01-' + s + ':00Z')
@@ -220,4 +220,27 @@ test('too late to be ready before the day ends: it says so, and asks for nothing
   const l = line(evening, [], '08T22:15', { keep })
   assert.deepEqual([l.key, l.make, l.too_late], ['check', 0, true], 'six hours from now is past 04:00')
   assert.equal(line(mayo, [], '09T03:30').too_late, false, 'what has no wait can be made to the last')
+})
+
+test('what sales suggest: whole containers, the usual for a standing week and each day as it will be', () => {
+  const day = (d, usual, qty = usual, from = 'sales') => ({ day: d, weekday: 0, usual, qty, from })
+  const days = [
+    day('2027-01-08', 7400, 9000), day('2027-01-09', 7800), day('2027-01-10', 0, 0), day('2027-01-11', 5000, 0, 'closed'), day('2027-01-12', 60),
+    day('2027-01-15', 99999), day('2027-01-18', 5000),
+  ]
+  const { week, days: by } = suggestAmounts(days, 2500)
+  assert.deepEqual(week, [0, 2, 1, null, null, 3, 4], 'Sunday none, Monday from the week after, Wednesday and Thursday never open')
+  assert.deepEqual(by, { '2027-01-08': 4, '2027-01-09': 4, '2027-01-10': 0, '2027-01-12': 1, '2027-01-15': 40, '2027-01-18': 2 })
+  assert.equal(suggestAmounts([day('2027-01-08', 2700)], 2500).week[5], 1, 'a tenth of one over doesn\'t open another')
+  assert.equal(suggestAmounts([day('2027-01-08', 2800)], 2500).week[5], 2)
+  assert.equal(suggestAmounts([day('2027-01-08', 1e9)], 1).week[5], 99)
+})
+
+test('what a container holds, in the unit the stock counts', () => {
+  assert.equal(containerBase({ each_qty: 2.5, each_unit: 'kg' }, 'g'), 2500)
+  assert.equal(containerBase({ each_qty: 2, each_unit: 'l' }, 'ml'), 2000)
+  assert.equal(containerBase({ each_qty: 12, each_unit: 'each' }, 'each'), 12)
+  assert.equal(containerBase({ each_qty: 6, each_unit: 'portion' }, 'each'), 6, 'a prep recipe\'s own unit is counted one by one')
+  assert.equal(containerBase({ each_qty: null, each_unit: null }, 'g'), null)
+  assert.equal(containerBase({ each_qty: 2, each_unit: 'l' }, 'g'), null)
 })

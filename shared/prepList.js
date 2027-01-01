@@ -16,6 +16,7 @@
 //   atVenue(level)            the level with the venue's own amounts and time over the group's
 //   prepLines({ level, keep, rows, recipe, now, zone, day_starts_at, isOpen })   today's lines: one, none, or more before a closed day
 //   listSays(lines)           { todo, late, done, check, by }
+//   containerBase(level, base_unit), suggestAmounts(days, size)   what sales say to have ready (step 9)
 //   startWords(need_at, wait_mins, days_before)   "by 11:00 the day before"
 //   weekText(amounts)         "3 every day" / "Mon to Thu 3, Fri and Sat 5"
 
@@ -187,6 +188,33 @@ export function startWords(need_at, wait_mins, days_before = 0) {
   return 'by ' + String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0') + ' ' + dayBefore(days)
 }
 const dayBefore = n => (n === 0 ? 'the same day' : n === 1 ? 'the day before' : n + ' days before')
+
+/** How much one of the level's containers holds, in the unit the stock counts it in, or null where that isn't said. */
+export function containerBase({ each_qty, each_unit }, base_unit) {
+  if (!(each_qty > 0) || !base_unit) return null
+  const [a, b] = [UNITS[each_unit] || UNITS.each, UNITS[base_unit] || UNITS.each]
+  return a.kind === b.kind ? (each_qty * a.factor) / b.factor : null
+}
+
+/** Containers an amount fills: a tenth of one over doesn't open another, and what is used at all needs one. */
+const fills = (qty, size) => (qty > 0 ? Math.min(AMOUNT_MAX, Math.max(1, ceilish(qty / size - SHORT))) : 0)
+
+/**
+ * What sales say to have ready, in containers of `size`. days: forecastDay()'s
+ * (shared/forecast.js) for the days ahead, two weeks of them, so that a weekday
+ * closed once has another.
+ *   week      for a standing amount: what each weekday usually uses; null where none of them is open
+ *   days      { day: n }: what that day will use, bookings, holidays and the weather in it
+ */
+export function suggestAmounts(days, size) {
+  const week = Array(7).fill(null), by = {}
+  for (const d of days) {
+    if (d.from === 'closed') continue
+    week[weekdayOf(d.day)] ??= fills(d.usual, size)
+    by[d.day] = fills(d.qty, size)
+  }
+  return { week, days: by }
+}
 
 const SHORT_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 /** A week's amounts as a person says them, Monday first: "3 every day", "Mon to Thu 3, Fri and Sat 5, Sun none". */

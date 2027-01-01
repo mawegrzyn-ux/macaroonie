@@ -5,15 +5,20 @@
 //
 //   loadLevels(tx, tenantId, venueId, { id })   the group's levels with this venue's own and its last count, in the stations' order
 //   loadPrepList(tx, tenantId, venueId, { now })   { day, zone, day_starts_at, levels, lines }: today's lines, a station at a time
+//   loadSuggested(tx, tenantId, venueId, { now })   [{ level_id, why, week, days }]: what sales say to have ready (step 9)
 
-import { atVenue, prepLines, weekdayOf } from '../../../shared/prepList.js'
+import { atVenue, containerBase, prepLines, suggestAmounts, weekdayOf } from '../../../shared/prepList.js'
 import { keepFor, tradingDay } from '../../../shared/foodKeeps.js'
 import { openDatesOrNull } from './openDays.js'
+import { usageAhead } from './stockForecastSvc.js'
 import { loadKeeps, loadReady, venueClock } from './stockReadySvc.js'
 
 const DAY_MS = 86400_000
 // As far ahead as prepLines() looks.
 const AHEAD_DAYS = 32
+const datesFrom = (day, n) => Array.from({ length: n }, (_, i) => new Date(Date.parse(day + 'T12:00:00Z') + i * DAY_MS).toISOString().slice(0, 10))
+// What sales will use is asked for two weeks: a weekday closed once has another.
+const SUGGEST_DAYS = 14
 
 export async function loadLevels(tx, tenantId, venueId, { id = null } = {}) {
   return tx`
@@ -38,7 +43,7 @@ export async function loadPrepList(tx, tenantId, venueId, { now = new Date() } =
   const day = tradingDay(now, clock.zone, clock.day_starts_at)
   const levels = (await loadLevels(tx, tenantId, venueId)).filter(l => l.is_active)
   if (!levels.length) return { day, ...clock, levels: 0, lines: [] }
-  const dates = Array.from({ length: AHEAD_DAYS }, (_, n) => new Date(Date.parse(day + 'T12:00:00Z') + n * DAY_MS).toISOString().slice(0, 10))
+  const dates = datesFrom(day, AHEAD_DAYS)
   const [keeps, rows, open] = await Promise.all([loadKeeps(tx, tenantId), loadReady(tx, tenantId, venueId, { now, things: levels.map(l => l.item_id || l.recipe_id) }), openDatesOrNull(tx, tenantId, venueId, dates)])
   // No opening hours set up: every day counts as open.
   const isOpen = d => !open || open.includes(d)
@@ -50,4 +55,33 @@ export async function loadPrepList(tx, tenantId, venueId, { now = new Date() } =
     }))
   })
   return { day, ...clock, levels: levels.length, lines }
+}
+
+/**
+ * What sales say to have ready at a venue, a level each. An item is used as
+ * dishes sell; a prep recipe only where it is kept as stock, as sales take its
+ * ingredients otherwise. The days ahead are usageAhead()'s, as the suggested
+ * order reads them. why: null, or what stops it: 'size' (nobody said what a
+ * container holds), 'not_kept', 'no_sales'.
+ */
+export async function loadSuggested(tx, tenantId, venueId, { now = new Date() } = {}) {
+  const clock = await venueClock(tx, tenantId, venueId)
+  const levels = (await loadLevels(tx, tenantId, venueId)).filter(l => l.is_active)
+  // A batch has sales of its own from the first whole day it was kept: before that its ingredients were used.
+  const counted = new Map((await tx`
+    SELECT i.id AS thing, i.id AS item_id, i.base_unit, NULL::text AS since FROM inv_items i WHERE i.tenant_id = ${tenantId} AND i.id = ANY(${levels.filter(l => l.item_id).map(l => l.item_id)}::uuid[])
+    UNION ALL
+    SELECT b.recipe_id, b.item_id, i.base_unit, (b.held_from::date + 1)::text FROM stock_batches b JOIN inv_items i ON i.id = b.item_id AND i.tenant_id = b.tenant_id
+     WHERE b.tenant_id = ${tenantId} AND b.held_until IS NULL AND b.recipe_id = ANY(${levels.filter(l => l.recipe_id).map(l => l.recipe_id)}::uuid[])`).map(r => [r.thing, r]))
+  const asked = levels.map(l => {
+    const item = counted.get(l.item_id || l.recipe_id)
+    const size = item ? containerBase(l, item.base_unit) : null
+    return { level_id: l.id, item, size, why: !item ? 'not_kept' : !size ? 'size' : null }
+  })
+  const ids = [...new Set(asked.filter(a => !a.why).map(a => a.item.item_id))]
+  const ahead = ids.length ? await usageAhead(tx, tenantId, { venueId, ids, days: datesFrom(tradingDay(now, clock.zone, clock.day_starts_at), SUGGEST_DAYS), now }) : null
+  return asked.map(({ level_id, item, size, why }) => {
+    const f = why ? null : ahead.forecastOf(item)
+    return f?.has_history ? { level_id, why: null, ...suggestAmounts(f.days, size) } : { level_id, why: why || 'no_sales', week: null, days: {} }
+  })
 }
