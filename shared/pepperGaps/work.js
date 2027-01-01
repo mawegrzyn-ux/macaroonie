@@ -1,0 +1,79 @@
+// shared/pepperGaps/work.js: what a person can do in How we work, and how far Pepper
+// gets with each. shared/pepperGaps/index.js says what a line holds; the Docs page section
+// "What Pepper can't do yet" draws it. Read against the code on 1 Jan 2027: when a tool, a
+// route or a page of this area changes, change its line here in the same pull request.
+
+export const area = 'work'
+export const checked = '2027-01-01'
+
+const FILE = 'api/src/ai/tools/work.js'
+
+export const lines = [
+  {
+    id: 'work.see-list', page: '/how-we-work', where: 'How we work, the list', kind: 'see',
+    what: 'See which dishes, prep recipes and processes of your own have their steps, how long each takes, the stations it goes through, and which are drafts or miss something',
+    pepper: 'yes', tools: ['find_processes'],
+    routes: ['GET /api/work'],
+    note: 'Up to 40 an answer.',
+    proof: FILE + ' find_processes reads GET /api/work and filters by words, state and station, as WorkList.jsx does.',
+    check: 'ran',
+  },
+  {
+    id: 'work.see-steps', page: '/how-we-work', where: 'How we work, one process', kind: 'see',
+    what: 'See the steps of one: what happens at which station, hands and waiting, what goes in, what is missing, and the typed method',
+    pepper: 'yes', tools: ['process_steps'],
+    routes: ['GET /api/work/recipes/:recipeId', 'GET /api/work/own/:workId'],
+    note: 'The clock picture is on the page only; the tool gives the totals and which parts are made at the same time.',
+    proof: FILE + ' process_steps reads the page\'s own route and returns every step by number, the totals of timesOf() and docProblems().',
+    check: 'ran',
+  },
+  {
+    id: 'work.write', page: '/how-we-work', where: 'How we work, one process', kind: 'add',
+    what: 'Write the steps of a recipe, or of a process of your own',
+    pepper: 'yes', tools: ['write_process'],
+    routes: ['PUT /api/work/recipes/:recipeId', 'POST /api/work/own'],
+    note: 'Always a draft. Times nobody said show as not known, and the card says how many.',
+    proof: FILE + ' write_process makes the whole doc from names and saves it with status draft; Undo puts back what was there.',
+    check: 'ran',
+  },
+  {
+    id: 'work.change', page: '/how-we-work', where: 'How we work, one process', kind: 'change',
+    what: 'Change a step\'s words, station, kind, times or what goes in; add, move, copy or delete a step or a part; name a part, or make it at the same time as the one above; give a process of your own another name',
+    pepper: 'yes', tools: ['change_process'],
+    routes: ['PUT /api/work/recipes/:recipeId', 'PUT /api/work/own/:workId'],
+    note: 'A copy of a step is a step added with the same words. A variation that follows its head recipe gets steps of its own with write_process.',
+    proof: FILE + ' changePlan() covers change_step, add_step, move_step, remove_step, change_part, add_part, move_part, remove_part, rename.',
+    check: 'ran',
+  },
+  {
+    id: 'work.checked', page: '/how-we-work', where: 'How we work, one process, Checked', kind: 'approve',
+    what: 'Tick that the steps are checked and are how you do it, or make them a draft again',
+    pepper: 'yes', tools: ['change_process'],
+    routes: ['PUT /api/work/recipes/:recipeId', 'PUT /api/work/own/:workId'],
+    note: 'Only when the person says they checked it: the tool\'s description says so.',
+    proof: FILE + ' change_process takes checked and refuses it while something that stops it is missing, as the route does (422 not_ready).',
+    check: 'ran',
+  },
+  {
+    id: 'work.delete', page: '/how-we-work', where: 'How we work, one process, Delete', kind: 'delete',
+    what: 'Delete the steps of a recipe, or a process of your own',
+    pepper: 'yes', tools: ['delete_process'],
+    routes: ['DELETE /api/work/recipes/:recipeId', 'DELETE /api/work/own/:workId'],
+    proof: FILE + ' delete_process is destructive: its card asks for a typed word.',
+    check: 'ran',
+  },
+  {
+    id: 'work.stations', page: '/how-we-work', where: 'How we work, Stations', kind: 'setup',
+    what: 'Name the stations, say what each is for, give it a colour, put them in order, and take one away that no step uses',
+    pepper: 'yes', tools: ['change_stations'],
+    routes: ['GET /api/work/stations', 'PUT /api/work/stations'],
+    proof: FILE + ' change_stations sends the whole list with its version, as Stations.jsx does; Undo puts the list back.',
+    check: 'ran',
+  },
+]
+
+// Routes that change something and are no line of their own, with why.
+export const skipped = []
+
+// What was found about a tool beside the lines.
+export const toolNotes = []

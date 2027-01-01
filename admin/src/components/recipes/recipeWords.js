@@ -169,7 +169,7 @@ export const waitsForCheck = needsCheck
 export function deleteSays({ links = [], rules = 0 } = {}) {
   const dishes = new Set(links.map(l => l.dish_id)).size
   const gone = list([dishes ? many(dishes, 'menu dish', 'menu dishes') : null, rules ? many(rules, 'option rule') : null].filter(Boolean))
-  return gone ? 'It also unlinks ' + gone + ', which then have no recipe there. Switch it off instead to keep them.' : 'The recipe and its ingredients go for good.'
+  return gone ? 'It also unlinks ' + gone + ', which then have no recipe there. Its steps on How we work go too. Switch it off instead to keep them.' : 'The recipe, its ingredients and its steps on How we work go for good.'
 }
 
 // ── Reading recipes in ────────────────────────────────────────

@@ -87,7 +87,7 @@ export const VENUE_TABLES = Object.fromEntries([
     rota_shifts scene_things staff_roles staging_access stock_settings
     supplier_closures suppliers tax_rates tenant_business_details tenant_modules tenant_roles tenant_site
     tip_pot_lines tip_pots user_venues voucher_batches voucher_designs voucher_settings waste_reasons
-    website_preview_links website_publishes`),
+    website_preview_links website_publishes work_processes work_stations`),
   // Made or changed by a day's work (a guest, a loyalty visit, a voucher spent) or a person's own.
   ...list('group', `
     address_lookup_days ai_access_tokens ai_images ai_oauth_grants ai_requests ai_usage ai_usage_people customers feature_request_upvotes
