@@ -55,7 +55,7 @@ export const ACTION_LABELS = {
   cancel_booking: 'Cancelled a booking', set_booking_status: 'Changed status', update_guest_details: 'Updated guest details',
   show_screen_message: 'Showed a message on the screens', take_message_off: 'Took a message off the screens',
   switch_station: 'Closed or opened a kitchen station', print_ticket_again: 'Printed tickets again',
-  change_ordering_hours: 'Changed today\'s online ordering hours', change_ordering_setup: 'Changed how online orders are taken',
+  change_ordering_hours: 'Changed today\'s online ordering hours', change_ordering_setup: 'Changed how online orders are taken', change_delivery: 'Changed where a venue delivers',
   change_recipe: 'Changed a recipe', set_recipe_live: 'Set a recipe live, or back to draft',
   change_points: 'Changed loyalty points', give_reward: 'Gave a loyalty reward', take_back_reward: 'Took a loyalty reward back',
   add_loyalty_member: 'Added a loyalty member', update_loyalty_member: 'Changed a loyalty member',

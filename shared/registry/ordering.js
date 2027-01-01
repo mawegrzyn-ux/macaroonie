@@ -3,10 +3,10 @@
 
 export const objects = [
   {
-    key: 'online.orders', label: 'Online order', plural: 'Online orders', words: ['order', 'collection order', 'web order', 'refund'],
+    key: 'online.orders', label: 'Online order', plural: 'Online orders', words: ['order', 'collection order', 'web order', 'refund', 'delivery order', 'delivery area', 'delivery charge'],
     table: 'orders', subjects: ['online.orders', 'online.items', 'online.order_events', 'online.sales'],
     page: '/orders', open: { page: '/orders', with: ['venue', 'date', 'tab'] },
-    actions: ['update_online_order', 'refund_online_order', 'pause_online_orders', 'change_ordering_hours', 'change_ordering_setup'],
+    actions: ['update_online_order', 'refund_online_order', 'pause_online_orders', 'change_ordering_hours', 'change_ordering_setup', 'change_delivery'],
   },
   {
     key: 'online.sold_out', label: 'Sold out dish', plural: 'Sold out dishes', words: ['sold out', '86', 'out of stock dish'],

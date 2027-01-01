@@ -14,20 +14,25 @@
 //                           date with its own times or closed; how long an order
 //                           takes, limits, the smallest order; Undo
 //                                                    web_ordering_setup, manage
+//   change_delivery         where it delivers and for how much, the time on the
+//                           road, the most deliveries for each time, paying the
+//                           driver, the message on a delivery; Undo
+//                                                    web_ordering_setup, manage
 //
 // The settings are saved whole (PUT /api/orders/settings/:venueId): a change
 // reads them, changes its own keys and sends all of them back, as the page does.
 // Undo puts back those keys only, and only while they are as it left them. The
 // words and what stops a guest are the page's own (shared/orderingSetupWords.js);
 // a day's hours are dayWindows() (services/orderSvc.js), the rule the order page
-// goes by. Payment, the postcodes and charges, messages and phone orders are
+// goes by. Payment, tips, the collection and email messages and phone orders are
 // changed on the page.
 
+import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { dayWindows } from '../../services/orderSvc.js'
 import { ToolError, callApi, requireStaffPermission } from '../context.js'
-import { RealDate, SeenPin, TimeStr, VenueText, audited, cardStamp, longDate, pence, plural, sameAsCard, shortDate, venueFor, venueToday } from './util.js'
-import { areaMinimum, areaName, checkPostcode } from '../../../../shared/delivery.js'
+import { RealDate, SeenPin, TimeStr, VenueText, audited, cardStamp, longDate, pence, pickByName, plural, sameAsCard, shortDate, venueFor, venueToday } from './util.js'
+import { MAX_AREAS, areaFor, areaMinimum, areaName, areasProblem, checkPostcode, fullPostcode, readPostcodes } from '../../../../shared/delivery.js'
 import { methodWords, windowsWords } from '../../../../shared/orderWords.js'
 import { DAY_NAMES, DAY_ORDER, MOST_DATES, WAYS, deliveryUnpaid, newDay, setupProblem, setupSentence, sortDays, waysOf, whatStops, windowsOf, withDay, withWays } from '../../../../shared/orderingSetupWords.js'
 
@@ -36,7 +41,8 @@ export const sections = {}
 export const promptLines = [
   'How a venue takes online orders: ordering_setup (can guests order and what stops them, the hours, a date\'s own times, how long an order takes, ' +
     'where it delivers and the charge; "do we deliver to SG12 9DP?"), change_ordering_hours (take orders later tonight), change_ordering_setup ' +
-    '(collection, delivery or both; a weekday\'s hours; New Year\'s Eve closed or 12 to 9; how long an order takes). Closing a day for table bookings ' +
+    '(collection, delivery or both; a weekday\'s hours; New Year\'s Eve closed or 12 to 9; how long an order takes), change_delivery ("deliver to ' +
+    'SG13 as well, for 3.50"; the time on the road, paying the driver). Closing a day for table bookings ' +
     'is close_dates: online orders have their own days, so ask about both.',
 ]
 
@@ -78,7 +84,69 @@ const Input = z.object({
 })
 
 // What people ask for "tonight": it is kept until somebody changes it back.
-const FOR_TONIGHT = ['collection_enabled', 'lead_time_mins', 'max_orders_per_slot', 'min_order_pence']
+const FOR_TONIGHT = ['collection_enabled', 'lead_time_mins', 'max_orders_per_slot', 'min_order_pence', 'delivery_areas', 'delivery_travel_mins', 'max_deliveries_per_slot']
+
+const Areas = z.array(z.object({
+  area: z.string().trim().min(1).max(60).optional().describe('An area there is, by its name or a postcode in it. Left out: a new area'),
+  add: z.string().trim().min(2).max(2000).optional().describe('Postcodes it takes in (as well): SG13, SG12 7 or a whole one, with commas between'),
+  take_off: z.string().trim().min(2).max(2000).optional().describe('Postcodes of its that it stops taking in'),
+  name: z.string().trim().max(60).optional(),
+  charge: z.number().min(0).max(1000).optional().describe('What delivery there costs the guest, in pounds; 0: free. A new area needs it'),
+  smallest_order: z.number().min(0).max(10000).nullable().optional().describe('In pounds; null: the venue\'s own'),
+  remove: z.boolean().optional().describe('True: stop delivering to this area'),
+})).min(1).max(10)
+const Delivery = z.object({
+  venue: VenueText,
+  areas: Areas.optional(),
+  road_minutes: z.number().int().min(0).max(180).optional().describe('How long an order is on the road'),
+  deliveries_per_time: z.number().int().min(1).max(500).nullable().optional().describe('The most deliveries for each time; null: no limit'),
+  pay_the_driver: z.boolean().optional().describe('Guests can pay when it arrives'),
+  message: z.string().trim().max(500).nullable().optional().describe('What guests read about a delivery; null: nothing'),
+  seen: SeenPin,
+})
+
+/** What delivery to an area costs, as the setup page has it: "£2.50, from £15.00". */
+const areaCharge = (a, minimum, cur) => (a.fee_pence ? pence(a.fee_pence, cur) : 'free') + (areaMinimum(a, minimum) ? ', from ' + pence(areaMinimum(a, minimum), cur) : '')
+const SOME = 8
+const postcodesOf = list => (list.length > SOME + 1 ? list.slice(0, SOME).join(', ') + ' and ' + (list.length - SOME) + ' more' : list.join(', '))
+const areaLine = (a, minimum, cur) => (a.name ? a.name + ' (' + postcodesOf(a.postcodes) + ')' : postcodesOf(a.postcodes)) + ': ' + areaCharge(a, minimum, cur)
+
+/** The areas with what was asked for changed: { areas, said: [[before, after]] }, or why not. */
+function changeAreas(areas, asked, { minimum, currency: cur }) {
+  let list = areas.map(a => ({ ...a }))
+  const said = []
+  const codes = text => { const r = readPostcodes(text); if (r.problems.length) throw new ToolError(r.problems.join(' '), 422); return r.postcodes }
+  for (const c of asked) {
+    if (!c.area) {
+      if (c.remove || c.take_off) throw new ToolError('Which area? ' + (list.map(areaName).join('; ') || 'There are none yet') + '.', 422)
+      if (!c.add) throw new ToolError('Which postcodes does the new area take in?', 422)
+      if (c.charge === undefined) throw new ToolError('What does delivery to ' + c.add + ' cost the guest? 0 is free.', 422)
+      if (list.length >= MAX_AREAS) throw new ToolError('There are ' + MAX_AREAS + ' areas already, the most there can be: add the postcodes to one of them.', 422)
+      const made = { id: randomUUID(), name: c.name || '', postcodes: codes(c.add), fee_pence: Math.round(c.charge * 100), min_order_pence: c.smallest_order == null ? null : Math.round(c.smallest_order * 100) }
+      list.push(made); said.push(['no delivery to ' + postcodesOf(made.postcodes), areaLine(made, minimum, cur)])
+      continue
+    }
+    // By a postcode it has as it is written there, else a whole one that falls in it, else its name.
+    const r = readPostcodes(c.area), code = !r.problems.length && r.postcodes.length === 1 ? r.postcodes[0] : null
+    const was = (code && (list.find(a => a.postcodes.includes(code)) ?? (fullPostcode(code) ? areaFor(list, code) : null))) || pickByName(list, c.area, areaName, 'delivery area', 'There are no delivery areas yet.')
+    if (c.remove) { list = list.filter(a => a.id !== was.id); said.push([areaLine(was, minimum, cur), 'no delivery to ' + areaName(was)]); continue }
+    const off = c.take_off ? codes(c.take_off) : [], strange = off.filter(p => !was.postcodes.includes(p))
+    if (strange.length) throw new ToolError(strange.join(', ') + (strange.length === 1 ? ' isn\'t' : ' aren\'t') + ' in ' + areaName(was) + ': it has ' + postcodesOf(was.postcodes) + '.', 422)
+    const now = {
+      ...was, ...(c.name !== undefined ? { name: c.name } : {}), postcodes: [...new Set([...was.postcodes.filter(p => !off.includes(p)), ...(c.add ? codes(c.add) : [])])],
+      ...(c.charge !== undefined ? { fee_pence: Math.round(c.charge * 100) } : {}), ...(c.smallest_order !== undefined ? { min_order_pence: c.smallest_order == null ? null : Math.round(c.smallest_order * 100) } : {}),
+    }
+    if (!now.postcodes.length) throw new ToolError('That is every postcode of ' + areaName(was) + ': take the area off instead.', 422)
+    if (cardStamp(now) === cardStamp(was)) continue
+    list = list.map(a => (a.id === was.id ? now : a))
+    // A long list is cut on a line, so what went in or out is named.
+    const fresh = now.postcodes.filter(p => !was.postcodes.includes(p)), long = now.postcodes.length > SOME || was.postcodes.length > SOME
+    said.push([areaLine(was, minimum, cur), areaLine(now, minimum, cur) + (long && fresh.length ? '; ' + fresh.join(', ') + ' added' : '') + (long && off.length ? '; ' + off.join(', ') + ' taken off' : '')])
+  }
+  const wrong = areasProblem(list)
+  if (wrong) throw new ToolError(wrong.text, 422)
+  return { areas: list, said }
+}
 const STAYS = 'It stays like this until somebody changes it back.'
 
 /** What a change comes to: { venue, next, keys, before, after, warnings, was, now, stays }, or why not. now: when guests see it. */
@@ -140,6 +208,16 @@ async function setupPlan(ctx, input) {
   set('max_orders_per_slot', 'Orders for each time', input.orders_per_time, v => (v == null ? 'no limit' : 'up to ' + v))
   set('max_days_ahead', 'Guests can order', input.days_ahead, v => (v ? 'up to ' + plural(v, 'day') + ' ahead' : 'for today only'))
   set('min_order_pence', 'Smallest order', input.smallest_order === undefined ? undefined : Math.round(input.smallest_order * 100), v => (v ? pence(v, cur) : 'none'))
+  if (input.areas) {
+    const { areas, said } = changeAreas(next.delivery_areas || [], input.areas, { minimum: next.min_order_pence, currency: cur })
+    if (!areas.length && next.delivery_enabled) throw new ToolError('That is the last area, and ' + venue.name + ' delivers: change it to collection only instead.', 422)
+    if (said.length) next = { ...next, delivery_areas: areas }
+    said.forEach(([b, a]) => say(['delivery_areas'], b, a))
+  }
+  set('delivery_travel_mins', 'On the road', input.road_minutes, v => plural(Number(v) || 0, 'minute'))
+  set('max_deliveries_per_slot', 'Deliveries for each time', input.deliveries_per_time, v => (v == null ? 'no limit' : 'up to ' + v))
+  set('delivery_pay_on_arrival', 'Guests can pay the driver', input.pay_the_driver, v => (v ? 'yes' : 'no'))
+  set('delivery_instructions', 'Message about a delivery', input.message === undefined ? undefined : input.message || null, v => v || 'none')
   if (!keys.size) throw new ToolError('That is how ' + venue.name + ' takes online orders already, so there is nothing to change.', 422)
   const wrong = setupProblem(next)
   if (wrong) throw new ToolError(wrong.text, 422)
@@ -147,11 +225,36 @@ async function setupPlan(ctx, input) {
   const stopsOf = settings => whatStops({ settings, menus: data.online_menus || [], site: null, gateways: data.gateways, stripeReady: ready, today })
   const had = stopsOf(was).map(x => x.key), stops = stopsOf(next).filter(x => !had.includes(x.key)).map(x => 'Guests can\'t order at all with this: ' + x.text)
   const off = !next.is_enabled ? 'Online ordering is off at ' + venue.name + ', so no guest sees this until it is switched on.'
-    : next.is_paused ? 'Online orders are paused at ' + venue.name + ', so no guest can order until they are started again.' : null
+    : next.is_paused ? 'Online orders are paused at ' + venue.name + ', so no guest can order until they are started again.'
+    : !next.delivery_enabled && [...keys].every(k => /deliver/.test(k)) ? venue.name + ' offers collection only, so no guest sees this until delivery is switched on.' : null
+  // Paying the driver taken away can leave nobody able to pay for a delivery.
+  const unpaid = s => deliveryUnpaid({ settings: s, gateways: data.gateways, stripeReady: ready })
+  if (input.pay_the_driver === false && unpaid(next) && !unpaid(was) && !stops.length) warnings.push(unpaid(next))
   return {
     venue, was, next, keys: [...keys], before, after, warnings: [...stops, ...warnings, ...(off ? [off] : [])],
     now: [...stops, off ?? (stops.length ? null : 'Guests see it now.')].filter(Boolean).join(' '), stays: [...keys].some(k => FOR_TONIGHT.includes(k)),
   }
+}
+/** What a change of these settings answers, for both tools. */
+const setupCard = (p, title) => ({
+  title, lines: [...(p.now === 'Guests see it now.' ? ['Guests see it at once'] : []), ...(p.stays ? [STAYS] : [])], before: p.before, after: p.after,
+  ...(p.warnings.length ? { warningTitle: 'Check', warnings: p.warnings } : {}),
+  confirmLabel: 'Change it', pin: { venue: p.venue.id, seen: planStamp(p) },
+})
+async function saveSetup(ctx, input) {
+  const p = await setupPlan(ctx, input)
+  sameAsCard(input, planStamp(p), 'The online ordering setup')
+  await callApi(ctx, 'PUT', '/api/orders/settings/' + p.venue.id, { body: p.next })
+  // As it was saved: a date gone by is dropped there.
+  const { settings } = await settingsOf(ctx, p.venue)
+  return { venue: p.venue.name, now: p.after, ...(p.warnings.length ? { to_look_at: p.warnings } : {}), message: ['Changed.', p.now, ...(p.stays ? [STAYS] : [])].join(' '), _undo: { venue_id: p.venue.id, was: pick(p.was, p.keys), set: pick(settings, p.keys) } }
+}
+async function undoSetup(ctx, undo) {
+  await requireStaffPermission(ctx, 'web_ordering_setup', 'manage')
+  const venue = await venueFor(ctx, undo.venue_id), { settings } = await settingsOf(ctx, venue)
+  if (cardStamp(pick(settings, Object.keys(undo.set))) !== cardStamp(undo.set)) throw new ToolError('This was changed again since, so it can\'t be undone.', 409)
+  await callApi(ctx, 'PUT', '/api/orders/settings/' + venue.id, { body: { ...settings, ...undo.was } })
+  return { message: venue.name + ' takes online orders as it did before.' }
 }
 const planStamp = p => cardStamp([p.venue.id, pick(p.was, p.keys)])
 
@@ -177,7 +280,7 @@ export const tools = [
       const today = venueToday(venue), stripe = await stripeReady(ctx), areas = s.delivery_areas || []
       const stops = whatStops({ settings: s, menus: d.online_menus || [], site: site?.id ? site : null, gateways: d.gateways, stripeReady: stripe, today })
       const unpaid = deliveryUnpaid({ settings: s, gateways: d.gateways, stripeReady: stripe })
-      const charge = a => (a.fee_pence ? pence(a.fee_pence, cur) : 'free') + (areaMinimum(a, s.min_order_pence) ? ', from ' + pence(areaMinimum(a, s.min_order_pence), cur) : '')
+      const charge = a => areaCharge(a, s.min_order_pence, cur)
       const at = input.postcode ? checkPostcode(areas, input.postcode) : null
       const upcoming = (s.special_days || []).filter(x => x.date >= today)
       return {
@@ -272,35 +375,43 @@ export const tools = [
       'Changes how one venue takes online orders, for guests at once: collection, delivery or both; the hours of some weekdays; one date with its own ' +
       'times, closed, or open to order for already (a bank holiday); how long an order takes, how many for each time, how many days ahead, the smallest ' +
       'order. Only what is given changes, and nothing here ends by itself: when they say tonight, tell them it stays until somebody changes it back. Taking orders later tonight is ' +
-      'change_ordering_hours; a stop for now is pause_online_orders. Payment, postcodes and charges are on the page.',
+      'change_ordering_hours; a stop for now is pause_online_orders. Where it delivers and the charges are change_delivery; payment and tips are on the page.',
     input: Input,
     confirm: true,
-    async inverse(ctx, undo) {
-      await requireStaffPermission(ctx, 'web_ordering_setup', 'manage')
-      const venue = await venueFor(ctx, undo.venue_id), { settings } = await settingsOf(ctx, venue)
-      if (cardStamp(pick(settings, Object.keys(undo.set))) !== cardStamp(undo.set)) throw new ToolError('This was changed again since, so it can\'t be undone.', 409)
-      await callApi(ctx, 'PUT', '/api/orders/settings/' + venue.id, { body: { ...settings, ...undo.was } })
-      return { message: venue.name + ' takes online orders as it did before.' }
-    },
+    inverse: undoSetup,
     async describe(ctx, input) {
       await requireStaffPermission(ctx, 'web_ordering_setup', 'manage')
       const p = await setupPlan(ctx, input)
-      return {
-        title: 'Change online ordering at ' + p.venue.name + '?', lines: [...(p.now === 'Guests see it now.' ? ['Guests see it at once'] : []), ...(p.stays ? [STAYS] : [])], before: p.before, after: p.after,
-        ...(p.warnings.length ? { warningTitle: 'Check', warnings: p.warnings } : {}),
-        confirmLabel: 'Change it', pin: { venue: p.venue.id, seen: planStamp(p) },
-      }
+      return setupCard(p, 'Change online ordering at ' + p.venue.name + '?')
     },
     async run(ctx, input) {
       await requireStaffPermission(ctx, 'web_ordering_setup', 'manage')
-      return audited(ctx, 'change_ordering_setup', input, async () => {
-        const p = await setupPlan(ctx, input)
-        sameAsCard(input, planStamp(p), 'The online ordering setup')
-        await callApi(ctx, 'PUT', '/api/orders/settings/' + p.venue.id, { body: p.next })
-        // As it was saved: a date gone by is dropped there.
-        const { settings } = await settingsOf(ctx, p.venue)
-        return { venue: p.venue.name, now: p.after, ...(p.warnings.length ? { to_look_at: p.warnings } : {}), message: ['Changed.', p.now, ...(p.stays ? [STAYS] : [])].join(' '), _undo: { venue_id: p.venue.id, was: pick(p.was, p.keys), set: pick(settings, p.keys) } }
-      })
+      return audited(ctx, 'change_ordering_setup', input, () => saveSetup(ctx, input))
+    },
+  },
+
+  {
+    name: 'change_delivery',
+    class: 'reversible',
+    title: 'Change where a venue delivers',
+    activity: 'Looked at the delivery areas',
+    section: 'orders',
+    modules: ['web_ordering_setup'],
+    description:
+      'Changes one venue\'s delivery, for guests at once: an area added (its postcodes and the charge), postcodes put in or taken out of one, its charge or ' +
+      'smallest order, an area taken off; how long an order is on the road, the most deliveries for each time, whether guests can pay the driver, and the ' +
+      'message about a delivery. A charge is never guessed: ask. Nothing here ends by itself. Whether it delivers at all is change_ordering_setup (ways); a postcode is checked by ordering_setup.',
+    input: Delivery,
+    confirm: true,
+    inverse: undoSetup,
+    async describe(ctx, input) {
+      await requireStaffPermission(ctx, 'web_ordering_setup', 'manage')
+      const p = await setupPlan(ctx, input)
+      return setupCard(p, 'Change delivery at ' + p.venue.name + '?')
+    },
+    async run(ctx, input) {
+      await requireStaffPermission(ctx, 'web_ordering_setup', 'manage')
+      return audited(ctx, 'change_delivery', input, () => saveSetup(ctx, input))
     },
   },
 ]

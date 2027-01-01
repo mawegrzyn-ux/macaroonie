@@ -43,9 +43,9 @@ export const FIRST = [
     across: ['files.file-not-kept', 'files.invoice-not-booked'],
   },
   {
-    title: 'Online deliveries said as deliveries, and where you deliver', size: 'small',
-    why: 'Pepper still marks an order "collected" that went out with a driver, and can\'t add a postcode or change what a delivery costs.',
-    lines: ['ordering.delivery-areas'], across: ['recent.stale-assumptions', 'recent.ordering-setup'],
+    title: 'What is ready in the kitchen, and until when', size: 'small',
+    why: 'Trays are thawed, opened and cut all day, and each gets a label with a date. Pepper can\'t log one or print its label, and it doesn\'t get the list of what is good until when as the page shows it.',
+    lines: ['stock.ready-log', 'stock.ready-see'],
   },
   {
     title: 'Take it back', size: 'medium',
@@ -65,7 +65,7 @@ export const STEPS = [
   { title: 'Say what is true', what: 'Help and Pepper\'s own list leave out stock, recipes, vouchers and more, and promise a few things no tool does. The words come first, then the one missing tool Help promises: taking an order back from approval.' },
   { title: 'The phone', what: 'A long paste that isn\'t cut short, a check said aloud when it is saved, and the phone\'s own pages opened by name.' },
   { title: 'Receipts, invoices and files', what: 'The photo kept with the expense, an invoice booked in from the chat, and Excel and Word files read there as the pages read them.' },
-  { title: 'Online ordering', what: 'Where a venue delivers and what it charges, and a delivery said as one in every answer.' },
+  { title: 'The kitchen\'s labels', what: 'A tray thawed, opened or made logged by chat with its dates and its label, and what is good until when read out.' },
   { title: 'Take it back', what: 'Undo for a copied rota week and for a menu\'s changes, and the changes the page takes back with one button.' },
   { title: 'Logins and roles', what: 'Who has a login and which venues, then someone\'s role and venues changed. Then what a role may do, in the office and on the till. Every card says who can do more or less afterwards, and giving someone more asks for a typed word.' },
   { title: 'Later', what: 'Reminders and notes for the next shift first. Then an end time for what is switched off. Then a rule that starts by the clock, and more of the things that happen in the app.' },
