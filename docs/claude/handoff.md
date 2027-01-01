@@ -89,7 +89,8 @@ check green on the merged head:
   keeps the number on file (no migration, `docs/claude/history/pepper.md` and `bookings.md`).
 - 31 Dec: what Pepper can't do yet, page by page, is a section of Developer notes with its data in `shared/pepperGaps/` (no
   migration, no tool built; outstanding pepper 860). A pull request that adds a tool, a page or a route that changes something
-  changes its line there.
+  changes its line there, and since 1 Jan a check fails when it doesn't (`api/test/pepper-gaps-cover.test.mjs`). The owner said on
+  1 Jan that logins, roles and access are for Pepper too (`docs/PEPPER_FIRST.md` 13, decision 12): gaps in the list, none built.
 
 WhatsApp for guests, steps 1a and 1b, is on `main` (migration 434, the Guest chats page, `docs/WHATSAPP.md`): the owner
 accepted the plan's eight recommendations on 28 Dec and said yes to the merge on 29 Dec. It answers nobody until a number is
@@ -226,10 +227,6 @@ Questions put to the owner with no answer yet, and the work that stops until the
   change again, adds it once more and restarts nginx, which cuts every open connection for a moment. The owner has
   said yes on 24 Dec ("fix pls"), in a small pull request of its own, merged when green. It was begun and not
   finished (a safety filter stopped the reply): nothing of it is on a branch. Ask the owner before starting it again.
-- **Pepper's gaps** (31 Dec, `docs/claude/outstanding/pepper.md` item 860). The four worst faults the list found were mended on the
-  owner's yes (1 Jan). Two questions left:
-  - are keys, card accounts, roles and access left out of Pepper on purpose (45 lines rest on the brief alone)?
-  - a check that fails when a new page, tool or changing route has no line in the list: build it?
 - **Food safety readings marked wrongly before #712** (`docs/claude/outstanding/hs.md` item 770): migration
   406 ran on 23 Dec. It changed none, and left 757 where the wrong mark can't be shown. The owner has been told.
 - **Delivery checks on the wrong day, from before #728** (`docs/claude/outstanding/purchasing.md` item 768):

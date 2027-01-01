@@ -191,6 +191,9 @@ then add a line here.
 - [ ] **A new subject changes Pepper's near-subject ranking:** run `reports-pepper.test.mjs`
   and `reports-smart.test.mjs`. `nearSubjects()` matches whole words. `reports.md`, "Near
   subjects match whole words".
+- [ ] **A new page, Pepper tool, form or route that changes something has a place in `shared/pepperGaps/<area>.js`**,
+  and one that is gone has left it: run `pepper-gaps-cover.test.mjs`, which says what to add and where. Run it again
+  after taking `main` in. `pepper.md`, "A new tool, page or changing route".
 - [ ] **A new Pepper tool that changes something (`confirm`) has words in `ACTION_LABELS`**
   (`shared/pepperActions.js`, the reports area's): run `reports-group.test.mjs`. `make_picture`
   failed it in CI on mawegrzyn-ux/macaroonie#571. `pepper.md`, "Every staff AI tool needs a `section`".

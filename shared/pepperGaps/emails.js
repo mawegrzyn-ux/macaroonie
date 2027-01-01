@@ -139,7 +139,7 @@ export const lines = [
     what: 'Choose the service that sends a venue\'s emails and give it its key, token or password',
     pepper: 'page', tools: [],
     routes: ['POST /api/email-templates/settings/:venueId', 'PATCH /api/email-templates/settings/:venueId'],
-    onPurpose: { why: 'Keys and passwords: typed into a chat they would stay in the chat\'s history.', where: 'the brief for this list, 31 Dec 2026' },
+    onPurpose: { why: 'Keys and passwords: typed into a chat they would stay in the chat\'s history.', where: 'docs/PEPPER_FIRST.md 13, decision 12' },
     proof: 'provider_api_key, provider_secret and smtp_pass are sealed by the settings route (emailTemplates.js) and set only in SenderSettings.jsx.',
     check: 'second',
   },

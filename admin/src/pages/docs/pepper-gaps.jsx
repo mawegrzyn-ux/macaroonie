@@ -22,7 +22,8 @@ export function Section() {
         there, and whether Pepper does it, does part of it, opens the form, only links to the page, or can&apos;t. It was read
         against the code on 31 Dec 2026 and is a list to plan from: nothing here builds a tool. The lists are data, one
         file per area in <Mono>shared/pepperGaps/</Mono>; a pull request that changes a tool, a route or a page changes
-        its line there too.
+        its line there too. <Mono>api/test/pepper-gaps-cover.test.mjs</Mono> fails when a page, a tool, a form or a route
+        that changes something has no place in the list, or the list names one that is gone.
       </P>
       <Suspense fallback={<P>Loading the list...</P>}>
         <PepperGaps />
