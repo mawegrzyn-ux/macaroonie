@@ -18,7 +18,8 @@
 // Everything goes through the admin routes (callApi). The customer routes
 // filter by tenant themselves; venue setup routes check the venue is the
 // caller's (middleware/venue.js). Closing dates warns about bookings
-// already in them: the bookings stay, nothing is cancelled.
+// already in them: the bookings stay, nothing is cancelled. It closes table
+// bookings only, so it also says on which of the days online ordering is open.
 
 import { z } from 'zod'
 import { withTenant } from '../../config/db.js'
@@ -28,6 +29,7 @@ import {
   plural, pickByName, audited, surnameOf, CustomIn, customPlan, splitArrows,
 } from './util.js'
 import { loadDefinitions, customLines } from '../../services/customFields.js'
+import { dayWindows, loadSettings } from '../../services/orderSvc.js'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const hhmm = t => (t ? String(t).slice(0, 5) : null)
@@ -107,8 +109,27 @@ async function closurePlan(ctx, input) {
   `)
   const existing = await callApi(ctx, 'GET', `/api/venues/${venue.id}/schedule/exceptions`)
   const overlap = existing.filter(e => String(e.date_from).slice(0, 10) <= to && String(e.date_to).slice(0, 10) >= input.from)
-  return { venue, to, bookings: n, overlap }
+  return { venue, to, bookings: n, overlap, online: await onlineDays(ctx, venue, input.from, to) }
 }
+
+// A closure of a season or a refit says so without naming every day.
+const ONLINE_DAYS = 120
+
+/** The days from `from` to `to` on which the venue takes online orders: a closure is for table bookings only
+ *  (Online ordering setup has days of its own), so they stay open until someone closes them there. */
+async function onlineDays(ctx, venue, from, to) {
+  const settings = await withTenant(ctx.tenantId, tx => loadSettings(tx, venue.id, { withDefaultHours: true }))
+  if (!settings.is_enabled) return []
+  const days = []
+  for (let day = from; day <= to && days.length < ONLINE_DAYS; day = addDays(day, 1)) if (dayWindows(settings, day).length) days.push(day)
+  return days
+}
+
+/** Said on the card and in the answer, or null: which days stay open for online orders, and where they are closed. */
+const onlineStays = days => (days.length
+  ? 'Online orders stay open' + (days.length <= 3 ? ' on ' + days.map(shortDate).join(', ') : ' on ' + days.length + ' of these days') +
+    ': this closes table bookings only. To stop them too, give each day no times on Online ordering setup, Menus and times, Days with times of their own.'
+  : null)
 
 // ── Booking rules ───────────────────────────────────────────
 
@@ -392,7 +413,8 @@ export const venueTools = [
     title: 'Close for dates',
     description:
       'Closes a venue for bookings on a date or dates (e.g. Christmas, a private event, a refit): no new bookings can be made ' +
-      'for them. Bookings already made stay as they are: the card says how many there are.',
+      'for them. Bookings already made stay as they are: the card says how many there are. It doesn\'t close online ' +
+      'ordering: the card and the answer say when online orders stay open on those days, so tell the person.',
     input: z.object({
       venue: VenueText,
       name: z.string().trim().min(1).max(200).describe('What it is, e.g. "Christmas"'),
@@ -404,6 +426,7 @@ export const venueTools = [
       await requireStaffPermission(ctx, 'schedule', 'manage')
       const p = await closurePlan(ctx, input)
       const warnings = [
+        ...(p.online.length ? [onlineStays(p.online)] : []),
         ...(p.bookings ? [plural(p.bookings, 'booking') + ' already in these dates: they stay booked. Cancel or move them yourself if needed (find_bookings).'] : []),
         ...p.overlap.map(e => 'Overlaps "' + e.name + '" (' + shortDate(String(e.date_from).slice(0, 10)) + ' to ' + shortDate(String(e.date_to).slice(0, 10)) + ').'),
       ]
@@ -421,7 +444,9 @@ export const venueTools = [
         const row = await callApi(ctx, 'POST', `/api/venues/${p.venue.id}/schedule/exceptions`, {
           body: { name: input.name, date_from: input.from, date_to: p.to, is_closed: true, priority: 10 },
         })
-        return { closure_id: row.id, venue: p.venue.name, closed: input.from + (p.to !== input.from ? ' to ' + p.to : ''), bookings_already_in_those_dates: p.bookings, message: 'Closed for bookings.' }
+        return { closure_id: row.id, venue: p.venue.name, closed: input.from + (p.to !== input.from ? ' to ' + p.to : ''), bookings_already_in_those_dates: p.bookings,
+          ...(p.online.length ? { online_orders_still_open: p.online.slice(0, 31) } : {}),
+          message: 'Closed for table bookings.' + (p.online.length ? ' ' + onlineStays(p.online) : '') }
       })
     },
   },

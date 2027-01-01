@@ -842,11 +842,11 @@ export const menuTools = [
       'section or two per call (it works on the new menu before its card is confirmed; the cards run in order). ' +
       'Dishes take a price, or options (an option group with a price per choice), allergens with their level, ' +
       'dietary tags, calories and a description. The new menu is a draft: not live anywhere until published with ' +
-      'publish_menu. shown_to_guests (default off) is whether it shows to guests once published.',
+      'publish_menu. published (default off) is whether it shows to guests once it has been.',
     input: z.object({
       name:          z.string().min(1).max(120),
       venue:         z.string().max(200).optional().describe('Venue name or id; leave out for all venues'),
-      published:     z.boolean().optional(),
+      published:     z.boolean().optional().describe('Shown to guests (website, online ordering, the till) once published'),
       tagline:       z.string().max(200).optional(),
       service_times: z.string().max(200).optional().describe('e.g. "Tue-Sat 6pm-10.30pm"'),
       intro_line:    z.string().max(2000).optional(),
@@ -1403,7 +1403,7 @@ async function planUpdateMenu(ctx, input) {
 
 async function planAdd(ctx, input, { forCard = false } = {}) {
   const total = input.sections.reduce((n, s) => n + s.dishes.length, 0)
-  if (batch && total > BATCH_DISHES) {
+  if (total > BATCH_DISHES) {
     throw new ToolError('That is ' + total + ' dishes: send up to ' + BATCH_DISHES + ' per call (a section or two), then the rest in another add_dishes.', 422)
   }
   const { menu, body, tags, groups, book: newBook, waitsFor } = await loadForAdd(ctx, input.menu, forCard)

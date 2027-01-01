@@ -96,8 +96,8 @@ accepted the plan's eight recommendations on 28 Dec and said yes to the merge on
 connected. It waits for the owner's own jobs with Meta (section 12 there) and has met neither the real WhatsApp nor the real
 model; steps 2 to 6 are to be started on their word (`docs/claude/outstanding/pepper.md` 804 to 807).
 
-The highest migration on `main` is 443 (two each of 406, 407, 408, 410 and 414; the runner tracks names).
-The next outstanding number is 861 (845 to 859 were given to the text messages and payment links session).
+The highest migration on `main` is 445 (two each of 406, 407, 408, 410 and 414; the runner tracks names).
+The next outstanding number is 861.
 The next session starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be started
 without them.
 
@@ -226,10 +226,8 @@ Questions put to the owner with no answer yet, and the work that stops until the
   change again, adds it once more and restarts nginx, which cuts every open connection for a moment. The owner has
   said yes on 24 Dec ("fix pls"), in a small pull request of its own, merged when green. It was begun and not
   finished (a safety filter stopped the reply): nothing of it is on a branch. Ask the owner before starting it again.
-- **Pepper's gaps** (31 Dec, `docs/claude/outstanding/pepper.md` item 860), three questions:
-  - start with the faults the list found? Adding a dish by chat fails every time, a detail a tool has no place for is dropped
-    without a word, correcting a reading or a delivery through Pepper wipes the action written with it, and closing a day
-    through Pepper leaves online orders open. No new tools. Until then a rejected delivery is corrected on its page, not by chat;
+- **Pepper's gaps** (31 Dec, `docs/claude/outstanding/pepper.md` item 860). The four worst faults the list found were mended on the
+  owner's yes (1 Jan). Two questions left:
   - are keys, card accounts, roles and access left out of Pepper on purpose (45 lines rest on the brief alone)?
   - a check that fails when a new page, tool or changing route has no line in the list: build it?
 - **Food safety readings marked wrongly before #712** (`docs/claude/outstanding/hs.md` item 770): migration

@@ -38,7 +38,7 @@ import { OrdersHead } from './head'
 import { EndBar, LineCells, LineHead, useOnline } from './deliveryParts'
 import { TEMP_WORDS, bookingLeft, bookingSays, count, nearTime, readOver, tempProblem } from './deliveryWords'
 import { beforeAgain, dropKept, formFromKept, formToKeep, keep, keepKey, keptFor, takenSays } from './receiveKeep'
-import { gotIn, tempsOf } from './receiveAgain'
+import { gotIn } from './receiveAgain'
 
 // How far back a delivery without an order can be booked in (as the API).
 const NO_ORDER_DAYS = 31

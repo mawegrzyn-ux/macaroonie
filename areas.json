@@ -1146,6 +1146,7 @@
     "api/src/services/whatsapp.js",
     "api/src/services/whatsappApi.js",
     "api/src/services/whatsappErase.js",
+    "api/test/pepper-corrections.test.mjs",
     "api/test/pepper-whatsapp.test.mjs",
     "api/test/support/fake-whatsapp.mjs",
     "shared/whatsapp.js",

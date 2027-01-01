@@ -94,28 +94,37 @@ async function tempPlan(ctx, kind, input) {
   const min = num(unit.min_temp_c), max = num(unit.max_temp_c)
   const ok = inRange(input.temperature_c, min, max)
   const unitKey = fridge ? 'equipment_id' : 'station_id'
-  const previous = time ? (logged || []).find(l => l[unitKey] === unit.id && l.capture_time_id === time.id) : null
-  return { venue, date, unit, time, min, max, ok, previous }
+  // The reading this one corrects, as the Food safety page finds it (readingFor()): the check's own, or with
+  // no check times the day's one reading. The newest first, as the route lists them.
+  const previous = (logged || []).find(l => l[unitKey] === unit.id && (time ? l.capture_time_id === time.id : l.capture_time_id == null)) ?? null
+  // What was written with it stays unless the person says it again.
+  const kept = previous ? {
+    corrective_action: input.corrective_action === undefined ? previous.corrective_action || null : null,
+    notes:             input.notes === undefined ? previous.notes || null : null,
+  } : {}
+  return { venue, date, unit, time, min, max, ok, previous, kept }
 }
 
 function tempCard(kind, input, plan) {
-  const { venue, date, unit, time, min, max, ok, previous } = plan
+  const { venue, date, unit, time, min, max, ok, previous, kept } = plan
   const what = kind === 'fridge' ? (unit.equipment_type === 'freezer' ? 'freezer' : 'fridge') : 'hold'
   const range = rangeText(min, max)
   return {
     title: 'Log this ' + what + ' temperature?',
     lines: [
       unit.name + ': ' + fmtTemp(input.temperature_c),
-      venueLine(venue, date) + (time ? ', ' + time.label + ' check (' + hhmm(time.time_of_day) + ')' : ', extra reading'),
+      venueLine(venue, date) + (time ? ', ' + time.label + ' check (' + hhmm(time.time_of_day) + ')' : ''),
       ...(range ? ['Should be ' + range] : []),
       ...(input.corrective_action ? ['Corrective action: ' + input.corrective_action] : []),
       ...(input.notes ? ['Notes: ' + input.notes] : []),
-      ...(previous ? ['Replaces ' + fmtTemp(previous.temperature_c) + ' already logged for this check'] : []),
+      ...(previous ? ['Replaces ' + fmtTemp(previous.temperature_c) + ' already logged for this ' + (time ? 'check' : 'day')] : []),
+      ...(kept.corrective_action ? ['Keeps the corrective action: ' + kept.corrective_action] : []),
+      ...(kept.notes ? ['Keeps the notes: ' + kept.notes] : []),
     ],
     ...(!ok ? {
       warningTitle: 'Out of range',
       warnings: [fmtTemp(input.temperature_c) + ' is outside ' + range + '.' +
-        (input.corrective_action ? '' : ' Add what was done about it (a corrective action).')],
+        (input.corrective_action || kept.corrective_action ? '' : ' Add what was done about it (a corrective action).')],
     } : {}),
     confirmLabel: 'Log reading',
     // The day and check time on the card, not the check due when Confirm is pressed.
@@ -136,13 +145,25 @@ async function runTemp(ctx, kind, tool, input) {
       ? { equipment_id: plan.unit.id, log_date: plan.date }
       : { station_id: plan.unit.id, check_date: plan.date }),
   }
+  const path = '/api/food-safety/' + (kind === 'fridge' ? 'temp-logs' : 'holds')
   try {
-    const row = await callApi(ctx, 'POST', kind === 'fridge' ? '/api/food-safety/temp-logs' : '/api/food-safety/holds', { body })
+    // A reading put right goes the page's way: the fields given change, what was written with it stays.
+    const row = plan.previous
+      ? await callApi(ctx, 'PATCH', path + '/' + plan.previous.id, { body: {
+          temperature_c: input.temperature_c,
+          ...(input.corrective_action !== undefined ? { corrective_action: input.corrective_action || null } : {}),
+          ...(input.notes !== undefined ? { notes: input.notes || null } : {}),
+        } })
+      : await callApi(ctx, 'POST', path, { body })
+    const action = input.corrective_action || plan.kept.corrective_action
     const result = {
       reading_id: row.id, [kind === 'fridge' ? 'fridge' : 'station']: plan.unit.name,
       date: plan.date, check: plan.time?.label ?? null, temperature: fmtTemp(input.temperature_c),
       in_range: plan.ok,
-      message: 'Logged.' + (!plan.ok && !input.corrective_action
+      ...(plan.previous ? { replaced: fmtTemp(plan.previous.temperature_c) } : {}),
+      ...(plan.kept.corrective_action ? { kept_corrective_action: plan.kept.corrective_action } : {}),
+      ...(plan.kept.notes ? { kept_notes: plan.kept.notes } : {}),
+      message: (plan.previous ? 'Put right.' : 'Logged.') + (!plan.ok && !action
         ? ' It is out of range with no corrective action yet: ask what was done and add it with add_corrective_action.' : ''),
     }
     await audit(ctx, { tool, input, ok: true, result })
@@ -352,7 +373,8 @@ export const hsTools = [
     description:
       'Logs a fridge or freezer temperature for a scheduled check (default: the check due now, today). ' +
       'Use it whenever the person states a reading ("the walk-in is reading 3"): the card is the confirmation, so ' +
-      'don\'t open the form for it. Logging the same check again replaces the earlier reading. If the reading is out ' +
+      'don\'t open the form for it. Logging the same check again (with no check times set, the same day) puts the earlier ' +
+      'reading right: its corrective action and notes stay unless you send new ones. If the reading is out ' +
       'of range, ask what was done about it and pass it as corrective_action.',
     input: z.object({ ...TempInput, fridge: z.string().min(1).max(200).describe('The fridge or freezer, by name') }),
     confirm: true,
@@ -372,7 +394,8 @@ export const hsTools = [
     title: 'Log a hold temperature',
     description:
       'Logs a hot or cold hold temperature for a hold station\'s scheduled check (default: the check due now, today). ' +
-      'Logging the same check again replaces the earlier reading. Out of range: ask for the corrective action.',
+      'Logging the same check again (with no check times set, the same day) puts the earlier reading right: its corrective ' +
+      'action and notes stay unless you send new ones. Out of range: ask for the corrective action.',
     input: z.object({ ...TempInput, station: z.string().min(1).max(200).describe('The hold station, by name') }),
     confirm: true,
     needs: 'use',
