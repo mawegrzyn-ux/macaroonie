@@ -394,7 +394,7 @@ export const lines = [
     says: 'Hide Reports from the Host role\'s menu.',
     buildOn: 'PATCH /api/nav/items/:id { hidden_role_ids }, checked by ownRoleIds() (api/src/services/roles.js). roleFor() in api/src/ai/tools/roles.js already finds a role by its name.',
     size: 'small', worth: 'low', who: 'Owners, when a role\'s menu gets too long',
-    risk: [], riskNote: 'Hiding only tidies a role\'s menu. What a role may open is set in Roles and access, which is left out on purpose.',
+    risk: [], riskNote: 'Hiding only tidies a role\'s menu. What a role may open is set in Roles and access (core.access-role-levels).',
     proof: 'No tool calls PATCH /api/nav/items/:id. Help, Side menu, Arranging the menu: hiding only takes it off their menu.',
     check: 'second',
   },

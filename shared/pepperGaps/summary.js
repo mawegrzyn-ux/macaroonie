@@ -11,7 +11,7 @@ export const SUMMARY = [
   'It is strongest in supplier orders, reports, recipes, the sales forecast and stock. It is weakest where a venue is set up and kept running: the till, the kitchen, printers, kiosks, signage screens, customer displays, dashboards and loyalty. On about thirty pages it can answer about something and change nothing.',
   'Most of the gaps are small, because the page already has what a tool would call. Most are also rare jobs, done a few times a year, and not worth building for their own sake. Fewer than forty are worth a lot, and they come first in the list below.',
   'Running the tools showed some that went wrong without saying so. The four worst were mended on 1 January 2027: a dish can be added to a menu again, a detail Pepper has no place for is refused by name and not dropped, a corrected reading or delivery keeps what was written with it, and closing a day says when online orders stay open. What is left is marked Looks wrong under the tools.',
-  'Some things are left out on purpose: keys and passwords, who may sign in and with which role, money settings, and the designs of the till, the kiosk and the signage screens. They are kept apart in the list, with where each was decided, and some have a question for the owner.',
+  'Some things are left out on purpose: keys, passwords and PINs, card accounts, how guests pay, and the designs of the till, the kiosk and the signage screens. They are kept apart in the list, with where each was decided, and some have a question for the owner. Logins, roles and what a role may do were among them until the owner said on 1 January 2027 that they belong to Pepper too: they are gaps now.',
 ]
 
 // The gaps to close first: { title, why, size, lines: [line ids], across: [ids in across.js] }.
@@ -81,6 +81,7 @@ export const STEPS = [
   { title: 'Receipts, invoices and files', what: 'The photo kept with the expense, an invoice booked in from the chat, and Excel and Word files read there as the pages read them.' },
   { title: 'Online ordering', what: 'The hours, tonight\'s change, days with their own times and where a venue delivers: to read first, then to change.' },
   { title: 'Take it back', what: 'Undo for a copied rota week and for a menu\'s changes, and the changes the page takes back with one button.' },
+  { title: 'Logins and roles', what: 'A leaver\'s login stopped first, and someone\'s role and venues changed. Then what a role may do, in the office and on the till. Every card says who can do more or less afterwards, and giving someone more asks for a typed word.' },
   { title: 'Later', what: 'Reminders and notes for the next shift first. Then an end time for what is switched off. Then a rule that starts by the clock, and more of the things that happen in the app.' },
 ]
 
@@ -89,7 +90,7 @@ export const HOW = [
   'One reader wrote each area\'s lines from the page, its addresses and the tools. A second reader, who had not written them, then tried to prove each line wrong. About one line in five was corrected. Most corrections were to the words or to what there is to build on; in about one line in twenty Pepper got less far than first written or, less often, further.',
   'For eleven areas the tools were also run, one by one, against a copy of the app with made up restaurants in it, and the result was compared with what the page saves. No real restaurant, no real guest and no real AI model was used. A line says which of these it had.',
   'A gap counts as left out on purpose only where that was written down: a decision by the owner, a principle in a design document, or a comment in the code that says why. A note that something "stays on its page" was read as not built yet.',
-  'One part of that rests on the brief this list was written to, and on no document yet: that keys, passwords, card accounts, roles and who has access are left to their pages. Those lines say so. The owner is asked to confirm it, or to say which of them Pepper may do.',
+  'On 1 January 2027 the owner settled one part of that: keys, passwords, PINs and card accounts stay on their pages, and logins, roles and access are for Pepper too (docs/PEPPER_FIRST.md 13, decision 12). The platform admins\' own pages, how guests pay, and the page where a person lets an AI app in are still left out on the word of the brief for this list alone: those lines say so.',
 ]
 
 export const NOT_CHECKED = [
@@ -103,5 +104,6 @@ export const NOT_CHECKED = [
 
 export const KEEPING = [
   'Each area has a file of its own, shared/pepperGaps/<area>.js. Whoever adds a tool, a page or an address that changes something changes its line in the same piece of work. A gap that is closed becomes "Pepper does it", with the tool\'s name.',
-  'Nothing notices yet when the list falls behind. A check that fails when a page, a tool or a changing address has no line would do it, and is offered to the owner (docs/claude/outstanding/pepper.md, item 860).',
+  'Since 1 January 2027 the project\'s checks fail when the list falls behind: when a page of the menu, a tool, a form or an address that changes something has no place in it, and when it names one that is gone. The check says what is missing and which file to put it in.',
+  'What no check can see is a line that is out of date: a gap somebody closed, or a tool that learned something new. Whoever does it changes the line.',
 ]
