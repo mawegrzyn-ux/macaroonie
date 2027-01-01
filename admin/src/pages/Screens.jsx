@@ -39,7 +39,7 @@ import { usePageVenue } from '@/components/layout/venue'
 import { freshCopy, othersSaved } from '@/components/layout/designer'
 import { Fold } from '@/components/pos/shared'
 import { CopyLine, Facts, Step, Steps, WindowFoot, useNow } from '@/components/pos/deviceParts'
-import { agoWords } from '@/components/pos/deviceWords'
+import { agoWords } from '@shared/deviceWords.js'
 import { ScheduleEditor } from '@/components/orders/ScheduleEditor'
 import {
   BoardPreview, useScreenData, ROTATIONS, FITS, PxBox, usePreviewTech, hasTechBlock, useSeenAt, SCREENS_PLACE_KEY, previewTechWords,

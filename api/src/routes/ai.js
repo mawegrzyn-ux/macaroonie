@@ -308,10 +308,10 @@ export default async function aiRoutes(app) {
       }
     }
     if (!stream) {
-      return done(await run(() => runTurn(chatContext(app, conv, { req }), conv, body.message, { attachments: body.attachments, page: body.page, voice: !!body.voice })))
+      return done(await run(() => runTurn(chatContext(app, conv, { req }), conv, body.message, { attachments: body.attachments, page: body.page, deviceVenueId: req.sharedDevice?.venue_id ?? null, voice: !!body.voice })))
     }
     try {
-      const out = await runTurn(chatContext(app, conv, { req }), conv, body.message, { attachments: body.attachments, page: body.page, voice: !!body.voice, emit: stream.send })
+      const out = await runTurn(chatContext(app, conv, { req }), conv, body.message, { attachments: body.attachments, page: body.page, deviceVenueId: req.sharedDevice?.venue_id ?? null, voice: !!body.voice, emit: stream.send })
       stream.send({ type: 'done', ...(await done(out)) })
     } catch (err) {
       if (!stream.open) throw err instanceof ToolError ? httpError(err.status || 400, err.message) : err

@@ -14,6 +14,7 @@ import { useState, useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { format, addWeeks, subWeeks, parseISO } from 'date-fns'
 import { ArrowLeft, ChevronLeft, ChevronRight, Check, Loader2 } from 'lucide-react'
+import { useDeepLink } from '@/lib/deepLink'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { fmt, getMonday, isoWeekDates, StatusBadge, SaveIndicator, DayView, WeekSubmitButton } from '@/pages/CashRecon'
@@ -76,6 +77,12 @@ export default function MobileCashUp() {
 
   const { data: venues = [] } = useQuery({ queryKey: ['venues'], queryFn: () => api.get('/venues') })
   useEffect(() => { if (!venueId && venues.length) setVenueId(venues[0].id) }, [venues, venueId])
+  // ?venue=&date= (or week=) from a link (Today's, Pepper's), as on the office's Cash-up page.
+  useDeepLink('/cash-recon', { ready: venues.length > 0, apply: l => {
+    if (venues.some(v => v.id === l.venue)) setVenueId(l.venue)
+    if (l.date || l.week) setWeekStart(l.week ?? getMonday(new Date(l.date + 'T12:00:00')))
+    if (l.date) setSelectedDate(l.date)
+  } })
 
   const { data: weekData } = useQuery({
     queryKey: ['cash-recon-week', venueId, weekStart],

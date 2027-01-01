@@ -13,6 +13,7 @@ import { useState, useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { format, addWeeks, subWeeks, parseISO } from 'date-fns'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { useDeepLink } from '@/lib/deepLink'
 import { useApi } from '@/lib/api'
 import { getMonday } from '@/pages/CashRecon'
 import { WeekWagesEditor } from '@/components/cashRecon/WagesTable'
@@ -27,6 +28,11 @@ export default function MobileWages() {
 
   const { data: venues = [] } = useQuery({ queryKey: ['venues'], queryFn: () => api.get('/venues') })
   useEffect(() => { if (!venueId && venues.length) setVenueId(venues[0].id) }, [venues, venueId])
+  // ?venue=&week= from a link (Pepper's), as on the Wages tab of the office's Cash-up page.
+  useDeepLink('/cash-recon', { ready: venues.length > 0, apply: l => {
+    if (venues.some(v => v.id === l.venue)) setVenueId(l.venue)
+    if (l.date || l.week) setWeekStart(l.week ?? getMonday(new Date(l.date + 'T12:00:00')))
+  } })
 
   const isThisWeek = weekStart === getMonday(new Date())
 

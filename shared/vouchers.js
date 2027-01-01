@@ -56,6 +56,7 @@
 //   deliverAt(date, hour, tz)  sendDateProblem(date, { at, tz })   a gift's send date and time (D8, D25)
 //   resendProblem(v, at)                       actionProblem(v, 'resend') and an address on file
 //   emailProblem(v, at)  EMAIL_HELD            whether a queued email goes now, waits (on hold) or is given up
+//   emailStateWords(e, now, when)              where one of a voucher's emails is up to, in words
 //   spendWords(v)  GUEST_HISTORY_WORDS         how the holder spends it, and its history, in the guest's words
 // Holds, issues and the sequencer's check (step V6, migration 330):
 //   GIFT_TENDER  HOLD_STATUSES  ISSUE_STATUSES
@@ -1216,6 +1217,22 @@ export function resendProblem(v, at = new Date()) {
 
 /** What an email waiting for a voucher on hold says (voucher_emails.last_error) until it goes. */
 export const EMAIL_HELD = 'Waiting: the voucher is on hold, and it goes once it is taken off hold'
+
+/**
+ * Where one of a voucher's emails (GET /api/vouchers/:id/emails) is up to:
+ * { words, tone, held }. now: a Date; when(at): a moment in words, on the
+ * reader's clock (the drawer's browser, the venue's for Pepper).
+ */
+export function emailStateWords(e, now, when) {
+  // Held back while the voucher is on hold (the job's EMAIL_HELD): it goes once it is taken off hold.
+  const held = e.state === 'due' && e.last_error === EMAIL_HELD
+  const words = e.state === 'sent' ? 'Sent ' + when(e.sent_at)
+    : e.state === 'failed' ? 'Not sent'
+    : held ? 'Not sent yet'
+    : e.tries > 0 ? 'Not sent yet: tries again ' + when(e.due_at)
+    : new Date(e.due_at) > new Date(now.getTime() + 60_000) ? 'Goes ' + when(e.due_at) : 'Going now'
+  return { words, tone: e.state === 'failed' ? 'late' : 'plain', held }
+}
 
 /**
  * Whether a queued voucher email can go now (the email job): null when it

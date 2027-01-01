@@ -19,6 +19,7 @@ import PeriodPicker from '@/components/reports/PeriodPicker'
 import { areasShown, findReports, foundSentence } from '@/components/reports/reportWords'
 import { Problems, retryUnlessRefused } from '@/components/reports/shared'
 import { ReportPeek, useRunnableReports } from '@/components/reports/ReportWidget'
+import { standardHref } from '@/lib/hosts'
 
 const rowCls = 'flex items-center gap-3 min-h-[56px] px-3 py-2 rounded-lg border bg-background touch-manipulation hover:bg-muted'
 
@@ -95,7 +96,7 @@ export function MobileReport() {
       <h1 className="text-base font-semibold break-words" data-testid="m-report-name">{report?.name || (reportQ.isLoading ? 'Loading…' : 'Report')}</h1>
       <Problems error={reportQ.error} title="This report can't be opened" />
       {report && !report.runs && <p className="text-sm text-amber-900" data-testid="m-report-needs">{report.needs ? 'This report needs ' + report.needs + ', which your role doesn\'t have.' : 'Your role can\'t run this report.'}</p>}
-      {report?.report_kind === 'page' && <p className="text-sm text-muted-foreground">A page of reports opens on the office pages.</p>}
+      {report?.report_kind === 'page' && <p className="text-sm text-muted-foreground">This is a page of several reports. <a href={standardHref('/reports/' + ref) || '/reports/' + ref} className="inline-flex items-center min-h-[48px] font-medium text-primary underline touch-manipulation">Open it in the office</a></p>}
       {spec && report.runs && (
         <>
           {periodParam && (

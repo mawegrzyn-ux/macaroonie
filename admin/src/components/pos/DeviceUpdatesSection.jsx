@@ -14,7 +14,7 @@ import { Ask, Btn, Field, Note, Pick, SaveRow, Section, Segmented } from '@/comp
 import { useDraft } from './shared'
 import { TechPage } from './TechPage'
 import { changedOnly } from './tillWords'
-import { everyWords, list, updatesSentence } from './deviceWords'
+import { everyWords, list, updatesSentence } from '@shared/deviceWords.js'
 
 // The choices each time offers (seconds), always including its default.
 const CHOICES = {

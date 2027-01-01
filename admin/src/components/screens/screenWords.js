@@ -6,7 +6,7 @@
 import { SCREEN_ONLINE_MS, seenState } from '../../../../shared/techBoard.js'
 import { samePlace } from '../../../../shared/signage.js'
 import { isScheduled } from '../../../../shared/menuSchedule.js'
-import { agoWords } from '../pos/deviceWords.js'
+import { agoWords } from '../../../../shared/deviceWords.js'
 import { scheduleWords } from '../orders/promotionWords.js'
 
 const list = a => (a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1])

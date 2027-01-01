@@ -23,7 +23,7 @@ import { useShellLeave } from '@/components/layout/leaveGuard'
 import { useDraft, usePosVenues } from './shared'
 import { TechPage } from './TechPage'
 import { useLiveSetup } from './deviceParts'
-import { printRows, printingSentence } from './deviceWords'
+import { printRows, printingSentence } from '@shared/deviceWords.js'
 import { changedOnly } from './tillWords'
 import { printDesignGoes, printDesignsSentence, printsWhere } from './printDesignWords'
 

@@ -9,7 +9,7 @@ import { AlertTriangle, Check, Copy, Minus, X } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { Ask, Btn, ErrorNote } from '@/components/kit'
-import { withBoard } from './deviceWords'
+import { withBoard } from '@shared/deviceWords.js'
 import { usePosVenues } from './shared'
 
 /** The time, moving on every 30 seconds, for "last seen 5 minutes ago". */

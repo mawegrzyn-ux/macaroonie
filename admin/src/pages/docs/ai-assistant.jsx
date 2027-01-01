@@ -41,7 +41,8 @@ export function Section() {
         <Mono>tools/staff.js</Mono>: list_venues, find_bookings, get_booking, day_overview,
         check_availability, create_booking, change_booking, set_booking_status,
         update_guest_details, add_booking_note. <Mono>tools/tables.js</Mono>: free_tables, seat_walk_in,
-        change_booking_length, move_to_table (Tables, below).{' '}
+        change_booking_length, move_to_table (Tables, below). <Mono>tools/loyalty.js</Mono>: loyalty_member.{' '}
+        <Mono>tools/devices.js</Mono>: devices_status.{' '}
         <Mono>tools/hs.js</Mono> (staff, health &amp; safety): hs_status, food_safety_day,
         log_temperature, log_hold_check, log_cooking_check, log_delivery, add_corrective_action,
         checklists_due, get_checklist, tick_checklist, list_hs_actions, add_hs_action,
@@ -175,6 +176,16 @@ export function Section() {
         <Mono>table_ids</Mono> belong to the caller's tenant. A slot with no covers limit (
         <Mono>available_covers</Mono> NULL) no longer fails a move.
       </P>
+      <H3>Staff: one thing in full</H3>
+      <DataTable
+        head={['Tool', 'Permission', 'Route', 'Notes']}
+        rows={[
+          ['online_order (tools/orders.js)', 'web_orders view', 'GET /api/orders/:id', 'Words from shared/orderWords.js, the orders board\'s own'],
+          ['voucher_details (tools/vouchers.js)', 'vouchers view', 'GET /api/vouchers/:id, /history, /emails', 'emailStateWords() in shared/vouchers.js, shared with the drawer. Emails as hints; words that hold a code are left out (codeInText())'],
+          ['loyalty_member (tools/loyalty.js)', 'loyalty_members view', 'GET /api/loyalty/members?q=, /members/:id', 'Words from shared/loyaltyWords.js, which take a time zone for the API. More than one match: a list to choose from'],
+          ['devices_status (tools/devices.js)', 'pos_setup or screens view', 'GET /api/tech-board/venues/:id, /api/status/light', 'techTiles() and techModel() (shared/techBoard.js) said by shared/deviceWords.js. No venue: a line each, at most 20; device: one in full (tileFacts())'],
+        ]}
+      />
       <H3>Staff: tables</H3>
       <P>
         <Mono>tools/tables.js</Mono> calls the Timeline&apos;s and the phone&apos;s own routes. Who has which table is{' '}
@@ -460,6 +471,7 @@ export function Section() {
           ['fill_cash_from_till', 'cash_recon manage', 'POST /api/loyverse|gloriafood/venues/:v/preview, /apply', 'Up to 14 days; submitted days skipped; card per day plus payments not mapped'],
           ['online_orders / online_orders_report', 'web_orders view', 'GET /api/orders?venue_id&date, /api/orders/report', 'findOrder(): the day\'s number ("12", "#12", "GF 3"), the guest\'s name, or an id'],
           ['update_online_order', 'web_orders manage', 'POST /api/orders/:id/status | /promised | /mark-paid, /api/orders/gloriafood/:id/status', 'accept (prep_minutes), preparing, ready, collected, reject / cancel (reason; a paid order is refunded by the route), retime, paid_cash, paid_card'],
+          ['online_order', 'web_orders view', 'GET /api/orders (the day, to find it), /api/orders/:id', 'The order\'s window in words (shared/orderWords.js); a GloriaFood order gives its board row'],
           ['refund_online_order / pause_online_orders', 'web_orders manage', 'POST /api/orders/:id/refund, /api/orders/pause/:v', ''],
           ['sold_out / set_sold_out', 'web_orders view / manage', 'loadMenuVersions(..., publishedOnly) + soldOutRows(); PUT /api/orders/availability/:v/:itemId', 'Dishes by name on the live menus; every item id with that name is marked (today | indefinite | back on)'],
           ['till_day / till_checks / kitchen_report', 'pos_reports view', 'GET /api/pos/venues/:v/days, /days/:id, /checks, /kitchen-report', 'Default the latest trading day; live X while open, else the Z'],
@@ -514,7 +526,12 @@ export function Section() {
         Timeline, Bookings, Rota, Food safety, Online orders, Cash-up). The drawer&apos;s{' '}
         <Mono>ChatView pageAware</Mono> sends <Mono>page: {'{ path, venue_id, date, week }'}</Mono>{' '}
         with each message (not from /ai or /mobile) and shows it as a chip the person can turn
-        off. <Mono>pageNote()</Mono> in <Mono>ai/chat.js</Mono> names the page from{' '}
+        off. The phone&apos;s Pepper page (<Mono>MobileAssistant.jsx</Mono>) sends{' '}
+        <Mono>{'{ path, venue_id }'}</Mono> through <Mono>sendFrom</Mono>, the venue picked there or on Today
+        (<Mono>maca_today_venue</Mono>), else the shared device&apos;s; the route adds a shared device&apos;s venue
+        (<Mono>req.sharedDevice.venue_id</Mono>) for a page that names none, and the line then says where they are
+        (&quot;Sent from the phone app, at venue ...&quot;). Links in an answer go through <Mono>linkFor</Mono> as the
+        cards&apos; buttons do. <Mono>pageNote()</Mono> in <Mono>ai/chat.js</Mono> names the page from{' '}
         <Mono>ROUTE_CATALOG</Mono> (longest matching route) and the venue from the
         tenant&apos;s own venues. Another tenant&apos;s venue id in{' '}
         <Mono>page</Mono> (<Mono>venue_id</Mono>, or <Mono>report.venue_ids</Mono>) is refused by{' '}

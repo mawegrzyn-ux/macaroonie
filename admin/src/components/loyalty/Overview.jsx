@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
 import { Btn, Note, Section, btnCls } from '@/components/kit'
 import { FEATURES, LOYALTY_CHANNELS, CHANNEL_LABELS } from '@shared/loyalty.js'
-import { loyaltyFigures, toSortOut } from './loyaltyWords'
+import { loyaltyFigures, toSortOut } from '@shared/loyaltyWords.js'
 import { CopyLink } from './parts'
 
 export function Overview({ data, onTab }) {
