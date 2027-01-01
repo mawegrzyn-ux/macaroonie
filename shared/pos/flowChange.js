@@ -245,9 +245,11 @@ export function flowReaches(flow, setup) {
  * prints count too. when: which orders it is for ('' all of them). lost: it
  * was on a kitchen screen and is on none now. dark: the names of stations
  * new on its way that no kitchen screen shows. Both flows at the same venue.
+ * then: that venue as it would be, when the change is to it (a station switched
+ * off), not to the flow.
  */
-export function flowChanges(before, after, setup) {
-  const a = flowHere(before, setup), b = flowHere(after, setup), shown = shownAt(setup)
+export function flowChanges(before, after, setup, then = setup) {
+  const a = flowHere(before, setup), b = flowHere(after, then), shown = shownAt(setup)
   const links = [...a.flow, ...b.flow], whens = ordersToldApart(links, setup), key = wayKey(links)
   const look = e => {
     const mine = new Map()

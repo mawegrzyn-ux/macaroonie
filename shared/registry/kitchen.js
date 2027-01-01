@@ -11,6 +11,7 @@ export const objects = [
     key: 'kitchen.stations', label: 'Kitchen station', plural: 'Kitchen stations', words: ['station', 'kitchen screen'],
     table: 'kds_stations', subjects: ['kitchen.stations'],
     page: '/pos/kitchen',
+    actions: ['switch_station'],
   },
   {
     key: 'kitchen.flows', label: 'Kitchen flow', plural: 'Kitchen flows', words: ['flow', 'kitchen route', 'where dishes go'],

@@ -142,3 +142,5 @@ Under **API**, `src/...` means `api/src/...`; under **Admin portal**, `src/...` 
   - What the config says now is gone when the station is on again, so a skip is written on the dish when a later station works on it (`keepSkips()`, from every place that finishes or ticks a dish).
   A reader of kitchen orders needs a config with `off` and `off_names`, and a meal deal's marks are on its parts.
 - **A dish's way is decided when it is sent and holds only stations in use** — don't put a station switched off in `item.route` to have `flowTimes()` pass it: switched on again, it would show every dish sent meanwhile.
+- **A station is saved whole: to switch only In use, send every field of it back** (1 Jan 2027) — `StationBody` fills in a default for anything left out, so a PATCH of `is_active` alone resets its minutes, groups and printer. `stationBody()` in `ai/tools/kitchenNow.js` sends what setup gave.
+- **Tickets to print again leave out `drawer` jobs** (1 Jan 2027) — a cash drawer that didn't open is a row of `pos_print_jobs` like a ticket, and printing it again opens the drawer.

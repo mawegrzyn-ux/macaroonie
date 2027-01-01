@@ -1,0 +1,127 @@
+// Pepper while the kitchen is working, and what it did (1 Jan 2027, no migration;
+// docs/claude/outstanding/pepper.md 860): what is on the screens now, a station closed when
+// something breaks and opened again, tickets that didn't print; the changes made through Pepper
+// and what waits for the person. No model: the tools run as a chat runs them.
+import { test, before, after } from 'node:test'
+import assert from 'node:assert/strict'
+import { as, ok, getApp, closeApp, sql } from './support/app.mjs'
+import { resetAndSeed, A } from './support/seed.mjs'
+import { linkDevice } from './support/devices.mjs'
+import { makeContext } from '../src/ai/context.js'
+import { audienceTools, parseInput } from '../src/ai/tools/index.js'
+import { sequencer } from '../src/services/posSvc.js'
+import { ulid } from '../../shared/pos/ids.js'
+
+const quiet = { info() {}, warn() {}, error() {}, debug() {}, child() { return this } }
+let ids, app, owner, V, n = 0
+const st = {}
+const tool = name => audienceTools('staff').find(t => t.name === name)
+const ctxOf = (sub = A.owner) => makeContext({
+  app, channel: 'staff_chat', tenantId: ids.a, log: quiet, auth: { authorization: 'Bearer test:' + sub },
+  principal: { sub, email: sub + '@test.local' }, actor: sub + '@test.local',
+})
+const run = (name, input = {}, sub) => tool(name).run(ctxOf(sub), parseInput(tool(name), input))
+const card = (name, input = {}, sub) => tool(name).describe(ctxOf(sub), parseInput(tool(name), input))
+const undo = (name, out) => tool(name).inverse(ctxOf(), out._undo)
+const link = (from, to) => ({ from: from?.id || null, to: to.id, targets: [] })
+const stations = async () => Object.fromEntries((await ok(owner.get(`/api/pos/venues/${V.id}/setup`))).kds_stations.map(s => [s.name, s]))
+
+/** An online order sent to the kitchen. */
+async function order(number, dish, { more = {}, item = {} } = {}) {
+  const id = crypto.randomUUID(), at = new Date().toISOString()
+  const r = await sequencer(ids.a, V.id).submit({ id: ulid(), venue_id: V.id, device_id: null, staff_id: null, type: 'kitchen.order_in', client_at: at,
+    payload: { order: { id: 'web-' + id, order_id: id, number: String(number), guest: 'Sam', items: [{ id: 'i' + ++n, item_id: null, section_id: null, name: dish, qty: 2, ...item }], ...more } } })
+  assert.ok(r.ok, r.error)
+}
+
+before(async () => {
+  ids = await resetAndSeed()
+  app = await getApp()
+  owner = as(A.owner, ids.a)
+  V = await ok(owner.post('/api/venues', { name: 'Zql First', slug: 'zql-first', timezone: 'Europe/London' }))
+  for (const [name, kind, settings] of [['Grill', 'prep', { target_mins: 5, late_mins: 9 }], ['Cold', 'prep', {}], ['Pass', 'expo', {}]]) st[name] = await ok(owner.post(`/api/pos/venues/${V.id}/kds-stations`, { name, kind, settings }))
+  const flow = (await ok(owner.get(`/api/pos/venues/${V.id}/setup`))).kds_flows[0].id
+  await ok(owner.put('/api/pos/kds-flows/' + flow, { links: [link(null, st.Grill), link(st.Grill, st.Pass)], off_station_ids: [st.Cold.id], layout: {}, timers: [] }))
+  await linkDevice(owner, V.id, { kind: 'kds', name: 'Line screen' })
+})
+after(closeApp)
+
+test('kitchen_now: each station\'s tickets, what is late, what is on order, what is for later', async () => {
+  const quietNow = await run('kitchen_now', { venue: V.id })
+  assert.equal(quietNow.in_short, '0 orders in hand, none late.')
+  await order(101, 'Ribs', { more: { allergy: 'Nuts' }, item: { note: 'well done' } })
+  await order(102, 'Ribs')
+  await order(103, 'Wings', { more: { promised_at: new Date(Date.now() + 5 * 3600_000).toISOString(), fire_at: new Date(Date.now() + 4 * 3600_000).toISOString() } })
+  // The first came in 12 minutes ago.
+  const [row] = await sql`SELECT id, state FROM kds_orders WHERE tenant_id = ${ids.a} AND state->>'number' = '101'`
+  const then = new Date(Date.now() - 12 * 60000).toISOString(), i = row.state.items[0]
+  const back = Object.fromEntries(Object.entries(i).map(([k, v]) => [k, /(_at|^since)$/.test(k) && v ? then : v]))
+  await sql`UPDATE kds_orders SET state = ${sql.json({ ...row.state, created_at: then, items: [back] })} WHERE id = ${row.id} AND tenant_id = ${ids.a}`
+  const out = await run('kitchen_now', { venue: V.id })
+  const grill = out.stations.find(s => s.station === 'Grill')
+  assert.deepEqual([grill.tickets, grill.late, grill.longest_wait, grill.on_order], [2, 1, '12 minutes', ['4 x Ribs']])
+  assert.match(out.late_tickets[0].order, /^#101, Sam, online$/)
+  assert.deepEqual([out.late_tickets[0].at, out.late_tickets[0].allergy, out.late_tickets[0].dishes], ['Grill', 'Nuts', ['2 x Ribs, "well done"']])
+  assert.equal(out.for_later.length, 1); assert.match(out.for_later[0], /^#103, Sam, online, starts at \d\d:\d\d$/)
+  const one = await run('kitchen_now', { venue: V.id, station: 'grill' })
+  assert.deepEqual(one.tickets.map(t => [t.order, !!t.late]), [['#101, Sam, online', true], ['#102, Sam, online', false]])
+  await assert.rejects(run('kitchen_now', { venue: V.id }, A.viewer))
+})
+
+test('a station closed: where its dishes go, what is on its screen, every other setting kept; Undo opens it', async () => {
+  const c = await card('switch_station', { venue: V.id, station: 'grill', in_use: false })
+  assert.equal(c.title, 'Close Grill at Zql First?')
+  assert.ok(c.lines.some(l => /^Every dish: Pass\. Was: Grill, then Pass\.$/.test(l)), c.lines.join(' | '))
+  assert.match(c.warnings[0], /^2 tickets are on its screen now and go on to the next station/)
+  const before = (await stations()).Grill
+  const out = await run('switch_station', { ...c.pin, station: 'grill', in_use: false })
+  const now = (await stations()).Grill
+  assert.equal(now.is_active, false); assert.deepEqual({ ...now, is_active: true }, { ...before, is_active: true })
+  const closed = await run('kitchen_now', { venue: V.id })
+  assert.deepEqual(closed.closed, ['Grill'])
+  const pass = closed.stations.find(s => s.station === 'Pass')
+  assert.equal(pass.tickets, 2, 'its tickets are at the pass')
+  await assert.rejects(card('switch_station', { venue: V.id, station: 'grill', in_use: false }), /closed already/)
+  // The Pass is the last one: with it closed too nothing would come in.
+  await assert.rejects(card('switch_station', { venue: V.id, station: 'pass', in_use: false }), /no dish would reach any station/)
+  assert.equal((await undo('switch_station', out)).message, 'Grill at Zql First is open again.')
+  assert.equal((await stations()).Grill.is_active, true)
+  await assert.rejects(card('switch_station', { venue: V.id, station: 'grill', in_use: false }, A.operator))
+})
+
+test('tickets that didn\'t print are printed again: all, one printer\'s, or one', async () => {
+  await assert.rejects(card('print_ticket_again', { venue: V.id }), /Every ticket of the last day/)
+  const bar = await ok(owner.post(`/api/pos/venues/${V.id}/printers`, { name: 'Bar printer', kind: 'station', connection: 'hub', address: '192.168.1.60' }))
+  const job = async (title, status, ago, error = null) => (await sql`INSERT INTO pos_print_jobs (tenant_id, venue_id, printer_id, kind, title, ops, status, error, created_at)
+    VALUES (${ids.a}, ${V.id}, ${bar.id}, 'kitchen', ${title}, '[]', ${status}, ${error}, now() - make_interval(mins => ${ago})) RETURNING id`)[0].id
+  const a = await job('Order 101', 'failed', 40, 'Out of paper'), b = await job('Order 102', 'failed', 3, 'Out of paper')
+  await sql`INSERT INTO pos_print_jobs (tenant_id, venue_id, printer_id, kind, title, ops, status) VALUES (${ids.a}, ${V.id}, ${bar.id}, 'drawer', 'Open drawer', '[]', 'failed')`
+  await job('Order 99', 'printed', 50); await job('Order 50', 'failed', 60 * 30)
+  const c = await card('print_ticket_again', { venue: V.id, printer: 'bar' })
+  assert.equal(c.title, 'Print these 2 tickets again at Zql First?'); assert.deepEqual([...c.pin.ids].sort(), [a, b].sort())
+  assert.match(c.warnings[0], /^One kitchen ticket is more than 15 minutes old/)
+  const one = await card('print_ticket_again', { venue: V.id, ticket: '102' })
+  assert.deepEqual(one.pin.ids, [b])
+  await assert.rejects(card('print_ticket_again', { venue: V.id, ticket: '777' }), /"Order 102", |"Order 102" and/)
+  const out = await run('print_ticket_again', c.pin)
+  assert.equal(out.printed_again, 2)
+  assert.deepEqual((await sql`SELECT status FROM pos_print_jobs WHERE id = ANY(${[a, b]}::uuid[])`).map(r => r.status), ['queued', 'queued'])
+  await assert.rejects(run('print_ticket_again', c.pin), /have printed since/)
+})
+
+test('done_by_pepper: your own, a manager\'s view of everyone; waiting_for_me: what the review page has', async () => {
+  const mine = await run('done_by_pepper')
+  assert.equal(mine.whose, 'your own'); assert.ok(mine.changes.some(c => c.what === 'Printed tickets again'), JSON.stringify(mine.changes))
+  assert.ok(mine.changes.every(c => c.when && c.went && c.who === undefined))
+  assert.match((await run('done_by_pepper', { day: '2026-01-05' })).message, /No change was made through Pepper on/)
+  assert.ok((await run('done_by_pepper', { who: 'all' })).changes.every(c => c.who))
+  await assert.rejects(run('done_by_pepper', { who: 'all' }, A.operator), /manager/)
+  assert.equal((await run('waiting_for_me')).in_short, 'Nothing is waiting for you.')
+  const [conv] = await sql`INSERT INTO ai_conversations (tenant_id, user_sub, channel, title, system_prompt) VALUES (${ids.a}, ${A.owner}, 'staff_chat', 'Points for Sam', 'x') RETURNING id`
+  await sql`INSERT INTO ai_pending_actions (tenant_id, conversation_id, tool_use_id, tool, input, card, status, expires_at)
+            VALUES (${ids.a}, ${conv.id}, 'tu_1', 'change_points', '{}', ${sql.json({ title: 'Give Sam 50 points?', lines: ['Why: missed'], before: ['0 points'], after: ['50 points'] })}, 'pending', now() + interval '1 day')`
+  const w = await run('waiting_for_me')
+  assert.equal(w.in_short, '1 thing waits for you.'); assert.deepEqual([w.waiting[0].what, w.waiting[0].after], ['Give Sam 50 points?', ['50 points']])
+  assert.ok(w.waiting[0].answer_by)
+  assert.equal((await run('waiting_for_me', {}, A.operator)).waiting.length, 0, 'another person\'s card is theirs')
+})

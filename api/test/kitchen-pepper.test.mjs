@@ -80,7 +80,9 @@ test.after(async () => { await claude.close(); await closeApp() })
 
 test('the tools: their classes, and View reads and changes nothing', async () => {
   const tools = Object.fromEntries(audienceTools('staff').filter(t => t.section === 'kitchen').map(t => [t.name, t.class]))
-  assert.deepEqual(tools, { kitchen_flows: 'read', switch_kitchen_flow: 'reversible', make_kitchen_flow: 'reversible', change_kitchen_flow: 'reversible', delete_kitchen_flow: 'destructive' })
+  assert.deepEqual(tools, { kitchen_flows: 'read', switch_kitchen_flow: 'reversible', make_kitchen_flow: 'reversible', change_kitchen_flow: 'reversible', delete_kitchen_flow: 'destructive',
+    // The kitchen while it works (tools/kitchenNow.js, pepper-kitchen-now.test.mjs).
+    kitchen_now: 'read', switch_station: 'reversible', print_ticket_again: 'consequential' })
   assert.match((await call(cook, 'kitchen_flows', { venue: 'Ware' })).result, /Main flow/)
   const no = await call(cook, 'change_kitchen_flow', { venue: 'Ware', changes: [{ do: 'add_link', to: 'Cold' }] })
   assert.equal(no.card, undefined)

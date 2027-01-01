@@ -102,6 +102,8 @@ export function Section() {
           ['Loyalty', '"How many points does Sam Patel have?", "Give Sam 50 points, we missed them on Friday", "Give them a free coffee to say sorry", "Add Jo Bell, jo@example.com, they agreed to join", "How do our points work?"', 'Loyalty members; Loyalty for how it works'],
           ['Devices', '"Is everything working at Ware?", "Is the kitchen printer out of paper?", "Which venues have something offline?"', 'Store tech, Digital signage'],
           ['Till and kitchen', '"What did the till take yesterday?", "Any checks still open?", "How fast was the kitchen on Saturday?"', 'Till reports'],
+          ['The kitchen now', '"How many tickets are late?", "What is on order at the grill?", "The fryer is broken, close it", "Print the bar\'s lost tickets again"', 'Store tech'],
+          ['What Pepper did', '"What did you change for me yesterday?", "Is anything waiting for me?"', 'Everyone: your own. Everyone\'s changes for a manager of Pepper'],
           ['Kitchen flow', '"Where does the cheesecake go in the kitchen?", "Switch the kitchen to Grill down", "Send desserts to Cold"', 'Store tech'],
           ['Reports and figures', '"What were net sales by server last week?", "Which dishes sold most on Fridays?", "Run Sales by day for October", "Save that as a report", "Share it with the managers"', 'Reports, and the area a report is about'],
           ['Menus', '"Which dishes are free from peanuts?", "Pad Thai is £11.75 now", "Publish the menu on Monday at 9am"', 'Menus'],
@@ -602,6 +604,9 @@ export function Section() {
           ['Pause online orders', 'Online orders manage', 'With an optional message for guests; start again the same way.'],
           ['See the report', 'Online orders view', 'Orders, sales, tips, discounts, VAT, refunds, by day and payment, top dishes and promotions used.'],
           ['Sold out', 'Online orders view, manage to change', 'What is sold out and until when; mark a dish sold out for today or until it is put back, or back on. The tills, online ordering, the orders board and the signage screens all show it straight away.'],
+          ['The kitchen now', 'Store tech view', 'Each station\'s tickets as its screen has them: how many, which are late and what is on them, how many of each dish are on order, orders ready to collect and orders for later.'],
+          ['Close a station', 'Store tech manage', '"The fryer is down, close it." The card says where its dishes go instead and how many tickets are on its screen. Undo opens it; "open the fryer again" does too. It never leaves the kitchen with no dish coming in.'],
+          ['Print lost tickets', 'Store tech manage and Till reports view', 'Tickets of the last day that didn\'t print: all, one printer\'s, or one by its number. Put the printer right first. The card warns when a kitchen ticket is old enough to have been made already.'],
           ['The kitchen flow', 'Store tech view, manage to change', 'Where dishes go, another flow put in use, a flow made, copied, changed or deleted. The card says which dishes go another way; see Kitchen screens in Help.'],
           ['Till and kitchen figures', 'Till reports view', 'A trading day\'s figures (live while it is open, else its Z report), the day\'s checks, and kitchen speed by station.'],
         ]}
@@ -626,6 +631,13 @@ export function Section() {
       <P>
         Changing a sitting&apos;s times or covers, and adding or changing tables and which ones join, is done on the
         Booking hours and Tables pages; Pepper gives you the link.
+      </P>
+      <H3>What Pepper did, and what waits for you</H3>
+      <P>
+        Ask <em>&quot;what did you change yesterday?&quot;</em> and Pepper lists the changes made through it in any chat, with
+        the before and after: your own, or everyone&apos;s when you manage Pepper. Ask <em>&quot;is anything waiting for
+        me?&quot;</em> for the cards you left unanswered, supplier orders to approve, invoices read and not booked in, and
+        photos and notes you saved for later. Undo and the answers are on the cards, on Done by Pepper and on For review.
       </P>
       <H3>Loyalty by chat</H3>
       <P>

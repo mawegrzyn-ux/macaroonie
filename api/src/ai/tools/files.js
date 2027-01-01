@@ -15,11 +15,13 @@ import * as briefing_ from './briefing.js'
 import * as cash_ from './cash.js'
 import * as costingChanges_ from './costingChanges.js'
 import * as devices_ from './devices.js'
+import * as done_ from './done.js'
 import * as forecast_ from './forecast.js'
 import * as forms_ from './forms.js'
 import * as general_ from './general.js'
 import * as hs_ from './hs.js'
 import * as kitchen_ from './kitchen.js'
+import * as kitchenNow_ from './kitchenNow.js'
 import * as localInfo_ from './localInfo.js'
 import * as locations_ from './locations.js'
 import * as logins_ from './logins.js'
@@ -54,11 +56,13 @@ export const FILES = [
   ['cash.js', cash_],
   ['costingChanges.js', costingChanges_],
   ['devices.js', devices_],
+  ['done.js', done_],
   ['forecast.js', forecast_],
   ['forms.js', forms_],
   ['general.js', general_],
   ['hs.js', hs_],
   ['kitchen.js', kitchen_],
+  ['kitchenNow.js', kitchenNow_],
   ['localInfo.js', localInfo_],
   ['locations.js', locations_],
   ['logins.js', logins_],
