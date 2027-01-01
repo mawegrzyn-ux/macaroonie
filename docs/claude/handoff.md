@@ -107,17 +107,20 @@ check green on the merged head:
 - 1 Jan: How we work, the steps of a recipe, on the page and by Pepper (#836, step 1 of `docs/PROCESS_FLOWS.md`). Pepper's
   answers about allergies come from the live menu (#845, no migration).
 - 1 Jan: how long food keeps once thawed, opened or cut, labels with the right dates, and what is ready in the kitchen
-  (step 7 of `docs/PROCESS_FLOWS.md`, migration 450, outstanding stock 925 and 926). Nobody has typed a figure yet, and no
+  (#848, step 7 of `docs/PROCESS_FLOWS.md`, migration 450, outstanding stock 925 and 926). Nobody has typed a figure yet, and no
   label has come out of a real printer.
+- 1 Jan: today's prep and thaw list (step 8 of `docs/PROCESS_FLOWS.md`, migration 451, outstanding stock 927 and 928): how much
+  to have ready each day, and what is left to do by station. Empty until the group types amounts (Stock, Settings, How much to
+  have ready) and how long things take to thaw (How long food keeps).
 
 WhatsApp for guests, steps 1a and 1b, is on `main` (migration 434, the Guest chats page, `docs/WHATSAPP.md`): the owner
 accepted the plan's eight recommendations on 28 Dec and said yes to the merge on 29 Dec. It answers nobody until a number is
 connected. It waits for the owner's own jobs with Meta (section 12 there) and has met neither the real WhatsApp nor the real
 model; steps 2 to 6 are to be started on their word (`docs/claude/outstanding/pepper.md` 804 to 807).
 
-The highest migration on `main` is 450 (two each of 406, 407, 408, 410, 414 and 444; the runner tracks names).
+The highest migration on `main` is 451 (two each of 406, 407, 408, 410, 414 and 444; the runner tracks names).
 The next outstanding number is 935 (861 to 879 are the Pepper gaps session's, 885 to 899 the How we work session's, 915 to 924 the
-texts session's, 927 to 934 stock's).
+texts session's, 929 to 934 stock's).
 The next session starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be started
 without them.
 

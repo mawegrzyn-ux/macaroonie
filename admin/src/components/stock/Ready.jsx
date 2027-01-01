@@ -9,7 +9,7 @@
 //
 //   useReady(venueId)
 //   ReadyList({ venueId, data, onGo })
-//   ReadyWindow({ venueId, onClose })
+//   ReadyWindow({ venueId, start, onClose })   start: a line of today's list, to begin with
 //   TubsWindow({ venueId, group, onClose })   the label of a batch's tubs, from the list (Prep.jsx)
 //   API GET /api/stock/venues/:id/ready | .../ready/pickers, POST .../ready | .../ready/preview |
 //       .../ready/end | .../ready/reopen | .../ready/sooner | .../ready/:readyId/label
@@ -168,7 +168,7 @@ const firstUnit = t => t.units.find(u => u === 'kg' || u === 'l') || t.units[0] 
 /** What a thing is usually labelled as: a batch made, something frozen taken out, else a pack opened. */
 const firstState = t => (t.kind === 'recipe' ? 'made' : t.storage === 'frozen' ? 'thawed' : 'opened')
 
-export function ReadyWindow({ venueId, onClose }) {
+export function ReadyWindow({ venueId, start = null, onClose }) {
   const api = useApi()
   const qc = useQueryClient()
   const { data: p, error } = usePickers(venueId)
@@ -179,8 +179,17 @@ export function ReadyWindow({ venueId, onClose }) {
   const [printerId, setPrinterId] = useState('')
   const [again, setAgain] = useState(null)   // the containers on the list whose label is printed again instead
   const saveKey = useSaveKey(venueId)
-  const set = changes => { save.reset(); setF(x => ({ ...x, ...changes })) }
+  const [typed, setTyped] = useState(false)   // what a line of today's list filled in is nobody's typing
+  const set = changes => { save.reset(); setTyped(true); setF(x => ({ ...x, ...changes })) }
   const pick = t => { save.reset(); setAgain(null); setThing(t); setF({ ...blank, state: firstState(t), unit: firstUnit(t) }) }
+  // Opened from a line of today's list: what it is, what is done to it and how many are filled in.
+  const begin = start && p?.things.find(t => t.id === (start.item_id || start.recipe_id))
+  const [begun, setBegun] = useState(false)
+  if (begin && !begun) {
+    setBegun(true)
+    setThing(begin)
+    setF({ ...blank, state: start.state, n: Math.min(start.make, p.containers_max), qty: start.each_qty, unit: start.each_unit || firstUnit(begin) })
+  }
   const printers = p?.printers || []
   const printer = printerId === 'none' ? null : printers.find(x => x.id === printerId) || printers.find(x => !x.problem) || null
   const body = thing ? {
@@ -204,7 +213,7 @@ export function ReadyWindow({ venueId, onClose }) {
     .sort((a, b) => (b.row.name === thing?.name) - (a.row.name === thing?.name))
   const done = save.data
   return (
-    <Modal title={thing ? thing.name : 'Label food for the kitchen'} onClose={onClose} wide dirty={!!thing && (f.n > 1 || !!f.at || !!f.useBy || !!f.pack || f.qty > 0)} testid="ready-window"
+    <Modal title={thing ? thing.name : 'Label food for the kitchen'} onClose={onClose} wide dirty={!!thing && typed && (f.n > 1 || !!f.at || !!f.useBy || !!f.pack || f.qty > 0)} testid="ready-window"
       footer={(
         <>
           {thing && <Btn kind="main" disabled={!label?.can_print || preview.isFetching || !p?.can_log} busy={save.isPending} onClick={() => save.mutate()} data-testid="ready-save">

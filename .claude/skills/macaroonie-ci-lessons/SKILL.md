@@ -55,6 +55,9 @@ then add a line here.
 - [ ] **A fixture leaves nothing waiting or switched off that a later test counts.** On #749 a food label left in the
   print queue was collected by `kitchen-printers`' hub, and a prep recipe no longer kept left an inactive stock item
   that `pepper-eval-catalogue` counted. After a fixture change run both, and every `pepper-eval-*`.
+- [ ] **A fixture that prints or stores words made from the clock reads the same at both venues.** On #848 two food
+  labels printed in the same minute said the same date and time, and `venue-sweep` took it for one venue's data at the
+  other, only when the minute matched. Such words belong in that test's `everyones` pattern.
 - [ ] **New id parameters are in the fixture file's `kinds`**, and a row is made for each new
   table. Run `test/tenant-sweep.test.mjs`. `infra.md`.
 
@@ -187,7 +190,8 @@ then add a line here.
     decision".
 - [ ] **A new report subject belongs to an object in `shared/registry/<area>.js`** (its
   `subjects`), or sits in that file's `notObjects` with a reason. Run
-  `pepper-registry.test.mjs`; the subject `kitchen.dish_times` failed it in CI on PR #549.
+  `pepper-registry.test.mjs`; the subject `kitchen.dish_times` failed it in CI on PR #549, and
+  `stock.ready` on PR #848.
 - [ ] **A new subject changes Pepper's near-subject ranking:** run `reports-pepper.test.mjs`
   and `reports-smart.test.mjs`. `nearSubjects()` matches whole words. `reports.md`, "Near
   subjects match whole words".

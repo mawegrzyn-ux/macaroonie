@@ -154,6 +154,31 @@ export function Section() {
         batch&apos;s label is its containers&apos;: <Mono>/labels</Mono> is for dishes only.{' '}
         <Mono>POST .../production</Mono> takes <Mono>containers</Mono> (1). Report subject <Mono>stock.ready</Mono>.
       </P>
+      <H3>Today&apos;s prep and thaw list (migration 451)</H3>
+      <P>
+        <Mono>work_levels</Mono>: how many containers of an item or a prep recipe in a state to have ready, the group&apos;s:{' '}
+        <Mono>amounts</Mono> (seven, Sunday first), <Mono>need_at</Mono>, <Mono>days_before</Mono>, what one holds, and its
+        station (<Mono>work_stations</Mono>). <Mono>work_level_venues</Mono>: one venue&apos;s own amounts and time in place of
+        them, and the last typed count with the trading day it is for.
+      </P>
+      <P>
+        <Mono>shared/prepList.js</Mono> is the rule. <Mono>prepLines()</Mono> finds the first day a thing can be ready for (its
+        wait from <Mono>food_keeps</Mono>, or <Mono>days_before</Mono>) and any day after it whose own day to start is closed, a
+        line each: what is wanted that day, what is there from the containers good past the time it is needed, less what
+        the days before will use of those started in time for them, and what is left to make, in whole batches when the
+        recipe&apos;s yield and the container&apos;s size can be compared. A count replaces the labels for its day, less what was
+        tapped used or thrown away since, or has gone off. <Mono>key</Mono> is <Mono>todo</Mono>, <Mono>late</Mono>,{' '}
+        <Mono>done</Mono> or <Mono>check</Mono> (nothing left to do, but <Mono>ready_late</Mono>, <Mono>wait_unknown</Mono> or <Mono>too_late</Mono>).{' '}
+        <Mono>services/prepListSvc.js</Mono> loads the rows for it, every container of the things on the list.
+      </P>
+      <P>
+        <Mono>routes/stockPrepList.js</Mono>: <Mono>GET /venues/:id/prep-list</Mono> and <Mono>GET /venues/:id/prep-levels</Mono>{' '}
+        (View), <Mono>PUT /venues/:id/prep-list/:levelId/count</Mono> with <Mono>{'{ day, left }'}</Mono> (Use; 409{' '}
+        <Mono>day</Mono> when the list has moved on), <Mono>POST /prep-levels</Mono>, <Mono>PUT</Mono> and{' '}
+        <Mono>DELETE /prep-levels/:levelId</Mono>, and <Mono>PUT</Mono> and <Mono>DELETE /venues/:id/prep-levels/:levelId</Mono>{' '}
+        for a venue&apos;s own (Manage). Nothing here logs food: a line is done by a batch or a label.{' '}
+        <Mono>GET /venues/:id/today</Mono> has <Mono>prep</Mono>, which Today shows as one <Mono>prep_to_do</Mono> task.
+      </P>
       <H3>Routes (/api/stock)</H3>
       <P>
         <Mono>routes/stock.js</Mono>: <Mono>GET /meta</Mono> (levels, settings, <Mono>me</Mono>),{' '}

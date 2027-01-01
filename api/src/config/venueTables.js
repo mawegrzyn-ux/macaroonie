@@ -51,7 +51,7 @@ export const VENUE_TABLES = Object.fromEntries([
     screens shared_devices sitting_slot_caps stock_adjustments stock_areas stock_count_rota stock_counts stock_periods
     stock_production stock_usage_days stock_usage_late stock_usage_marks stock_usage_venues stock_venue_settings
     stock_void_waste stock_waste supplier_venues supply_orders table_combinations table_occupancy tables task_notices
-    tax_rate_values venue_email_settings venue_schedule_templates venue_sections venue_sittings website_config venues text_venue_settings text_messages text_links work_ready`),
+    tax_rate_values venue_email_settings venue_schedule_templates venue_sections venue_sittings website_config venues text_venue_settings text_messages text_links work_ready work_level_venues`),
   ...list('every', `
     cost_scenarios email_templates ext_map_rules gloriafood_map_rules inv_preferred kds_flows local_info_items menus
     no_order_rules pepper_rules print_design_uses recipe_links screen_designs screen_playlists stock_key_lists team_suggestions website_pages whatsapp_numbers`),
@@ -78,7 +78,7 @@ export const VENUE_TABLES = Object.fromEntries([
   ...list('hidden', 'allergen_checks calorie_checks ext_documents recipe_pack_items recipe_pack_links recipe_pack_recipes recipe_pack_taken recipe_pack_versions recipe_packs report_data_links store_openings'),
   // Set up once for every venue: read by all, changed only with every venue.
   ...list('shared', `
-    practice_venues food_keeps text_settings address_lookup_settings ai_image_keys ai_settings brand_fonts central_kitchen_items central_kitchens costing_settings custom_fields dashboard_tiles display_designs email_look ext_catalog
+    practice_venues food_keeps work_levels text_settings address_lookup_settings ai_image_keys ai_settings brand_fonts central_kitchen_items central_kitchens costing_settings custom_fields dashboard_tiles display_designs email_look ext_catalog
     hs_action_categories inv_categories inv_item_units inv_items inv_quotes inv_substitutes kds_designs
     kiosk_design_versions kiosk_designs loyalty_programmes loyalty_rewards loyalty_stamp_cards loyalty_wallet_devices
     loyalty_wallet_settings media_categories media_items menu_allergen_notice menu_dietary_tags menu_translations
