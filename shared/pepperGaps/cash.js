@@ -461,7 +461,7 @@ export const lines = [
     what: 'Link a venue to GloriaFood: how orders arrive, the key to paste or the address to copy, a new address',
     pepper: 'page', tools: [],
     routes: ['PUT /api/gloriafood/venues/:venueId/link', 'POST /api/gloriafood/venues/:venueId/push-url/new'],
-    onPurpose: { why: 'It handles GloriaFood\'s key and a secret address. Keys and tokens are left out: one typed into a chat would be kept in the chat\'s history.', where: 'the brief for this list, 31 Dec 2026' },
+    onPurpose: { why: 'It handles GloriaFood\'s key and a secret address. Keys and tokens are left out: one typed into a chat would be kept in the chat\'s history.', where: 'docs/PEPPER_FIRST.md 13, decision 12' },
     proof: 'GloriaFood.jsx puts method and poll_key to /api/gloriafood/venues/:venueId/link and shows the push address; routes/gloriafood.js seals the key and never returns it.',
     check: 'second',
   },
@@ -554,7 +554,7 @@ export const lines = [
     what: 'Connect a Loyverse or Square account: paste its access token, or sign in with Square',
     pepper: 'page', tools: [],
     routes: ['POST /api/loyverse/connections', 'POST /api/square/connections', 'POST /api/square/oauth/start', 'POST /api/square/oauth/finish'],
-    onPurpose: { why: 'Connecting an account means handing over its access token or signing in to Square. Tokens are left out: one typed into a chat would be kept in the chat\'s history.', where: 'the brief for this list, 31 Dec 2026' },
+    onPurpose: { why: 'Connecting an account means handing over its access token or signing in to Square. Tokens are left out: one typed into a chat would be kept in the chat\'s history.', where: 'docs/PEPPER_FIRST.md 13, decision 12' },
     proof: 'Integrations.jsx ConnectForm posts the token to /loyverse/connections or /square/connections, or starts Square\'s sign-in; the routes seal it and never return it.',
     check: 'second',
   },
@@ -563,7 +563,7 @@ export const lines = [
     what: 'Replace a connection\'s token, paste Square\'s signature key, or make a new webhook address',
     pepper: 'page', tools: [],
     routes: ['PATCH /api/loyverse/connections/:id', 'PATCH /api/square/connections/:id', 'POST /api/integrations/connections/:id/webhook'],
-    onPurpose: { why: 'Tokens, a signature key and a secret address shown once. Keys and tokens are left out: one typed or shown in a chat would be kept in the chat\'s history.', where: 'the brief for this list, 31 Dec 2026' },
+    onPurpose: { why: 'Tokens, a signature key and a secret address shown once. Keys and tokens are left out: one typed or shown in a chat would be kept in the chat\'s history.', where: 'docs/PEPPER_FIRST.md 13, decision 12' },
     proof: 'Integrations.jsx patches access_token or signature_key on /{system}/connections/:id and posts .../webhook, whose address is shown once.',
     check: 'second',
   },
@@ -799,6 +799,9 @@ export const lines = [
 
 // Routes that change something and are no line of their own, with why.
 export const skipped = [
+  ['POST /webhooks/gloriafood/:token', 'GloriaFood\'s own call when an order is accepted.'],
+  ['POST /webhooks/loyverse/:token', 'Loyverse\'s own call when something was sold.'],
+  ['POST /webhooks/square/:token', 'Square\'s own call when something was sold.'],
   ['DELETE /api/loyverse/connections/:id', 'No screen calls it now: the Sales imports page disconnects through DELETE /api/integrations/connections/:id (cash.imports-disconnect).'],
   ['PUT /api/loyverse/venues/:venueId/link', 'No screen calls it now: the Sales imports page links a venue through PUT /api/integrations/connections/:id/venues/:venueId (cash.imports-link-venue).'],
   ['DELETE /api/loyverse/venues/:venueId/link', 'No screen calls it now: the Sales imports page unlinks through DELETE /api/integrations/connections/:id/venues/:venueId (cash.imports-link-venue).'],

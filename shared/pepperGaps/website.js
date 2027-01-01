@@ -320,7 +320,7 @@ export const lines = [
     what: 'Add, change or remove the preview\'s password',
     pepper: 'page', tools: [],
     routes: ['PUT /api/website/tenant-site/staging-access'],
-    onPurpose: { why: 'Passwords are not set through the chat: a password typed into a chat would be kept in the chat\'s history.', where: 'the brief for this list, 31 Dec 2026' },
+    onPurpose: { why: 'Passwords are not set through the chat: a password typed into a chat would be kept in the chat\'s history.', where: 'docs/PEPPER_FIRST.md 13, decision 12' },
     proof: 'No tool calls PUT /api/website/tenant-site/staging-access; the page\'s window (admin/src/components/website/previewWindow.jsx) is the only caller.',
     check: 'second',
   },
@@ -1126,6 +1126,7 @@ export const lines = [
 
 // Routes that change something and are no line of their own, with why.
 export const skipped = [
+  ['POST /_staging/login', 'Someone typing the preview\'s password to look at the site. Setting it is website.preview-password.'],
   ['POST /api/media/items/check-duplicate', 'A step of uploading (website.media-upload): the page asks whether the file is there already. It changes nothing.'],
   ['POST /api/website/block-preview', 'A call the page builder makes to draw a live block in a frame. It changes nothing.'],
   ['POST /api/website/gallery', 'No page calls it any more: the Gallery block took over from a venue\'s own gallery (docs/claude/outstanding/website.md item 762).'],

@@ -125,7 +125,7 @@ export const lines = [
     what: 'Platform admins: save or remove the read-only GitHub key',
     pepper: 'no', tools: [],
     routes: ['PUT /api/platform/testing/github-key', 'DELETE /api/platform/testing/github-key'],
-    onPurpose: { why: 'Keys are left out, and this one is saved only by a platform admin signed in in person: Help says not Pepper\'s connector.', where: 'the brief for this list, 31 Dec 2026; api/src/routes/testing.js inPerson(); Help, Testing: tools and runs, Before anything shows: the GitHub key' },
+    onPurpose: { why: 'Keys are left out, and this one is saved only by a platform admin signed in in person: Help says not Pepper\'s connector.', where: 'docs/PEPPER_FIRST.md 13, decision 12; api/src/routes/testing.js inPerson(); Help, Testing: tools and runs, Before anything shows: the GitHub key' },
     proof: 'testing.js PUT and DELETE /github-key have preHandler inPerson (platformAdminInPerson()); no tool calls them.',
     check: 'second',
   },

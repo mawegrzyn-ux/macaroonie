@@ -8,7 +8,7 @@ Each section is replaced, not added to; git keeps the earlier ones. Check a clai
 code before acting on it, as with a compacted summary. Names and where things live only, never a
 credential or secret value.
 
-Last written: 1 Jan 2027 at about 02:35Z. Merged since the file before this one, on the owner's word and with every
+Last written: 1 Jan 2027 at about 09:06Z. Merged since the file before this one, on the owner's word and with every
 check green on the merged head:
 - The hub's printer test on an address of its own, and the file before this one (#774).
 - The live restaurant's view moves freely: walk and fly inside, full screen (#775, no migration).
@@ -89,7 +89,8 @@ check green on the merged head:
   keeps the number on file (no migration, `docs/claude/history/pepper.md` and `bookings.md`).
 - 31 Dec: what Pepper can't do yet, page by page, is a section of Developer notes with its data in `shared/pepperGaps/` (no
   migration, no tool built; outstanding pepper 860). A pull request that adds a tool, a page or a route that changes something
-  changes its line there.
+  changes its line there, and since 1 Jan a check fails when it doesn't (`api/test/pepper-gaps-cover.test.mjs`). The owner said on
+  1 Jan that logins, roles and access are for Pepper too (`docs/PEPPER_FIRST.md` 13, decision 12): gaps in the list, none built.
 - 31 Dec: the Arena plan has its glass front and toilets (#831, no migration; its staff rooms are in no file here).
 - 31 Dec and 1 Jan: a card payment can't be taken twice (#833); texts to guests about a booking with the guest's Confirm, and a
   phone order taken on the till and paid from a texted link (#834, migrations 444 and 445); the guest changes that order before
@@ -237,10 +238,6 @@ Questions put to the owner with no answer yet, and the work that stops until the
   change again, adds it once more and restarts nginx, which cuts every open connection for a moment. The owner has
   said yes on 24 Dec ("fix pls"), in a small pull request of its own, merged when green. It was begun and not
   finished (a safety filter stopped the reply): nothing of it is on a branch. Ask the owner before starting it again.
-- **Pepper's gaps** (31 Dec, `docs/claude/outstanding/pepper.md` item 860). The four worst faults the list found were mended on the
-  owner's yes (1 Jan). Two questions left:
-  - are keys, card accounts, roles and access left out of Pepper on purpose (45 lines rest on the brief alone)?
-  - a check that fails when a new page, tool or changing route has no line in the list: build it?
 - **How we work** (1 Jan, `docs/claude/outstanding/work.md` items 880 to 883, plan `docs/PROCESS_FLOWS.md`). Step 1 is built:
   stations and the steps of each dish, on the page and by Pepper. No later step has been asked for. Three questions:
   - do the group's recipes have ingredients and a typed method yet? Pepper's first drafts lean on them;
