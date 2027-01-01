@@ -61,7 +61,7 @@ export function Section() {
       <DataTable
         head={['Component', 'Expected', 'Completed']}
         rows={[
-          ['Checklists', 'Count of active checklist_templates for the venue (every template counts every day — see the Checklists section on why due_day is advisory, not filtering).', "Templates whose current period's checklist_instances.status = 'completed' (period computed via the same periodStartFor() used by checklists.js — factored into utils/checklistPeriod.js so the two can never drift)."],
+          ['Checklists', 'Active checklist_templates that count on the day: every daily one (not on a closed day when H&S follows the opening days), a weekly or monthly one from the day it is to be done by to the end of its week or month (countsOn() in shared/checklistDue.js, see Checklists).', "Templates whose current period's checklist_instances.status = 'completed' (the period from periodStartFor() in shared/checklistDue.js, as checklists.js)."],
           ['Equipment temp checks', '(active fs_equipment) × (active fs_capture_times) for the venue.', 'Distinct (equipment_id, capture_time_id) pairs logged in fs_temp_logs for that date (capture_time_id IS NOT NULL only — ad-hoc logs don\'t count toward a slot).'],
           ['Hold checks', 'Same pattern with fs_hold_stations × fs_hold_capture_times.', 'Same pattern against fs_hold_checks.'],
           ['Cooking checks', 'SUM(required_items_count) across active fs_cooking_sessions.', 'Per session, MIN(checks logged for that session+date, required_items_count), summed.'],

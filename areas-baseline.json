@@ -90,7 +90,6 @@
     "api/src/services/cardMachines/stripe.js -> api/src/services/cardMachines/http.js",
     "api/src/services/cardSvc.js -> api/src/services/cardMachines/index.js",
     "api/src/services/depositSvc.js -> api/src/services/cardMachines/http.js",
-    "api/src/services/hsStatus.js -> api/src/utils/checklistPeriod.js",
     "api/src/services/hubRelease.js -> api/src/utils/importClosure.js",
     "api/src/services/kioskSvc.js -> api/src/routes/menus.js",
     "api/src/services/opsToday.js -> api/src/ai/tools/rota.js",

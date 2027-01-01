@@ -47,7 +47,7 @@ const wordsOf = text => String(text ?? '').toLowerCase().replace(/cash-up/g, 'ca
 
 /**
  * The feed's tasks the words name: every word of `text` in the task's title,
- * detail or kind. Several tasks of one kind are all taken (the morning and
+ * detail or kind, or how often a checklist is done. Several tasks of one kind are all taken (the morning and
  * afternoon fridge checks), up to MAX_MATCH; tasks of different kinds ask
  * which. `list` is the feed's tasks (and set-aside ones where they count).
  */
@@ -55,7 +55,8 @@ export function matchTasks(list, text) {
   const q = wordsOf(text)
   if (!q.length) throw new ToolError('Say which task, in a few words.', 422)
   const hit = t => {
-    const hay = wordsOf([t.title, t.detail, KIND_WORDS[t.kind]].join(' '))
+    // A checklist's own frequency too: its detail says its day ("by Sun 3 Jan"), not that it is weekly.
+    const hay = wordsOf([t.title, t.detail, KIND_WORDS[t.kind], t.action?.ref?.template?.frequency].join(' '))
     return q.every(w => hay.some(x => x === w || x.startsWith(w) || (w.startsWith(x) && x.length >= 4)))
   }
   const hits = list.filter(hit)

@@ -1035,7 +1035,6 @@ export const toolNotes = [
   { tool: 'order_form', kind: 'limit', note: 'An item the central kitchen supplies isn\'t marked: the page says to ask the kitchen for it (kitchen_name on the line), the tool shows it like any other, and update_order and place_order say nothing about it.' },
   { tool: 'send_purchase_order', kind: 'limit', note: 'The page\'s Emailed it myself (via email) can\'t be recorded: how email always sends the order now, so someone who says they emailed it themselves gets a card that would send it again.' },
   { tool: 'read_product_allergens', kind: 'bug', note: 'When one supplier sells the item in two packs there is no way on: it asks which supplier, and naming the supplier gives the same answer. It takes no pack or product code.' },
-  { tool: 'set_out_of_stock', kind: 'bug', note: 'Moving only the date it is back empties the note saved with it. The page\'s form keeps it. Seen when the tool was run.' },
   { tool: 'order_requests', kind: 'limit', note: 'An order waiting for approval comes without the note meant for the supplier, so the approver doesn\'t see it.' },
   { tool: 'place_order', kind: 'limit', note: 'An order the manager sent back is the list\'s draft again, so the next order placed from that list takes its lines with it. The chat\'s card shows them; from an AI app the answer gives totals only.' },
 ]

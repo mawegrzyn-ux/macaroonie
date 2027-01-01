@@ -42,7 +42,7 @@ const FIELDS = [
 function fromPage(v) {
   const cat = key => v.categories.find(c => c.key === key) || { expected: 0, completed: 0, unresolved: 0 }
   const f = cat('equipment'), h = cat('hold'), c = cat('cooking'), dl = cat('delivery')
-  const required = v.checklists.filter(x => !x.not_required)
+  const required = v.checklists.filter(x => x.counts)
   const short = (due, done) => Math.max(due - done, 0)
   const fsDue = f.expected + h.expected + c.expected
   const fsDone = f.completed + h.completed + c.completed

@@ -79,6 +79,19 @@ export function Section() {
         that isn&apos;t precached makes Workbox throw <Mono>non-precached-url</Mono> each time the worker starts, which
         showed in every console from 22 Aug to 14 Oct 2026.
       </P>
+      <H3>A new version in a page already open</H3>
+      <P>
+        A page that stays open keeps the app it started with, and a home screen icon only wakes it: its menu comes from
+        the API, so it can link to a page its own copy doesn&apos;t have. <Mono>useNewVersion()</Mono>{' '}
+        (<Mono>lib/newVersion.js</Mono>, in both shells) reads <Mono>/index.html</Mono> as it is woken and every 30 minutes,
+        and compares its main script with the one running. When they differ it reloads at a moment nobody is working:{' '}
+        <Mono>startAfresh()</Mono> in <Mono>lib/newVersionRule.js</Mono> says so as another page opens, back on screen after 5
+        minutes or more, or after 10 minutes untouched; never with work held (<Mono>holdsWork()</Mono> in{' '}
+        <Mono>leaveGuard.jsx</Mono>), a dialog or Pepper open, a save on its way, something typed on the page, or a
+        person&apos;s PIN in on a shared device (a reload locks it). <Mono>NotFound</Mono> and a part that can&apos;t be fetched
+        (<Mono>PageErrorBoundary</Mono>) ask for it at once with <Mono>reloadIfNewer()</Mono>. One try for each new copy in a tab
+        (<Mono>sessionStorage.maca_new_version</Mono>), so an old page served again can&apos;t loop.
+      </P>
       <H3>Page crash message</H3>
       <P>
         <Mono>PageErrorBoundary</Mono> (<Mono>components/PageErrorBoundary.jsx</Mono>) wraps the page outlet in

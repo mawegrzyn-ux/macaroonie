@@ -475,7 +475,9 @@ export function Section() {
         <Mono>PARTS</Mono> side by side as the person asking, so each keeps its own permission
         check, and trims what they return (big parties are 8 or more, lists capped at 10-15).
         A new part is one line in <Mono>PARTS</Mono> calling an existing tool&apos;s{' '}
-        <Mono>run()</Mono>; never query tables there.
+        <Mono>run()</Mono>; never query tables there. The tool has to be in the file&apos;s own{' '}
+        <Mono>ALL</Mono>, and a part that fails for any reason but the person&apos;s role is written to the API&apos;s log
+        (<Mono>day_briefing: a part failed</Mono>).
       </P>
       <P>
         The page note: pages that show one venue and day or week call{' '}

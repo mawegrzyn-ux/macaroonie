@@ -18,6 +18,10 @@ export function Section() {
             a: 'Something on that page failed while it was being shown. Nothing you saved before is lost. Press Reload page; moving to another page from the menu also clears it. If it happens again, send support the message in the grey box and say what you pressed just before.',
           },
           {
+            q: 'A tablet or phone says "There is no page here" for a page in the menu, or doesn\'t have something new.',
+            a: 'It is still running the Macaroonie it opened days ago, most often from an icon on the home screen. Close it fully and open it again (on an iPad, swipe up from the bottom and hold, then swipe Macaroonie away). From January 2027 it picks up a new version by itself: when you come back to it after five minutes or more, when it has been left alone for ten, or as you open another page. It never does so with something typed and not saved, a window open, or Pepper open.',
+          },
+          {
             q: 'My venue is not showing any slots in the widget.',
             a: 'Check that (1) the venue is active — it is easy to accidentally deactivate it in settings. (2) The venue has a schedule with sittings for the day you are testing. (3) The date is not blocked by a date override marked as Closed. (4) The booking cutoff has not passed for those slots.',
           },

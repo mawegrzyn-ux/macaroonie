@@ -14,6 +14,7 @@
 //   orders       online_orders still open today
 //   sold_out     sold_out
 //   emails       booking emails that failed (email_log)
+//   local_info   weather, traffic and events around the venue that day (local_info)
 //   screens      signage screens that are offline (screens_status)
 //   tasks        the Today list (my_tasks): how many late, now, next, later,
 //                the late ones by name, and what is off the list (step 5e)
@@ -29,8 +30,10 @@ import { orderTools } from './orders.js'
 import { siteTools } from './site.js'
 import { purchasingTools } from './purchasing.js'
 import { todayTools } from './today.js'
+import { localInfoTools } from './localInfo.js'
 
-const ALL = [...bookingTools, ...hsTools, ...rotaTools, ...cashTools, ...orderTools, ...siteTools, ...purchasingTools, ...todayTools]
+// Every file a part below reads a tool of: one left out here fails that part for everyone.
+const ALL = [...bookingTools, ...hsTools, ...rotaTools, ...cashTools, ...orderTools, ...siteTools, ...purchasingTools, ...todayTools, ...localInfoTools]
 const tool = name => {
   const t = ALL.find(x => x.name === name)
   if (!t) throw new Error('day_briefing needs the ' + name + ' tool')
@@ -165,6 +168,8 @@ export const briefingTools = [
           return [key, await fn(ctx, venue, date)]
         } catch (err) {
           if (err instanceof ToolError && err.status === 403) return [key, { skipped: 'no_access' }]
+          // Pepper only says the part didn't load: the reason is in the API's log.
+          if (!(err instanceof ToolError)) ctx.log?.error({ err, part: key }, 'day_briefing: a part failed')
           return [key, { error: err instanceof ToolError ? err.message : 'Couldn\'t load this part' }]
         }
       }))

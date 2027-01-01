@@ -13,7 +13,8 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Plus, ChevronRight, ClipboardList, Loader2, Pencil } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { FREQUENCY_LABELS, periodLabel, ChecklistRunPanel } from '@/components/checklists/shared'
-import { dueSentence, runState, whenWords } from '@/components/checklists/checklistWords'
+import { DAY_CHOICES, dayHint, dayPicked, dueSentence, isLater, runState, whenWords } from '@/components/checklists/checklistWords'
+import { doByWords } from '../../../shared/checklistDue.js'
 import { HsSettingsButton, ClosedDayNotice } from '@/components/hs/HsSettings'
 import { inRole } from '@/components/InRole'
 import { usePermission } from '@/hooks/usePermission'
@@ -24,7 +25,6 @@ import {
   SortableRows, Tabs, ViewOnly, inputCls,
 } from '@/components/kit'
 
-const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 const Spinner = () => <Loader2 className="w-5 h-5 animate-spin text-muted-foreground my-8" aria-label="Loading" />
 
 // ── To do ────────────────────────────────────────────────────────────────────
@@ -42,21 +42,23 @@ function ToDo({ venueId, date, q, onSetUp }) {
       </EmptyPage>
     )
   }
-  // Daily checklists on a day the venue is closed (H&S settings, follow the
-  // opening days) go last, under their own heading; they can still be ticked.
+  // A weekly or monthly one whose day hasn't come, and the daily ones on a day
+  // the venue is closed (H&S settings, follow the opening days), go last under
+  // their own headings; both can be ticked.
   const groups = new Map()
-  for (const d of due.filter(x => !x.not_required)) {
+  for (const d of due.filter(x => !x.not_required && !isLater(x))) {
     const key = d.template.department || ''
     groups.set(key, [...(groups.get(key) ?? []), d])
   }
   const closed = due.filter(x => x.not_required)
+  const later = due.filter(isLater)
   const named = [...groups.keys()].some(Boolean)
   return (
     <div className="space-y-5">
       <ClosedDayNotice venueId={venueId} date={date} />
-      {[...groups, ...(closed.length ? [['Not needed: closed on this day', closed]] : [])].map(([name, rows]) => (
+      {[...groups, ...(later.length ? [['Not due yet', later]] : []), ...(closed.length ? [['Not needed: closed on this day', closed]] : [])].map(([name, rows]) => (
         <section key={name} className="space-y-2">
-          {(named || rows === closed) && <h2 className="text-base font-extrabold">{name || 'Everyone'}</h2>}
+          {(named || rows === closed || rows === later) && <h2 className="text-base font-extrabold">{name || 'Everyone'}</h2>}
           <div className="rounded-xl border bg-background divide-y overflow-hidden">
             {rows.map(d => {
               const s = runState(d)
@@ -67,7 +69,7 @@ function ToDo({ venueId, date, q, onSetUp }) {
                   <span className="flex-1 min-w-0">
                     <span className="block text-sm font-semibold">{d.template.name}</span>
                     <span className="block text-sm text-muted-foreground">
-                      {periodLabel(d.template.frequency, d.period_start)}{s.total ? ', ' + s.done + ' of ' + s.total + ' ticked' : ''}
+                      {[rows === later && d.template.department, periodLabel(d.template.frequency, d.period_start), s.total && s.done + ' of ' + s.total + ' ticked', doByWords(d)].filter(Boolean).join(', ')}
                     </span>
                   </span>
                   <Chip tone={s.tone}>{s.label}</Chip>
@@ -90,16 +92,17 @@ function ToDo({ venueId, date, q, onSetUp }) {
 
 // ── Set up ───────────────────────────────────────────────────────────────────
 
-const blank = { name: '', department: '', frequency: 'daily', due_day_of_week: 1, due_day_of_month: 1 }
-const shape = t => ({ name: t.name, department: t.department ?? '', frequency: t.frequency, due_day_of_week: t.due_day_of_week ?? 1, due_day_of_month: t.due_day_of_month ?? 1 })
+// due: the day picked for each way of repeating it, '' the end of the week or month.
+const blank = { name: '', department: '', frequency: 'daily', due: { weekly: '', monthly: '' } }
+const shape = t => ({ name: t.name, department: t.department ?? '', frequency: t.frequency, due: dayPicked(t) })
 const toSend = f => ({
   name: f.name.trim(), department: f.department.trim() || null, frequency: f.frequency,
-  due_day_of_week: f.frequency === 'weekly' ? Number(f.due_day_of_week) : null,
-  due_day_of_month: f.frequency === 'monthly' ? Number(f.due_day_of_month) : null,
+  due_day_of_week: f.frequency === 'weekly' ? Number(f.due.weekly) || null : null,
+  due_day_of_month: f.frequency === 'monthly' ? Number(f.due.monthly) || null : null,
 })
 
 function Details({ form, set, departments, focus }) {
-  const days = Array.from({ length: 28 }, (_, i) => ({ value: i + 1, label: String(i + 1) }))
+  const every = form.frequency
   return (
     <div className="space-y-4">
       <Field label="Name">
@@ -110,18 +113,13 @@ function Details({ form, set, departments, focus }) {
           <Pick label="How often" value={form.frequency} onChange={v => set({ frequency: v })} className="w-full"
             options={Object.entries(FREQUENCY_LABELS).map(([value]) => ({ value, label: { daily: 'Every day', weekly: 'Every week', monthly: 'Every month' }[value] }))} />
         </Field>
-        {form.frequency === 'weekly' && (
-          <Field label="Best done by">
-            <Pick label="Best done by" value={form.due_day_of_week} onChange={v => set({ due_day_of_week: v })} className="w-full" options={WEEKDAYS.map((label, value) => ({ value, label }))} />
-          </Field>
-        )}
-        {form.frequency === 'monthly' && (
-          <Field label="Best done by day">
-            <Pick label="Best done by day" value={form.due_day_of_month} onChange={v => set({ due_day_of_month: v })} className="w-full" options={days} />
+        {DAY_CHOICES[every] && (
+          <Field label="To be done by">
+            <Pick label="To be done by" value={form.due[every]} onChange={v => set({ due: { ...form.due, [every]: v } })} className="w-full" options={DAY_CHOICES[every]} />
           </Field>
         )}
       </div>
-      {form.frequency !== 'daily' && <p className="text-sm text-muted-foreground -mt-2">It can be ticked all {form.frequency === 'weekly' ? 'week' : 'month'}. The day is a reminder.</p>}
+      {DAY_CHOICES[every] && <p className="text-sm text-muted-foreground -mt-2">{dayHint(every)}</p>}
       <Field label="Who does it" hint="Lists with the same name here sit together.">
         <input value={form.department} onChange={e => set({ department: e.target.value })} maxLength={100} list="checklist-departments" placeholder="e.g. Kitchen, Bar, Front of house" className={inputCls} />
         <datalist id="checklist-departments">{departments.map(d => <option key={d} value={d} />)}</datalist>

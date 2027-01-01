@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils'
 import { format } from 'date-fns'
 import { Btn, ErrorNote, Note, errorText, inputCls } from '@/components/kit'
 import { useFormFill, FilledMark, filledClass } from '@/components/forms/fill'
+import { doByWords, dueOn } from '../../../../shared/checklistDue.js'
 import { shownTicks } from './checklistWords'
 
 const NOTES_AUTOSAVE_DEBOUNCE_MS = 800
@@ -173,7 +174,8 @@ function Run({ template, date, hideHeader = false, onStateChange }) {
     <>
       <div className="flex items-center justify-between gap-3 mb-4">
         <p className="text-sm text-muted-foreground">
-          {periodLabel(template.frequency, data?.period_start ?? date)}{totalCount > 0 && ', ' + checkedCount + ' of ' + totalCount + ' ticked'}
+          {[periodLabel(template.frequency, data?.period_start ?? date), totalCount > 0 && checkedCount + ' of ' + totalCount + ' ticked',
+            data?.template && doByWords(dueOn(data.template, date, isCompleted))].filter(Boolean).join(', ')}
         </p>
         {!hideHeader && !readOnly && totalCount > 0 && !isCompleted && (
           <Btn onClick={() => setAll(true)} disabled={save.isPending}><CheckCheck className="w-4 h-4" /> Tick all</Btn>

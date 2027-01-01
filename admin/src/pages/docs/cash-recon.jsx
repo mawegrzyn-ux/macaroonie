@@ -168,7 +168,9 @@ export function Section() {
         the cash-up Wages page (<Mono>WagesView</Mono>), both Cash Dashboard wage widgets
         (<Mono>cash_wages_paid</Mono> and <Mono>cash_week_staff</Mono> render the same editor,
         with <Mono>defaultPaidDay = ctx.selectedDay</Mono>) and <Mono>MobileWages.jsx</Mono>{' '}
-        (<Mono>layout="cards"</Mono>). Columns: Name, Total, Paid (<Mono>cash_amount</Mono>, with a
+        (<Mono>layout="cards"</Mono>). The shape follows the editor&apos;s own width, not the window&apos;s:{' '}
+        <Mono>wagesShape()</Mono> (<Mono>components/cashRecon/wagesColumns.js</Mono>) adds up the columns that are shown
+        and gives one line a person, two (Notes under the rest) or cards, and the grid&apos;s columns. Columns: Name, Total, Paid (<Mono>cash_amount</Mono>, with a
         Full button), Paid on, Notes. Pay type, hours and rate are not shown: <Mono>toRow()</Mono>{' '}
         / <Mono>toPayload()</Mono> carry them through unchanged, except that typing a Total sets{' '}
         <Mono>entry_type = 'fixed'</Mono> and clears hours/rate. Edits live in a local draft

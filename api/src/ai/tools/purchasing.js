@@ -678,6 +678,9 @@ async function basketTarget(ctx, input) {
  * by name, our code or the supplier's code, then the supplier or pack when
  * the item has several prices. The card pins the price (quote_id).
  */
+/** The note to keep: the one given, else what a price still out of stock has (only its date is moving). */
+const stockNote = (p, input) => input.note ?? (p.until ? p.quote.out_of_stock_note : null) ?? null
+
 async function stockPlan(ctx, input) {
   await requireMarkStock(ctx)
   if (!!input.until === !!input.back_in_stock) {
@@ -2301,7 +2304,7 @@ export const purchasingTools = [
       pack:          z.string().max(200).optional().describe('Which of the supplier\'s prices (product name, code or pack), when they have several'),
       until:         DateStr.optional().describe('The first day it can be delivered again'),
       back_in_stock: z.boolean().optional().describe('It is in stock again: clears the date'),
-      note:          z.string().max(500).optional().describe('What the supplier said'),
+      note:          z.string().max(500).optional().describe('What the supplier said. Left out when only the date moves: the note there is stays'),
       quote_id:      Id.optional().describe('Filled in by the confirm card: leave it out'),
     }),
     confirm: true,
@@ -2322,7 +2325,8 @@ export const purchasingTools = [
         return { title: 'Mark it back in stock?', lines, pin: { quote_id: p.quote.id }, confirmLabel: 'Back in stock' }
       }
       lines.push('Out of stock until ' + longDate(input.until) + ' (the first day it can be delivered again)')
-      if (input.note) lines.push('What they said: ' + input.note)
+      const note = stockNote(p, input)
+      if (note) lines.push('What they said: ' + note)
       lines.push('Orders for a day before it say so at every venue. Nothing moves to another supplier by itself.')
       const warnings = p.until ? ['It was already marked out of stock until ' + longDate(p.until) + ': this replaces it.'] : []
       return {
@@ -2334,7 +2338,7 @@ export const purchasingTools = [
       const p = await stockPlan(ctx, input)
       return audited(ctx, 'set_out_of_stock', input, async () => {
         const r = await callApi(ctx, 'PUT', '/api/purchasing/quotes/' + p.quote.id + '/stock', {
-          body: input.back_in_stock ? { until: null } : { until: input.until, note: input.note ?? null },
+          body: input.back_in_stock ? { until: null } : { until: input.until, note: stockNote(p, input) },
         })
         return {
           // Undo (step 4d): the price's stock as it was.

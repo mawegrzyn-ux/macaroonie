@@ -27,6 +27,7 @@ import { applySiteTheme, useGroupLook } from '@/contexts/SettingsContext'
 import Rail from './Rail'
 import WhereBar from './WhereBar'
 import { OfficeVenueProvider, PracticeEnds } from './venue'
+import { useNewVersion } from '@/lib/newVersion'
 
 export default function AppShell() {
   const { user, logout } = useAuth0()
@@ -57,6 +58,8 @@ export default function AppShell() {
   const { data: aiStatus } = useAiStatus()
   const canAskAi = !!aiStatus?.can_chat
   const [aiOpen, setAiOpen] = useState(false)
+  // A tablet that only wakes this page still gets new versions (lib/newVersion.js).
+  useNewVersion(aiOpen)
 
   // The ask bar (Pepper-first step 2c, components/layout/AskBar.jsx): a
   // window opened by the bar's Find a page, Ctrl or Cmd+K, or / when no box
