@@ -40,7 +40,8 @@ export function Section() {
         request_booking_code, verify_booking_code, get_booking, change_booking, cancel_booking.{' '}
         <Mono>tools/staff.js</Mono>: list_venues, find_bookings, get_booking, day_overview,
         check_availability, create_booking, change_booking, set_booking_status,
-        update_guest_details, add_booking_note.{' '}
+        update_guest_details, add_booking_note. <Mono>tools/tables.js</Mono>: free_tables, seat_walk_in,
+        change_booking_length, move_to_table (Tables, below).{' '}
         <Mono>tools/hs.js</Mono> (staff, health &amp; safety): hs_status, food_safety_day,
         log_temperature, log_hold_check, log_cooking_check, log_delivery, add_corrective_action,
         checklists_due, get_checklist, tick_checklist, list_hs_actions, add_hs_action,
@@ -158,6 +159,7 @@ export function Section() {
           ['Past a limit, a free place at the time', 'The staff hold + confirm on that place (staff holds check no guest limit); the plan carries the place\'s name (table label or combination name), so the card\'s Table line names the table the hold takes', 'No refusal for any line; keeps the table if it fits ignoring its minimum, else allocateBestFit({ ignoreMinCovers })'],
           ['Past a limit, no free place', 'POST /api/bookings/admin-override { venue_id, date, time (the venue\'s wall clock), covers, table_ids } with table_ids from allocateBestFit({ ignoreMinCovers: true }) (a combination sends its member tables)', 'allocateBestFit({ ignoreMinCovers })'],
           ['No free table fits', 'table_ids: [] → the Unallocated row', 'ensureUnallocatedTable() → the Unallocated row'],
+          ['Tables named (tables), or no_table', 'placeFor() in tools/tableFloor.js, then admin-override with table_ids and only_if_free', 'Not here: move_to_table'],
           ['Still refused', 'Within the limits with no free table (409 with the nearest free times): a table in use is never taken', '409 No tables available for the new time'],
         ]}
       />
@@ -172,6 +174,33 @@ export function Section() {
         when the row didn't exist) and checks that <Mono>venue_id</Mono> and{' '}
         <Mono>table_ids</Mono> belong to the caller's tenant. A slot with no covers limit (
         <Mono>available_covers</Mono> NULL) no longer fails a move.
+      </P>
+      <H3>Staff: tables</H3>
+      <P>
+        <Mono>tools/tables.js</Mono> calls the Timeline&apos;s and the phone&apos;s own routes. Who has which table is{' '}
+        <Mono>shared/bookingTables.js</Mono> (<Mono>busyTables()</Mono>, <Mono>freeUntil()</Mono>,{' '}
+        <Mono>tableClashes()</Mono>, <Mono>pickerLines()</Mono>, <Mono>walkInNow()</Mono>), the rule of the table pickers
+        and the Timeline, read by <Mono>loadFloor()</Mono> in <Mono>tools/tableFloor.js</Mono> from the venue&apos;s tables,
+        its combinations and three days of bookings, plus the holds of guests booking online at that moment.{' '}
+        <Mono>tablesNamed()</Mono> finds a table by its label, its number (T7, table 7, 7), T1 + T2 or a
+        combination&apos;s name.
+      </P>
+      <DataTable
+        head={['Tool', 'Route', 'Notes']}
+        rows={[
+          ['free_tables', 'GET /bookings (three days), /venues/:v/tables, /combinations, /bookings/limits', 'Read, core. free (with free_until), taken (by, free_until), joined for a party, no_table_yet, and a note when the day is closed or the time blocked'],
+          ['seat_walk_in', 'POST /bookings/admin-override', 'walk_in, status seated, only_if_free, duration_mins. No table named: allocateBestFit(), then again with ignoreMinCovers. The card pins the table and the end'],
+          ['change_booking_length', 'PATCH /bookings/:id/duration', 'until, minutes or add_minutes; reversible with Undo (refused when the end has been changed since). The card pins the end'],
+          ['move_to_table', 'PATCH /bookings/:id/relocate (one table, dry_run then expect_displaced), /tables (several or none)', 'The card names who else moves and pins a stamp of it (seen)'],
+        ]}
+      />
+      <P>
+        <Mono>POST /bookings/admin-override</Mono> takes two more fields: <Mono>duration_mins</Mono> (15 to 720, else the
+        venue&apos;s usual length) and <Mono>only_if_free</Mono> (409 when the table is taken, where the screens, which
+        ask first, take it). <Mono>rescheduleBooking()</Mono> takes <Mono>notify: false</Mono> (change_booking&apos;s{' '}
+        <Mono>email_guest: false</Mono>). At a venue that takes deposits create_booking books with none taken and its
+        card gives what <Mono>depositAt()</Mono> would ask online. day_overview adds <Mono>double_booked</Mono> and when
+        each booking ends; add_booking_note writes the guest&apos;s own notes with <Mono>guests_notes</Mono>.
       </P>
       <H3>Staff: health &amp; safety tools</H3>
       <P>

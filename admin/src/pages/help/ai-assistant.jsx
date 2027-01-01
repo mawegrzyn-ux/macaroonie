@@ -91,6 +91,7 @@ export function Section() {
         head={['Area', 'Ask things like', 'Follows your permission for']}
         rows={[
           ['Bookings', '"Is there a table for 4 on Friday at 7?", "Book a table for 2 at 7 tonight for Sam Jones", "Mark the Patel booking arrived"', 'Bookings'],
+          ['Tables during service', '"Which tables are free?", "Walk-in, four people, table 3", "Give table 4 another half hour", "Move the Patels to table 12"', 'Bookings'],
           ['Customers', '"What\'s Jane Smith\'s phone number?", "Take her off the newsletter", "This guest asked us to delete their details"', 'Customers'],
           ['Opening times, closures, tables, booking rules', '"When can people book on Sunday?", "Close Ware on 25 and 26 December", "Let people book up to 60 days ahead"', 'Booking hours, Tables, Booking rules'],
           ['Health & safety', '"Which checks are still to do today?", "Walk-in fridge is 4 degrees", "Tick everything on the opening checklist"', 'Checklists, Food safety, Action log'],
@@ -364,8 +365,8 @@ export function Section() {
         <strong>Book past the usual limits?</strong> with the limits listed in an amber box;
         press <strong>Book anyway</strong> (or <strong>Move anyway</strong>) to go ahead. It
         puts the booking on the smallest free table that fits. If no table fits (a party bigger
-        than any table, say), it goes on the <strong>No table yet</strong> row so you can seat it
-        on the timeline. A table someone is already sitting at is never taken. Guests and the
+        than any table, say), it goes on the <strong>No table yet</strong> row so you can give it
+        one later. A table someone is already sitting at is never taken. Guests and the
         booking widget still can&apos;t book past the limits.
       </P>
       <P>
@@ -374,12 +375,37 @@ export function Section() {
       </P>
       <P>
         Changing a guest&apos;s email through Pepper sends the booking confirmation to the new address
-        while the booking is still ahead.
+        while the booking is still ahead. Moving a booking emails the guest the new details; say{' '}
+        <em>&quot;don&apos;t email them&quot;</em> and it doesn&apos;t. The card says which.
       </P>
-      <InfoBox type="info">
-        Picking a specific table, or changing how long a booking lasts, is still done on the
-        timeline.
-      </InfoBox>
+      <H3>Tables during service</H3>
+      <P>
+        Pepper can do what you do on the Timeline while you stand at the door:
+      </P>
+      <DataTable
+        head={['Say', 'What happens']}
+        rows={[
+          ['"Which tables are free?", "Who is on table 6?", "Which tables are free for six at eight?"', 'The free tables and until when each is free, who has the others, the joined tables that fit your party, and bookings with no table yet.'],
+          ['"Walk-in, four people" or "Walk-in, two, table 3, called Sam"', 'Seats them now, at the table you say or one that fits. If the table is booked later, Pepper says when and offers to seat them until then.'],
+          ['"Book the Patels on table 7 at half past seven", "Join tables 4 and 5 for them"', 'A booking on the table you choose, on several joined, or with no table yet.'],
+          ['"Give table 4 another half hour", "The Patels are here until ten"', 'Changes when the booking ends. If someone else has the table by then, Pepper says who and until when it can run. Undo is on the card.'],
+          ['"Move the Patels to table 12"', 'The card names anyone else who would have to move, and where to. People already seated never move.'],
+        ]}
+      />
+      <P>
+        A table someone has is never double booked: Pepper says who has it and what is free. To put two
+        bookings on one table on purpose, use the Timeline.
+      </P>
+      <P>
+        At a venue where guests pay a deposit online, a booking you make by chat takes none, like one you
+        make on the Bookings page. The card says what the guest would have paid online. To ask for it, open
+        the booking and press <strong>Ask for a deposit</strong>.
+      </P>
+      <P>
+        <em>&quot;Add to the Patels&apos; booking that one of them can&apos;t have nuts&quot;</em> goes in the
+        guest&apos;s own notes, which show beside their name everywhere. Other notes go in the staff notes,
+        which guests never see.
+      </P>
       <H3>Health & safety by chat</H3>
       <P>
         Ask things like <em>"Which H&S checks are still to do today?"</em>,{' '}
@@ -587,7 +613,7 @@ export function Section() {
         ]}
       />
       <P>
-        Changing a sitting&apos;s times or covers, tables and combinations is done on the
+        Changing a sitting&apos;s times or covers, and adding or changing tables and which ones join, is done on the
         Booking hours and Tables pages; Pepper gives you the link.
       </P>
       <H3>Website, promotions, reviews, screens and support by chat</H3>

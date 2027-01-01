@@ -26,8 +26,3 @@ export function tableRuns(tableIds, rowIndex) {
   }
   return runs
 }
-
-/** The tables a booking sits at: a combination's, else its one table. */
-export function tableIdsOf(booking) {
-  return booking.member_table_ids?.length ? booking.member_table_ids : booking.table_id ? [booking.table_id] : []
-}

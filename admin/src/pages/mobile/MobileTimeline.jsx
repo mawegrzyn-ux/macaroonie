@@ -33,7 +33,8 @@ import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import {
   usePhoneVenue, useDayBookings, useVenueTables, venueToday, VenueDayBar, BookingSheet, NewBookingSheet, allergyIn, useDayFigures,
 } from '@/components/bookings/phone'
-import { tableRuns, tableIdsOf } from '@/components/bookings/tableRuns'
+import { tableRuns } from '@/components/bookings/tableRuns'
+import { tableIdsOf } from '@shared/bookingTables.js'
 import { venueHours, venueTime } from '@/components/bookings/venueTime'
 import { WalkInChip } from '@/components/bookings/walkIn'
 import { GuestAnswerChip } from '@/components/bookings/guestAnswer'

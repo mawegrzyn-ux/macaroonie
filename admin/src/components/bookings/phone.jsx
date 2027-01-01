@@ -20,7 +20,7 @@
 //                                       move_others on the hold moves the others, as the widget
 //   GET   /bookings/limits              Choose a table and Walk-in: the lines for the day,
 //                                       time and covers (walk_in=true for a walk-in), with
-//                                       the picker's lines (pickerLines.js)
+//                                       the picker's lines (pickerLines())
 //   POST  /bookings/admin-override      Choose a table and Walk-in: { date, time } on the
 //                                       venue's clock, the tables picked (none: Unallocated);
 //                                       Walk-in sends walk_in: true (source walk_in, BK2 R13)
@@ -58,7 +58,7 @@ import { useRealtimeBookings } from '@/hooks/useRealtimeBookings'
 import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import { statusChoices } from '@/components/bookings/statuses'
-import { tableIdsOf } from '@/components/bookings/tableRuns'
+import { tableIdsOf } from '@shared/bookingTables.js'
 import { venueDay, venueTime } from '@/components/bookings/venueTime'
 import { allergyIn, movedLine, tableText } from '@/components/bookings/bookingText'
 import {

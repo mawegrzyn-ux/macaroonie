@@ -53,6 +53,7 @@ export const USE_LABELS = {
 export const ACTION_LABELS = {
   create_booking: 'Made a booking', confirm_booking: 'Made a booking', change_booking: 'Moved a booking',
   cancel_booking: 'Cancelled a booking', set_booking_status: 'Changed status', update_guest_details: 'Updated guest details',
+  seat_walk_in: 'Seated a walk-in', change_booking_length: 'Changed how long a booking is', move_to_table: 'Moved a booking to another table',
   add_booking_note: 'Added a note', request_booking_code: 'Emailed a booking code',
   log_temperature: 'Logged a fridge temperature', log_hold_check: 'Logged a hold temperature',
   log_cooking_check: 'Logged a cooking check', log_delivery: 'Logged a delivery',

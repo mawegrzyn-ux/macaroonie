@@ -27,12 +27,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useApi } from '@/lib/api'
-import { UNALLOCATED, useNearbyBookings, busyTables, togglePicked } from '@/components/bookings/TablePicker'
+import { UNALLOCATED, useNearbyBookings, togglePicked } from '@/components/bookings/TablePicker'
 import { EMAIL_RE, useVenueCombinations, useVenueTables } from '@/components/bookings/editors'
 import { useLimits } from '@/components/bookings/LimitsBox'
-import { pickerLines } from '@/components/bookings/pickerLines'
+import { busyTables, pickerLines, walkInNow } from '@shared/bookingTables.js'
 import { staffTimes } from '@/components/bookings/staffGrid'
-import { nextQuarter, venueDay, venueInstantIso, venueTime, venueToday, walkInNow } from '@/components/bookings/venueTime'
+import { nextQuarter, venueDay, venueInstantIso, venueTime, venueToday } from '@/components/bookings/venueTime'
 
 export const LEAST = 1
 export const MOST = 99
