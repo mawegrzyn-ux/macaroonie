@@ -26,6 +26,7 @@ import { ToolError, callApi, requireStaffPermission } from '../context.js'
 import { loadMenuVersions } from '../../services/menuReleases.js'
 import { soldOutRows } from '../../services/soldOut.js'
 import { numberText } from '../../../../shared/pos/numbers.js'
+import { APPS } from '../../../../shared/deliveryApps.js'
 import { addressLine } from '../../../../shared/delivery.js'
 import {
   DateStr, TimeStr, VenueText, venueFor, venueToday, longDate, shortDate, localParts, zonedInstant,
@@ -39,7 +40,9 @@ const STATUS_WORD = {
 const OPEN = ['placed', 'accepted', 'preparing', 'ready']
 
 const isGf = o => o.source === 'gloriafood'
-const numberOf = o => (isGf(o) ? 'GF ' : '#') + (o.order_number ?? '?')
+// A Deliveroo or Just Eat order: a record of a past day, to look at only.
+const isApp = o => Object.hasOwn(APPS, o.source ?? '')
+const numberOf = o => (isGf(o) ? 'GF ' : isApp(o) ? APPS[o.source] + ' ' : '#') + (o.order_number ?? '?')
 const guestOf = o => o.guest_name || null
 const toHome = o => o.fulfilment === 'delivery' || o.order_type === 'delivery'
 const PAID = { paid: 'paid', refunded: 'refunded', partially_refunded: 'part refunded', pending: 'paying', failed: 'payment failed' }
@@ -55,9 +58,10 @@ function orderLine(o, tz, cur) {
     ...(guestOf(o) ? { name: guestOf(o) } : {}),
     ...(at ? { time: at } : {}),
     ...(items ? { items } : {}),
-    total: pence(o.total_pence, cur),
-    paid: isGf(o) ? (o.paid_online ? 'paid online' : o.payment_label || 'pay on collection') : PAID[o.payment_status] || 'not paid',
+    total: o.total_pence == null ? 'not shown' : pence(o.total_pence, cur),
+    paid: isApp(o) ? o.payment_label : isGf(o) ? (o.paid_online ? 'paid online' : o.payment_label || 'pay on collection') : PAID[o.payment_status] || 'not paid',
     ...(isGf(o) ? { from: 'GloriaFood' + (o.imported ? ' (imported)' : '') } : {}),
+    ...(isApp(o) ? { from: APPS[o.source], ...(o.counted ? {} : { not_counted: o.app_status || 'no status' }), ...(o.refunded_pence ? { refunded: pence(o.refunded_pence, cur) } : {}) } : {}),
     ...(o.notes ? { notes: o.notes } : {}),
     ...(o.allergy_note ? { allergies: o.allergy_note } : {}),
   }
@@ -76,7 +80,7 @@ async function findOrder(ctx, venue, text, date) {
   const gf = /^gf\s*#?\s*(\d+)$/i.exec(raw)
   const n = /^#?\s*(\d+)$/.exec(raw)
   const hits = board.orders.filter(o => gf ? (isGf(o) && String(o.order_number) === gf[1])
-    : n ? String(o.order_number) === n[1] && !isGf(o) : false)
+    : n ? String(o.order_number) === n[1] && !isGf(o) && !isApp(o) : false)
   if (hits.length === 1) return { order: hits[0], board }
   if (!n && !gf) {
     const byName = board.orders.filter(o => (guestOf(o) || '').toLowerCase().includes(raw.toLowerCase()))
@@ -137,6 +141,7 @@ async function orderPlan(ctx, input) {
   const lines = [venue.name + ', ' + numberOf(order) + (guestOf(order) ? ' (' + guestOf(order) + ')' : '') + ', ' + pence(order.total_pence, cur)]
   const warnings = []
   let call
+  if (isApp(order)) throw new ToolError('This came from ' + APPS[order.source] + ' after the day: it can be looked at but not changed here.', 422)
   if (isGf(order)) {
     if (!['accept', 'preparing', 'ready', 'collected'].includes(input.action)) {
       throw new ToolError('A GloriaFood order can only be moved on the board here (accept, preparing, ready, collected); anything else is done in GloriaFood.', 422)
@@ -664,6 +669,7 @@ async function refundPlan(ctx, input) {
   const venue = await venueFor(ctx, input.venue)
   const date = input.date || venueToday(venue)
   const { order } = await findOrder(ctx, venue, input.order, date)
+  if (isApp(order)) throw new ToolError(APPS[order.source] + ' orders are refunded on ' + APPS[order.source] + '.', 422)
   if (isGf(order)) throw new ToolError('GloriaFood orders are refunded in GloriaFood.', 422)
   const left = Number(order.paid_pence || 0) - Number(order.refunded_pence || 0)
   if (left <= 0) throw new ToolError(numberOf(order) + ' has nothing left to refund.', 409)

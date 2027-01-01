@@ -18,12 +18,18 @@
 // orders (countsInRecon()). Sales = counted orders' totals (tips included,
 // discounts taken off); net = sales less refunds on them.
 //
+// Deliveroo and Just Eat orders (migration 448): by the trading day they were
+// placed on; only those whose status is a sale count, a refund on the order it
+// names. Deliveroo's total is its subtotal, the one amount it shows.
+//
 // No guest names, emails or phones: the report and its CSV are about money.
 
 import { tradingDay } from './loyverseSvc.js'
 import { localParts } from './orderSvc.js'
 import { getGateway, COUNTER_METHODS } from './paymentGateways/index.js'
 import { paymentLabel, typeLabel, countsInRecon } from '../../../shared/gloriafood.js'
+import { appLabel, orderAmount, KIND_WORDS, serviceType } from '../../../shared/deliveryApps.js'
+import { orderDay, refundedOn } from './deliveryAppsSvc.js'
 import { statusLabel } from './gloriafoodSvc.js'
 
 export const MAX_DAYS = 366
@@ -41,7 +47,7 @@ export const TENDERS = {
   unpaid:       'Not marked paid yet',
 }
 
-export const SOURCES = { web: 'Online ordering', gloriafood: 'GloriaFood' }
+export const SOURCES = { web: 'Online ordering', gloriafood: 'GloriaFood', deliveroo: 'Deliveroo', just_eat: 'Just Eat' }
 
 export const OWN_STATUS = {
   placed: 'Placed', accepted: 'Accepted', preparing: 'Preparing', ready: 'Ready',
@@ -232,7 +238,31 @@ export async function onlineTransactions(tx, { tenantId, venue, from, to, source
     })
   }
 
-  for (const r of rows) r.net_pence = r.counted ? r.total_pence - r.refunded_pence : 0
+  // ── Deliveroo and Just Eat ─────────────────────────────────
+  const apps = await tx`
+    SELECT x.*, x.d::text AS day FROM (
+      SELECT o.*, ${tx.unsafe(orderDay('o', 'l', 'v'))} AS d, ${tx.unsafe(refundedOn('o'))} AS refunded
+        FROM delivery_app_orders o
+        JOIN venues v ON v.id = o.venue_id AND v.tenant_id = o.tenant_id
+        LEFT JOIN delivery_app_links l ON l.venue_id = o.venue_id AND l.tenant_id = o.tenant_id
+       WHERE o.tenant_id = ${tenantId} AND o.venue_id = ${venue.id} AND o.placed_on BETWEEN ${from}::date AND ${to}::date + 1
+    ) x WHERE x.d BETWEEN ${from}::date AND ${to}::date ORDER BY x.placed_at, x.id LIMIT ${MAX_ROWS + 1}`
+  if (apps.length > MAX_ROWS) { truncated = true; apps.length = MAX_ROWS }
+  for (const r of apps) {
+    const counted = r.kind === 'sale'
+    const key = /cash/i.test(r.payment || '') ? 'cash' : 'online'
+    rows.push({
+      id: r.id, source: r.source, source_label: appLabel(r.source), date: r.day, at: r.placed_at, ready_at: null,
+      number: r.order_number, type_label: typeLabel(serviceType(r.service)),
+      status: r.kind === 'sale' ? 'completed' : r.kind, status_label: r.status || 'No status', counted,
+      note: counted ? null : KIND_WORDS[r.kind], tender: key, tender_label: tenderLabel(key), tender_detail: r.payment,
+      total_pence: orderAmount(r.source, r), tip_pence: 0, discount_pence: Math.abs(r.discount_pence || 0),
+      fees_pence: (r.delivery_fee_pence || 0) + (r.service_fee_pence || 0), tax_pence: 0, refunded_pence: r.refunded,
+    })
+  }
+
+  // An app's order with no amount (null) is not known: in the list, in no sum and no average.
+  for (const r of rows) r.net_pence = !r.counted ? 0 : r.total_pence == null ? null : r.total_pence - r.refunded_pence
 
   // What the range holds, for the pickers (whatever the filters).
   const tenderSet = new Map()
@@ -245,11 +275,13 @@ export async function onlineTransactions(tx, { tenantId, venue, from, to, source
     .sort((a, b) => (a.date === b.date ? new Date(b.at) - new Date(a.at) : (a.date < b.date ? 1 : -1)))
 
   const totals = { orders: 0, not_counted: 0, sales_pence: 0, refunded_pence: 0, net_pence: 0, tip_pence: 0, discount_pence: 0, fees_pence: 0, tax_pence: 0 }
+  let amounts = 0
   const byTender = new Map()
   const bySource = new Map()
   for (const r of shown) {
     if (!r.counted) { totals.not_counted++; continue }
     totals.orders++
+    if (r.total_pence != null) amounts++
     totals.sales_pence += r.total_pence
     totals.refunded_pence += r.refunded_pence
     totals.net_pence += r.net_pence
@@ -257,7 +289,7 @@ export async function onlineTransactions(tx, { tenantId, venue, from, to, source
     totals.discount_pence += r.discount_pence
     totals.fees_pence += r.fees_pence
     totals.tax_pence += r.tax_pence
-    const t = byTender.get(r.tender) || { key: r.tender, label: r.tender_label, orders: 0, sales_pence: 0, refunded_pence: 0, net_pence: 0, web: { orders: 0, net_pence: 0 }, gloriafood: { orders: 0, net_pence: 0 } }
+    const t = byTender.get(r.tender) || { key: r.tender, label: r.tender_label, orders: 0, sales_pence: 0, refunded_pence: 0, net_pence: 0, ...Object.fromEntries(Object.keys(SOURCES).map(k => [k, { orders: 0, net_pence: 0 }])) }
     t.orders++; t.sales_pence += r.total_pence; t.refunded_pence += r.refunded_pence; t.net_pence += r.net_pence
     t[r.source].orders++; t[r.source].net_pence += r.net_pence
     byTender.set(r.tender, t)
@@ -265,7 +297,7 @@ export async function onlineTransactions(tx, { tenantId, venue, from, to, source
     s.orders++; s.sales_pence += r.total_pence; s.refunded_pence += r.refunded_pence; s.net_pence += r.net_pence
     bySource.set(r.source, s)
   }
-  totals.average_pence = totals.orders ? Math.round(totals.sales_pence / totals.orders) : 0
+  totals.average_pence = amounts ? Math.round(totals.sales_pence / amounts) : 0
 
   return {
     venue: { id: venue.id, name: venue.name, timezone: tz },
@@ -284,7 +316,7 @@ export async function onlineTransactions(tx, { tenantId, venue, from, to, source
 
 // ── CSV ───────────────────────────────────────────────────────
 
-const pounds = p => (Number(p || 0) / 100).toFixed(2)
+const pounds = p => (p === null ? '' : (Number(p || 0) / 100).toFixed(2))
 
 // Text cells: quoted when needed, and a leading = + - @ made harmless so a
 // spreadsheet never runs it as a formula.

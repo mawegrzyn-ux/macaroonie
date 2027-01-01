@@ -325,7 +325,9 @@ test('who sees them: Online orders access, and each group its own orders only', 
   assert.deepEqual(rowsOf(await theirs(spec)), [], 'nothing on those days')
   const every = await theirs({ subject: 'online.sales', kind: 'list', rows: ['source', 'number'] })
   assert.ok(!rowsOf(every).some(x => x.source === 'gloriafood'), 'no GloriaFood orders of the first group')
-  const [own] = await sql`SELECT count(*)::int AS n FROM orders WHERE tenant_id = ${ids.b} AND status NOT IN ('pending_payment', 'expired')`
+  const [own] = await sql`
+    SELECT (SELECT count(*) FROM orders WHERE tenant_id = ${ids.b} AND status NOT IN ('pending_payment', 'expired'))::int
+         + (SELECT count(*) FROM delivery_app_orders WHERE tenant_id = ${ids.b})::int AS n`
   assert.equal(rowsOf(every).length, own.n, 'only its own orders')
   // Asked for the first group's venue by name: it isn't theirs.
   const asked = await as(B.owner, ids.b).post('/api/reports/preview', { spec: { ...spec, filters: [{ field: 'venue', op: 'in', value: [V] }] } })

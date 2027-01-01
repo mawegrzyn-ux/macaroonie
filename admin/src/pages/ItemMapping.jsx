@@ -17,6 +17,7 @@
 // Phase 3 (components/cashRecon/MappingTools.jsx), for the venue picked:
 // Suggestions, Pepper's proposals, pattern offers after accepting, Create
 // missing dishes and Copy from another venue.
+// Deliveroo and Just Eat (?connection=delivery_apps) and
 // GloriaFood (?connection=gloriafood, components/cashRecon/GloriaMapping.jsx):
 // its orders name dishes only, so its rules go by name.
 //
@@ -64,9 +65,16 @@ function ItemMapping() {
   const { data: conns } = useQuery({ queryKey: ['integrations'], queryFn: () => api.get('/integrations/connections') })
   const connections = conns?.connections || []
   const gloria = useQuery({ queryKey: ['gloriafood-mapping', 'venues'], queryFn: () => api.get('/gloriafood/mapping/venues'), enabled: perm.canView })
-  const gloriaVenues = gloria.data?.venues || []
-  const asked = params.get('connection') || connections[0]?.id || (conns && gloriaVenues.length ? 'gloriafood' : '')
-  const onGloria = asked === 'gloriafood'
+  const appsQ = useQuery({ queryKey: ['gloriafood-mapping', 'venues', 'delivery_apps'], queryFn: () => api.get('/gloriafood/mapping/venues?source=delivery_apps'), enabled: perm.canView })
+  // What names its dishes only: each its own list of names.
+  const named = [
+    { key: 'gloriafood', label: 'GloriaFood', venues: gloria.data?.venues || [] },
+    { key: 'delivery_apps', label: 'Deliveroo and Just Eat', venues: appsQ.data?.venues || [] },
+  ].filter(n => n.venues.length || n.key === params.get('connection'))
+  const asked = params.get('connection') || connections[0]?.id || (conns && named[0]?.key) || ''
+  const onGloria = ['gloriafood', 'delivery_apps'].includes(asked)
+  const names = named.find(n => n.key === asked)
+  const gloriaVenues = names?.venues || []
   const connectionId = onGloria ? '' : asked
   const venueId = params.get('venue') || ''
   const setParam = (k, v) => { const p = new URLSearchParams(params); if (v) p.set(k, v); else p.delete(k); setParams(p, { replace: true }) }
@@ -111,13 +119,13 @@ function ItemMapping() {
         Item mapping
       </span>} says="What the other till's items are on your menus, so its sales count as your dishes. It never changes the money.">
         <ViewOnly perm={perm} />
-        {(connections.length > 1 || (connections.length > 0 && gloriaVenues.length > 0)) && (
+        {connections.length + named.length > 1 && (
           <Pick label="Connection" value={asked} onChange={v => setParams({ connection: v }, { replace: true })}
-            options={[...connections.map(c => ({ value: c.id, label: c.system_label + ': ' + c.name })), ...(gloriaVenues.length ? [{ value: 'gloriafood', label: 'GloriaFood' }] : [])]} />
+            options={[...connections.map(c => ({ value: c.id, label: c.system_label + ': ' + c.name })), ...named.map(n => ({ value: n.key, label: n.label }))]} />
         )}
         {onGloria && gloriaVenues.length > 1 && (
           <Pick label="Venue" value={venueId} onChange={v => setParam('venue', v)}
-            options={[{ value: '', label: 'Every venue with GloriaFood' }, ...gloriaVenues.map(v => ({ value: v.venue_id, label: v.venue_name }))]} />
+            options={[{ value: '', label: 'Every venue with ' + names.label }, ...gloriaVenues.map(v => ({ value: v.venue_id, label: v.venue_name }))]} />
         )}
         {!onGloria && data && (
           <Pick label="Venue" value={venueId} onChange={v => setParam('venue', v)}
@@ -126,8 +134,8 @@ function ItemMapping() {
       </PageHeader>
 
       <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10"><div className="max-w-6xl space-y-4">
-        {onGloria && <Suspense fallback={<Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />}><GloriaMapping key={venueId} venueId={venueId} canManage={perm.canManage} /></Suspense>}
-        {conns && !connections.length && !onGloria && !gloria.isLoading && (
+        {onGloria && <Suspense fallback={<Loader2 className="w-5 h-5 animate-spin text-muted-foreground" />}><GloriaMapping key={asked + venueId} source={asked} venueId={venueId} canManage={perm.canManage} /></Suspense>}
+        {conns && !connections.length && !onGloria && !gloria.isLoading && !appsQ.isLoading && (
           <EmptyPage title="No other till is connected" text="Connect one on Sales imports, then say here what its items are.">
             <Link to="/integrations" className={btnCls('main')}>Open Sales imports</Link>
           </EmptyPage>

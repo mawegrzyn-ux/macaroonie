@@ -172,6 +172,7 @@ export function Section() {
           ['online', 'Online orders', 'SOLD_FROM.online, line total less discount; ex VAT per VAT rate', 'service_date; requested_for, else promised_at, else placed_at', 'Online orders'],
           ['gloriafood', 'GloriaFood', "gloriaDayRows(..., { items: false }), the orders' subtotal", "the link's day basis and day start; its at", 'Cash-up or Till reports'],
           ['imported', 'the system: Loyverse, Square, Oracle Simphony', 'SOLD_FROM.imported, item lines of sale receipts, ignored lines out', 'ext_checks.business_date; closed_at, else opened_at', 'Cash-up or Till reports'],
+          ['delivery (orders)', 'Delivery apps', 'appSales() (services/deliveryAppsSvc.js): Deliveroo and Just Eat orders, food after discounts, where delivery_from_recon is off and delivery_app_links.rung_up_on_till is false', "the order's placed time and the link's day start; appFinal() for the final mark", 'Cash-up'],
           ['delivery (F2)', 'Delivery apps', "cash_income_entries of the day's cash_daily_reports, sources of type delivery that are active, not left out of the reconciliation and count as sales (isSales()); gross_amount, ex VAT net_amount; no orders. Only at venues whose forecast settings switch it on", 'report_date; no time (slot null)', 'Cash-up'],
         ]}
       />

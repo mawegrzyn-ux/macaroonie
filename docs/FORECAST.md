@@ -141,6 +141,8 @@ The forecast itself is made and judged with VAT in. Ex VAT appears in a day's de
   ("Loyverse and Square"); the label with none is **Other till** (`channelLabel()` in `shared/channelSales.js`).
 - Corrected in F1: `CHANNELS` in `shared/channelSales.js` holds the first five; `delivery` is added with the
   venue setting in F2, so wave 1 reads no Cash Recon entries.
+- **Since 1 Jan 2027 (migration 449)** Deliveroo and Just Eat orders sent by another tool are stored: where
+  `delivery_from_recon` is off and the venue says no till rings them up, the `delivery` channel is read from them.
 - Delivery apps (Deliveroo, Uber Eats, Just Eat) have no stored orders anywhere (`shared/deliveroo.js` only
   writes a menu file). The only daily figure is what someone typed into Cash Recon. **A venue that also rings
   those orders into the till would count them twice**, so the channel is a venue setting, off until switched

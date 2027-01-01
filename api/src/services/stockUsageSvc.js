@@ -72,6 +72,7 @@ import { systemSql, withSystem, withTenant } from '../config/db.js'
 import { usageOf, pickMix, itemCost, dishMap, COVERAGE_DAYS } from '../../../shared/costing.js'
 import { isCombo } from '../../../shared/combos.js'
 import { loadSoldLines, loadPickMix, coverageCtx, SOLD_FROM, gloriaDayRows, remakeMarks } from './recipeCoverageSvc.js'
+import { appSales } from './deliveryAppsSvc.js'
 import { itemMerges, ctxBefore } from './itemMerges.js'
 import { loadHolds, heldAt, batchCost } from './stockBatchSvc.js'
 import { costLookup, venueTradingDay, DAY_STARTS_AT } from './stockSvc.js'
@@ -201,7 +202,7 @@ const aroundDay = (moments, day) => {
 
 export async function dayFingerprints(tx, tenantId, venueId, from, to, { refunds = false } = {}) {
   const v = [venueId]
-  const [till, online, imported, gloria, moments, remakes] = await Promise.all([
+  const [till, online, imported, gloria, moments, remakes, apps] = await Promise.all([
     tx`SELECT d.business_date::text AS day, count(*)::int AS n, sum(l.qty)::float8 AS q, max(c.updated_at) AS t
        ${SOLD_FROM.till(tx, tenantId, v, from, to)} GROUP BY 1`,
     tx`SELECT o.service_date::text AS day, count(*)::int AS n, sum(i.qty)::float8 AS q, max(o.updated_at) AS t
@@ -213,6 +214,7 @@ export async function dayFingerprints(tx, tenantId, venueId, from, to, { refunds
     gloriaDayRows(tx, tenantId, venueId, from, to),
     countMoments(tx, tenantId, venueId, from, to),
     remakeMarks(tx, tenantId, venueId, from, to),
+    appSales(tx, tenantId, v, from, to),
   ])
   const by = new Map()
   const put = (day, k, val) => { if (!by.has(day)) by.set(day, {}); by.get(day)[k] = val }
@@ -220,12 +222,14 @@ export async function dayFingerprints(tx, tenantId, venueId, from, to, { refunds
   for (const r of till) put(r.day, 'till', [r.n, round4(r.q), ms(r.t)])
   for (const r of online) put(r.day, 'online', [r.n, round4(r.q), ms(r.t)])
   for (const r of imported) put(r.day, 'imported', [r.n, round4(r.q), ms(r.t), r.h])
-  const g = new Map()
-  for (const r of gloria) {
-    const e = g.get(r.day) || [0, 0]
-    g.set(r.day, [e[0] + 1, Math.max(e[1], ms(r.updated_at))])
+  for (const [key, list] of [['gloriafood', gloria], ['delivery', apps]]) {
+    const g = new Map()
+    for (const r of list) {
+      const e = g.get(r.day) || [0, 0]
+      g.set(r.day, [e[0] + 1, Math.max(e[1], ms(r.updated_at))])
+    }
+    for (const [day, val] of g) put(day, key, val)
   }
-  for (const [day, val] of g) put(day, 'gloriafood', val)
   // Only a day with remakes has the key, so one kept before they counted reads as it did.
   for (const r of remakes) put(r.day, 'remake', [r.n, round4(r.q), ms(r.t)])
   // Wave 6: a count around the day splits its sales, so a count made, moved or cancelled works it out again.
@@ -315,6 +319,9 @@ const NO_DISH = {
     ? { reason: 'gloriafood_till', text: 'This venue has another till as well, and nobody has said whether its GloriaFood orders are rung up on it too', fix: 'Say so on the Item mapping page, GloriaFood: until then these orders take nothing off, so nothing is taken off twice.' }
     : m === 'kept' ? { reason: 'map', text: 'A GloriaFood dish kept as sold, not on a menu dish', fix: 'Map it to a menu dish on the Item mapping page, GloriaFood, if it uses stock.' }
       : { reason: 'gloriafood', text: 'A GloriaFood order names its dishes only, and this name isn\'t mapped to a menu dish', fix: 'Map it to a menu dish on the Item mapping page, GloriaFood, then link the dish to its recipe.' }),
+  delivery: m => (m === 'ask'
+    ? { reason: 'delivery_till', text: 'Nobody has said whether this venue rings its Deliveroo and Just Eat orders up on a till too', fix: 'Say so in Cash-up settings, Deliveroo and Just Eat: until then these orders take nothing off, so nothing is taken off twice.' }
+    : { reason: m === 'kept' ? 'map' : 'delivery', text: m === 'kept' ? 'A Deliveroo or Just Eat dish kept as sold, not on a menu dish' : 'Deliveroo and Just Eat name their dishes only, and this name isn\'t mapped to a menu dish', fix: 'Map it to a menu dish on the Item mapping page, Deliveroo and Just Eat, then link the dish to its recipe.' }),
   gone: { reason: 'gone', text: 'No longer on a menu, and no recipe is linked to it: its sales take nothing off stock', fix: null },
 }
 const NO_COST = name => ({ reason: 'no_cost', text: name + ' has no price here: nothing paid at this venue and no supplier price', fix: 'Add a supplier price for ' + name + ' on the Items and prices page, or book a delivery in.' })
@@ -361,7 +368,7 @@ export function changedLines(was = [], now = []) {
   const key = l => JSON.stringify(soldKey(l))
   const srcKey = l => l.src + '|' + round4(l.src_qty || 0)
   const named = l => l.channel + '|' + String(l.name).toLowerCase() + '|' + round4(l.src_qty ?? l.qty ?? 0)
-  const bySrc = c => c === 'gloriafood' || c === 'remake'
+  const bySrc = c => c === 'gloriafood' || c === 'delivery' || c === 'remake'
   const put = (map, k, l) => map.set(k, [...(map.get(k) || []), l])
   const left = new Map(), srcs = new Map(), names = new Map()
   for (const l of was || []) {
@@ -464,7 +471,8 @@ export async function workDays(tx, tenantId, venueId, days, { settings = null, n
     let gaps = []
     let leftOut = null
     if (!l.dish_id) {
-      if (l.channel === 'gloriafood' || l.mapping === 'gloriafood') gaps = [NO_DISH.gloriafood(l.mapping)]
+      if (l.channel === 'delivery') gaps = [NO_DISH.delivery(l.mapping)]
+      else if (l.channel === 'gloriafood' || l.mapping === 'gloriafood') gaps = [NO_DISH.gloriafood(l.mapping)]
       else if (l.channel === 'imported') gaps = [NO_DISH.map(l.mapping)]
       else { leftOut = 'open'; gaps = [l.channel === 'online' ? NO_DISH.online : NO_DISH.open] }
     } else {
@@ -706,6 +714,10 @@ export async function keepLateUsage(tx, tenantId, venueId, days, { fingerprints 
     if (mark && mark.sold == null) continue
     const c = changedLines(mark?.sold, nowOf.get(day))
     keeps.set(day, c.kept)
+    // Deliveroo and Just Eat before anybody has said about the till: no sale of theirs to be late.
+    const said = l => !(l.channel === 'delivery' && l.mapping === 'ask')
+    c.added = c.added.filter(said)
+    c.gone = c.gone.filter(said)
     if (c.added.length || c.gone.length) changes.set(day, c)
   }
   const late = [...changes].flatMap(([day, c]) => [...c.added, ...c.gone].map(l => ({ ...l, day, at: atOf.get(day), venue_id: venueId })))
