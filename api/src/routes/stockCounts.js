@@ -52,7 +52,8 @@
 //                                       never a quick count), counts waiting for approval,
 //                                       and (phase 4b) transfers sent to the venue waiting
 //                                       to be received, and (phase 6a, Stock manage) closed
-//                                       periods with flagged items not reviewed yet; wave 6:
+//                                       periods with flagged items not reviewed yet; what is
+//                                       left of the prep and thaw list (prep); wave 6:
 //                                       transfers this venue sent still in transit past
 //                                       TRANSFER_CHASE_HOURS (outgoing_late) and those that
 //                                       arrived in the last TRANSFER_ARRIVED_HOURS (arrived)
@@ -74,6 +75,8 @@ import {
 import { loadAsks } from '../services/stockKitchenSvc.js'
 import { stockAccess, stockPerson, who } from './stock.js'
 import { stampOf } from '../services/stamp.js'
+import { loadPrepList } from '../services/prepListSvc.js'
+import { listSays } from '../../../shared/prepList.js'
 import { periodsForCount, toReview, undoApprovalProblem, unmakePeriods } from '../services/stockVarianceSvc.js'
 
 // Wave 6 (inventory.stock-person): a till PIN is enough to count on a shared device (start a
@@ -601,6 +604,8 @@ export default async function stockCountRoutes(app) {
       const toSend = asked.length ? (await loadAsks(tx, req.tenantId, { ids: asked.map(a => a.id) })).map(a => ({ id: a.id, to_name: a.to_name, day: a.day, part: a.state === 'part_sent' })) : []
       // Phase 6a: closed periods with flagged items nobody has reviewed yet (reviewing is Stock manage).
       const variance = access.can_manage ? await toReview(tx, req.tenantId, venueId) : []
+      // The prep and thaw list (migration 451): what is left of it now, whichever day was asked for.
+      const prep = await loadPrepList(tx, req.tenantId, venueId)
       return {
         settings, weekday,
         count_due: !!dueToday && !done, due: dueToday,
@@ -609,6 +614,7 @@ export default async function stockCountRoutes(app) {
           ? { ...missed, key_list_name: settings.rota.find(r => r.key_list_id && r.key_list_id === missed.key_list_id)?.key_list_name ?? null } : null,
         draft: open.find(c => c.status === 'draft') || null,
         waiting, incoming, variance, outgoing_late: outgoingLate, arrived, to_send: toSend,
+        prep: { day: prep.day, ...listSays(prep.lines), names: prep.lines.filter(l => l.key !== 'done').map(l => l.name) },
         can_count: access.can_count, can_manage: access.can_manage,
       }
     })

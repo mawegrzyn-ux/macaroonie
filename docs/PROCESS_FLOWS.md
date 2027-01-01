@@ -1,6 +1,6 @@
 # Process flows: how the restaurant works, from the supplier's van to the guest going home (a plan)
 
-Written 31 Dec 2026. **Step 1 is built (1 Jan 2027, 12.1). The rest is a plan, and no step starts without the owner's word.**
+Written 31 Dec 2026. **Steps 1 (12.1), 7 and 8 are built (1 Jan 2027). The rest is a plan, and no step starts without the owner's word.**
 It was made from ten readings of the code by area, five pieces of research and three hard reviews, and then
 changed after a real kitchen's documents were put on it, outside this repository; section 15 says how far to trust it. The pictures and mock-ups are in `docs/mockups/process-flows/` and on a private page
 of the owner's, "Process flows plan". The research is in `docs/process-flows-research/`.
@@ -462,7 +462,8 @@ list. The builder is for the first; the list and the charts are for the others.
 | `work_reads` | who signed which release | 5 | venue | yes |
 | `food_keeps` | how long food keeps, by state | 7 | shared | no |
 | `work_ready` | the containers with their dates | 7 | venue | yes |
-| `work_levels` | how much to have ready: the group's bands, a venue's own | 8 | every | yes |
+| `work_levels` | how much to have ready, by weekday: the group's | 8 | shared | no |
+| `work_level_venues` | a venue's own amounts in place of them, and its last count | 8 | venue | yes |
 | `work_setups` | the group's sizes of kitchen, with their equipment numbered | 10 | shared | no |
 | `work_places` | the venue's map: pairs of a station and a real thing | 10 | venue | yes |
 | `work_venue_setup` | the set-up a venue picked, which unit is which number, days it moved | 10 | venue | yes |
@@ -635,7 +636,7 @@ Sizes are minutes of building with tests, browser check and notes, on the scale 
 | | **Stop: ten recipes and one chart, used for a week** | | | | |
 | | *Every day* | | | | |
 | **7** | **How long it keeps, and its labels** (built 1 Jan 2027) | Labels for thawed, opened and cut food with the right dates | 50 to 85 | stock | nothing |
-| **8** | **Today's prep and thaw list** | Wanted, there, to make, by station and weekday. What is there is typed, or known from labels once step 7 is in; one tap logs it and prints them | 50 to 85 | stock, shell (a source for Today) | 1; thawing, dates and looking ahead need 7 |
+| **8** | **Today's prep and thaw list** (built 1 Jan 2027: by weekday; how busy it is and the central kitchen's own figure wait) | Wanted, there, to make, by station and weekday. What is there is typed, or known from labels once step 7 is in; one tap logs it and prints them | 50 to 85 | stock, shell (a source for Today) | 1; thawing, dates and looking ahead need 7 |
 | **9** | **Suggested amounts** | How much, from sales and what is there, beside the typed level | 20 to 35 | stock | 8 |
 | | **Stop: one kitchen, two weeks** | | | | |
 | **10** | **Stations and equipment at each venue** | Which screen, fridge and store each station is, and where the kitchen flow disagrees. Set-ups with numbered equipment, and one list of units | 40 to 75, as two | work, hs (the list of units) | 5 |

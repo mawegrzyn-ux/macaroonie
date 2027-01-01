@@ -691,6 +691,18 @@ const SOURCES = {
         action: { path: '/stock?tab=kitchen&venue=' + v.id + '&date=' + day, label: 'Open the list' },
       })
     }
+    // The prep and thaw list (migration 451): one card while anything is left on it, by its first start time.
+    if (t.prep?.todo && !s.closed && t.can_count) {
+      const by = t.prep.by ? localParts(t.prep.by, v.timezone) : null
+      const due = by?.date === s.date ? by.time : null
+      tasks.push({
+        key: 'prep_list:' + v.id + ':' + t.prep.day, area: 'stock', kind: 'prep_to_do', compliance: false,
+        title: plural(t.prep.todo, 'thing') + ' to prep or take out',
+        detail: (t.prep.names.slice(0, 4).join(', ') + (t.prep.names.length > 4 ? ' and ' + (t.prep.names.length - 4) + ' more' : '')).slice(0, 160),
+        due, group: groupFor(due, s.now, { overdue: t.prep.late > 0 }),
+        action: { path: '/stock?tab=prep&venue=' + v.id, label: 'Open the list' },
+      })
+    }
     // Wave 6: chased at the sender too, once it has been in transit past a day.
     for (const x of t.can_count ? t.outgoing_late || [] : []) {
       tasks.push({

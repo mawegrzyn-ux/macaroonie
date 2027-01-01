@@ -9,6 +9,8 @@
 // with the list of what is ready and until when, in Ready.jsx). What a batch
 // takes off is said before it is saved.
 //
+// At the top, when the group said how much to have ready: today's list (PrepList.jsx).
+//
 //   Prep({ venueId, onGo })
 //   API GET /api/stock/venues/:id/production, POST .../production/preview, POST .../production,
 //       POST /api/stock/production/:id/undo, PUT /api/stock/production/recipes/:id
@@ -23,6 +25,7 @@ import { Ask, Btn, Chip, EmptyPage, ErrorNote, Field, Modal, Note, NumberBox, Pi
 import { ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import { HowItWorks, QtyUnit, Spinner, StockHead, lookAgain, pounds, qty, when } from '@/components/stock/shared'
 import { ReadyList, ReadyWindow, TubsWindow, useReady } from '@/components/stock/Ready'
+import { PrepList } from '@/components/stock/PrepList'
 import { batchAmount, batchTubs, count, names, prepSays, readySays } from '@/components/stock/stockWords'
 import { CONTAINERS_MAX } from '@shared/foodKeeps.js'
 
@@ -34,9 +37,9 @@ function useProduction(venueId) {
 }
 
 /** How much of a batch there is to make (base units) as a person would type it: 2500 g as 2.5 kg. */
-const startOf = ({ base, base_unit: b }, k) => (!(base > 0) ? null : b === 'g' || b === 'ml' ? (base >= 1000 ? { amount: base / 1000, unit: b === 'g' ? 'kg' : 'l' } : { amount: base, unit: b }) : { amount: base, unit: k?.unit || 'batch' })
+const startOf = ({ base, base_unit: b, batches, tubs = 1 }, k) => (batches || tubs > 1 ? { amount: batches || 1, unit: 'batch', tubs } : !(base > 0) ? null : b === 'g' || b === 'ml' ? (base >= 1000 ? { amount: base / 1000, unit: b === 'g' ? 'kg' : 'l' } : { amount: base, unit: b }) : { amount: base, unit: k?.unit || 'batch' })
 
-/** Logging a batch in a window, filled in: { recipe_id, base, base_unit } from the central kitchen's list (Kitchen.jsx). */
+/** Logging a batch in a window, filled in: { recipe_id, base, base_unit } from the central kitchen's list (Kitchen.jsx), { recipe_id, batches, tubs } from today's. */
 export function LogBatchWindow({ venueId, start, onClose }) {
   const { data, error } = useProduction(venueId)
   const ready = useReady(venueId)
@@ -62,7 +65,7 @@ export function LogBatchWindow({ venueId, start, onClose }) {
   )
 }
 
-/** Logging a batch: which, how much came out, and what it takes off stock. start: { amount, unit } to begin with; in a window, onMade(batch). */
+/** Logging a batch: which, how much came out, and what it takes off stock. start: { amount, unit, tubs } to begin with; in a window, onMade(batch). */
 function LogBatch({ venueId, kept, labelOf, start = null, onMade }) {
   const api = useApi()
   const qc = useQueryClient()
@@ -71,7 +74,7 @@ function LogBatch({ venueId, kept, labelOf, start = null, onMade }) {
   const [unit, setUnit] = useState(start?.unit ?? 'batch')
   const [batches, setBatches] = useState(null)
   const [at, setAt] = useState('')
-  const [tubs, setTubs] = useState(1)
+  const [tubs, setTubs] = useState(Math.min(start?.tubs || 1, CONTAINERS_MAX))
   const [last, setLast] = useState(null)
   const saveKey = useSaveKey(venueId)
   const picked = kept.find(k => k.recipe_id === id) || (kept.length === 1 ? kept[0] : null)
@@ -228,7 +231,8 @@ export default function Prep({ venueId, onGo }) {
   const ready = useReady(venueId)
   const [guest, setGuest] = useState(false)
   const [batch, setBatch] = useState(null)   // the batch whose tubs' label is open
-  const [labelling, setLabelling] = useState(false)
+  const [labelling, setLabelling] = useState(null)   // {} any food, or a line of today's list
+  const [making, setMaking] = useState(null)   // a line made as a batch
   const act = useMutation({ mutationFn: id => api.post(`/stock/production/${id}/undo`, {}), onSuccess: () => qc.invalidateQueries({ queryKey: ['stock', venueId] }) })
   // A batch's label is its tubs': there is one to print while any of them is on the list.
   const labelOf = b => (ready.data?.can_log && batchTubs(ready.data, b.id) ? () => setBatch(b.id) : null)
@@ -236,10 +240,11 @@ export default function Prep({ venueId, onGo }) {
   return (
     <div className="space-y-4" data-testid="stock-prep">
       <StockHead says={prepSays(data) + readySays(ready.data)}>
-        <Btn onClick={() => setLabelling(true)} data-testid="prep-label-kitchen"><Printer className="w-4 h-4" />Label food for the kitchen</Btn>
+        <Btn onClick={() => setLabelling({})} data-testid="prep-label-kitchen"><Printer className="w-4 h-4" />Label food for the kitchen</Btn>
         <Btn onClick={() => setGuest(true)} data-testid="prep-print-label">Label a dish for a guest</Btn>
       </StockHead>
       <ErrorNote error={error || ready.error} />
+      <PrepList venueId={venueId} onLog={l => (l.state === 'made' && l.kept_as_stock ? setMaking(l) : setLabelling(l))} />
       {ready.data && <ReadyList venueId={venueId} data={ready.data} onGo={onGo} />}
       {isLoading ? <Spinner /> : data && (
         <>
@@ -269,7 +274,8 @@ export default function Prep({ venueId, onGo }) {
       )}
       {guest && <Suspense fallback={null}><LabelWindow venueId={venueId} onClose={() => setGuest(false)} /></Suspense>}
       {tubs && <TubsWindow venueId={venueId} group={tubs} onClose={() => setBatch(null)} />}
-      {labelling && <ReadyWindow venueId={venueId} onClose={() => setLabelling(false)} />}
+      {labelling && <ReadyWindow venueId={venueId} start={labelling.level_id ? labelling : null} onClose={() => setLabelling(null)} />}
+      {making && <LogBatchWindow venueId={venueId} start={{ recipe_id: making.recipe_id, batches: making.make_batches, tubs: making.make }} onClose={() => setMaking(null)} />}
     </div>
   )
 }

@@ -142,6 +142,8 @@ export const decisions = {
     'stock_batches',
     // Migration 450: how long each thing keeps once thawed, opened or cut; the dates it gave are on each container.
     'food_keeps',
+    // Migration 451: how much to have ready on each weekday, the group's and a venue's own, with the last count typed for the prep list.
+    'work_levels', 'work_level_venues',
     // Migration 420: which venues are central kitchens, what they supply and to whom.
     'central_kitchens', 'central_kitchen_items', 'central_kitchen_venues',
     // (waste_reasons is read by Waste: a till void counts under the group's reason of its name.)

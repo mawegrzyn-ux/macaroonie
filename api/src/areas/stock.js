@@ -16,6 +16,7 @@ import stockFoodCostRoutes from '../routes/stockFoodCost.js'
 import stockForecastRoutes from '../routes/stockForecast.js'
 import foodLabelRoutes from '../routes/foodLabels.js'
 import stockReadyRoutes from '../routes/stockReady.js'
+import stockPrepListRoutes from '../routes/stockPrepList.js'
 import stockProductionRoutes from '../routes/stockProduction.js'
 import stockKitchenRoutes from '../routes/stockKitchen.js'
 
@@ -46,4 +47,6 @@ export const routes = [
   [foodLabelRoutes, { prefix: '/api/stock' }],
   // How long food keeps, and the containers of it in the kitchen with their dates and labels (migration 450)
   [stockReadyRoutes, { prefix: '/api/stock' }],
+  // Today's prep and thaw list, and how much to have ready (migration 451)
+  [stockPrepListRoutes, { prefix: '/api/stock' }],
 ]
