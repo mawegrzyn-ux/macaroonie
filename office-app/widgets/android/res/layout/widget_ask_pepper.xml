@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ask Pepper: a box that looks like Pepper's own, and its microphone. Android
+     has no typing inside a widget: the box opens the app ready to type. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+  android:layout_width="match_parent"
+  android:layout_height="match_parent">
+  <LinearLayout
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="56dp"
+    android:layout_gravity="center_vertical"
+    android:background="@drawable/widget_pill"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:padding="4dp">
+    <LinearLayout
+      android:id="@+id/widget_ask"
+      android:layout_width="0dp"
+      android:layout_height="match_parent"
+      android:layout_weight="1"
+      android:background="@drawable/widget_press_pill"
+      android:contentDescription="@string/widget_ask_say"
+      android:gravity="center_vertical"
+      android:orientation="horizontal"
+      android:paddingStart="14dp"
+      android:paddingEnd="8dp">
+      <ImageView
+        android:layout_width="22dp"
+        android:layout_height="22dp"
+        android:importantForAccessibility="no"
+        android:src="@drawable/widget_pepper" />
+      <TextView
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="12dp"
+        android:layout_weight="1"
+        android:ellipsize="end"
+        android:importantForAccessibility="no"
+        android:maxLines="1"
+        android:text="@string/widget_ask_hint"
+        android:textColor="@color/widget_ink_soft"
+        android:textSize="16sp" />
+    </LinearLayout>
+    <ImageButton
+      android:id="@+id/widget_talk"
+      android:layout_width="48dp"
+      android:layout_height="48dp"
+      android:background="@drawable/widget_press_round"
+      android:contentDescription="@string/widget_talk_say"
+      android:padding="12dp"
+      android:scaleType="fitCenter"
+      android:src="@drawable/widget_mic_on_pink" />
+  </LinearLayout>
+</FrameLayout>

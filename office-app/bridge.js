@@ -30,6 +30,10 @@ export const CALLS = {
   // text } | { kind: 'refused', message } | null. Older builds have no
   // share part: the page feature-detects MacaroonieOffice.share.
   'share.take':          s => (s.share ? s.share.take() : null),
+  // What a tap on a home screen widget asked for (startCore.js), once:
+  // 'ask' | 'talk' | 'voice' | 'text' | null. Older builds have no start
+  // part: the page feature-detects MacaroonieOffice.start (1 Jan 2027).
+  'start.take':          s => (s.start ? s.start.take() : null),
   // A file the page made (a download), handed to the app to save or send
   // through the phone's share sheet (saveCore.js; 23 Dec 2026). Builds before
   // this have no files part: the page feature-detects MacaroonieOffice.files.
@@ -40,7 +44,7 @@ export const CALLS = {
 export function bridgeScript(version, platform = 'android') {
   return `(function () {
   if (window.MacaroonieOffice) return;
-  var seq = 0, waiting = {}, listeners = {}, sharedListeners = [];
+  var seq = 0, waiting = {}, listeners = {}, sharedListeners = [], startListeners = [];
   function post(msg) { window.ReactNativeWebView.postMessage(JSON.stringify(msg)); }
   function call(type, args) {
     return new Promise(function (resolve, reject) {
@@ -66,6 +70,9 @@ export function bridgeScript(version, platform = 'android') {
     },
     shared: function () {
       sharedListeners.slice().forEach(function (fn) { try { fn(); } catch (e) {} });
+    },
+    started: function () {
+      startListeners.slice().forEach(function (fn) { try { fn(); } catch (e) {} });
     }
   };
   window.MacaroonieOffice = {
@@ -99,6 +106,14 @@ export function bridgeScript(version, platform = 'android') {
         sharedListeners.push(fn);
         return function () { sharedListeners = sharedListeners.filter(function (f) { return f !== fn; }); };
       }
+    },
+    start: {
+      take: function () { return call('start.take'); },
+      onStart: function (fn) {
+        if (typeof fn !== 'function') return function () {};
+        startListeners.push(fn);
+        return function () { startListeners = startListeners.filter(function (f) { return f !== fn; }); };
+      }
     }
   };
 })(); true;`
@@ -108,10 +123,12 @@ const js = v => JSON.stringify(v === undefined ? null : v)
 export const replyScript = (id, ok, value) => `window.__macaOffice && window.__macaOffice.reply(${js(id)}, ${ok ? 'true' : 'false'}, ${js(value)}); true;`
 /** Tells the page something was shared to the app; the page then calls share.take(). The notice holds no data. */
 export const sharedScript = () => 'window.__macaOffice && window.__macaOffice.shared && window.__macaOffice.shared(); true;'
+/** Tells the page a widget was tapped; the page then calls start.take(). */
+export const startScript = () => 'window.__macaOffice && window.__macaOffice.started && window.__macaOffice.started(); true;'
 export const eventScript = (id, name, value) => `window.__macaOffice && window.__macaOffice.event(${js(id)}, ${js(name)}, ${js(value)}); true;`
 
 /**
- * The app's side. services: { auth, push, speech, scanner, camera, share, files } (speech.listen
+ * The app's side. services: { auth, push, speech, scanner, camera, share, start, files } (speech.listen
  * takes { lang, continuous, hints, onText, onEnd, onError } and returns stop();
  * hints: the venue's own words, cleanHints());
  * run(script)

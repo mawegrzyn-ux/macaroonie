@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12 and up: the phone's own widget corners. -->
+<resources>
+  <dimen name="widget_corner">@android:dimen/system_app_widget_background_radius</dimen>
+  <dimen name="widget_inner_corner">@android:dimen/system_app_widget_inner_radius</dimen>
+</resources>

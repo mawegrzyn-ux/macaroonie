@@ -4,7 +4,7 @@
     "slug": "macaroonie-office",
     "owner": "gomono-london",
     "scheme": "macaroonie-office",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "backgroundColor": "#1f2a44",
@@ -84,7 +84,8 @@
           ],
           "disableIOS": true
         }
-      ]
+      ],
+      "./widgets/withOfficeWidgets"
     ],
     "extra": {
       "eas": {

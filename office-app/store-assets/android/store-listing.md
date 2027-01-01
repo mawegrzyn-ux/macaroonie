@@ -52,6 +52,9 @@ Ask Pepper about bookings, the rota, the cash-up, orders, food safety and menus.
 CAPTURE
 Keep a photo, a picture from your phone, a voice note or a line for review later, such as an invoice, a delivery note or something that needs fixing. Share a picture from your gallery to Macaroonie Office and it opens in Capture.
 
+HOME SCREEN WIDGETS
+Ask Pepper and Capture can sit on your phone's home screen: type or say a question, take a photo or say a note, one tap away.
+
 NOTICES
 Turn on notices for tasks that are due soon or late, for the venues and areas you choose, with quiet hours.
 
@@ -63,7 +66,7 @@ Everything you do in the app is saved to your group's Macaroonie account, the sa
 Privacy policy: https://macaroonie.com/privacy
 ```
 
-2,424 of 4,000 characters.
+2,571 of 4,000 characters.
 
 ## Graphics
 

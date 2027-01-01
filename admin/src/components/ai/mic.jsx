@@ -31,12 +31,17 @@ export const MIC_HOLD_MS = 350
  * draft / setDraft: the message box. onSend(text): a hold was let go of with
  * words. onError(message): listening failed. onStart(): a press began (clear
  * an old error). blocked: presses do nothing (Pepper is working, or listening
- * for something else). Returns { state: null | 'dictate' | 'hold', handlers, stop }.
+ * for something else). Returns { state: null | 'dictate' | 'hold', handlers,
+ * start, stop }; start() is a tap made for the person (a widget's microphone):
+ * it dictates until the next tap, and says whether it is listening now.
  */
 export function useMic({ draft, setDraft, onSend, onError, onStart, blocked = false, venueId = null }) {
   const [state, setState] = useState(null)
   // The venue's own words (step 6c): hints for the recogniser, and the snap after it.
   const words = useVenueWords(venueId)
+  // The words may still be loading when listening starts: fix() with the latest.
+  const latest = useRef(words)
+  latest.current = words
   const stopHearing = useRef(null)
   const mic = useRef({ down: false, hold: false, failed: false, stopOnUp: false, text: '', timer: null })
 
@@ -44,7 +49,7 @@ export function useMic({ draft, setDraft, onSend, onError, onStart, blocked = fa
     stopHearing.current = listen({
       continuous: true,
       hints: words.hints,
-      onText: t => { const text = (base ? base + ' ' : '') + words.fix(t); mic.current.text = text; setDraft(text) },
+      onText: t => { const text = (base ? base + ' ' : '') + latest.current.fix(t); mic.current.text = text; setDraft(text) },
       onEnd: () => {
         stopHearing.current = null
         const m = mic.current
@@ -111,6 +116,11 @@ export function useMic({ draft, setDraft, onSend, onError, onStart, blocked = fa
   return {
     state,
     handlers: { onPointerDown, onPointerUp, onPointerCancel, onClick, onContextMenu: e => e.preventDefault() },
+    start: () => {
+      if (blocked) return false
+      if (!state) begin(false)
+      return true
+    },
     stop: () => stopHearing.current?.(),
   }
 }

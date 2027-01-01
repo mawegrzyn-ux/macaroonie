@@ -161,7 +161,7 @@ export function useAiStatus() {
   return useQuery({ queryKey: ['ai-status'], queryFn: () => api.get('/ai/status'), staleTime: 60_000 })
 }
 
-export default function ChatView({ conversationId, onConversationId, className, pageAware = false, suggestions = SUGGESTIONS, linkFor = null, talkMode = false, ask = null, onAsked = null }) {
+export default function ChatView({ conversationId, onConversationId, className, pageAware = false, suggestions = SUGGESTIONS, linkFor = null, talkMode = false, ask = null, onAsked = null, start = null, onStarted = null }) {
   const api = useApi()
   const qc  = useQueryClient()
   const [draft, setDraft]     = useState('')
@@ -177,6 +177,7 @@ export default function ChatView({ conversationId, onConversationId, className, 
   const sending   = useRef(false)
   const fileInput = useRef(null)
   const camInput  = useRef(null)
+  const box       = useRef(null)
   const dragDepth = useRef(0)
   const att = useAttachments()
   const [usePage, setUsePage] = useState(true)
@@ -379,6 +380,19 @@ export default function ChatView({ conversationId, onConversationId, className, 
     onAsked?.()
     submit(ask.text, { voice: !!ask.voice, files: ask.files?.length ? ask.files.map((f, n) => ({ ...f, key: 'ask-' + n, status: 'ready' })) : null })
   }, [ask, send.isPending, running])   // eslint-disable-line react-hooks/exhaustive-deps
+  // Opened by a tap on the Office app's Ask Pepper widget ({ open: 'type' |
+  // 'talk' }): the microphone on, as a tap on it, or the box ready to type
+  // (also when Pepper is still answering, or nothing here can listen). A tick
+  // later: StrictMode runs an effect twice, and two microphones would be one
+  // whose end reads as the other's.
+  useEffect(() => {
+    if (!start) return undefined
+    const t = setTimeout(() => {
+      if (start.open !== 'talk' || !listenable || !mic.start()) box.current?.focus()
+      onStarted?.()
+    }, 0)
+    return () => clearTimeout(t)
+  }, [start])   // eslint-disable-line react-hooks/exhaustive-deps
   // After a spoken turn: read the answer aloud (if on for this device), then
   // offer a check card to be confirmed by a spoken yes (if the group allows).
   async function afterSpokenTurn(list) {
@@ -551,6 +565,7 @@ export default function ChatView({ conversationId, onConversationId, className, 
               </button>
             )}
             <textarea
+              ref={box}
               value={draft}
               onChange={e => setDraft(e.target.value)}
               onPaste={onPaste}

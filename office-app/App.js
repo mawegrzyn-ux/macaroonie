@@ -15,6 +15,9 @@
 //   - share: a picture (or a link or a note) shared to the app from the
 //     gallery or another app, kept until the page takes it into Capture
 //     (shareCore.js; Android only for now)
+//   - start: what a tap on a home screen widget asked for (startCore.js,
+//     widgets/; Android only), kept until the page takes it. The camera and
+//     the phone's pictures are opened here, and go into Capture as a share
 //   - files: a download the page made (a chat export, a card's CSV or PNG, a
 //     slide deck), which a web view can't save itself: written to the app's
 //     cache and handed to the phone's share sheet to save or send
@@ -40,12 +43,14 @@ import * as Speech from 'expo-speech'
 import { ExpoSpeechRecognitionModule } from 'expo-speech-recognition'
 import { createAuth } from './auth'
 import { UNREACHABLE } from './authCore'
-import { bridgeScript, makeHandler, sharedScript } from './bridge'
+import { bridgeScript, makeHandler, sharedScript, startScript } from './bridge'
 import { opsUrl, staysInApp, bridgeAllowed, noticeUrl, onPhonePages } from './links'
 import { ShareIntentModule } from 'expo-share-intent'
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator'
-import { createShareInbox, whatWasShared, readShared, fitWithin, SHARE_MAX_EDGE } from './shareCore'
+import { createShareInbox, whatWasShared, readShared, fitWithin, SHARE_MAX_EDGE, SHARE_KEEP_MS, UNREADABLE } from './shareCore'
+import { PICTURE_STARTS, NO_CAMERA, createStarts, pickedPicture } from './startCore'
 import { Camera } from 'expo-camera'
+import * as ImagePicker from 'expo-image-picker'
 import { Directory, File, Paths } from 'expo-file-system'
 import * as Sharing from 'expo-sharing'
 import { cleanSave } from './saveCore'
@@ -60,8 +65,10 @@ const PROJECT_ID = EXTRA.eas?.projectId
 const NAVY = '#1f2a44'
 const PINK = '#f4a7b9'
 
+const SCHEME = EXTRA.scheme || 'macaroonie-office'
+
 const auth = createAuth({
-  domain: EXTRA.auth0Domain, clientId: EXTRA.auth0ClientId, audience: EXTRA.auth0Audience, scheme: EXTRA.scheme || 'macaroonie-office',
+  domain: EXTRA.auth0Domain, clientId: EXTRA.auth0ClientId, audience: EXTRA.auth0Audience, scheme: SCHEME,
 })
 
 /**
@@ -199,6 +206,62 @@ function useShareTarget(onArrived) {
   }, [])
 }
 
+// What a widget asked the page for, kept like a share: one, in memory only,
+// until the page takes it (start.take) or SHARE_KEEP_MS passes.
+const startBox = createShareInbox()
+const starts = createStarts({ scheme: SCHEME })
+
+/**
+ * The picture a widget asked for, from the camera or the phone's pictures,
+ * as Capture takes it ({ kind: 'image' | 'refused' }), or null when the
+ * person backed out. answer: the picker's, when Android closed the app while
+ * the camera was open and hands it over on the way back.
+ */
+async function takePicture(from, answer = null) {
+  let uri = null
+  try {
+    let got = answer
+    if (!got && from === 'photo') {
+      if (!(await ImagePicker.requestCameraPermissionsAsync()).granted) return { kind: 'refused', message: NO_CAMERA }
+      got = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 1 })
+    } else if (!got) {
+      got = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 1 })
+    }
+    const found = pickedPicture(got)
+    uri = found?.uris[0]
+    return await readShared(found, shrinkPicture)
+  } catch {
+    return { kind: 'refused', message: UNREADABLE }
+  } finally {
+    // The picker's own copy in the app's cache: read, so it goes.
+    if (uri) { try { new File(uri).delete() } catch { /* gone already */ } }
+  }
+}
+
+/**
+ * Taps on the home screen widgets (Android): onStart(what) for the one that
+ * opened the app and for each while it is open, and onStart('photo', answer)
+ * for a picture taken just before Android closed the app.
+ */
+function useWidgetStarts(onStart) {
+  const started = useRef(onStart)
+  started.current = onStart
+  useEffect(() => {
+    if (Platform.OS !== 'android') return undefined
+    const open = url => { const what = starts.take(url); if (what) started.current?.(what) }
+    ;(async () => {
+      const answer = await ImagePicker.getPendingResultAsync().catch(() => null)
+      const url = await Linking.getInitialURL().catch(() => null)
+      // The tap that opened the camera is done: its picture is here, or the person backed out.
+      if (!answer) { open(url); return }
+      starts.skip(url)
+      if (answer.assets) started.current?.('photo', answer)
+    })()
+    const sub = Linking.addEventListener('url', e => open(e?.url))
+    return () => sub.remove()
+  }, [])
+}
+
 export default function App() {
   return <SafeAreaProvider><Office /></SafeAreaProvider>
 }
@@ -229,6 +292,7 @@ function Office() {
   const [startUrl, setStartUrl] = useState(opsUrl(ROOT))
   const [webKey, setWebKey] = useState(0)
   const [shareWaiting, setShareWaiting] = useState(false)
+  const [picture, setPicture] = useState(null)   // { from, answer, at }: asked for by a widget, until signed in
   const web = useRef(null)
   const canGoBack = useRef(false)
   const pageUrl = useRef(startUrl)
@@ -263,11 +327,29 @@ function Office() {
   // A share arrived: on the phone pages the page is told (it opens the hub's
   // Capture); anywhere else, or before sign-in, the phone home opens and
   // takes it when it loads.
-  useShareTarget(() => {
-    setShareWaiting(true)
-    if (onPhonePages(pageUrl.current, ROOT)) run(sharedScript())
+  const tellPage = useCallback(script => {
+    if (onPhonePages(pageUrl.current, ROOT)) run(script)
     else { const home = opsUrl(ROOT); pageUrl.current = home; setStartUrl(home); setWebKey(n => n + 1) }
+  }, [run])
+  const shared = useCallback(() => { setShareWaiting(true); tellPage(sharedScript()) }, [tellPage])
+  useShareTarget(shared)
+
+  // A widget was tapped. Before sign-in it waits: the page takes its own once
+  // it loads, and the camera opens once someone is signed in.
+  useWidgetStarts((what, answer) => {
+    if (PICTURE_STARTS.includes(what)) { setPicture({ from: what, answer, at: Date.now() }); return }
+    startBox.put(what)
+    // The page's box only gets the keyboard once the web view has the focus.
+    web.current?.requestFocus()
+    tellPage(startScript())
   })
+  useEffect(() => {
+    if (!user || !picture) return
+    setPicture(null)
+    // Signed in long after the tap: the camera doesn't open by itself then.
+    if (Date.now() - picture.at > SHARE_KEEP_MS) return
+    takePicture(picture.from, picture.answer).then(item => { if (item) { shareInbox.put(item); shared() } })
+  }, [user, picture, shared])
   const handle = useMemo(() => makeHandler({
     run,
     allowed: url => bridgeAllowed(url, ROOT),
@@ -283,6 +365,7 @@ function Office() {
       scanner: { scan: () => new Promise(resolve => setScanning(() => resolve)) },
       // true when the camera may be used (asked once; Android remembers the answer).
       share: { take: async () => { setShareWaiting(false); return shareInbox.take() } },
+      start: { take: async () => { const what = startBox.take(); if (what) web.current?.requestFocus(); return what } },
       files: { save: saveFile },
       camera: {
         permission: async () => {

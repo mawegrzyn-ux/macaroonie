@@ -16,6 +16,7 @@
 //   scanner.scan()      the camera's barcode scanner              -> Promise<string|null>
 //   camera.permission() asks for the camera once                  -> Promise<boolean>
 //   share.take(), share.onShared(fn)  what was shared to the app (below)
+//   start.take(), start.onStart(fn)   what a tap on a home screen widget asked for (below)
 //   files.save({ name, type, dataBase64 })  a download, saved or sent through the phone's share sheet (saveFile())
 //   platform            'android' | 'ios' (step 6d: the iPhone build)
 //
@@ -30,6 +31,7 @@
 // app before 13 Dec 2026 send a message only, so their errors never sign in.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { Auth0Context } from '@auth0/auth0-react'
 
 export const officeBridge = () => (typeof window !== 'undefined' ? window.MacaroonieOffice || null : null)
@@ -219,6 +221,58 @@ export function useSharedItem(ready) {
     return onShared(take)
   }, [ready])
   return [item, useCallback(() => setItem(null), [])]
+}
+
+// The home screen widgets (1 Jan 2027, Android; office-app/widgets/,
+// office-app/startCore.js): a tap opens the app, and what it asked for waits
+// there until the phone shell takes it, once. Photo and From phone are the
+// app's own work and arrive as a share (above). Older builds and browsers
+// have no start part.
+//   ask, talk    Pepper's page, its box ready to type or its microphone on
+//   voice, text  Capture on the hub, listening or ready to type
+// Each is the address and its state; a page takes its state off at once, so
+// Back or a reload doesn't open the microphone again.
+const WIDGET_GOES = {
+  ask:   ['/mobile/assistant', { open: 'type' }],
+  talk:  ['/mobile/assistant', { open: 'talk' }],
+  voice: ['/mobile', { capture: 'voice' }],
+  text:  ['/mobile', { capture: 'text' }],
+}
+
+/** The phone shell's side: once ready (the person known), goes where a widget's tap asked, now and while open. */
+export function useWidgetStart(ready, navigate) {
+  const go = useRef(navigate)
+  go.current = navigate
+  useEffect(() => {
+    const s = officeBridge()?.start
+    if (!ready || typeof s?.take !== 'function') return undefined
+    const take = () => Promise.resolve(s.take()).then(what => {
+      const to = Object.hasOwn(WIDGET_GOES, String(what)) ? WIDGET_GOES[what] : null
+      // On that page already: no second entry for Back to step through.
+      if (to) go.current(to[0], { state: { ...to[1] }, replace: window.location.pathname.replace(/\/$/, '') === to[0] })
+    }).catch(() => {})
+    take()
+    const off = typeof s.onStart === 'function' ? s.onStart(take) : null
+    return () => off?.()
+  }, [ready])
+}
+
+/**
+ * A page's side: the state a widget's tap came with (its key: open or
+ * capture), held until done() and off the address at once. The same object
+ * for one tap, so an effect on it runs once for each.
+ */
+export function useStartState(key) {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const [start, setStart] = useState(null)
+  const state = location.state
+  useEffect(() => {
+    if (!state?.[key]) return
+    setStart(state)
+    navigate(location.pathname, { replace: true, state: null })
+  }, [state])   // eslint-disable-line react-hooks/exhaustive-deps
+  return [start, useCallback(() => setStart(null), [])]
 }
 
 /** The phone shell's side: a share arriving on any other phone page goes to the hub, which takes it. */

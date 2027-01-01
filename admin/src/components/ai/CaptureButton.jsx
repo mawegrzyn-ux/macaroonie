@@ -20,6 +20,11 @@
 // each is one tap, nothing hides behind a second choice, and the labels fit
 // on one line at 390 px. Images only, as Photo: a capture is a photo.
 //
+// start (1 Jan 2027): a tap on the Office app's Capture widget ({ capture:
+// 'voice' | 'text' }, useStartState(), lib/officeApp.jsx) opens the window
+// listening, or ready to type. Its Photo and From phone come as shared: the
+// app opens the camera itself.
+//
 // Ask Pepper now (task #269, 19 Dec 2026): when the person can chat with
 // Pepper (useAiStatus().can_chat), the window also sends the capture straight
 // into a new chat on the Pepper page: the photo through the chat's own upload
@@ -48,7 +53,7 @@ const btn = 'inline-flex items-center justify-center gap-2 min-h-[48px] px-4 rou
 const btnPrimary = 'inline-flex items-center justify-center gap-2 min-h-[48px] px-4 rounded-lg bg-primary text-primary-foreground text-sm font-semibold touch-manipulation disabled:opacity-50'
 const errText = e => e?.body?.error || e?.message || 'Something went wrong'
 
-export default function CaptureButton({ venueId = null, className, shared = null, onSharedDone }) {
+export default function CaptureButton({ venueId = null, className, shared = null, onSharedDone, start = null, onStarted }) {
   const [open, setOpen] = useState(false)
   const [done, setDone] = useState(null)
   const [initial, setInitial] = useState(null)
@@ -59,6 +64,12 @@ export default function CaptureButton({ venueId = null, className, shared = null
     setInitial(shared); setOpen(true); setDone(null)
     onSharedDone?.()
   }, [shared])   // eslint-disable-line react-hooks/exhaustive-deps
+  // A widget's tap: the window of its own too, listening or ready to type.
+  useEffect(() => {
+    if (!start) return
+    setInitial({ kind: start.capture, key: Date.now() }); setOpen(true); setDone(null)
+    onStarted?.()
+  }, [start])   // eslint-disable-line react-hooks/exhaustive-deps
   const close = () => { setOpen(false); setInitial(null) }
   return (
     <>
@@ -98,6 +109,9 @@ function CaptureSheet({ venueId, initial = null, onClose, onSaved }) {
   const fileRef = useRef(null)
   const phoneRef = useRef(null)
   const words = useVenueWords(venue || null)
+  // The words may still be loading when a widget's tap starts listening: fix() with the latest.
+  const latest = useRef(words)
+  latest.current = words
   // A venue not in the list (none yet, or the Today page's remembered one from
   // another group or a deleted venue: maca_today_venue is one key for every
   // group) becomes the first venue, or Ask Pepper now would stay off with
@@ -136,17 +150,25 @@ function CaptureSheet({ venueId, initial = null, onClose, onSaved }) {
     if (f) { setNotice(null); takePhoto(f, from) }
   }
 
+  // A widget's tap: voice listens at once (as its button), text opens the box.
   // Shared to the app: a picture as the photo, words as a typed note, anything else a polite no.
   useEffect(() => {
-    if (!initial) return
-    if (initial.kind === 'image') {
+    if (!initial) return undefined
+    if (initial.kind === 'voice') {
+      if (!canListen()) { setMode('text'); return }
+      // A tick later: StrictMode runs an effect twice, and the first microphone's end would read as the second's.
+      const t = setTimeout(talk, 0)
+      return () => clearTimeout(t)
+    } else if (initial.kind === 'image') {
       takePhoto(initial.file, 'shared')
       if (initial.more > 0) setNotice('You shared ' + (initial.more + 1) + ' pictures: the first is here. A capture keeps one photo, so share the others one at a time.')
     } else if (initial.kind === 'text') {
-      setMode('text'); setNote(String(initial.text || '').slice(0, NOTE_MAX))
+      setMode('text')
+      if (initial.text) setNote(String(initial.text || '').slice(0, NOTE_MAX))
     } else if (initial.kind === 'refused') {
       setError(initial.message)
     }
+    return undefined
   }, [initial])   // eslint-disable-line react-hooks/exhaustive-deps
 
   function talk() {
@@ -155,7 +177,7 @@ function CaptureSheet({ venueId, initial = null, onClose, onSaved }) {
     const start = note ? note + ' ' : ''
     stop.current = listen({
       hints: words.hints,
-      onText: t => setNote((start + words.fix(t)).slice(0, NOTE_MAX)),
+      onText: t => setNote((start + latest.current.fix(t)).slice(0, NOTE_MAX)),
       onEnd: () => setHearing(false),
       onError: m => { setError(m); setHearing(false) },
     })
@@ -262,7 +284,7 @@ function CaptureSheet({ venueId, initial = null, onClose, onSaved }) {
           {mode && (
             <label className="block text-sm font-medium">
               {mode === 'photo' ? 'A line about it (if you like)' : mode === 'voice' ? 'What you said (check it, change it if needed)' : 'What to keep'}
-              <textarea value={note} onChange={e => setNote(e.target.value.slice(0, NOTE_MAX))} rows={3} data-testid="capture-note"
+              <textarea autoFocus={mode === 'text' && initial?.kind === 'text' && !initial.text} value={note} onChange={e => setNote(e.target.value.slice(0, NOTE_MAX))} rows={3} data-testid="capture-note"
                 className="mt-1 w-full rounded-lg border bg-background px-3 py-2 text-sm touch-manipulation" />
             </label>
           )}

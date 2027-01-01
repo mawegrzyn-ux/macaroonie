@@ -14,6 +14,7 @@ do well inside an app, through a bridge (`bridge.js`, the page's side is
 | `scanner.scan()` | Barcodes into the order form's search | `components/purchasing/ordering.jsx` |
 | `camera.permission()` | The camera for a page's Photo input (asked once) | `lib/officeApp.jsx` `photoCapture()` |
 | `share.take()`, `share.onShared(fn)` | A picture (or a link or a note) shared to the app from the gallery or another app, taken once into Capture (`shareCore.js`) | `lib/officeApp.jsx` `useSharedItem()`, `pages/mobile/MobileHub.jsx` |
+| `start.take()`, `start.onStart(fn)` | What a tap on a home screen widget asked for (`ask`, `talk`, `voice`, `text`), taken once (`startCore.js`) | `lib/officeApp.jsx` `useWidgetStart()`, `components/mobile/MobileShell.jsx` |
 | `platform` | `android` or `ios`: which phone (the notices' device label) | `lib/push.js` |
 
 It is a different app from `android-app/` (Macaroonie Player: the till, kitchen
@@ -27,7 +28,7 @@ keyboard is up, above it; the scanner's Cancel sits above the buttons too.
 
 The pages themselves change with every deploy; a new build of the app is only
 needed when the app's own code changes (the bridge, sign-in, the scanner, the
-layout, speech, the share target).
+layout, speech, the share target, the widgets).
 
 Staying signed in (13 Dec 2026, needs a new build): the refresh token is
 dropped only when Auth0 refuses it (`authCore.js` `dropsSignIn()`), never for
@@ -66,6 +67,44 @@ sign-in, the phone home loads and takes it. Builds made before this have no
 
 **A new build is needed** for this (the intent filters and two native
 modules): nothing to set on expo.dev, the build from GitHub picks it up.
+
+## Home screen widgets (Android)
+
+Since 1 Jan 2027 (version 1.1.0). Hold a finger on the home screen, Widgets,
+Macaroonie Office:
+
+- **Ask Pepper**: a box that opens Pepper ready to type, and a microphone that
+  opens Pepper listening. Android has no typing inside a widget.
+- **Capture**: Photo and From phone open the camera or the phone's pictures,
+  and the picture opens in Capture, as a shared one does; Voice note opens
+  Capture listening, and Type with its box ready.
+
+Nothing is sent or kept by a tap: the person still taps Send, Keep for review
+or Ask Pepper now. The widgets show the same thing always and hold nothing
+about the business.
+
+They are Android's own widgets, in `widgets/android/` (Java and resources),
+copied into the project at prebuild by our config plugin
+`widgets/withOfficeWidgets.js` (`app.json`), which also adds them to the
+manifest, closed to other apps. A button opens `WidgetStartActivity`, which
+shows nothing and opens the app at `macaroonie-office://start/<what>?at=<ms>`.
+`startCore.js` reads it: a word from a fixed list and nothing else, once, and
+only for a minute, because Android hands the app the address it was last
+opened with again when it comes back from Recents. Any app can open such an
+address, so it must never carry text, or anything that sends or changes
+something. `App.js` (`useWidgetStarts()`) opens the camera or the pictures
+itself (`expo-image-picker`: a web page can't without a tap of its own) and
+puts the picture in the share inbox; the rest goes to the page through the
+bridge's `start` part.
+
+To try the files without a phone, as the tests can't: Ubuntu's `aapt` and
+`android-framework-res` packages have `aapt2` and Android's resource list
+(`aapt2 compile --dir widgets/android/res`, then `aapt2 link`), and
+`npx expo prebuild --platform android --no-install` **in a copy of this
+folder** shows the finished manifest.
+
+**A new build is needed** for the widgets (native files and
+`expo-image-picker`): nothing to set on expo.dev.
 
 ## Setting it up (once, by the owner)
 
@@ -299,4 +338,6 @@ dropped, the 15 s timeout and the codes checked against `shared/signIn.js`
 one listening's rules (`test/speechCore.test.mjs`), what differs on an
 iPhone with the iOS settings (`test/ios.test.mjs`), and sharing to the app:
 the bridge's share part, what was shared, shrinking and the inbox
-(`test/share.test.mjs`).
+(`test/share.test.mjs`), and the widgets: what a tap starts, the bridge's
+start part, and that every name their files use is there
+(`test/start.test.mjs`).
