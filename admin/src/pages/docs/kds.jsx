@@ -941,6 +941,23 @@ export function Section() {
         while a save runs stays, still to be saved; leaving, or opening another flow, with changes asks. View only: no
         grips, dots or Save; links and boxes still open their panels.
       </P>
+      <H3>A station switched off (1 Jan 2027, no migration)</H3>
+      <P>
+        <Mono>kds_stations.is_active</Mono> false (In use off): a dish sent from then on skips the station.{' '}
+        <Mono>nextStations()</Mono> in <Mono>shared/pos/kitchen.js</Mono> follows the link that takes the dish as ever; when
+        it leads to a station in <Mono>cfg.off</Mono> (<Mono>{'{ [id]: kind }'}</Mono>, <Mono>offStations()</Mono>) the dish
+        goes on to where that station would send it, as if it came straight from the one before. Only towards someone: when no
+        prep station, expo or runner comes after it for that dish (nothing, or an order ready board) the link counts as not
+        there, and the next closest one takes the dish; a way that only prints is taken when no other link takes the dish.
+        The same holds for a Sleeper, Setter or Splitter in use whose way on is closed. A Splitter shares between its
+        stations in use; switched off, or with none of them in use, it is passed by its first station on the Stations list,
+        never by all. The way is decided when the dish is sent (<Mono>item.route</Mono> has only stations in use), so
+        switching the station on again changes nothing for a dish sent while it was off. A course held when a Splitter or
+        its stations are switched off is decided the same way when it is fired (<Mono>balanceTicket()</Mono>). <Mono>flowsWithLinks()</Mono> keeps the links through
+        a station switched off while it leads on to one in use (<Mono>linksInUse()</Mono>), for the sequencer, the venue
+        hub, the kitchen screens&apos; Not ready and the test kitchen. A hub with older code doesn&apos;t know <Mono>off</Mono>: dishes stop before the station, as they
+        did, until it updates itself. Check a dish draws the stations passed (<Mono>cfg.show_off</Mono>).
+      </P>
       <H3>Pepper and the flow (1 Jan 2027, no migration)</H3>
       <P>
         <Mono>api/src/ai/tools/kitchen.js</Mono>, module Store tech (<Mono>pos_setup</Mono>):{' '}

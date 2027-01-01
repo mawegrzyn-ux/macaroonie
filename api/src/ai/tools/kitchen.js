@@ -198,7 +198,7 @@ function misfits(flow, setup, only = null) {
     for (const b of flow.boxes.filter(x => !only || only.has(x.id))) {
       const named = v.stations.filter(s => flowName(s.name) === flowName(b.name)), s = named.find(x => x.is_active) || named[0]
       if (!s) none.push(b.name)
-      else if (!s.is_active) out.push(b.name + ' is switched off at ' + v.name + ', so no dish goes there.')
+      else if (!s.is_active) out.push(b.name + ' is switched off at ' + v.name + ', so dishes skip it there.')
       else if (s.kind !== b.kind) out.push('At ' + v.name + ', ' + b.name + ' is set up as ' + KIND_LABELS[s.kind] + ', not ' + KIND_LABELS[b.kind] + ', and works as that.')
     }
     if (none.length) out.push(v.name + ' has no ' + listWords(none, 'or') + ', so no dish goes there at ' + v.name + '.')
@@ -443,7 +443,7 @@ export const kitchenTools = [
             goes: waysOf(d, flow, sold).map(w => (w.when ? w.when + ': ' : '') + (w.way || 'no station') + (w.seen ? '' : ' (on no kitchen screen)')),
           })),
         } : {}),
-        kitchen_screens: setup.kds_stations.filter(s => isBumpKind(s.kind)).map(s => s.name + ': ' + (s.is_active === false ? 'switched off, so no dish is sent there' : listWords(screensOf(s, setup)) || 'on no screen')),
+        kitchen_screens: setup.kds_stations.filter(s => isBumpKind(s.kind)).map(s => s.name + ': ' + (s.is_active === false ? 'switched off, so dishes skip it' : listWords(screensOf(s, setup)) || 'on no screen')),
         ...(flow.shared ? {} : { left_out: setup.kds_stations.filter(s => flow.off_station_ids.includes(s.id)).map(s => s.name) }),
         to_look_at: [...flowWarnings(boxes, flow.links), ...(flow.shared ? misfits(flow, setup) : [])],
         page: PAGE,

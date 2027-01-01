@@ -409,6 +409,8 @@ export function kitchenOrdersForCheckEvent(e) {
 // ── The flow ───────────────────────────────────────────────────
 //
 // cfg.stations  { [id]: { id, name, kind, settings } }  (stations in use)
+// cfg.off       { [id]: kind } the ones switched off (In use off): a dish
+//               sent to one goes on to the stations after it (nextStations())
 // cfg.flows     [{ id, name, links }] every flow the venue may use (its own,
 //               then the shared ones), in their order: the sequencer's
 //               context. Which one is in use is sequencer state (the
@@ -454,38 +456,113 @@ export function linkRank(link, target) {
   return best
 }
 
+/** cfg.off of a venue's stations (rows with is_active): the ones switched off, by kind. */
+export const offStations = stations => Object.fromEntries((stations || []).filter(s => s.is_active === false).map(s => [s.id, s.kind]))
+
+// Boxes in use that send a dish on with nobody working at them.
+const PASSERS = ['sleeper', 'setter', 'balance']
+
+/**
+ * A flow's links that can take a dish somewhere: between stations in use, and
+ * through ones switched off that lead on to one in use where someone works,
+ * or to a kitchen printer. A Sleeper, Setter or Splitter in use that leads
+ * nowhere but to closed stations isn't somewhere. What a venue's config
+ * carries, so a link from Orders in says that dishes come in. The same as
+ * nextStations() finds dish by dish, for any dish.
+ */
+export function linksInUse(links, stations) {
+  const kind = Object.fromEntries((stations || []).map(s => [s.id, s.kind])), off = offStations(stations)
+  const known = (links || []).filter(l => kind[l.to] && (!l.from || kind[l.from]))
+  const grow = (start, joins) => {
+    const set = new Set(Object.keys(kind).filter(start))
+    for (let more = true; more;) {
+      more = false
+      for (const l of known) if (l.from && !set.has(l.from) && joins(l.from) && set.has(l.to)) { set.add(l.from); more = true }
+    }
+    return set
+  }
+  const passes = id => !!off[id] || PASSERS.includes(kind[id])
+  const leads = grow(id => !off[id] && (isBumpKind(kind[id]) || kind[id] === 'printer'), passes)
+  const closed = grow(id => !!off[id], id => !off[id] && PASSERS.includes(kind[id]))
+  const on = id => leads.has(id) || !closed.has(id)
+  return known.filter(l => on(l.to) && (!l.from || on(l.from)))
+}
+
+/**
+ * One dish's links, box by box: next(from) the stations it goes on to
+ * (nextStations()), drawn(from) the same with the boxes it passes.
+ */
+function followFlow(target, cfg) {
+  const on = id => !!cfg.stations?.[id], kindAt = id => cfg.stations?.[id]?.kind ?? cfg.off?.[id]
+  const outs = {}
+  for (const l of cfg.flow || []) if (kindAt(l.to)) (outs[l.from || START] ||= []).push(l)
+  const linksOf = id => outs[id || START] || []
+  // Each worked out once; a flow that goes in a circle can't be saved, and stops here at what it has so far.
+  const once = (start, f) => { const had = {}; return id => { const k = id || START; if (!(k in had)) { had[k] = start; had[k] = f(id) } return had[k] } }
+  // Passed: a station switched off, and a Splitter with no station left to share with.
+  const passed = once(false, id => !on(id) || (kindAt(id) === 'balance' && linksOf(id).length > 0 && linksOf(id).every(l => !on(l.to))))
+  // A box nobody works at whose way on meets a closed station.
+  const meetsClosed = once(false, id => linksOf(id).some(l => passed(l.to) || (PASSERS.includes(kindAt(l.to)) && meetsClosed(l.to))))
+  // What comes of a dish from here on: 2 someone works on it, 1 it only prints, 0 neither.
+  const worthOf = once(0, id => (isBumpKind(kindAt(id)) ? 2 : kindAt(id) === 'printer' ? 1 : kindAt(id) === 'board' ? 0 : worth(next(id))))
+  const worth = ids => Math.max(0, ...ids.map(worthOf))
+  const view = l => {
+    const open = !passed(l.to), to = open ? [l.to] : next(l.to)
+    return { link: l, to, worth: open && !(PASSERS.includes(kindAt(l.to)) && meetsClosed(l.to)) ? 2 : worth(to) }
+  }
+  const taken = once([], from => {
+    const all = linksOf(from).map(view).filter(x => x.worth && linkRank(x.link, target) !== Infinity)
+    if (from && kindAt(from) === 'balance') {
+      if (!passed(from)) return all.filter(x => on(x.link.to))
+      // One of its stations, never all: the first in use, as they stand in the list, else the first that leads on.
+      const order = [...Object.keys(cfg.stations || {}), ...Object.keys(cfg.off || {})], at = x => order.indexOf(x.link.to)
+      return all.sort((a, b) => on(b.link.to) - on(a.link.to) || b.worth - a.worth || at(a) - at(b)).slice(0, 1)
+    }
+    const out = new Set(), kinds = [false, true].map(printer => {
+      const mine = all.filter(x => (kindAt(x.link.to) === 'printer') === printer)
+      // A link past a closed station that only prints the dish: when no other takes it.
+      return mine.some(x => x.worth === 2) ? mine.filter(x => x.worth === 2) : mine
+    })
+    for (const mine of kinds) mine.filter(x => x.link.always).forEach(x => out.add(x))
+    for (const mine of kinds) {
+      const rest = mine.filter(x => !x.link.always), best = Math.min(...rest.map(x => linkRank(x.link, target)))
+      rest.filter(x => linkRank(x.link, target) === best).forEach(x => out.add(x))
+    }
+    return [...out]
+  })
+  const next = once([], from => [...new Set(taken(from).flatMap(x => x.to))])
+  return { next, drawn: from => [...new Set(taken(from).map(x => x.link.to))] }
+}
+
 /**
  * The stations a dish goes on to from `from` (null = Orders in): the most
  * specific links that take it (ties all apply), and every Always link that
  * takes it. Links to kitchen printers are ranked only against other links to
  * kitchen printers, so a printer taking every dish still gets the dishes a
  * more specific link sends to a station.
+ *
+ * A station switched off (cfg.off) is passed: the dish goes on to where that
+ * station would have sent it, as if it came from `from` (the owner, 1 Jan
+ * 2027). Only towards someone: when nobody works on the dish after it (nothing
+ * there, or an order ready board), its link isn't there and the next closest
+ * link takes the dish; when it would only print, it does so if no other link
+ * takes it. The same for a Sleeper, Setter or Splitter whose way on is closed.
+ * A Splitter shares between its stations in use; switched off, or with none of
+ * them in use, it is passed by its first station, never by all of them.
+ * With nothing switched off none of this applies.
  */
-export function nextStations(from, target, cfg) {
-  const all = (cfg.flow || []).filter(l => (l.from || null) === (from || null) && cfg.stations?.[l.to])
-  const out = new Set()
-  for (const l of all) if (l.always && linkRank(l, target) !== Infinity) out.add(l.to)
-  const links = all.filter(l => !l.always)
-  for (const printer of [false, true]) {
-    let best = Infinity
-    const ranked = links.filter(l => (cfg.stations[l.to].kind === 'printer') === printer).map(l => {
-      const r = linkRank(l, target)
-      if (r < best) best = r
-      return [l, r]
-    })
-    if (best === Infinity) continue
-    for (const [l, r] of ranked) if (r === best) out.add(l.to)
-  }
-  return [...out]
-}
+export const nextStations = (from, target, cfg) => followFlow(target, cfg).next(from)
 
 /**
  * A dish's way through the kitchen: { [stationId]: [the nodes before it] },
- * START standing for Orders in. Empty when the flow sends it nowhere.
+ * START standing for Orders in. Empty when the flow sends it nowhere. With
+ * cfg.show_off the boxes it passes because they are closed are in it too, as
+ * the flow designer draws them.
  *   target  { item_id, section_id, device_id, revenue_stream_id, order_type_id }
  *           (device_id: the till or kiosk that sent it; online orders none)
  */
 export function itemRoute(target, cfg) {
+  const follow = followFlow(target, cfg), nextOf = cfg.show_off ? follow.drawn : follow.next
   const route = {}
   const seen = new Set()
   const queue = [null]
@@ -495,7 +572,7 @@ export function itemRoute(target, cfg) {
     if (seen.has(key)) continue
     seen.add(key)
     if (node && cfg.stations?.[node]?.kind === 'board') continue
-    for (const next of nextStations(node, target, cfg)) {
+    for (const next of nextOf(node)) {
       const preds = route[next] || (route[next] = [])
       if (!preds.includes(key)) preds.push(key)
       if (!seen.has(next)) queue.push(next)
@@ -629,7 +706,7 @@ export const FLOW_SWITCH_SETUP_CODES = ['flow', 'flow_empty', 'permission']
 
 /**
  * Whether a kitchen screen may put a flow in use: it sends dishes somewhere
- * at the venue (a link from Orders in), or the venue's kitchen is off (no
+ * at the venue (a link from Orders in, of linksInUse()), or the venue's kitchen is off (no
  * dish goes anywhere). Store tech may put any flow in use (the designer shows
  * what it does). The one rule for decideFlowSwitch() and the screens' Not
  * ready (kdsConfig()'s and the bench's flows[].ready). flow: { links } as
@@ -930,8 +1007,11 @@ function fillPaces(list) {
  * has the boxes of the flow it was sent by.
  */
 function routeBoxes(units, cfg) {
-  return routeOrder(mergeRoutes(units.map(u => u.route))).filter(id => cfg.stations?.[id]?.kind === 'balance')
+  return routeOrder(mergeRoutes(units.map(u => u.route))).filter(id => isSplitter(cfg, id))
 }
+
+/** A Splitter in use, or one switched off since the dish was sent (a held course). */
+const isSplitter = (cfg, id) => cfg.stations?.[id]?.kind === 'balance' || cfg.off?.[id] === 'balance'
 
 /** The stations a Splitter shares one dish between, from the dish's own way, in station order. */
 function routeOutputs(route, box, cfg) {
@@ -996,9 +1076,15 @@ export function balanceTicket(items, cfg, at, ko = null) {
     // What this ticket has put at each station so far (a split ticket, or an earlier group).
     const added = {}
     for (const { outs, here } of groups.values()) {
-      if (!outs.length) {
-        // Nothing to share with: the dishes go nowhere past the box.
-        for (const u of here) u.route = collapseBalance(u.route, box, null)
+      if (!outs.length || !cfg.stations?.[box]) {
+        // Switched off itself, or its stations all are, since the dishes were
+        // sent (a held course): one station's way, never every one's. A closed
+        // one is passed there (flowTimes()), so the one that leads on counts.
+        // With no station at all the dishes go nowhere past the box.
+        for (const u of here) {
+          const ways = [...outs, ...Object.keys(cfg.off || {}).filter(id => isBumpKind(cfg.off[id]) && (u.route[id] || []).includes(box))].map(id => collapseBalance(u.route, box, id))
+          u.route = ways.find(r => Object.keys(r).some(id => isBumpKind(cfg.stations?.[id]?.kind))) || ways[0] || collapseBalance(u.route, box, null)
+        }
         continue
       }
       let last = outs.indexOf(lastId || '')
@@ -1082,7 +1168,7 @@ function collapseBalance(route, box, to) {
 
 /** Does this way still go through a Splitter (a held course not fired yet)? */
 export function routeHasBalance(route, cfg) {
-  return Object.keys(route || {}).some(id => cfg.stations?.[id]?.kind === 'balance')
+  return Object.keys(route || {}).some(id => isSplitter(cfg, id))
 }
 
 /** A dish's way with every Splitter on it decided (`pick(boxId)` -> station id | null). */
@@ -1211,11 +1297,12 @@ function byFlowName(list) {
  * Links to or from a box the location has no station for are left out, so no
  * dish goes there; a filter naming a stream or till the location doesn't
  * have matches no dish (so an Except link keeps every dish: it stays an
- * Except link, ranked as at the other locations). With two stations of one
- * name the first counts.
+ * Except link, ranked as at the other locations). Of two stations of one name
+ * the first counts, one in use before one switched off.
  */
 export function resolveSharedFlow(flow, place = {}) {
-  const stations = byFlowName(place.stations)
+  const isOff = s => s.is_active === false, list = place.stations || []
+  const stations = byFlowName([...list.filter(s => !isOff(s)), ...list.filter(isOff)])
   const named = { revenue_stream: byFlowName(place.streams), device: byFlowName(place.devices) }
   const matches = {}
   const missing = []

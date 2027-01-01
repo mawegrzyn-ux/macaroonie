@@ -104,7 +104,7 @@ import { ulid } from '../../../shared/pos/ids.js'
 import {
   onlineOrderId, gloriaFoodOrderId, stationSettings, boardFeed, STALE_HOURS, BUMP_KINDS, resolveSharedFlow,
   usedPrepSecs, finishAfter, dishRoute, dealPicks, togetherBefore, PREP_LEARN_DAYS, PREP_LEARN_MIN,
-  KITCHEN_FLOW_SWITCH, withFlowInUse, flowReadyForScreens,
+  KITCHEN_FLOW_SWITCH, withFlowInUse, flowReadyForScreens, linksInUse, offStations,
 } from '../../../shared/pos/kitchen.js'
 import { businessDate } from '../../../shared/pos/reports.js'
 import { typeLabel as gfTypeLabel } from '../../../shared/gloriafood.js'
@@ -174,17 +174,17 @@ export async function flowPlace(tx, tenantId, venueId, stations) {
 }
 
 /**
- * Flows with their links between the given stations: [{ ...flow, links:
- * [{ id, from, to, targets, exclude, always }] }] in the order given. flows:
- * rows from loadFlows() (loaded when not given). The venue's own flows' links
- * come in one query; a shared flow is resolved at the venue: place =
- * flowPlace() (loaded once when a shared flow needs it). A link to or from a
- * station not given (switched off) is left out.
+ * Flows with their links at the venue: [{ ...flow, links: [{ id, from, to,
+ * targets, exclude, always }] }] in the order given. stations: all of the
+ * venue's (loadStations() with activeOnly false): a link through one switched
+ * off stays while it leads on to one in use (linksInUse()), for
+ * nextStations() to pass it, which needs cfg.off. flows: rows from
+ * loadFlows() (loaded when not given). The venue's own flows' links come in
+ * one query; a shared flow is resolved at the venue: place = flowPlace()
+ * (loaded once when a shared flow needs it).
  */
 export async function flowsWithLinks(tx, tenantId, venueId, stations, { flows = null, place = null } = {}) {
   const list = flows || await loadFlows(tx, tenantId, venueId)
-  const live = new Set(stations.map(s => s.id))
-  const keep = l => live.has(l.to) && (!l.from || live.has(l.from))
   const own = list.filter(f => !f.shared).map(f => f.id)
   const rows = own.length ? await tx`
     SELECT flow_id, id, from_station_id AS "from", to_station_id AS "to", targets, exclude, always
@@ -193,14 +193,14 @@ export async function flowsWithLinks(tx, tenantId, venueId, stations, { flows = 
   const at = list.some(f => f.shared) ? (place || await flowPlace(tx, tenantId, venueId, stations)) : null
   return list.map(f => ({
     ...f,
-    links: f.shared
-      ? resolveSharedFlow({ boxes: f.boxes, links: f.box_links }, at).links.filter(keep)
-      : rows.filter(r => r.flow_id === f.id).map(({ flow_id, ...l }) => l).filter(keep),
+    links: linksInUse(f.shared
+      ? resolveSharedFlow({ boxes: f.boxes, links: f.box_links }, at).links
+      : rows.filter(r => r.flow_id === f.id).map(({ flow_id, ...l }) => l), stations),
   }))
 }
 
 /**
- * A flow's links between the given stations: [{ id, from, to, targets, exclude, always }].
+ * One flow's links, as flowsWithLinks(): [{ id, from, to, targets, exclude, always }].
  * flow is a row from loadFlows() (or an id of the venue's own flow). A shared
  * flow is resolved at the venue: place = flowPlace() (loaded when not given).
  */
@@ -299,8 +299,7 @@ function withDesign(v, designs) {
  * design of its own (settings.design_id) carries that design's layout as
  * stations[id].ticket_layout (kitchenPrintJobs() uses it over the venue's;
  * the venue hub decides with this same config). A station switched off is
- * left out with its links, so no new dish reaches it or goes on from it (one
- * already on its way passes it). flows = every flow the venue
+ * in `off` by its kind, so a dish passes it (nextStations()). flows = every flow the venue
  * may use (its own, then the shared ones, loadFlows() order) with its links
  * at the venue: [{ id, name, links }]. Which one is in use isn't here (29 Nov
  * 2026): the sequencer reads it per event from its store (venueState().flow,
@@ -313,14 +312,14 @@ function withDesign(v, designs) {
  * Lists end their order on a unique column: the hub's context is hashed.
  */
 export async function loadKitchenConfig(tx, tenantId, venueId) {
-  const stations = await loadStations(tx, tenantId, venueId)
+  const all = await loadStations(tx, tenantId, venueId, { activeOnly: false }), stations = all.filter(s => s.is_active)
   const flows = await loadFlows(tx, tenantId, venueId)
   if (!stations.some(s => KITCHEN_KINDS.includes(s.kind))) {
     return { enabled: false, stations: {}, flows: flows.map(f => ({ id: f.id, name: f.name, links: [] })) }
   }
   const together = stations.some(s => s.kind === 'sleeper' && stationSettings(s).hold_mode === 'together')
   const [withLinks, courses, tables, staff, types, streams, printers, designs, prepTimes] = await Promise.all([
-    flowsWithLinks(tx, tenantId, venueId, stations, { flows }),
+    flowsWithLinks(tx, tenantId, venueId, all, { flows }),
     tx`SELECT id, name, sort_order FROM pos_courses WHERE tenant_id = ${tenantId} ORDER BY id`,
     tx`SELECT id, label FROM tables WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} ORDER BY id`,
     tx`SELECT id, name FROM cash_staff WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} ORDER BY id`,
@@ -341,6 +340,7 @@ export async function loadKitchenConfig(tx, tenantId, venueId) {
   return {
     enabled: true,
     stations: by(stations, view),
+    off: offStations(all),
     ticket_layout: designs.venue,
     flows: withLinks.map(f => ({ id: f.id, name: f.name, links: f.links })),
     courses: by(courses, c => ({ name: c.name, sort_order: c.sort_order })),
@@ -844,7 +844,7 @@ export async function kdsConfig(tx, tenantId, venueId) {
            pull_content_secs, pull_live_secs, pull_screen_secs, pull_board_secs
       FROM pos_settings
      WHERE venue_id = ${venueId} AND tenant_id = ${tenantId}`
-  const stations = await loadStations(tx, tenantId, venueId)
+  const all = await loadStations(tx, tenantId, venueId, { activeOnly: false }), stations = all.filter(s => s.is_active)
   const courses = await tx`SELECT id, name, short_name, colour, sort_order FROM pos_courses WHERE tenant_id = ${tenantId} AND is_active ORDER BY sort_order, name`
   // The tenant's order types (migration 170): the screen's filters and ticket badges.
   const orderTypes = await tx`SELECT id, name, colour, sort_order FROM order_types WHERE tenant_id = ${tenantId} AND is_active ORDER BY sort_order, name`
@@ -856,7 +856,7 @@ export async function kdsConfig(tx, tenantId, venueId) {
   const flows = await loadFlows(tx, tenantId, venueId)
   const kitchenOn = stations.some(s => KITCHEN_KINDS.includes(s.kind))
   const active = activeFlowOf(flows, settings?.kds_active_flow_id)
-  const linksOf = (await flowsWithLinks(tx, tenantId, venueId, stations, { flows })).map(f => f.links)
+  const linksOf = (await flowsWithLinks(tx, tenantId, venueId, all, { flows })).map(f => f.links)
   const order = Object.fromEntries(stations.map((s, i) => [s.id, i]))
   // Kitchen screen designs (migration 355, shared/pos/kitchenLook.js): the
   // group's default and every design one of this venue's screens picks, each
@@ -890,7 +890,7 @@ export async function kdsConfig(tx, tenantId, venueId) {
     flow: active ? linksOf[flows.indexOf(active)] : [],
     flows: flows.map((f, i) => ({
       id: f.id, name: f.name, shared: f.shared,
-      station_ids: [...new Set(linksOf[i].map(e => e.to))].sort((a, b) => order[a] - order[b]),
+      station_ids: [...new Set(linksOf[i].map(e => e.to))].filter(id => order[id] != null).sort((a, b) => order[a] - order[b]),
       ready: flowReadyForScreens({ links: linksOf[i] }, kitchenOn),
     })),
     active_flow_id: active?.id || null,
@@ -1013,10 +1013,10 @@ export async function kitchenTestData(tx, tenantId, venueId) {
   const { loadStreams } = await import('./taxSvc.js')
   const base = await kdsConfig(tx, tenantId, venueId)
   if (!base.venue?.id) throw httpError(404, 'Venue not found')
-  const stations = await loadStations(tx, tenantId, venueId)
+  const all = await loadStations(tx, tenantId, venueId, { activeOnly: false }), stations = all.filter(s => s.is_active)
   const flows = await loadFlows(tx, tenantId, venueId)
-  const place = await flowPlace(tx, tenantId, venueId, stations)
-  const links = (await flowsWithLinks(tx, tenantId, venueId, stations, { flows, place })).map(f => f.links)
+  const place = await flowPlace(tx, tenantId, venueId, all)
+  const links = (await flowsWithLinks(tx, tenantId, venueId, all, { flows, place })).map(f => f.links)
   const [screens, tables, streams, designs, prepTimes] = await Promise.all([
     tx`SELECT id, name, short_code, settings FROM pos_devices
         WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND kind = 'kds' AND revoked_at IS NULL
@@ -1037,6 +1037,7 @@ export async function kitchenTestData(tx, tenantId, venueId) {
     // Printer boxes with their own design's layout, and the venue's, as the
     // sequencer has them (loadKitchenConfig()), so the bench's tickets match.
     stations: base.stations.map(s => withDesign(s, designs)),
+    off: offStations(all),
     ticket_layout: designs.venue,
     courses: base.courses,
     order_types: base.order_types,

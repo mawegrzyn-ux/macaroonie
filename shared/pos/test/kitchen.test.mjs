@@ -16,6 +16,7 @@ import {
   itemRoute, routeOrder, flowProblems, flowWarnings, readyOrders, boardState, itemWhere, START,
   resolveBalances, stationLoad, orderStatus, statusOf, STATUS_LOOKS, STATUS_ANIMS, linkRank, isExcept,
   stationPace, typeWaiting, PACE_TICKETS, PACE_MINUTES,
+  balanceTicket, flowReadyForScreens, linksInUse, offStations, nodeState, isBumpKind,
 } from '../kitchen.js'
 
 const uuid = () => globalThis.crypto.randomUUID()
@@ -1521,3 +1522,127 @@ test('retail goods and services (no_kitchen, migration 267) are sent with the or
   addAndSend(t, c2, [lineOf('Mug', uuid(), FOOD, { no_kitchen: true })])
   assert.equal(Object.values(t.orders).filter(o => o.check_id === c2).length, 0)
 })
+
+// ── A station switched off (the owner, 1 Jan 2027) ────────────
+// A dish sent while a station is off skips it and goes on to the next.
+
+const OFF_KINDS = { g: 'prep', f: 'prep', c: 'prep', s: 'sleeper', x: 'balance', p: 'expo', r: 'runner', t: 'printer' }
+/** A kitchen with these links, and these stations switched off. */
+const offCfg = (flow, off = '', more = {}) => {
+  const rows = Object.entries(OFF_KINDS).map(([id, kind]) => ({ id, name: id, kind, settings: {}, is_active: !off.includes(id) }))
+  return { stations: Object.fromEntries(rows.filter(s => s.is_active).map(s => [s.id, s])), off: offStations(rows), flow: flow.map(([from, to, targets = [], o = {}]) => ({ from: from || null, to, targets, exclude: false, always: false, ...o })), ...more }
+}
+const dessert = { item_id: 'cake', section_id: 'sweet' }, steak = { item_id: 'steak', section_id: 'mains' }
+const SWEET = [{ kind: 'section', id: 'sweet' }]
+
+test('a station switched off is skipped: the dish goes on to the next one in use', () => {
+  const line = [['', 'g'], ['g', 'c'], ['c', 'p']]
+  assert.deepEqual(itemRoute(steak, offCfg(line)), { g: ['start'], c: ['g'], p: ['c'] })
+  assert.deepEqual(itemRoute(steak, offCfg(line, 'c')), { g: ['start'], p: ['g'] }, 'in the middle')
+  assert.deepEqual(itemRoute(steak, offCfg(line, 'g')), { c: ['start'], p: ['c'] }, 'the first')
+  assert.deepEqual(itemRoute(steak, offCfg(line, 'gc')), { p: ['start'] }, 'two in a row')
+  assert.deepEqual(itemRoute(steak, offCfg(line, 'p')), { g: ['start'], c: ['g'] }, 'the last')
+  // A Sleeper switched off holds nothing; a printer after a station switched off prints when the dish gets there.
+  assert.deepEqual(itemRoute(steak, offCfg([['', 's'], ['s', 'g']], 's')), { g: ['start'] })
+  assert.deepEqual(itemRoute(steak, offCfg([['', 'g'], ['g', 't'], ['g', 'p'], ['p', 't']], 'g')), { t: ['start', 'p'], p: ['start'] })
+})
+
+test('a station switched off is passed by the dishes whose link leads there, each by its own way on', () => {
+  const flow = [['', 'g'], ['', 'c', SWEET], ['g', 'p'], ['c', 'p', [{ kind: 'order_type', id: 'in' }]], ['c', 'r', [{ kind: 'order_type', id: 'out' }]]]
+  assert.deepEqual(itemRoute({ ...dessert, order_type_id: 'in' }, offCfg(flow, 'c')), { p: ['start'] })
+  assert.deepEqual(itemRoute({ ...dessert, order_type_id: 'out' }, offCfg(flow, 'c')), { r: ['start'] })
+  assert.deepEqual(itemRoute({ ...steak, order_type_id: 'in' }, offCfg(flow, 'c')), { g: ['start'], p: ['g'] })
+  // Nothing after it for this order: its link isn't there, and the next closest takes the dish.
+  assert.deepEqual(itemRoute({ ...dessert, order_type_id: 'other' }, offCfg(flow, 'c')), { g: ['start'], p: ['g'] })
+  assert.deepEqual(itemRoute(dessert, offCfg([['', 'g']], 'g')), {}, 'and with no other link it goes nowhere')
+  // An Always link is followed past it as well.
+  assert.deepEqual(itemRoute(steak, offCfg([['', 'g'], ['', 'c', [], { always: true }], ['g', 'p'], ['c', 'r']], 'c')), { r: ['start'], g: ['start'], p: ['g'] })
+  // Links to printers are still judged on their own.
+  assert.deepEqual(itemRoute(steak, offCfg([['', 'c', [{ kind: 'item', id: 'steak' }]], ['', 't'], ['c', 'p']], 'c')), { p: ['start'], t: ['start'] })
+})
+
+test('a Splitter shares between its stations in use; switched off it sends to one, never to all', () => {
+  const flow = [['', 'x'], ['x', 'g'], ['x', 'f'], ['g', 'p'], ['f', 'p']]
+  assert.deepEqual(itemRoute(steak, offCfg(flow)), { x: ['start'], g: ['x'], f: ['x'], p: ['g', 'f'] })
+  assert.deepEqual(itemRoute(steak, offCfg(flow, 'g')), { x: ['start'], f: ['x'], p: ['f'] }, 'the Pass is no station to share with')
+  assert.deepEqual(itemRoute(steak, offCfg(flow, 'gf')), { p: ['start'] }, 'none left: passed like a closed one, and nothing is shared')
+  assert.deepEqual(itemRoute(steak, offCfg(flow, 'x')), { g: ['start'], p: ['g'] })
+  assert.deepEqual(itemRoute(steak, offCfg(flow, 'xg')), { f: ['start'], p: ['f'] })
+  // The first as the stations stand in the list, however the links were drawn.
+  assert.deepEqual(itemRoute(steak, offCfg([['', 'x'], ['x', 'f'], ['x', 'g'], ['g', 'p'], ['f', 'p']], 'x')), { g: ['start'], p: ['g'] })
+  // None left, and what follows them is nobody's to share either: a Sleeper, or two stations that both get the dish.
+  assert.deepEqual(itemRoute(steak, offCfg([['', 'x'], ['x', 'g'], ['x', 'f'], ['g', 's'], ['f', 's'], ['s', 'p']], 'gf')), { s: ['start'], p: ['s'] })
+  assert.deepEqual(itemRoute(steak, offCfg([['', 'x'], ['x', 'g'], ['x', 'f'], ['g', 'c'], ['g', 'p'], ['f', 'c'], ['f', 'p'], ['c', 'p']], 'gf')), { c: ['start'], p: ['start', 'c'] })
+  // Decided, the dish is at one of them, and past a Splitter with none left at the Pass.
+  const sent = off => { const cfg = offCfg(flow, off), item = { id: 'i', qty: 1, route: itemRoute(steak, cfg) }; balanceTicket([item], cfg, new Date().toISOString()); return item.route }
+  assert.deepEqual(sent('g'), { f: ['start'], p: ['f'] })
+  assert.deepEqual(sent('gf'), { p: ['start'] })
+  // A course held while it was all on, and fired after something was switched off.
+  const held = { x: ['start'], g: ['x'], f: ['x'], p: ['g', 'f'] }
+  const fired = off => { const cfg = offCfg(flow, off), item = { id: 'i', qty: 1, route: held, fired_at: '2027-01-01T12:00:00.000Z' }; balanceTicket([item], cfg, '2027-01-01T12:00:00.000Z'); return Object.keys(OFF_KINDS).filter(id => cfg.stations[id] && nodeState(item, id, cfg, '2027-01-01T12:00:01.000Z') === 'active') }
+  assert.deepEqual([fired('x'), fired('xg'), fired('gf'), fired('xgf')], [['g'], ['f'], ['p'], ['p']], 'made once, or at the Pass when nobody is left to make it')
+})
+
+test('a closed station is skipped only towards someone who works on the dish', () => {
+  const b = { b: 'board', d: 'setter' }
+  const cfg = (flow, off) => { const c = offCfg(flow, off); for (const [id, kind] of Object.entries(b)) c.stations[id] = { id, name: id, kind, settings: {} }; return c }
+  const rest = [['', 'g'], ['g', 'b']]
+  // Only the guests' board after it, a printer, or a box with nothing after: the Grill gets the dish, as the next closest link says.
+  for (const after of [[['c', 'b']], [['c', 't']], [['c', 'd']], [['c', 's']], [['c', 's'], ['s', 't']], []]) {
+    assert.deepEqual(itemRoute(dessert, cfg([['', 'c', SWEET], ...after, ...rest], 'c')), { g: ['start'], b: ['g'] }, JSON.stringify(after))
+  }
+  // With no other link for it: a printer still prints it, and a board alone never calls it ready.
+  assert.deepEqual(itemRoute(dessert, cfg([['', 'c', SWEET], ['c', 't']], 'c')), { t: ['start'] })
+  assert.deepEqual(itemRoute(dessert, cfg([['', 'c', SWEET], ['c', 'b']], 'c')), {})
+  // The same through a Sleeper, a Setter or a Splitter that is on itself.
+  for (const box of ['s', 'd', 'x']) assert.deepEqual(itemRoute(dessert, cfg([['', box, SWEET], [box, 'c'], ...rest], 'c')), { g: ['start'], b: ['g'] }, box)
+  // Nothing closed on its way: a board or a Sleeper with nothing after it takes its dishes, as ever.
+  assert.deepEqual(itemRoute(dessert, cfg([['', 'b', SWEET], ...rest], 'c')), { b: ['start'] })
+  assert.deepEqual(itemRoute(dessert, cfg([['', 's', SWEET], ...rest], 'c')), { s: ['start'] })
+})
+
+test('the links a venue\'s config carries: through a station switched off only while it leads somewhere', () => {
+  const rows = off => Object.entries(OFF_KINDS).map(([id, kind]) => ({ id, kind, is_active: !off.includes(id) }))
+  const links = [['', 'g'], ['g', 'c'], ['c', 'p'], ['', 'f']].map(([from, to]) => ({ from: from || null, to }))
+  const kept = off => linksInUse(links, rows(off)).map(l => (l.from || '') + '>' + l.to)
+  assert.deepEqual(kept(''), ['>g', 'g>c', 'c>p', '>f'])
+  assert.deepEqual(kept('gc'), ['>g', 'g>c', 'c>p', '>f'])
+  assert.deepEqual(kept('cp'), ['>g', '>f'])
+  assert.deepEqual(kept('f'), ['>g', 'g>c', 'c>p'])
+  assert.equal(flowReadyForScreens({ links: linksInUse(links, rows('gcpf')) }, true), false)
+  assert.equal(flowReadyForScreens({ links: linksInUse(links, rows('gcf')) }, true), true)
+})
+
+test('random flows with stations switched off: the way drawn with them, those taken out, is the way the dish takes', () => {
+  let n = 20270102
+  const rand = k => { n = (n * 1103515245 + 12345) % 2147483648; return Math.floor(n / 65536) % k }
+  const ends = [['', 'g'], ['', 'f'], ['', 'c'], ['', 's'], ['', 'x'], ['s', 'g'], ['s', 'f'], ['x', 'g'], ['x', 'f'], ['g', 'c'], ['f', 'c'], ['g', 'p'], ['f', 'p'], ['c', 'p'], ['p', 'r'], ['c', 't'], ['', 't']]
+  let skipped = 0
+  for (let i = 0; i < 1500; i++) {
+    const off = Object.keys(OFF_KINDS).filter(() => !rand(4)).join('')
+    const flow = ends.filter(() => rand(2)).map(([a, b]) => [a, b, a === 'x' || rand(3) ? [] : [{ kind: 'section', id: rand(2) ? 'sweet' : 'mains' }], a === 'x' ? {} : { exclude: !rand(4), always: !rand(5) }])
+    for (const dish of [dessert, steak]) {
+      const cfg = offCfg(flow, off), way = itemRoute(dish, cfg), drawn = itemRoute(dish, { ...cfg, show_off: true })
+      assert.ok(Object.keys(way).every(id => cfg.stations[id]), 'only stations in use')
+      assert.equal(Object.keys(way).length > 0, Object.keys(drawn).length > 0)
+      const passed = Object.keys(drawn).filter(id => !way[id])
+      assert.ok(passed.every(id => cfg.off[id] || (id === 'x' && flow.every(l => l[0] !== 'x' || cfg.off[l[1]]))), 'passed: closed, or a Splitter with none left')
+      // Nobody loses a dish by it: whoever had it made when the links to closed stations were left out still does.
+      const work = r => Object.keys(r).some(id => isBumpKind(cfg.stations[id].kind)), before = itemRoute(dish, { stations: cfg.stations, flow: cfg.flow.filter(l => cfg.stations[l.to] && (!l.from || cfg.stations[l.from])) })
+      assert.ok(!work(before) || work(way), 'made before, nobody makes it now: ' + JSON.stringify({ off, flow }))
+      // What the config carries gives the same way.
+      const rows = Object.entries(OFF_KINDS).map(([id, kind]) => ({ id, kind, is_active: !off.includes(id) }))
+      assert.deepEqual(itemRoute(dish, { ...cfg, flow: linksInUse(cfg.flow, rows) }), way, 'trimmed')
+      // Take those out of the way drawn: what was before one is before what follows it.
+      const from = (id, k = 0) => [...new Set(drawn[id].flatMap(p => (p === 'start' || way[p] || k > 20 ? [p] : from(p, k + 1))))]
+      const joined = Object.fromEntries(Object.keys(drawn).filter(id => way[id]).map(id => [id, from(id).sort()]))
+      assert.deepEqual(Object.fromEntries(Object.entries(way).map(([id, p]) => [id, [...p].sort()])), joined, JSON.stringify({ off, flow }))
+      if (Object.keys(drawn).length > Object.keys(way).length) skipped++
+      // With nothing switched off the rule is what it was.
+      const on = offCfg(flow)
+      assert.deepEqual(itemRoute(dish, on), itemRoute(dish, { ...on, show_off: true }))
+    }
+  }
+  assert.ok(skipped > 300, 'stations are skipped: ' + skipped)
+})
+

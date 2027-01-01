@@ -50,10 +50,14 @@ test('a dish left on no kitchen screen is lost; a printer alone is no screen', (
   assert.match(lines(main, { links: [], off_station_ids: [] })[0], /^Every dish: no station\. Was: Grill, then Pass\.$/)
 })
 
-test('a station left out or not in use takes nothing, as in the kitchen', () => {
+test('a station left out takes nothing; one switched off is skipped, as in the kitchen', () => {
   assert.deepEqual(Object.keys(flowHere({ ...main, off_station_ids: ['f'] }, setup).stations), ['g', 'c', 'p', 't'])
   const shut = { ...setup, kds_stations: setup.kds_stations.map(s => (s.id === 'g' ? { ...s, is_active: false } : s)) }
-  assert.deepEqual(waysOf(setup.items[0], main, shut), [{ when: '', way: '', seen: false }])
+  assert.deepEqual(waysOf(setup.items[0], main, shut), [{ when: '', way: 'Pass', seen: true }])
+  // At a venue on a shared flow too, and one in use counts before one of the same name switched off.
+  const shared = { shared: true, boxes: [{ id: 'b1', name: 'Grill', kind: 'prep' }, { id: 'b2', name: 'Pass', kind: 'expo' }], links: [link(null, 'b1'), link('b1', 'b2')] }
+  assert.deepEqual(waysOf(setup.items[0], shared, shut)[0].way, 'Pass')
+  assert.deepEqual(waysOf(setup.items[0], shared, { ...shut, kds_stations: [...shut.kds_stations, st('g2', 'Grill', 'prep', 9)] })[0].way, 'Grill, then Pass')
 })
 
 test('a shared flow goes by this venue\'s station names', () => {
@@ -111,9 +115,10 @@ test('seen means a kitchen screen shows it: a station with none is dark, and los
   assert.deepEqual([none.lost, none.dark], [false, []])
 })
 
-test('does anything reach the kitchen: a station switched off or nobody works at takes nothing', () => {
+test('does anything reach the kitchen: past a station switched off, and not where nobody works', () => {
   const shut = id => ({ ...setup, kds_stations: setup.kds_stations.map(s => (s.id === id ? { ...s, is_active: false } : s)) })
-  assert.deepEqual([flowReaches(main, setup), flowReaches(main, shut('g')), flowReaches({ links: [] }, setup)], [true, false, false])
+  assert.deepEqual([flowReaches(main, setup), flowReaches(main, shut('g')), flowReaches({ links: [] }, setup)], [true, true, false])
+  assert.equal(flowReaches({ links: [link(null, 'g')] }, shut('g')), false, 'nothing after it')
   assert.equal(flowReaches({ links: [link(null, 't')] }, setup), true, 'a printer is enough')
   assert.equal(flowReaches({ links: [link(null, 'z')] }, { ...setup, kds_stations: [st('z', 'Sleeper', 'sleeper', 1)] }), false)
 })
@@ -138,8 +143,12 @@ test('random flows: every dish of every order that goes another way is in a grou
   const dishes = [...at.items.map(i => ({ id: i.id, dish: { item_id: i.id, section_id: i.section_id }, picks: i.picks })), { id: 'typed in', dish: { item_id: null, section_id: null } }]
   const key = r => JSON.stringify(Object.keys(r).sort().map(id => [id, [...r[id]].sort()]))
   const onScreen = r => !!(r.g || r.p)
+  const works = (r, cfg) => Object.keys(r).some(id => ['prep', 'expo', 'printer'].includes(cfg.stations[id].kind))
   let moved = 0, lost = 0
+  const base = at.kds_stations
   for (let i = 0; i < 400; i++) {
+    // Now and then a station or two switched off.
+    at.kds_stations = base.map(s => ({ ...s, is_active: !!rand(6) }))
     const before = draw(), after = draw(), a = flowHere(before, at), b = flowHere(after, at), groups = flowChanges(before, after, at)
     let any = false
     for (const d of dishes) {
@@ -153,7 +162,7 @@ test('random flows: every dish of every order that goes another way is in a grou
       moved += words.size; lost += mine.filter(g => g.lost).length; any ||= other.length > 0
     }
     assert.equal(groups.length > 0, any)
-    assert.equal(flowReaches(after, at), dishes.some(d => orders.some(o => Object.keys(dishRoute(d.dish, o, b, d.picks)).length > 0)))
+    assert.equal(flowReaches(after, at), dishes.some(d => orders.some(o => works(dishRoute(d.dish, o, b, d.picks), b))))
   }
   assert.ok(moved > 2000 && lost > 200, 'the flows drawn do differ: ' + moved + ', ' + lost)
 })

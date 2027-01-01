@@ -832,6 +832,7 @@
     "pos/src/lib/devicePrint.js",
     "api/src/ai/tools/kitchen.js",
     "api/test/kitchen-pepper.test.mjs",
+    "api/test/kitchen-station-off.test.mjs",
     "shared/pos/flowChange.js",
     "shared/pos/flowWords.js",
     "shared/pos/kitchen.js",
