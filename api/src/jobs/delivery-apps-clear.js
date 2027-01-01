@@ -18,10 +18,14 @@ export const queue = new Queue(name, { connection, prefix })
 
 // What another tool sent of Deliveroo and Just Eat (migration 448): people's
 // names out after 30 days, the push itself after a year. Orders stay.
+// Also reads the reviews and invoices of reports nobody has read them from yet.
 
 export function start(log) {
   const worker = new Worker(name, async () => {
-    const { clearOldPushes } = await import('../services/deliveryAppsSvc.js')
+    const { clearOldPushes, readWaitingExtras } = await import('../services/deliveryAppsSvc.js')
+    // Before the names go: a review's first name is in the report.
+    const x = await readWaitingExtras({ log })
+    if (x.read) log.info(x, 'Reviews and invoices of delivery app reports read')
     const r = await clearOldPushes()
     if (r.cleared || r.deleted) log.info(r, 'Old delivery app reports cleared')
   }, { connection, prefix })

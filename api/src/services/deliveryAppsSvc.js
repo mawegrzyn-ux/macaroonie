@@ -12,6 +12,9 @@
 //   dayOrders()       one day's orders and refunds, one by one
 //   sentInDifferent() days already sent in whose mapped lines now say
 //                     something else (orders that came or changed later)
+//   readExtras()      a push's reviews and weekly invoices, apart from its orders
+//   readWaitingExtras()  the job: pushes whose extras were never read
+//   payouts()         the weekly invoices beside the orders held, for the bank
 //   clearOldPushes()  the job: names out after NAMES_DAYS, pushes gone after
 //                     PUSH_DAYS. The orders and the days are never deleted
 //
@@ -26,8 +29,9 @@ import { reconFields } from './reconFill.js'
 import { mappedFields, currentValues } from './reconMapping.js'
 import {
   APP_KEYS, appLabel, isValidTerm, sumTerms, statusKind, countsAsSale, KIND_WORDS, orderAmount, refundCounts,
-  orderFromPush, refundFromPush, dayFromPush, summariseDay, withoutPeople, momentOf, otherDays, salesPence, appTakes,
+  orderFromPush, refundFromPush, dayFromPush, invoiceFromPush, reviewFromPush, payoutState, summariseDay, withoutPeople, momentOf, otherDays, salesPence, appTakes,
 } from '../../../shared/deliveryApps.js'
+import { keepSentReviews } from './reviewsSvc.js'
 
 export const NAMES_DAYS = 30     // as GloriaFood's guest details (PERSONAL_DAYS)
 export const PUSH_DAYS = 366     // a push as it came
@@ -82,7 +86,7 @@ async function noteError(tenantId, venueId, message) {
  * transaction of its own, then read in another. Returns the answer the tool
  * gets; throws PushError (422, with what is wrong) when nothing could be kept.
  */
-export async function takePush(link, sent, { now = new Date() } = {}) {
+export async function takePush(link, sent, { now = new Date(), onReviews = null, log = null } = {}) {
   const { tenant_id: tenantId, venue_id: venueId } = link
   const refuse = async message => { await noteError(tenantId, venueId, message); throw new PushError(message) }
   if (!sent || typeof sent !== 'object' || Array.isArray(sent)) return refuse('Send a JSON object with report_date and sources.')
@@ -92,11 +96,15 @@ export async function takePush(link, sent, { now = new Date() } = {}) {
     INSERT INTO delivery_app_pushes (tenant_id, venue_id, report_date, body)
     VALUES (${tenantId}, ${venueId}, ${reportDate}::date, ${tx.json(body)}) RETURNING id`)
   let result = null, problem = null
+  // Apart from the orders, and first: neither loses the other.
+  const extras = await readExtras(link, push.id, body).catch(err => { log?.error?.({ push: push.id, err }, 'A delivery app report\'s reviews and invoices could not be read'); return null })
+  if (extras?.fresh.length) onReviews?.(extras.fresh)
   try {
     if (!reportDate) throw new PushError('report_date must be a day, such as 2027-01-31.')
     if (reportDate > addDays(now.toISOString().slice(0, 10), 1)) throw new PushError('report_date is in the future.')
     if (!body.sources || typeof body.sources !== 'object' || Array.isArray(body.sources)) throw new PushError('sources is missing.')
     result = await withTenant(tenantId, tx => readPush(tx, { link, body, reportDate, now }))
+    if (extras) { result.reviews = extras.fresh.length; result.invoices = extras.invoices; result.warnings.push(...extras.warnings) } else result.warnings.push('The reviews and invoices could not be read. They are kept and will be tried again.')
     if (result.nothing) { problem = result.nothing; throw new PushError(problem) }
     return result
   } catch (e) {
@@ -115,6 +123,94 @@ export async function takePush(link, sent, { now = new Date() } = {}) {
          WHERE tenant_id = ${tenantId} AND venue_id = ${venueId}`
     }).catch(() => {})
   }
+}
+
+const MAX_REVIEWS = 500
+
+/**
+ * A push's reviews (to the Reviews page, under To check) and each app's latest
+ * invoice, in a transaction of their own. -> { fresh: the new reviews' rows,
+ * invoices: how many were kept, warnings }
+ */
+async function readExtras({ tenant_id: tenantId, venue_id: venueId, timezone }, pushId, body) {
+  const warnings = [], invoices = [], reviews = []
+  for (const source of APP_KEYS) {
+    const r = invoiceFromPush(source, body?.sources?.[source]?.latest_invoice)
+    if (r?.problem) warnings.push(`${appLabel(source)}: its latest_invoice was not read (${r.problem}).`)
+    if (r?.invoice) invoices.push({ source, ...r.invoice })
+  }
+  let bad = 0
+  for (const entry of Array.isArray(body?.reviews) ? body.reviews.slice(0, MAX_REVIEWS) : []) {
+    const r = reviewFromPush(entry)
+    if (r.review) reviews.push(r.review)
+    else bad++
+  }
+  if (body?.reviews?.length > MAX_REVIEWS) warnings.push(`More than ${MAX_REVIEWS} reviews: the rest were left out.`)
+  if (bad) warnings.push(`${bad} of the reviews could not be read.`)
+  const generated = momentOf(body?.generated_at, timezone || 'Europe/London')?.toISOString() ?? null
+  return withTenant(tenantId, async tx => {
+    for (const i of invoices) {
+      const cols = Object.keys(i).filter(k => !['source', 'number'].includes(k))
+      const [old] = await tx`SELECT * FROM delivery_app_invoices WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND source = ${i.source} AND number = ${i.number} FOR UPDATE`
+      if (!old) {
+        await tx`INSERT INTO delivery_app_invoices ${tx({ tenant_id: tenantId, venue_id: venueId, ...i, generated_at: generated })}
+          ON CONFLICT (venue_id, source, number) DO NOTHING`
+        continue
+      }
+      if (old.generated_at && (!generated || new Date(old.generated_at) > new Date(generated))) continue
+      // What the page didn't show this time stays as it was known.
+      const next = Object.fromEntries(cols.filter(k => i[k] != null).map(k => [k, i[k]]))
+      await tx`UPDATE delivery_app_invoices SET ${tx({ ...next, generated_at: generated, updated_at: new Date() })} WHERE id = ${old.id} AND tenant_id = ${tenantId}`
+    }
+    const fresh = await keepSentReviews(tx, { tenantId, venueId, reviews })
+    await tx`UPDATE delivery_app_pushes SET extras_read_at = now() WHERE id = ${pushId} AND tenant_id = ${tenantId}`
+    return { fresh, invoices: invoices.length, warnings }
+  })
+}
+
+/** The job: reviews and invoices of pushes that came before they were read, or whose reading failed. Oldest first; no rule is set off for a review that is old news. */
+export async function readWaitingExtras({ limit = 200, log = null } = {}) {
+  const rows = await systemSql`
+    SELECT p.id, p.tenant_id, p.venue_id, p.body, v.timezone FROM delivery_app_pushes p
+      JOIN venues v ON v.id = p.venue_id AND v.tenant_id = p.tenant_id
+     WHERE p.extras_read_at IS NULL AND p.received_at < now() - interval '2 minutes' ORDER BY p.received_at LIMIT ${limit}`
+  const out = { read: 0, reviews: 0 }
+  for (const p of rows) {
+    try { out.reviews += (await readExtras(p, p.id, p.body)).fresh.length; out.read++ } catch (err) { log?.warn?.({ push: p.id, err: err?.message }, 'A delivery app report\'s reviews and invoices could not be read') }
+  }
+  return out
+}
+
+/** A venue's weekly invoices, newest first, each with how its payout stands and the orders held for its days. */
+export async function payouts(tx, { tenantId, venueId, today, limit = 60 }) {
+  const rows = await tx`
+    SELECT i.*, i.period_start::text AS period_start, i.period_end::text AS period_end, i.issued_on::text AS issued_on,
+           i.payout_on::text AS payout_on, i.in_bank_on::text AS in_bank_on,
+           o.orders AS held_orders, o.amount AS held_pence, o.no_amount AS held_no_amount, d.days AS held_days
+      FROM delivery_app_invoices i
+      LEFT JOIN LATERAL (
+        SELECT count(*)::int AS orders, count(*) FILTER (WHERE a.amount IS NULL)::int AS no_amount, COALESCE(sum(a.amount), 0)::int AS amount
+          FROM (SELECT CASE WHEN o.source = 'deliveroo' THEN COALESCE(o.subtotal_pence, o.total_pence) ELSE o.total_pence END AS amount
+                  FROM delivery_app_orders o
+                 WHERE o.tenant_id = i.tenant_id AND o.venue_id = i.venue_id AND o.source = i.source AND o.kind = 'sale'
+                   AND o.placed_on BETWEEN i.period_start AND i.period_end) a) o ON true
+      LEFT JOIN LATERAL (
+        SELECT count(*)::int AS days FROM delivery_app_days d
+         WHERE d.tenant_id = i.tenant_id AND d.venue_id = i.venue_id AND d.source = i.source AND d.status = 'ok' AND d.orders_given
+           AND cardinality(d.unread_orders) = 0 AND NOT (COALESCE(d.app_orders, 0) > 0 AND NOT EXISTS (
+             SELECT 1 FROM delivery_app_orders x WHERE x.tenant_id = d.tenant_id AND x.venue_id = d.venue_id AND x.source = d.source AND x.placed_on = d.report_date)) AND d.report_date BETWEEN i.period_start AND i.period_end) d ON true
+     WHERE i.tenant_id = ${tenantId} AND i.venue_id = ${venueId}
+     ORDER BY COALESCE(i.period_end, i.issued_on, i.payout_on) DESC NULLS LAST, i.source, i.number LIMIT ${limit}`
+  return rows.map(i => {
+    const span = i.period_start && i.period_end ? Math.round((Date.parse(i.period_end) - Date.parse(i.period_start)) / 86_400_000) + 1 : null
+    const whole = span != null && i.held_days >= span
+    return {
+      ...Object.fromEntries(['id', 'source', 'number', 'period_start', 'period_end', 'issued_on', 'payout_on', 'orders', 'sales_pence', 'commission_pence', 'ads_pence', 'vat_pence', 'invoice_pence', 'payout_pence', 'in_bank_pence', 'in_bank_on', 'in_bank_by'].map(k => [k, i[k]])),
+      source_label: appLabel(i.source), ...payoutState(i, today),
+      // Only when every day of it came in: part of a week beside a whole one says nothing.
+      held: whole ? { orders: i.held_orders, amount_pence: i.held_no_amount ? null : i.held_pence } : null,
+    }
+  })
 }
 
 const ORDER_COLS = ['status', 'service', 'payment', 'subtotal_pence', 'delivery_fee_pence', 'service_fee_pence', 'discount_pence', 'stampcard_pence', 'total_pence']

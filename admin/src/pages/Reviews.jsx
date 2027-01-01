@@ -50,7 +50,7 @@ function Review({ review: r, withVenue, onPatch, onDelete, canManage, error, bus
   const page = webLink(r.raw_data?.page_url)   // only a web address is ever a link
   const day = r.review_date ? format(new Date(r.review_date), 'd MMM yyyy') : r.raw_data?.date_text
   const long = (r.review_text || '').length > 320
-  const more = long || !!r.reply_text || !!page || !!r.raw_data?.recorded_by || canManage
+  const more = long || !!r.reply_text || !!page || !!r.raw_data?.recorded_by || r.source === 'push' || canManage
   return (
     <article className="rounded-xl border bg-background px-4 py-4 space-y-3" data-testid="rv-review" data-state={toCheck ? 'check' : r.is_approved ? 'shown' : 'off'}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -73,6 +73,13 @@ function Review({ review: r, withVenue, onPatch, onDelete, canManage, error, bus
       )}
       {open && r.source === 'recorded' && (
         <p className="text-sm text-muted-foreground">Read off the review site{r.raw_data?.recorded_by ? ' by ' + r.raw_data.recorded_by : ''}.</p>
+      )}
+      {r.raw_data?.tags?.length > 0 && <p className="text-sm text-muted-foreground" data-testid="rv-tags">About: {r.raw_data.tags.join(', ')}</p>}
+      {open && r.source === 'push' && (
+        <p className="text-sm text-muted-foreground" data-testid="rv-sent">
+          {[r.raw_data?.order_number && 'Order ' + r.raw_data.order_number, r.raw_data?.customer_type].filter(Boolean).map(t => t + '. ')}
+          It came with the daily delivery apps report. Check that {SITES.find(s => s.value === r.platform)?.label || 'the app'} lets you show its reviews before you put it on the website.
+        </p>
       )}
       <div className="flex flex-wrap items-center gap-2">
         {canManage && !r.is_approved && <Btn kind="next" disabled={busy} onClick={() => onPatch({ is_approved: true })} data-testid="rv-show">Show on the website</Btn>}

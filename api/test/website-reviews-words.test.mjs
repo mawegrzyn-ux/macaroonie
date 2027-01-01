@@ -23,6 +23,7 @@ test('the filter says how many wait', () => {
 test('a review stands in one of three ways', () => {
   assert.equal(reviewState({ is_approved: true }).label, 'On the website')
   assert.equal(reviewState({ is_approved: false, checked_at: null }).label, 'To check')
+  assert.equal(reviewState({ is_approved: false, checked_at: '2026-02-01', source: 'push', review_text: null }).label, 'Stars only')
   assert.equal(reviewState({ is_approved: false, checked_at: '2026-12-01' }).label, 'Kept off')
   assert.equal(siteWords('google'), 'on Google')
   assert.equal(siteWords('manual'), 'told to us')

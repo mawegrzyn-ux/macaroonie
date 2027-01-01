@@ -23,9 +23,12 @@
 //   otherDays(orders, day)           a report that holds other days' orders too
 //   asNamedOrder(order)              an order as the item mapping reads GloriaFood's
 //   appTakes(link)                   'yes' | 'no' | 'ask': whether its orders are sales of their own
+//   invoiceFromPush(source, inv), payoutState(invoice, today)   the weekly invoice, and its payout against the bank
+//   reviewFromPush(r)                a review as the Reviews page keeps it
 //   withoutPeople(body)              a push with people's names taken out
 
 import { zonedInstant } from './localInfo.js'
+import { webLink } from './links.js'
 
 export const APPS = { deliveroo: 'Deliveroo', just_eat: 'Just Eat' }
 export const APP_KEYS = Object.keys(APPS)
@@ -296,6 +299,69 @@ export function asNamedOrder(source, o) {
 
 /** Until somebody says whether the till rings them up too, they count nowhere: never twice. */
 export const appTakes = link => (link?.rung_up_on_till === false ? 'yes' : link?.rung_up_on_till === true ? 'no' : 'ask')
+
+// ── Weekly invoices ──────────────────────────────────────────
+
+const dayText = v => { const d = String(v ?? '').trim().slice(0, 10); return /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(d)) && new Date(d).toISOString().slice(0, 10) === d ? d : null }
+
+/** An app's latest_invoice as the row we keep: { invoice }, { problem }, or null when none was sent. What isn't shown, or isn't an amount, is null. */
+export function invoiceFromPush(source, inv) {
+  if (inv == null) return null
+  if (typeof inv !== 'object' || Array.isArray(inv)) return { problem: 'not an invoice' }
+  const number = text(inv.invoice_number, 80) ?? text(inv.invoice_id, 80)
+  if (!number) return { problem: 'no invoice number' }
+  const p = v => moneyPence(v) ?? null
+  return {
+    invoice: {
+      number, period_start: dayText(inv.period_start), period_end: dayText(inv.period_end), issued_on: dayText(inv.issued), payout_on: dayText(inv.payout_date),
+      orders: count(inv.orders), sales_pence: p(inv.total_sales), commission_pence: p(inv.commission), ads_pence: p(inv.toprank),
+      vat_pence: p(inv.vat), invoice_pence: p(inv.invoice_total), payout_pence: p(inv.payout),
+    },
+  }
+}
+
+/** Days after the payout's date before somebody is asked to look: a weekend and a bank's own day. */
+export const PAYOUT_GRACE_DAYS = 3
+const plusDays = (d, n) => { const x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10) }
+
+/**
+ * How an invoice's payout stands: 'in' (in the bank, as said), 'short' or
+ * 'over' (by diff_pence), 'check' (it should be there by now), 'coming', 'none'
+ * (nothing to be paid out) or 'unknown' (the app didn't show a payout).
+ */
+export function payoutState(i, today) {
+  if (i.in_bank_pence != null) {
+    if (i.payout_pence == null || i.payout_pence === i.in_bank_pence) return { state: 'in' }
+    const diff = i.in_bank_pence - i.payout_pence
+    return { state: diff < 0 ? 'short' : 'over', diff_pence: Math.abs(diff) }
+  }
+  if (i.payout_pence == null) return { state: 'unknown' }
+  if (i.payout_pence <= 0) return { state: 'none' }
+  const from = i.payout_on || i.issued_on || (i.period_end ? plusDays(i.period_end, 7) : null)
+  return { state: !from || today > plusDays(from, PAYOUT_GRACE_DAYS) ? 'check' : 'coming' }
+}
+
+// ── Reviews ──────────────────────────────────────────────────
+
+const SITE_OF = { deliveroo: 'deliveroo', just_eat: 'justeat' } // as the Reviews page names them
+
+/** One entry of reviews[]: { review } or { problem }. Stars are whole, 1 to 5, or not known. */
+export function reviewFromPush(r) {
+  if (!r || typeof r !== 'object' || Array.isArray(r)) return { problem: 'not a review' }
+  if (!Object.hasOwn(SITE_OF, r.source ?? '')) return { problem: 'not from deliveroo or just_eat' }
+  const stars = Number(r.rating)
+  const rating = r.rating != null && r.rating !== '' && stars >= 1 && stars <= 5 ? Math.round(stars) : null
+  const words = text(r.comment, 8000)
+  if (rating == null && !words) return { problem: 'no stars and no words' }
+  const day = dayText(r.date)
+  return {
+    review: {
+      platform: SITE_OF[r.source], id: text(r.id, 120), rating, text: words, reviewer: text(r.reviewer), date: day ? day + 'T12:00:00Z' : null,
+      order_number: text(r.order_number, 60), customer_type: text(r.customer_type, 80), link: webLink(r.link),
+      tags: (Array.isArray(r.tags) ? r.tags : []).map(t => text(t, 60)).filter(Boolean).slice(0, 12),
+    },
+  }
+}
 
 // ── People ───────────────────────────────────────────────────
 

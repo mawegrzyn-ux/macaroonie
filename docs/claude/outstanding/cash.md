@@ -114,6 +114,12 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - Reports have no subject of their own for what an app says of a day (`delivery_app_days`) or for refunds one by one.
 
 **907. What else arrives in the daily report and is only kept** *(1 Jan 2027; `delivery_app_pushes.body`, a year)*
-- Reviews: could go to the Reviews page, waiting for a person's yes (`routes/reviews.js` knows both apps). Check the apps' partner terms before showing one in public.
-- Weekly invoices: sales, commission, VAT and payout, to check the payout against the bank.
 - Ratings, late and wrong orders, advertising, menu conversion, delivery areas, new and returning customers, items sold.
+
+**908. Deliveroo and Just Eat's reviews and payouts: limits** *(migration 452, 2 Jan 2027)*
+- There is no bank feed: a payout is noted by hand.
+- The apps' invoice figures are shown as sent and not checked against each other: on the sample Just Eat's sales less its invoice total is not its payout, and nobody has said why.
+- Only the latest invoice is in a report, so a week whose invoice was never the latest in any report is missing.
+- Payouts are in no report subject and no Pepper tool.
+- When a report's reviews can't be read as it comes, the job reads them later but sets off no rule on a low review.
+- Whether the apps' partner terms allow their reviews on your own website is for the owner to check; the page says so and doesn't stop it.

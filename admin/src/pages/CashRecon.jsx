@@ -26,6 +26,7 @@ import { usePepperPage } from '@/lib/pepperPage'
 import { useDeepLink } from '@/lib/deepLink'
 import { WeekWagesEditor } from '@/components/cashRecon/WagesTable'
 import { RetrieveButton } from '@/components/cashRecon/Retrieve'
+import { PayoutsButton } from '@/components/cashRecon/DeliveryAppsPayouts'
 import { SpreadsheetView } from '@/components/cashRecon/WeekGrid'
 import WeekNav, { weekText } from '@/components/cashRecon/WeekNav'
 import { WeekDays } from '@/components/cashRecon/WeekDays'
@@ -69,6 +70,7 @@ function WeekPage({ venueId, weekStart, setWeekStart, onSelectDay, onSelectWages
         <WeekNav weekStart={weekStart} onChange={go} />
         <Segmented value={look} label="How the week is shown" onChange={pickLook} options={[{ value: 'grid', label: 'Grid' }, { value: 'days', label: 'Days' }]} />
         <Btn onClick={() => leave(() => navigate(pageLink('/cash-recon/receipts', { venue: venueId, week: weekStart })))} data-testid="week-receipts"><Receipt className="w-4 h-4" /> Receipts</Btn>
+        <PayoutsButton venueId={venueId} />
         <RetrieveButton venueId={venueId} dates={isoWeekDates(weekStart)} before={() => grid.current?.flush()} onApplied={() => grid.current?.clear()} />
         <IconBtn icon={Settings} label="Cash-up settings" onClick={() => leave(onSettings)} />
         <WeekSubmitButton venueId={venueId} weekStart={weekStart} beforeSubmit={() => grid.current?.flush()} />

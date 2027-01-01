@@ -130,7 +130,7 @@ export const decisions = {
     cash: {
       // delivery_app_days: what Deliveroo and Just Eat say of a day as a whole;
       // their orders are in online.sales (catalogue/online.js).
-      happen: ['ext_check_discounts', 'ext_check_taxes', 'delivery_app_days'],
+      happen: ['ext_check_discounts', 'ext_check_taxes', 'delivery_app_days', 'delivery_app_invoices'],
       group: ['ext_catalog'],
     },
   },
