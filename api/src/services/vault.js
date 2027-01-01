@@ -31,7 +31,9 @@
 // voucher_emails.to_secret (a voucher email's address until it is sent,
 // migration 329), ai_image_keys.api_key (a group's image maker keys,
 // migration 336), address_lookup_settings.api_key (a group's key for looking up
-// delivery addresses, migration 436).
+// delivery addresses, migration 436), text_settings.auth_token and
+// text_messages.link_secret (a group's texting account, and the link in a text
+// until it is sent, migration 444).
 // Hints (last 4 characters) are kept beside them in plain text for display.
 
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes } from 'node:crypto'
@@ -71,6 +73,9 @@ export const SEALED = [
   { table: 'ai_image_keys',         column: 'api_key',          key: 'id' },
   // A group's key for looking up delivery addresses (migration 436).
   { table: 'address_lookup_settings', column: 'api_key',        key: 'tenant_id' },
+  // A group's texting account (migration 444), and the link in a text until it is sent.
+  { table: 'text_settings',         column: 'auth_token',       key: 'tenant_id' },
+  { table: 'text_messages',         column: 'link_secret',      key: 'id' },
 ]
 
 /** The master key from SECRETS_KEY (base64 or hex of 32 bytes), or null when unset. */

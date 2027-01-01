@@ -279,6 +279,7 @@ function OrderCard({ o, tz, nowMs, today, onOpen, step, error }) {
         <span className="flex flex-wrap items-center gap-1.5">
           <span className={cn('text-sm font-semibold tabular-nums mr-1', o.status === 'cancelled' && 'line-through text-muted-foreground')}>{money(o.total_pence, o.currency)}</span>
           {several && <Chip tone={statusOf(o)?.tone}>{statusOf(o)?.label}</Chip>}
+          {o.channel === 'phone' && <Chip tone="info" testid="order-phone">By phone</Chip>}
           {here && <Chip tone="info" testid="order-delivery" className="gap-1"><Bike className="w-3.5 h-3.5" /> Delivery{o.delivery?.postcode ? ', ' + o.delivery.postcode : ''}</Chip>}
           {isGloriaFood(o) && <GloriaFoodBadge />}
           {o.imported && <ImportedBadge />}
@@ -724,7 +725,7 @@ export function OrderDetailModal({ order: summary, venue, venueId, onClose }) {
       )}
       {stopping && canManage && (
         <div className="space-y-3">
-          <Field label="Why (optional)" hint="The guest is told this.">
+          <Field label="Why (optional)" hint={o.channel === 'phone' ? 'Ring the guest too: a phone order sends no message. Their link shows this.' : 'The guest is told this.'}>
             <input value={reason} onChange={e => setReason(e.target.value)} className={cn(inputCls, TALL)} />
           </Field>
           <Ask title={confirm === 'reject' ? 'Reject this order?' : 'Cancel this order?'} testid="order-stop-ask"

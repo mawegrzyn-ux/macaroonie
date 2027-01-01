@@ -126,6 +126,11 @@ const schema = z.object({
   // and browser checks reach nothing unless they start a stand-in.
   IDEAL_POSTCODES_API_URL: z.string().url().default(process.env.NODE_ENV === 'test' ? 'http://127.0.0.1:9' : 'https://api.ideal-postcodes.co.uk/v1'),
 
+  // Text messages (services/textProviders/twilio.js): Twilio, on each group's
+  // own account, saved on the Texts page. Tests and browser checks reach
+  // nothing unless they start a stand-in.
+  TWILIO_API_URL:        z.string().url().default(process.env.NODE_ENV === 'test' ? 'http://127.0.0.1:9' : 'https://api.twilio.com'),
+
   // Loyverse POS API (migration 154). Only changed for testing against a
   // stand-in server; tokens are per tenant, saved in Cash Recon settings.
   LOYVERSE_API_URL:      z.string().url().default('https://api.loyverse.com/v1.0'),

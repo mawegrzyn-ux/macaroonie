@@ -22,6 +22,7 @@ import { allocateBestFit, combinationIsFree, ensureUnallocatedTable, tableIsFree
 import { bookingDeposit, refundDeposit, refundRule } from './depositSvc.js'
 import { venueSlots } from '../routes/slots.js'
 import { rescheduleReminder } from './holdBooking.js'
+import { isTextLink, bookingOfLink } from './textLinks.js'
 import { zonedInstant, localDateTime, addDays } from '../../../shared/localInfo.js'
 import { CLOSED_STATUSES } from '../../../shared/bookingEmail.js'
 import { mergeLocationConfig } from '../../../shared/siteConfig.js'
@@ -43,7 +44,10 @@ const bookingSelect = () => sql`
          tbl.label   AS table_label,
          ves.allow_guest_modify,
          ves.allow_guest_cancel,
-         ves.cancel_cutoff_hours
+         ves.cancel_cutoff_hours,
+         -- Whether a text asked them to confirm, also for the time before staff moved it.
+         EXISTS (SELECT 1 FROM text_messages m WHERE m.booking_id = b.id AND m.tenant_id = b.tenant_id
+                    AND m.kind = 'booking_day' AND m.status IN ('sent', 'delivered', 'unsure')) AS asked_by_text
     FROM bookings b
     JOIN tenants t ON t.id = b.tenant_id AND t.is_active = true
     JOIN venues  v ON v.id = b.venue_id  AND v.is_active = true
@@ -54,6 +58,8 @@ const bookingSelect = () => sql`
 /** A booking with its venue and guest-permission settings, by manage token. */
 export async function loadBookingByToken(token) {
   if (!token || typeof token !== 'string') return null
+  // The short link in a text (services/textLinks.js) opens the same booking.
+  if (isTextLink(token)) return loadBookingById(await bookingOfLink(token))
   const [row] = await systemSql`${bookingSelect()} WHERE b.manage_token = ${token} LIMIT 1`
   return row ?? null
 }
@@ -119,6 +125,31 @@ export function canCancel(booking) {
   const cutoff = new Date(booking.starts_at).getTime() - cutoffHours * 3600_000
   if (Date.now() > cutoff) return false
   return true
+}
+
+/** Whether the guest is asked to confirm on their page: a text asked them, they haven't, and it is still ahead. */
+export const canConfirm = b => !!(b.confirm_asked_at || b.asked_by_text) && !b.guest_confirmed_at && ['unconfirmed', 'confirmed', 'reconfirmed'].includes(b.status) && new Date(b.starts_at).getTime() > Date.now()
+
+/**
+ * The guest says they are coming (docs/TEXT_MESSAGES.md 4). `startsAt`: the time
+ * their page showed, so nobody confirms one that was changed meanwhile. Not
+ * confirmed becomes Confirmed, or Re-confirmed where the venue uses it. The row
+ * after it, or null when it had moved, closed or begun. Twice is once.
+ */
+export async function confirmByGuest(booking, startsAt) {
+  const tenantId = booking.t_tenant_id
+  const at = new Date(startsAt)
+  if (Number.isNaN(at.getTime())) return null
+  const row = await withTenant(tenantId, async tx => {
+    const [rules] = await tx`SELECT enable_reconfirmed_status FROM booking_rules WHERE venue_id = ${booking.t_venue_id} AND tenant_id = ${tenantId}`
+    const [b] = await tx`
+      UPDATE bookings SET guest_confirmed_at = COALESCE(guest_confirmed_at, now()), status = CASE WHEN status = 'reconfirmed' OR ${!!rules?.enable_reconfirmed_status} THEN 'reconfirmed' ELSE 'confirmed' END::booking_status, updated_at = now()
+       WHERE id = ${booking.id} AND tenant_id = ${tenantId} AND starts_at = ${at} AND starts_at > now() AND status IN ('unconfirmed', 'confirmed', 'reconfirmed')
+       RETURNING *`
+    return b ?? null
+  })
+  if (row) broadcastBooking('booking.updated', row)
+  return row
 }
 
 /** Why a guest can't cancel, for messages; null when they can. */

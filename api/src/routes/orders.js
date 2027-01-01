@@ -117,6 +117,9 @@ const SettingsBody = z.object({
     windows: z.array(z.object({ open: hm, close: hm })).max(6).default([]),
     early:   z.boolean().default(false),
   })).max(60).default([]),
+  // Phone orders at the till, paid by a texted link (migration 445).
+  phone_orders:            z.boolean().default(false),
+  phone_pay_mins:          z.number().int().min(5).max(240).default(30),
 })
 
 const StatusBody = z.object({
@@ -219,7 +222,8 @@ export default async function ordersRoutes(app) {
                                        tips_enabled, tip_percents,
                                        payment_methods, collection_instructions, confirmation_note,
                                        collection_enabled, delivery_enabled, delivery_areas, delivery_travel_mins, max_deliveries_per_slot,
-                                       delivery_pay_on_arrival, delivery_instructions, special_days)
+                                       delivery_pay_on_arrival, delivery_instructions, special_days,
+                                       phone_orders, phone_pay_mins)
         VALUES (${req.params.venueId}, ${req.tenantId}, ${b.is_enabled}, ${b.is_paused}, ${b.pause_message ?? null},
                 ${tx.json(b.hours)},
                 ${b.allow_asap}, ${b.lead_time_mins}, ${b.slot_interval_mins}, ${b.max_orders_per_slot}, ${b.max_days_ahead},
@@ -227,7 +231,8 @@ export default async function ordersRoutes(app) {
                 ${b.tips_enabled}, ${b.tip_percents}::int[],
                 ${methods}::text[], ${b.collection_instructions ?? null}, ${b.confirmation_note ?? null},
                 ${b.collection_enabled}, ${b.delivery_enabled}, ${tx.json(b.delivery_areas)}, ${b.delivery_travel_mins}, ${b.max_deliveries_per_slot},
-                ${b.delivery_pay_on_arrival}, ${b.delivery_instructions ?? null}, ${tx.json(days)})
+                ${b.delivery_pay_on_arrival}, ${b.delivery_instructions ?? null}, ${tx.json(days)},
+                ${b.phone_orders}, ${b.phone_pay_mins})
         ON CONFLICT (venue_id) DO UPDATE SET
           is_enabled = EXCLUDED.is_enabled, is_paused = EXCLUDED.is_paused, pause_message = EXCLUDED.pause_message,
           hours = EXCLUDED.hours, allow_asap = EXCLUDED.allow_asap,
@@ -242,6 +247,7 @@ export default async function ordersRoutes(app) {
           delivery_travel_mins = EXCLUDED.delivery_travel_mins, max_deliveries_per_slot = EXCLUDED.max_deliveries_per_slot,
           delivery_pay_on_arrival = EXCLUDED.delivery_pay_on_arrival, delivery_instructions = EXCLUDED.delivery_instructions,
           special_days = EXCLUDED.special_days,
+          phone_orders = EXCLUDED.phone_orders, phone_pay_mins = EXCLUDED.phone_pay_mins,
           updated_at = now()
         RETURNING *
       `
@@ -461,7 +467,8 @@ export default async function ordersRoutes(app) {
       const orders = await tx`
         SELECT *, service_date::text AS service_date FROM orders
          WHERE venue_id = ${venue.id} AND service_date = ${date}
-           AND (${!hideUnpaid} OR status NOT IN ('pending_payment', 'expired'))
+           -- One that ran out and still holds money: its refund didn't go through, so staff must see it.
+           AND (${!hideUnpaid} OR status NOT IN ('pending_payment', 'expired') OR paid_pence > refunded_pence)
          ORDER BY promised_at, order_number
       `
       const ids = orders.map(o => o.id)

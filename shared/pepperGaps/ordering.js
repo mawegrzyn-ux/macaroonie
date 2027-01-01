@@ -8,6 +8,30 @@ export const checked = '2026-12-31'
 
 export const lines = [
   {
+    id: 'ordering.phone-orders-setup', page: '/orders/settings', where: 'Online ordering setup, Taking orders', kind: 'setup',
+    what: 'Switch phone orders at the till on or off, and say how long a guest has to pay',
+    pepper: 'page', tools: ['open_page'],
+    routes: ['PUT /api/orders/settings/:venueId'],
+    says: 'Give guests 45 minutes to pay for a phone order.',
+    buildOn: 'phone_orders and phone_pay_mins on PUT /api/orders/settings/:venueId, every other field sent back as it was.',
+    size: 'small', worth: 'low', who: 'A manager, once a venue',
+    risk: [],
+    proof: 'No tool calls PUT /api/orders/settings/:venueId (read on 1 Jan 2027).',
+    check: 'read',
+  },
+  {
+    id: 'ordering.phone-order-take', page: null, where: 'The till, Phone', kind: 'add',
+    what: 'Take an order over the phone and text the guest a link to pay, send the link again, change it or cancel it',
+    pepper: 'no', tools: [],
+    routes: ['POST /pos-api/phone-orders', 'POST /pos-api/phone-orders/:id/send', 'POST /pos-api/phone-orders/:id/cancel'],
+    says: 'Text Sam the link to pay again.',
+    buildOn: 'placePhoneOrder(), resendLink() and cancelPhoneOrder() in api/src/services/phoneOrderSvc.js, which ask for a linked till and a person\'s till permission today.',
+    size: 'medium', worth: 'low', who: 'Whoever answers the phone, at the till',
+    risk: ['money', 'guests_see', 'allergens'], riskNote: 'The till asks about allergies every time; a tool must too.',
+    proof: 'The routes take a till\'s own sign-in (api/src/routes/phoneOrders.js); no tool names them.',
+    check: 'read',
+  },
+  {
     id: 'ordering.guest-order-link', page: null, where: 'The ordering page', kind: 'see', guest: true,
     what: 'Find the page to order food online',
     pepper: 'yes', tools: ['get_restaurant'],

@@ -23,6 +23,7 @@ import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import { statusChoices, INACTIVE_STATUSES } from '@/components/bookings/statuses'
 import { venueTime } from '@/components/bookings/venueTime'
 import { WalkInChip } from '@/components/bookings/walkIn'
+import { GuestAnswerChip } from '@/components/bookings/guestAnswer'
 import {
   usePhoneVenue, useDayBookings, useBookingRules, useVenueTables, useSetStatus, venueToday, VenueDayBar, BookingSheet, NewBookingSheet,
   StatusPill, tableText, allergyIn, useDayFigures,
@@ -120,6 +121,7 @@ export default function MobileGuestList() {
                   <span className="flex items-center gap-1.5">
                     <span className="text-sm font-semibold truncate">{b.guest_name}</span>
                     <WalkInChip booking={b} />
+                    <GuestAnswerChip booking={b} />
                     {allergyIn(b) && <TriangleAlert className="w-4 h-4 shrink-0 text-red-600" aria-label="Allergy in the notes" data-testid="mgl-allergy" />}
                   </span>
                   <span className="block text-xs text-muted-foreground" data-testid="mgl-where">{b.covers} {b.covers === 1 ? 'cover' : 'covers'}{tableText(b, tables) ? ' · ' + tableText(b, tables) : ''}</span>

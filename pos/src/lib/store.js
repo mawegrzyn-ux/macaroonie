@@ -346,6 +346,11 @@ export async function loadConfig() {
         setState({ config: next })
         await idb.set(CONFIG_KEY, next)
       }
+      if ('phone_orders' in res && !!res.phone_orders !== !!state.config?.phone_orders) {
+        const next = { ...state.config, phone_orders: res.phone_orders }
+        setState({ config: next })
+        await idb.set(CONFIG_KEY, next)
+      }
       if ('hub' in res && JSON.stringify(res.hub ?? null) !== JSON.stringify(state.config?.hub ?? null)) {
         const next = { ...state.config, hub: res.hub ?? null }
         setState({ config: next })
@@ -959,6 +964,18 @@ async function displayCall(method, path, body) {
 export const askGuest = body => displayCall('post', '/pos-api/display/ask', body)
 export const askedGuest = () => displayCall('get', '/pos-api/display/ask')
 export const stopAsking = () => displayCall('post', '/pos-api/display/ask/end', {})
+
+// ── Phone orders (docs/TEXT_MESSAGES.md 5; lib/phoneOrders.js) ───
+
+/** A call about phone orders, always to the cloud: { ok, ... } or { ok: false, error, code }. */
+export async function phoneCall(method, path, body) {
+  try {
+    return { ok: true, ...(await api[method]('/pos-api/phone-orders' + path, method === 'get' ? { timeoutMs: 12000 } : body)) }
+  } catch (err) {
+    if (err?.offline) { handleError(err); return { ok: false, offline: true, error: 'No internet: phone orders need it. What you typed is kept.' } }
+    return { ok: false, error: err.message || 'That didn\'t work. Try again.', code: err.code || null }
+  }
+}
 
 // ── Presence (who has a check open) ──────────────────────────────
 

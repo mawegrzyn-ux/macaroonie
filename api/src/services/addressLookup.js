@@ -69,13 +69,14 @@ const inOrder = new Intl.Collator('en-GB', { numeric: true }).compare
 const ukDay = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date())
 
 /** The postcode is whole, and in one of the venue's areas. */
-export async function findAddresses(venue, postcode, { ip }) {
+export async function findAddresses(venue, postcode, { ip, staff = false }) {
   const today = ukDay()
   const tenantId = venue.tenant_id
   const key = await withTenant(tenantId, async tx => ((await canFind(tx, tenantId))
     ? (await tx`SELECT api_key FROM address_lookup_settings WHERE tenant_id = ${tenantId}`)[0]?.api_key : null))
   if (!key) return { off: 'unavailable' }
-  if (!(await mayAsk('address', ip, VISITOR))) return { off: 'visitor' }
+  // Staff at a till (a phone order) are nobody's visitor: the group's day holds for them.
+  if (!staff && !(await mayAsk('address', ip, VISITOR))) return { off: 'visitor' }
   const taken = await withTenant(tenantId, tx => tx`
     INSERT INTO address_lookup_days AS d (tenant_id, day, lookups) VALUES (${tenantId}, ${today}, 1)
     ON CONFLICT (tenant_id, day) DO UPDATE SET lookups = d.lookups + 1

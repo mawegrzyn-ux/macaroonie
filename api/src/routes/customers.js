@@ -564,6 +564,7 @@ export default async function customersRoutes(app) {
                notes        = null,
                allergy_note = null,
                delivery     = NULL,
+               basket       = NULL,
                consent      = '{}'::jsonb
          WHERE customer_id = ${req.params.id} AND tenant_id = ${req.tenantId}
       `
@@ -576,6 +577,9 @@ export default async function customersRoutes(app) {
       // Pepper: chats that mention them are redacted and closed, the audit redacted.
       const made = await tx`SELECT id FROM bookings WHERE customer_id = ${req.params.id} AND tenant_id = ${req.tenantId}`
       await eraseFromAi(tx, req.tenantId, identifiers, { bookingIds: made.map(b => b.id) })
+      // Texts (migration 444): the number and the words of every text to them.
+      const { eraseTexts } = await import('../services/textSvc.js')
+      await eraseTexts(tx, req.tenantId, { phoneKeys: phoneKeysOf(identifiers), bookingIds: made.map(b => b.id) })
       // Customer displays (migration 440): signatures and answers, found by their memberships, so before those go.
       const { eraseEntriesOfCustomer } = await import('../services/displaySvc.js')
       await eraseEntriesOfCustomer(tx, req.tenantId, req.params.id, [customer.email, ...linked.map(l => l.email)])
@@ -638,11 +642,14 @@ export default async function customersRoutes(app) {
     `)
 
     // Their WhatsApp chats (migration 434), found as an erasure finds them.
+    const { textsOf } = await import('../services/textSvc.js')
+    let texts = []   // and the texts sent to them (migration 444)
     const whatsapp = await withTenant(req.tenantId, async tx => {
       const phones = await tx`
         SELECT guest_phone AS phone, guest_email AS email FROM bookings WHERE customer_id = ${req.params.id} AND tenant_id = ${req.tenantId}
         UNION SELECT guest_phone, guest_email FROM orders WHERE customer_id = ${req.params.id} AND tenant_id = ${req.tenantId}`
       const made = await tx`SELECT id FROM bookings WHERE customer_id = ${req.params.id} AND tenant_id = ${req.tenantId}`
+      texts = await textsOf(tx, req.tenantId, { phoneKeys: phoneKeysOf([customer.phone, ...phones.map(p => p.phone)]), bookingIds: made.map(b => b.id) })
       return customerWhatsApp(tx, req.tenantId, { phoneKeys: phoneKeysOf([customer.phone, ...phones.map(p => p.phone)]),
         emails: emailsOf([customer.email, ...phones.map(p => p.email)]), bookingIds: made.map(b => b.id) })
     })
@@ -693,6 +700,7 @@ export default async function customersRoutes(app) {
         consent:          o.consent,
         placed_at:        o.created_at,
       })),
+      texts: texts.map(m => ({ at: m.at, message: m.body, status: m.status })),
       whatsapp: whatsapp.map(m => ({ at: m.sent_at, from: m.direction === 'in' ? 'guest' : 'restaurant', message: m.body })),
     }
 

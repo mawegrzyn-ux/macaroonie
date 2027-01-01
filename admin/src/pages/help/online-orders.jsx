@@ -402,6 +402,32 @@ export function Section() {
         <strong>Report</strong> tab shows orders, sales, average order, tips, refunds, how
         it was paid, your top dishes, discounts given and how often each promotion was used.
       </P>
+      <H3>Phone orders paid by a texted link</H3>
+      <P>
+        A guest rings, you take the order at the till, and they get a text with a link. They see the order and pay on
+        their phone. Only then does it go to the kitchen.
+      </P>
+      <ol className="list-decimal ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li>Connect your texting account first (Texts, Set up), and have card payments working (Payment).</li>
+        <li>Under <strong>Online ordering setup</strong>, <strong>Taking orders</strong>, switch on <strong>Phone orders at the till</strong> and choose how many minutes a guest has to pay. It works while online orders are off or paused.</li>
+        <li>At the till, tap <strong>Phone</strong>, then <strong>New phone order</strong>. Tap the dishes, then <strong>Guest and time</strong>: collection or delivery, name, mobile, address, when, and allergies. Always ask about allergies: it can&apos;t be sent without an answer.</li>
+        <li>Tap <strong>Text the link</strong>. The order waits in the list, with the time left to pay.</li>
+        <li>When they pay, the till says so on whatever page it is, and the order is on the kitchen screen and under Online orders, marked <strong>By phone</strong>.</li>
+      </ol>
+      <DataTable
+        head={['When', 'Do this']}
+        rows={[
+          ['The text didn\'t come', 'Look under the guest\'s name: it says whether the text arrived. Tap Send again, or tap Change and put the number right.'],
+          ['They want something else', 'Before they pay: tap Change. They get a new link and the old one stops. Once they have paid it can\'t be changed: take a second order for more, or cancel it under Online orders, which gives the money back.'],
+          ['They didn\'t pay in time', 'The order is dropped and nothing is cooked. Tap Send a new link to start it again with the same dishes.'],
+          ['They paid too late, or twice', 'The money goes back to their card by itself, and the list says so.'],
+        ]}
+      />
+      <InfoBox type="tip">
+        Phone orders use your online menu, prices, hours, delivery areas and charges. A dish you don&apos;t sell online can&apos;t be
+        on one. They count as online sales, so they aren&apos;t in the till&apos;s X or Z report. Who may take one is a till
+        role&apos;s <strong>Take phone orders</strong>; anyone else needs a manager&apos;s PIN.
+      </InfoBox>
       <H3>Gift vouchers at checkout</H3>
       <P>
         Guests can pay for an online order with your money gift vouchers. At checkout there is a{' '}

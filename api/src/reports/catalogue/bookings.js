@@ -27,7 +27,9 @@ export const decisions = {
     'email_templates', 'email_look',
   ],
   out: {
-    'Secrets and keys': ['venue_email_settings'],
+    'Secrets and keys': ['venue_email_settings', 'text_settings'],
+    // Text messages (migration 444): the log and the counts are the Texts page's (outstanding texts 848).
+    'Shown on the Texts page': ['text_venue_settings', 'text_messages', 'text_links', 'text_stops'],
     'Working state that changes from minute to minute': ['booking_holds', 'table_occupancy'],
     'Reached only through the row they belong to': ['table_combination_members'],
     // Wave 4 (migration 391): what a booking asked the guest for (a pay link,

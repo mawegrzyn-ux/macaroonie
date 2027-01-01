@@ -1611,5 +1611,5 @@ export function chatContext(app, conv, { req = null, log = null, guestPhone = nu
       actor: req.user.email || req.user.sub,
     })
   }
-  return makeContext({ app, channel: conv.channel, tenantId: conv.tenant_id, conversationId: conv.id, actor: 'guest', guestPhone, log: req?.log ?? log })
+  return makeContext({ app, channel: conv.channel, tenantId: conv.tenant_id, conversationId: conv.id, actor: 'guest', guestPhone, visitor: guestPhone ?? req?.ip, log: req?.log ?? log })
 }

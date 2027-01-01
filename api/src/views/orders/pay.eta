@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>Your order &ndash; <%= it.venueName %></title>
+  <meta name="robots" content="noindex, nofollow"/>
+  <% if (it.look.fonts_url) { %><link rel="stylesheet" href="<%= it.look.fonts_url %>"/><% } %>
+  <style><%~ it.look.css %></style>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: var(--f-body); color: CanvasText; background: color-mix(in srgb, CanvasText 4%, Canvas); color-scheme: light; line-height: 1.5; }
+    .page { max-width: 520px; margin: 0 auto; padding: 24px 16px; }
+    .header { text-align: center; padding: 20px 0 16px; }
+    .header img { height: 40px; max-width: 100%; object-fit: contain; margin: 0 auto 10px; display: block; }
+    .header h1 { font-family: var(--f-heading); font-size: 20px; margin: 0; }
+    .header .venue { opacity: 0.7; font-size: 14px; margin: 4px 0 0; }
+    .card { background: Canvas; border-radius: 12px; padding: 20px; box-shadow: 0 2px 12px rgba(0,0,0,0.06); margin-bottom: 16px; }
+    .card h2 { font-size: 16px; margin: 0 0 12px; font-family: var(--f-heading); color: var(--heading); }
+    .row { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid color-mix(in srgb, CanvasText 8%, transparent); font-size: 15px; }
+    .row:last-child { border-bottom: none; }
+    .row .label { opacity: 0.7; }
+    .row .value { font-weight: 600; text-align: right; }
+    .note { font-size: 14px; opacity: 0.8; margin: 10px 0 0; }
+        .msg { padding: 12px 16px; border-radius: 8px; font-size: 14px; font-weight: 500; text-align: center; margin-bottom: 16px; }
+    /* brand-ok: paid is green, a problem red, on every brand */
+    .msg-ok { background: #d1fae5; color: #065f46; }
+    /* brand-ok: a plain notice, the same on every brand */
+    .msg-info { background: #e0e7ff; color: #3730a3; }
+    /* brand-ok: an error is red on every brand */
+    .msg-err { background: #fee2e2; color: #991b1b; }
+    .btn { display: block; width: 100%; min-height: 48px; padding: 14px; border: none; border-radius: 8px; font-size: 16px; font-weight: 600; cursor: pointer; background: var(--primary); color: var(--on-primary); font-family: inherit; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+    .btn[disabled] { opacity: 0.45; cursor: default; }
+    #pay-el { margin: 12px 0; min-height: 0; }
+    .footer { text-align: center; font-size: 12px; opacity: 0.7; padding: 16px 0; }
+    .footer a { color: inherit; }
+    .note a { display: inline-block; padding: 14px 8px; color: var(--heading); touch-action: manipulation; }
+    .total { font-size: 19px; }
+    .total .label { opacity: 1; font-weight: 700; }
+    .sub { display: block; font-size: 13px; opacity: 0.75; font-weight: 400; }
+    .allergy { font-weight: 700; margin: 8px 0 0; font-size: 15px; }
+    .btn-2 { background: transparent; color: var(--heading); border: 1.5px solid currentColor; margin-top: 10px; }
+  </style>
+</head>
+<body>
+<div class="page">
+  <div class="header">
+    <% if (it.look.logo_url) { %><img src="<%= it.look.logo_url %>" alt=""/><% } %>
+    <h1><%= it.siteName || it.venueName %></h1>
+    <p class="venue"><% if (it.siteName && it.siteName !== it.venueName) { %><%= it.venueName %>, <% } %>order <%= it.number %>, taken by phone</p>
+  </div>
+
+  <% if (it.closed && it.closed.state === 'paid') { %>
+    <div class="msg msg-ok" data-testid="order-state">Paid, thank you. <% if (it.asap) { %>We have started on your order.<% } else { %>We have your order.<% } %><% if (it.moved) { %> It will be a little later than you asked, as we start once it is paid.<% } %></div>
+  <% } else if (it.closed) { %>
+    <div class="msg msg-info" data-testid="order-state"><%= it.closed.message %></div>
+  <% } %>
+
+  <div class="card">
+    <h2 data-testid="order-when"><%= it.heading %></h2>
+    <div><%= it.where %></div>
+    <% if (it.allergy) { %><p class="allergy">Allergies: <%= it.allergy %></p><% } %>
+    <% if (it.note) { %><p class="note"><%= it.note %></p><% } %>
+  </div>
+
+  <div class="card">
+    <h2>Your order</h2>
+    <% it.lines.forEach(function (l) { %>
+      <div class="row"><span><%= l.qty %> x <%= l.name %><% if (l.sub) { %><span class="sub"><%= l.sub %></span><% } %><% if (l.note) { %><span class="sub"><%= l.note %></span><% } %></span><span class="value"><%= l.total %></span></div>
+    <% }) %>
+    <% it.extras.forEach(function (x) { %>
+      <div class="row"><span class="label"><%= x[0] %></span><span class="value"><%= x[1] %></span></div>
+    <% }) %>
+    <div class="row total"><span class="label"><% if (it.closed) { %>Total<% } else { %>To pay<% } %></span><span class="value" data-testid="order-total"><%= it.total %></span></div>
+  </div>
+
+  <% if (!it.closed) { %>
+    <div class="card" id="pay-card">
+      <div id="pay-el"></div>
+      <p class="msg msg-err" id="pay-err" role="alert" style="display:none"></p>
+      <button class="btn" id="pay-btn" data-testid="pay-btn">Pay <%= it.total %></button>
+      <button class="btn btn-2" id="pay-fail" style="display:none">Try a declined card</button>
+      <p class="note" style="text-align:center">Pay by <%= it.payBy %>. Your order is confirmed once you have paid.</p>
+      <p class="note" style="text-align:center">Something not right? <% if (it.phone) { %><a href="tel:<%= it.tel %>">Ring us on <%= it.phone %></a><% } else { %>Please ring us.<% } %></p>
+    </div>
+  <% } %>
+
+  <div class="footer">
+    <p>We use your details only for this order.<% if (it.policy) { %> <a href="<%= it.policy %>">How we use them</a><% } %></p>
+    <p>Powered by <a href="https://<%= it.rootDomain %>">Macaroonie</a></p>
+  </div>
+</div>
+<% if (!it.closed) { %>
+<script>
+  (function () {
+    var TOTAL = <%~ JSON.stringify(it.total) %>;
+    var TEST = 'Pay ' + TOTAL + ' (a test: no money is taken)';
+    var COLOUR = <%~ JSON.stringify(it.look.heading) %>;
+    var BASE = '/manage/order/' + encodeURIComponent(<%~ JSON.stringify(it.token) %>);
+    var btn = document.getElementById('pay-btn');
+    var fail = document.getElementById('pay-fail');
+    var errEl = document.getElementById('pay-err');
+    var stage = 'start';
+    var now = null;
+
+    function error(msg) { errEl.textContent = msg || ''; errEl.style.display = msg ? '' : 'none'; }
+    function busy(on, label) { btn.disabled = !!on; if (label) btn.textContent = label; }
+    function post(path, body) {
+      return fetch(BASE + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }).then(function (res) {
+        return res.json().catch(function () { return {}; }).then(function (data) {
+          if (!res.ok) throw new Error((data && data.error) || 'Something went wrong. Please try again.');
+          return data;
+        });
+      });
+    }
+    function loadStripeJs() {
+      if (window.Stripe) return Promise.resolve(window.Stripe);
+      return new Promise(function (resolve, reject) {
+        var sc = document.createElement('script');
+        sc.src = 'https://js.stripe.com/v3/';
+        sc.onload = function () { window.Stripe ? resolve(window.Stripe) : reject(new Error('The card form could not be loaded.')); };
+        sc.onerror = function () { reject(new Error('The card form could not be loaded. Check your connection and try again.')); };
+        document.head.appendChild(sc);
+      });
+    }
+
+    // The server asks the payment provider; the page then shows the order as it is.
+    function finish(outcome, tries) {
+      busy(true, 'Checking with your bank...');
+      post('/confirm', { payment_id: now.payment_id, outcome: outcome }).then(function (r) {
+        if (r.status === 'failed') { stage = now.type === 'demo' ? 'demo' : now.elements ? 'card' : 'start'; error(r.message); return busy(false, stage === 'demo' ? TEST : 'Pay ' + TOTAL); }
+        if (r.status !== 'checking') return location.reload();
+        if (tries < 15) return setTimeout(function () { finish(outcome, tries + 1); }, 2000);
+        error('Your bank is still checking. You don\'t need to pay again: look at this page again in a few minutes.');
+        stage = 'asked'; busy(false, 'Check again');
+      }).catch(function (e) { error(e.message); stage = 'asked'; busy(false, 'Check again'); });
+    }
+
+    function start() {
+      error(null);
+      busy(true, 'One moment...');
+      post('/start').then(function (r) {
+        if (r.status !== 'pay') return location.reload();
+        now = r.payment;
+        if (now.type === 'demo') {
+          stage = 'demo'; fail.style.display = '';
+          return busy(false, TEST);
+        }
+        return loadStripeJs().then(function (Stripe) {
+          now.stripe = now.account ? Stripe(now.publishable_key, { stripeAccount: now.account }) : Stripe(now.publishable_key);
+          now.elements = now.stripe.elements({ clientSecret: now.client_secret, appearance: { theme: 'stripe', variables: { colorPrimary: COLOUR, borderRadius: '8px' } } });
+          var pe = now.elements.create('payment', { layout: 'tabs' });
+          pe.mount('#pay-el');
+          stage = 'card';
+          busy(true, 'Pay ' + TOTAL);
+          pe.on('ready', function () { busy(false); });
+          pe.on('loaderror', function (ev) { error((ev && ev.error && ev.error.message) || 'The card form could not be loaded.'); });
+        });
+      }).catch(function (e) { stage = 'start'; error(e.message); busy(false, 'Pay ' + TOTAL); });
+    }
+
+    function pay() {
+      error(null);
+      busy(true, 'Please wait...');
+      now.stripe.confirmPayment({ elements: now.elements, redirect: 'if_required', confirmParams: { return_url: location.origin + BASE + '?payment=' + now.payment_id } }).then(function (res) {
+        if (res && res.error) { error(res.error.message || 'That didn\'t go through. Please try again.'); return busy(false, 'Pay ' + TOTAL); }
+        finish(null, 0);
+      }).catch(function (e) { error(e.message); busy(false, 'Pay ' + TOTAL); });
+    }
+
+    btn.addEventListener('click', function () {
+      if (stage === 'start') return start();
+      if (stage === 'card') return pay();
+      if (stage === 'demo') return finish('succeed', 0);
+      finish(null, 0);
+    });
+    fail.addEventListener('click', function () { finish('fail', 0); });
+    // Back from a way to pay that leaves this page.
+    var back = new URLSearchParams(location.search).get('payment');
+    if (back) { now = { payment_id: back }; finish(null, 0); }
+  })();
+</script>
+<% } %>
+</body>
+</html>

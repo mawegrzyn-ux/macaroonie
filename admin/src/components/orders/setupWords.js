@@ -94,6 +94,16 @@ export function deliveryUnpaid({ settings, gateways, stripeReady }) {
   return null
 }
 
+/** What keeps phone orders off the tills although they are switched on, each in words. texts: the Texts page's account, undefined when this person can't see it. */
+export function phoneStops({ settings, gateways, stripeReady, texts }) {
+  const online = (gateways || []).filter(g => g.online && settings.payment_methods.includes(g.key)).map(g => g.key)
+  const out = []
+  if (!online.length) out.push('Phone orders need card payments: switch them on under Payment.')
+  else if (online.every(k => k === 'stripe') && stripeReady === false) out.push('Your Stripe account can\'t take payments yet. Finish it under Payment.')
+  if (texts && !(texts.saved && texts.is_on)) out.push('No texts go out yet: connect an account on Texts, under Set up.')
+  return out
+}
+
 // ── Special days ──
 
 export const sortDays = days => [...days].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
