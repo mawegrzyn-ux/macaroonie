@@ -618,6 +618,8 @@ export function Section() {
         <strong>the first day it can be delivered again</strong> (Tomorrow, In a week, In 2 weeks, In 4
         weeks, or any day), with what they said if you like, and <strong>Mark out of stock</strong>. From that day it counts as back in stock by
         itself; <strong>Back in stock</strong> clears it sooner and <strong>Change</strong> moves the day.
+        Or ask Pepper: <em>&ldquo;JJ say the prawns are out of stock until the 14th&rdquo;</em>, and later <em>&ldquo;make it the
+        20th&rdquo;</em>. When only the day moves, what the supplier said stays.
         It is for every venue, and says who marked it and when.
       </P>
       <DataTable

@@ -4,10 +4,14 @@
 // reload button, instead of leaving the whole admin blank. Mounted around
 // the page outlet in AppShell and MobileShell, keyed by the path, so moving
 // to another page clears it. The error also goes to the console with the
-// component stack.
+// component stack. A part of the page that couldn't be fetched because the app
+// has been updated since (the old copy's files are gone) picks up the new copy
+// by itself (lib/newVersion.js).
 
 import { Component } from 'react'
 import { AlertTriangle, RotateCw } from 'lucide-react'
+import { reloadIfNewer } from '@/lib/newVersion'
+import { isMissingPart } from '@/lib/newVersionRule'
 
 export default class PageErrorBoundary extends Component {
   constructor(props) {
@@ -21,6 +25,7 @@ export default class PageErrorBoundary extends Component {
 
   componentDidCatch(error, info) {
     console.error('Page crashed:', error, info?.componentStack)
+    if (isMissingPart(error?.message)) reloadIfNewer()
   }
 
   render() {

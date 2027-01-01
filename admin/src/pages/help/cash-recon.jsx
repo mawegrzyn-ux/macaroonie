@@ -220,6 +220,7 @@ export function Section() {
         <strong>Full</strong> to pay someone the cash part (total less bank), or{' '}
         <strong>Pay everyone in full</strong>. Nothing is written until you tap{' '}
         <strong>Save</strong>; <strong>Throw away all changes</strong> puts back what was last saved.
+        On a tablet held upright each person&apos;s Notes are on a second line under their name.
       </P>
       <P>
         Only the days are sent in, not the wages, so the list is never locked. The

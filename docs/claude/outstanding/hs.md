@@ -26,3 +26,11 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - No authority in the six countries says what a signature on a screen is, or whether records kept only in an app are accepted. France's DGAL, Madrid and the UK's Code of Practice come nearest (section 3.11).
 - The FSA's pack carries no date or version, and its credit line needs one: ask the FSA (question 4).
 - Found on the way, not part of the plan's steps: the allergen list is the EU's 14 everywhere (`shared/menuTags.js`), and the US has 9 (menus); a food label's use-by date could follow the "kept once made" limit (`shared/foodLabels.js`, recipes); no venue has a country, region, language or unit (core).
+
+**901. Weekly and monthly checklists: what their day doesn't do yet** *(1 Jan 2027, `shared/checklistDue.js`)*
+- A day the venue is closed doesn't move it: one to be done by Sunday, at a venue closed on Sundays, is asked for on the closed Sunday. Help says to pick an earlier day.
+- Only one day for each checklist. Two a month, or every second week, is two checklists.
+- One missed altogether is late only to the end of its week or month: the next one then starts, and the missed one is seen in the reports (Checks by day) and nowhere on To do. One left at the end of the week or month is never late for that reason.
+- While one is late, phones get the late notice once a day and its managers the escalation, as for any task that is late (`services/notices.js`). Before 1 Jan 2027 these checklists never went late.
+- It joins Today's list 7 days before its day for a monthly one and 2 for a weekly one (`ASKS_BEFORE`), the same for everyone.
+- Pepper reads the day and can't change it (`shared/pepperGaps/hs.js`, hs.checklist-change).

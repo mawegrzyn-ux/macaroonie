@@ -21,8 +21,9 @@
 // ("Owed from last week", routes/rota.js). A row with no cash paid isn't
 // carried (paid another way, or not paid yet).
 //
-// Layout follows the space it's given (ResizeObserver): a table row per
-// person from 640px, a card per person below that.
+// Layout follows the space it's given (ResizeObserver, wagesColumns.js): a
+// line a person where every column fits, Notes on a second line where they
+// don't (a tablet held upright), a card a person below that.
 
 import { useState, useMemo, useEffect, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -39,8 +40,9 @@ import {
 } from './parts'
 import { useUnsavedWork } from '@/components/layout/leaveGuard'
 import { amountKeys } from '@/components/cashRecon/cashWords'
+import { wagesShape } from './wagesColumns'
 
-const WIDE_MIN = 640
+const remPx = () => parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
 
 function round2(n) { return Math.round(n * 100) / 100 }
 
@@ -159,7 +161,8 @@ export function WeekWagesEditor({
   const api = useApi()
   const qc = useQueryClient()
   const [rootRef, width] = useWidth()
-  const wide = layout === 'auto' && (width == null ? false : width >= WIDE_MIN)
+  const { shape, columns } = wagesShape(layout === 'auto' ? width : null, { bank: showBank, bin: !hideManage, rem: remPx() })
+  const wide = shape !== 'cards'
 
   const { data: config } = useQuery({
     queryKey: ['cash-recon-config', venueId],
@@ -364,9 +367,8 @@ export function WeekWagesEditor({
   const bank = round2(rows.reduce((s, r) => s + parseNum(r.bank_amount), 0))
   const paid = round2(rows.reduce((s, r) => s + parseNum(r.cash_amount), 0))
   const left = round2(rows.reduce((s, r) => s + unpaidOf(r), 0))
-  const GRID = showBank
-    ? 'grid grid-cols-[minmax(7rem,1.2fr)_6.5rem_6.5rem_10rem_7rem_minmax(7rem,1fr)_3rem] gap-2 items-center'
-    : 'grid grid-cols-[minmax(7rem,1.2fr)_6.5rem_10rem_7rem_minmax(7rem,1fr)_3rem] gap-2 items-center'
+  const GRID = 'grid gap-2 items-center'
+  const below = shape === 'two-line'   // Notes and the bin on a line of their own
 
   function bankField(r, idx) {
     return <MoneyField label={`${r.name} bank transfer`} value={r.bank_amount} onChange={v => update(idx, { bank_amount: v })} />
@@ -417,6 +419,14 @@ export function WeekWagesEditor({
     if (hideManage) return null
     return (
       <IconBtn icon={Trash2} danger label={`Take ${r.name} off this week`} onClick={() => edit(rows.filter((_, i) => i !== idx))} />
+    )
+  }
+
+  function notesField(r, idx, className) {
+    return (
+      <input type="text" value={r.notes} placeholder="Notes" aria-label={`${r.name} notes`}
+        onChange={ev => update(idx, { notes: ev.target.value })}
+        className={cn(inputCls, 'min-w-0 px-2', className)} />
     )
   }
 
@@ -490,13 +500,13 @@ export function WeekWagesEditor({
 
       {rows.length > 0 && !paidOnly && wide && (
         <div className="rounded-xl border bg-background">
-          <div className={cn(GRID, 'px-2 py-1.5 border-b text-sm font-medium text-muted-foreground')}>
-            <span>Name</span><span>Total</span>{showBank && <span>Bank</span>}<span>Paid (cash)</span><span>Paid on</span><span>Notes</span><span />
+          <div className={cn(GRID, 'px-2 py-1.5 border-b text-sm font-medium text-muted-foreground')} style={{ gridTemplateColumns: columns }}>
+            <span>Name</span><span>Total</span>{showBank && <span>Bank</span>}<span>Paid (cash)</span><span>Paid on</span>{!below && <span>Notes</span>}
           </div>
           <div className="divide-y">
             {rows.map((r, idx) => (
               <div key={r.id ?? `${r.staff_id ?? 'adhoc'}-${idx}`} className="px-2 py-1.5 space-y-1">
-                <div className={GRID}>
+                <div className={GRID} style={{ gridTemplateColumns: columns }}>
                   {nameCell(r)}
                   <MoneyField label={`${r.name} total`} value={r.total} onChange={v => setTotal(idx, v)} />
                   {showBank && bankField(r, idx)}
@@ -504,11 +514,10 @@ export function WeekWagesEditor({
                   <PaidDaySelect weekStart={weekStart} value={r.paid_date} className="w-full min-w-0"
                     disabled={parseNum(r.cash_amount) <= 0}
                     onChange={day => update(idx, { paid_date: day })} />
-                  <input type="text" value={r.notes} placeholder="Notes" aria-label={`${r.name} notes`}
-                    onChange={ev => update(idx, { notes: ev.target.value })}
-                    className={cn(inputCls, 'min-w-0 px-2')} />
-                  {removeButton(r, idx)}
+                  {!below && notesField(r, idx)}
+                  {!below && removeButton(r, idx)}
                 </div>
+                {below && <div className="flex items-center gap-2">{notesField(r, idx, 'flex-1')}{removeButton(r, idx)}</div>}
                 {unpaidNote(r)}
               </div>
             ))}
@@ -548,9 +557,7 @@ export function WeekWagesEditor({
                   </div>
                   <div>
                     <span className="block text-sm text-muted-foreground mb-0.5">Notes</span>
-                    <input type="text" value={r.notes} placeholder="Notes" aria-label={`${r.name} notes`}
-                      onChange={ev => update(idx, { notes: ev.target.value })}
-                      className={cn(inputCls, 'min-w-0 px-2')} />
+                    {notesField(r, idx)}
                   </div>
                 </div>
                 {unpaidNote(r)}

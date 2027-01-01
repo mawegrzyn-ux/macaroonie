@@ -225,6 +225,13 @@ test('Pepper marks a price out of stock and warns on orders for a day before it'
   // Marked already: the card says this replaces it.
   const again = await pepper(A.owner, 'set_out_of_stock', { item: 'MEA161', until: day(7) }, { run: false })
   assert.ok(again.card.warnings.some(w => /already marked out of stock until/.test(w)))
+  // Only the date moves: what the supplier said stays, and the card says it.
+  assert.ok(again.card.lines.includes('What they said: Recall'))
+  const noteOf = async () => (await sql`SELECT out_of_stock_until::text AS until, out_of_stock_note AS note FROM inv_quotes WHERE id = ${thighBrakes.id}`)[0]
+  await pepper(A.owner, 'set_out_of_stock', { item: 'MEA161', until: day(7) })
+  assert.deepEqual({ ...await noteOf() }, { until: day(7), note: 'Recall' })
+  await pepper(A.owner, 'set_out_of_stock', { item: 'MEA161', until: back })
+  assert.deepEqual({ ...await noteOf() }, { until: back, note: 'Recall' })
 
   // order_form: the line says so for the next delivery; another supplier's price is offered as it is.
   const o = await draft([[thigh, 2, thighBrakes]])

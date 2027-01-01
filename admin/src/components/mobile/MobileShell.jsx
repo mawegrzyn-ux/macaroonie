@@ -16,6 +16,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft, LayoutGrid } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { usePageUse } from '@/lib/usage'
+import { useNewVersion } from '@/lib/newVersion'
 import MobileMenu from '@/components/mobile/MobileMenu'
 import { applySiteTheme, useGroupLook } from '@/contexts/SettingsContext'
 import { MOBILE_MODULES } from '@/mobile/registry'
@@ -111,6 +112,8 @@ export default function MobileShell() {
   useSharedGoesToHub(isHub, () => navigate('/mobile'))
   // A tap on one of the app's home screen widgets: Pepper or Capture opens.
   useWidgetStart(!!me, navigate)
+  // New versions, on a phone that only wakes the app (lib/newVersion.js).
+  useNewVersion()
 
   // The group this phone works in, beside the title on every page; the
   // three-dot menu (MobileMenu) holds switch location and the rest.

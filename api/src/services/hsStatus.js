@@ -6,7 +6,7 @@
 // H&S tools (src/ai/tools/hs.js), so both always agree on what is done,
 // missing or unresolved on a day.
 
-import { periodStartFor, mondayOf, monthStartOf } from '../utils/checklistPeriod.js'
+import { periodStartFor, mondayOf, monthStartOf, dueOn, countsOn } from '../../../shared/checklistDue.js'
 import { hsClosedDates, hsFollowsOpeningDays } from './openDays.js'
 
 function addDays(dateStr, n) {
@@ -60,7 +60,7 @@ export async function computeHsStatus(tx, tenantId, from, to, today, { venueIds 
   for (const v of venues) closedByVenue.set(v.id, await hsClosedDates(tx, tenantId, v.id, dates, follows))
 
   const templates = await tx`
-    SELECT id, venue_id, name, frequency FROM checklist_templates
+    SELECT id, venue_id, name, frequency, due_day_of_week, due_day_of_month FROM checklist_templates
      WHERE tenant_id = ${tenantId} AND is_active = true
        ${atVenues()}
   `
@@ -139,14 +139,14 @@ export async function computeHsStatus(tx, tenantId, from, to, today, { venueIds 
     const venueResults = venues.map(v => {
       const closed = closedByVenue.get(v.id).has(date)
       const vTemplates = templatesByVenue.get(v.id) ?? []
-      const checklistBreakdown = vTemplates.map(t => ({
-        id: t.id,
-        name: t.name,
-        frequency: t.frequency,
-        completed: instanceMap.get(`${t.id}|${periodStartFor(t.frequency, date)}`) === 'completed',
-        not_required: closed && t.frequency === 'daily',
-      }))
-      const required = checklistBreakdown.filter(c => !c.not_required)
+      // counts: one of the day's checks. Not a daily one on a closed day, nor a
+      // weekly or monthly one before the day it is to be done by.
+      const checklistBreakdown = vTemplates.map(t => {
+        const completed = instanceMap.get(`${t.id}|${periodStartFor(t.frequency, date)}`) === 'completed'
+        const not_required = closed && t.frequency === 'daily'
+        return { id: t.id, name: t.name, frequency: t.frequency, completed, not_required, counts: !not_required && countsOn(t, date), ...dueOn(t, date, completed) }
+      })
+      const required = checklistBreakdown.filter(c => c.counts)
       const checklistExpected = required.length
       const checklistCompleted = required.filter(c => c.completed).length
 

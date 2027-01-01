@@ -37,6 +37,9 @@ const keepers = new Set()
 /** For a module that keeps such work: `what()` names it ("The rota"), or gives null while there is none. */
 export function keptWork(what) { keepers.add(what) }
 
+/** Whether a fresh start of the whole page would lose something now: this page's, or kept from another. */
+export const holdsWork = () => typeof window !== 'undefined' && (leaveGuarded(window) || [...keepers].some(what => what()))
+
 /**
  * For a page with something to save: `dirty` is what puts "Unsaved changes" on
  * its screen. While true, the shell asks before it leaves the page, a reload
