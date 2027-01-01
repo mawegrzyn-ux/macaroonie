@@ -21,7 +21,7 @@ import { ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import { Fold, money } from './shared'
 import { TechPage } from './TechPage'
 import { AskFirst, Facts, WindowFoot, useAtVenue } from './deviceParts'
-import { agoWords, cardsSentence, list as listWords } from './deviceWords'
+import { agoWords, cardsSentence, list as listWords } from '@shared/deviceWords.js'
 import StripeAccountCard, { useStripeAccount } from '@/components/orders/StripeAccountCard'
 
 const PROVIDERS = [

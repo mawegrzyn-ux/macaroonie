@@ -79,7 +79,7 @@ export { venueToday } from '@/components/bookings/venueTime'
 export { allergyIn, tableText, useVenueTables }
 
 const VENUE_KEY = 'maca_phone_bookings_venue'
-const TODAY_VENUE_KEY = 'maca_today_venue' // the Today page's venue (pages/Home.jsx VENUE_KEY)
+const TODAY_VENUE_KEY = 'maca_today_venue' // the Today page's venue (lib/todayVenue.js)
 const read = k => { try { return localStorage.getItem(k) || '' } catch { return '' } }
 const keep = (k, v) => { try { localStorage.setItem(k, v) } catch { /* private mode */ } }
 

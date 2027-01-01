@@ -1,4 +1,4 @@
-// What Store tech's device pages say (admin/src/components/pos/deviceWords.js):
+// What Store tech's device pages say (shared/deviceWords.js):
 // the sentence under each page's name, how a device stands, what to do about
 // one that isn't working, where things print. No database.
 
@@ -8,7 +8,7 @@ import {
   agoWords, forWords, longWords, deviceNow, codeProblem, devicesSentence, withBoard, printerNow, printerPlace, printerUsers, printersSentence, testPrintWords,
   printRows, printingSentence, tillLines, hubSentence, hubUpdate, hubFirstWait, hubTrading, updatesSentence, cardsSentence, remoteSentence,
   sessionOutcome, sessionVerb, tileNeeds, tileSays, tileFacts, boardSentence,
-} from '../../admin/src/components/pos/deviceWords.js'
+} from '../../shared/deviceWords.js'
 import { techTiles, techModel } from '../../shared/techBoard.js'
 
 const NOW = Date.parse('2026-12-23T12:00:00Z')

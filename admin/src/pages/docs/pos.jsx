@@ -125,7 +125,7 @@ export function Section() {
       <H3>The device pages in the office (23 Dec 2026, no migration)</H3>
       <P>
         Device status, Tills, Venue hub, Device updates, Printers, What prints where, Card machines and Remote access
-        say everything in words from one file with no React, <Mono>components/pos/deviceWords.js</Mono> (each
+        say everything in words from one file with no React, <Mono>shared/deviceWords.js</Mono> (each
         page&apos;s sentence, <Mono>deviceNow(device)</Mono> and <Mono>printerNow(printer, setup)</Mono> for a
         Chip and what to do, <Mono>printRows(setup)</Mono> for what prints where, <Mono>hubUpdate()</Mono>,{' '}
         <Mono>codeProblem()</Mono>). It never works out whether something is up: that stays{' '}

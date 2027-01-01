@@ -28,7 +28,7 @@ import { useUnsavedWork } from '@/components/layout/leaveGuard'
 import { Fold } from './shared'
 import { TechPage } from './TechPage'
 import { Facts, WindowFoot, useAtVenue, useLiveSetup, useSetupChanged } from './deviceParts'
-import { agoWords, codeProblem, deviceNow, devicesSentence, laterWords } from './deviceWords'
+import { agoWords, codeProblem, deviceNow, devicesSentence, laterWords } from '@shared/deviceWords.js'
 import {
   DeviceRow, InstallerLine, LinkDeviceButton, LinkDeviceModal, LinkLater, OrderNumbersField, RemovedDevices, ReusePick, ShownCodeField, TakeOff, WaitingAdded,
   addWaiting, codeReady, defaultReuse, deviceUrl, linkShownCode, orderRangeOf, orderRangeReady, reuseLabel,

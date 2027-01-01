@@ -10,7 +10,7 @@ import { Ban } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { useDeepLink } from '@/lib/deepLink'
 import { OrderBoard, AvailabilityModal, PauseButton, HoursButton, HoursNotice, useOrders, todayIn } from '@/components/orders/shared'
-import { shortDay } from '@/components/orders/orderWords'
+import { shortDay } from '@shared/orderWords.js'
 import { Btn } from '@/components/kit'
 import { usePermission } from '@/hooks/usePermission'
 

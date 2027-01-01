@@ -22,7 +22,7 @@ import { cn } from '@/lib/utils'
 import { Btn, EmptyPage, ErrorNote, Note, Section, Segmented, btnCls } from '@/components/kit'
 import { TechPage } from './TechPage'
 import { ToneMark } from './deviceParts'
-import { agoWords, boardSentence, longWords, tileNeeds, tileSays } from './deviceWords'
+import { agoWords, boardSentence, longWords, tileNeeds, tileSays } from '@shared/deviceWords.js'
 import { techTiles, techModel, nextTileChange, PLATFORM_LIGHT } from '@shared/techBoard.js'
 
 const HexBoard = lazy(() => import('./TechHoneycomb'))

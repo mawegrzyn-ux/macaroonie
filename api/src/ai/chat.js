@@ -349,30 +349,37 @@ const clean = (block, files) => {
  * from the route catalogue, the venue's from the tenant's own venues (an id
  * that isn't theirs is left out), so nothing the browser sends is passed on
  * as given. Null when there is nothing worth saying.
+ *
+ * The phone app's Pepper page sends the venue the phone is at, and a shared
+ * device belongs to one (`deviceVenueId`, from the request): then the line says
+ * where the person is rather than what a page shows.
  */
-export async function pageNote(tenantId, page, ctx = null) {
-  if (!page?.path) return null
+export async function pageNote(tenantId, page, ctx = null, { deviceVenueId = null } = {}) {
+  const venueOf = async id => (id ? (await withTenant(tenantId, tx => tx`
+    SELECT id, name FROM venues WHERE id = ${id} AND tenant_id = ${tenantId}`))[0] ?? null : null)
+  const named = v => 'venue ' + oneLine(v.name) + ' (venue_id ' + v.id + ')'
+  const onPhone = /^\/mobile(\/|$)/.test(page?.path ?? '')
+  if (onPhone || !page?.path) {
+    const at = await venueOf(page?.venue_id) ?? await venueOf(deviceVenueId)
+    return at ? '[Sent from ' + (onPhone ? 'the phone app' : 'a shared device') + ', at ' + named(at) + '.]' : null
+  }
   const path = page.path
   let best = null
   for (const r of ROUTE_CATALOG) {
     if ((path === r.route || (r.route !== '/' && path.startsWith(r.route + '/'))) && (!best || r.route.length > best.route.length)) best = r
   }
-  let venue = null
-  if (page.venue_id) {
-    const [v] = await withTenant(tenantId, tx => tx`
-      SELECT id, name FROM venues WHERE id = ${page.venue_id} AND tenant_id = ${tenantId}
-    `)
-    venue = v || null
-  }
+  const venue = await venueOf(page.venue_id)
+  // A page that shows no venue, on a device kept at one (a report page names its own).
+  const at = venue || page.report ? null : await venueOf(deviceVenueId)
   const bits = []
   const report = await reportNote(tenantId, page, ctx)
   if (report) bits.push(report)
-  if (venue) bits.push('venue ' + oneLine(venue.name) + ' (venue_id ' + venue.id + ')')
+  if (venue) bits.push(named(venue))
   if (page.date) bits.push(longDate(page.date) + ' (' + page.date + ')')
   else if (page.week) bits.push('the week starting ' + longDate(page.week) + ' (' + page.week + ')')
-  if (!best && !bits.length) return null
+  if (!best && !bits.length && !at) return null
   return '[Sent from ' + (best ? 'the ' + best.label + ' page (' + path + ')' : 'the page ' + path) +
-    (bits.length ? ', showing ' + bits.join(', ') : '') + '.]'
+    (bits.length ? ', showing ' + bits.join(', ') : '') + (at ? ', on a shared device at ' + named(at) : '') + '.]'
 }
 
 // Words a group typed (a venue's or a report's name) go into the note as one
@@ -451,8 +458,8 @@ export async function nowNote(tenantId, now = new Date()) {
 }
 
 /** The app's hidden lines before a staff message: now, then the page. */
-export async function contextNote(tenantId, page, ctx = null) {
-  const [now, from] = await Promise.all([nowNote(tenantId), pageNote(tenantId, page, ctx)])
+export async function contextNote(tenantId, page, ctx = null, where = {}) {
+  const [now, from] = await Promise.all([nowNote(tenantId), pageNote(tenantId, page, ctx, where)])
   return [now, from].filter(Boolean).join('\n')
 }
 
@@ -838,8 +845,8 @@ async function handleToolUse(ctx, conv, block, emit) {
  * { stopReason, notice }: notice is a line to show the person that isn't
  * part of the conversation (the turn stopped early, or was refused).
  */
-export async function runTurn(ctx, conv, text, { attachments = [], emit = null, page = null, voice = false } = {}) {
-  return withHold(conv, BUSY_TURN, () => turn(ctx, conv, text, attachments, emit, page, voice))
+export async function runTurn(ctx, conv, text, { attachments = [], emit = null, page = null, deviceVenueId = null, voice = false } = {}) {
+  return withHold(conv, BUSY_TURN, () => turn(ctx, conv, text, attachments, emit, page, voice, { deviceVenueId }))
 }
 
 // What a listening browser hears while the model writes: its text as it
@@ -902,7 +909,7 @@ const NOTICES = {
   no_web:    'Web search wasn\'t available for this one, so I answered without it.',
 }
 
-async function turn(ctx, conv, text, attachments, emit, page, voice = false) {
+async function turn(ctx, conv, text, attachments, emit, page, voice = false, where = {}) {
   const started = Date.now()
   const budget = emit ? STREAM_TURN_MS : TURN_MS
   if (conv.closed_at) {
@@ -929,7 +936,7 @@ async function turn(ctx, conv, text, attachments, emit, page, voice = false) {
   // temperature) only when its number is in them (tools/forms.js).
   ctx.said = text
   // A guest's message carries the date too: a chat carried on the next day still had yesterday's "tomorrow".
-  const note = staff ? await contextNote(conv.tenant_id, page, ctx) : await nowNote(conv.tenant_id)
+  const note = staff ? await contextNote(conv.tenant_id, page, ctx, where) : await nowNote(conv.tenant_id)
   // Web search: the group's switch, staff chats only, and not while Anthropic
   // is turning the tool down. The message says so when that is news to the chat.
   let web = staff && Date.now() >= webRefusedUntil && !!(await getAiSettings(conv.tenant_id)).web_search

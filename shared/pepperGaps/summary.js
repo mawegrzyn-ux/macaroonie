@@ -10,26 +10,26 @@ export const SUMMARY = [
   'Pepper is good at finding things out and much weaker at doing them. It can answer about most of what the app shows, much of it through the report questions, but it makes fewer than a third of the changes a person can make.',
   'It is strongest in supplier orders, reports, recipes, the sales forecast and stock. It is weakest where a venue is set up and kept running: the till, the kitchen, printers, kiosks, signage screens, customer displays, dashboards and loyalty. On about thirty pages it can answer about something and change nothing.',
   'Most of the gaps are small, because the page already has what a tool would call. Most are also rare jobs, done a few times a year, and not worth building for their own sake. Fewer than forty are worth a lot, and they come first in the list below.',
-  'Running the tools showed some that went wrong without saying so. The four worst were mended on 1 January 2027: a dish can be added to a menu again, a detail Pepper has no place for is refused by name and not dropped, a corrected reading or delivery keeps what was written with it, and closing a day says when online orders stay open. The same day nearly forty more were put right, allergy answers among them: they come from the live menu, and say what nobody checked. What is left is marked Looks wrong under the tools. Tables came the same day: which are free, one of your choice, a walk-in, a longer stay and a booking where guests pay a deposit.',
+  'Running the tools showed some that went wrong without saying so. The four worst were mended on 1 January 2027: a dish can be added to a menu again, a detail Pepper has no place for is refused by name and not dropped, a corrected reading or delivery keeps what was written with it, and closing a day says when online orders stay open. The same day nearly forty more were put right, allergy answers among them: they come from the live menu, and say what nobody checked. What is left is marked Looks wrong under the tools. Tables came the same day: which are free, one of your choice, a walk-in, a longer stay and a booking where guests pay a deposit. So did one online order, gift voucher or loyalty member in full, and whether every device is working. On the phone Pepper knows which venue it is at, and the links in its answers open the phone\'s own pages.',
   'Some things are left out on purpose: keys, passwords and PINs, card accounts, how guests pay, and the designs of the till, the kiosk and the signage screens. They are kept apart in the list, with where each was decided, and some have a question for the owner. Logins, roles and what a role may do were among them until the owner said on 1 January 2027 that they belong to Pepper too: they are gaps now.',
 ]
 
 // The gaps to close first: { title, why, size, lines: [line ids], across: [ids in across.js] }.
 export const FIRST = [
   {
-    title: 'Pepper on the phone should know its venue, and its links should open', size: 'small',
-    why: 'In a group with several venues Pepper on the phone has to ask which one, every time, and a link in its answer lands on the phone\'s home in place of the page. Two small changes help everyone who uses Pepper away from a desk.',
-    across: ['phone.venue-not-known', 'phone.text-links-go-home'],
+    title: 'See what Pepper did, and what waits for a yes', size: 'small',
+    why: '"What did you change yesterday?" and "is anything waiting for me?" are asked in the chat, and both pages already hold the answer. Pepper can link to them and read neither.',
+    lines: ['pepper.done-see', 'pepper.review-see'],
   },
   {
-    title: 'Open one order, one voucher or one loyalty member in full', size: 'small',
-    why: '"What was in order 12?", "did her voucher email go out?" and "how many points does Sam have?" are asked with a guest waiting. Pepper finds the record and leaves out the part that was asked for. Loyalty has no tool at all, so points can\'t be put right either.',
-    lines: ['ordering.see-one-order', 'vouchers.one-voucher', 'loyalty.member-page', 'loyalty.adjust-points'],
+    title: 'Loyalty: put the points right, give a reward, add a member', size: 'medium',
+    why: '"Give Sam 50 points, we missed them on Friday" is said with the guest at the counter. Pepper opens a member in full since 1 January 2027 and can change nothing about one.',
+    lines: ['loyalty.adjust-points', 'loyalty.give-reward', 'loyalty.add-member', 'loyalty.edit-member'],
   },
   {
-    title: 'When something stops: is everything working, and close a station', size: 'small',
-    why: 'The app already knows which till, printer or screen has a problem and what to do about it, and Pepper has no way to read it. Closing a station and printing a lost ticket again are one step each on the page. Switching the kitchen to its other flow came on 1 January 2027.',
-    lines: ['till.board-status', 'hub.see-printers', 'hub.print-again', 'kitchen.pause-station'],
+    title: 'When something stops: close a station, print a lost ticket again', size: 'small',
+    why: 'Pepper says which till, printer or screen has a problem and what to do about it since 1 January 2027. Closing a station and printing a lost ticket again are one step each on the page, and what is in the kitchen right now is only on its screens.',
+    lines: ['hub.print-again', 'kitchen.pause-station', 'kitchen.now-on-screens'],
   },
   {
     title: 'Put a message or a picture on the screens', size: 'small',
@@ -65,9 +65,9 @@ export const FIRST = [
 export const STEPS = [
   { title: 'Mend the rest of what goes wrong', what: 'The few notes still marked Looks wrong: a report changed through its plan, a week switched between shifts and hours, order numbers for a new location\'s tills, and a reply to a Google review. No new tools.' },
   { title: 'Say what is true', what: 'Help and Pepper\'s own list leave out stock, recipes, vouchers and more, and promise a few things no tool does. The words come first, then the one missing tool Help promises: taking an order back from approval.' },
-  { title: 'The phone', what: 'The venue it is at, links that open, and a long paste that isn\'t cut short.' },
-  { title: 'One thing in full', what: 'An online order, a gift voucher and a loyalty member, then points and rewards put right.' },
-  { title: 'When something stops', what: 'Which devices are working, the kitchen\'s stations, and a ticket printed again.' },
+  { title: 'The phone', what: 'A long paste that isn\'t cut short, a check said aloud when it is saved, and the phone\'s own pages opened by name.' },
+  { title: 'Loyalty', what: 'Points put right and a reward given, then a member added or their details changed.' },
+  { title: 'When something stops', what: 'The kitchen\'s stations closed and opened, a ticket printed again, and what the kitchen has on now.' },
   { title: 'The screens', what: 'A message, what a screen shows, and what is on it now.' },
   { title: 'Receipts, invoices and files', what: 'The photo kept with the expense, an invoice booked in from the chat, and Excel and Word files read there as the pages read them.' },
   { title: 'Online ordering', what: 'The hours, tonight\'s change, days with their own times and where a venue delivers: to read first, then to change.' },

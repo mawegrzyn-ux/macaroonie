@@ -1,12 +1,11 @@
 // The device pages of Store tech in words: Device status, Tills, Venue hub,
 // Device updates, Printers, What prints where, Card machines, Remote access.
-// Relative imports only, no React: api/test/till-device-pages.test.mjs reads
-// this file. Whether a device is working is shared/techBoard.js's answer;
+// Those pages and Pepper's devices_status read it; no React. Whether a device is working is shared/techBoard.js's answer;
 // here it is only said.
 
-import { deviceOnline, printerState, onHub } from '../../../../shared/techBoard.js'
-import { pullText } from '../../../../shared/pos/pullTimes.js'
-import { endReasonText } from '../../../../shared/remote.js'
+import { deviceOnline, printerState, onHub } from './techBoard.js'
+import { pullText } from './pos/pullTimes.js'
+import { endReasonText } from './remote.js'
 
 const unit = (n, one, many = one + 's') => Number(n).toLocaleString('en-GB') + ' ' + (Number(n) === 1 ? one : many)
 /** "Till 1, Bar and Kiosk 2". */
