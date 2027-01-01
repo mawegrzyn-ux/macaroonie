@@ -135,7 +135,7 @@ let cfgCache = { config: null, cfg: null }
 export function kitchenCfg(config = state.config) {
   if (cfgCache.config === config && cfgCache.cfg) return cfgCache.cfg
   const stations = Object.fromEntries((config?.stations || []).map(x => [x.id, { ...x, settings: stationSettings(x) }]))
-  const cfg = { enabled: true, stations, flow: config?.flow || [] }
+  const cfg = { enabled: true, stations, off: config?.off || {}, off_names: config?.off_names || {}, flow: config?.flow || [] }
   cfgCache = { config, cfg }
   return cfg
 }

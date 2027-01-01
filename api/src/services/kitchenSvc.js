@@ -104,7 +104,7 @@ import { ulid } from '../../../shared/pos/ids.js'
 import {
   onlineOrderId, gloriaFoodOrderId, stationSettings, boardFeed, STALE_HOURS, BUMP_KINDS, resolveSharedFlow,
   usedPrepSecs, finishAfter, dishRoute, dealPicks, togetherBefore, PREP_LEARN_DAYS, PREP_LEARN_MIN,
-  KITCHEN_FLOW_SWITCH, withFlowInUse, flowReadyForScreens, linksInUse, offStations,
+  KITCHEN_FLOW_SWITCH, withFlowInUse, flowReadyForScreens, linksInUse, offStations, offNames,
 } from '../../../shared/pos/kitchen.js'
 import { businessDate } from '../../../shared/pos/reports.js'
 import { typeLabel as gfTypeLabel } from '../../../shared/gloriafood.js'
@@ -341,6 +341,7 @@ export async function loadKitchenConfig(tx, tenantId, venueId) {
     enabled: true,
     stations: by(stations, view),
     off: offStations(all),
+    off_names: offNames(all),
     ticket_layout: designs.venue,
     flows: withLinks.map(f => ({ id: f.id, name: f.name, links: f.links })),
     courses: by(courses, c => ({ name: c.name, sort_order: c.sort_order })),
@@ -883,6 +884,9 @@ export async function kdsConfig(tx, tenantId, venueId) {
     // How often this screen asks for changes (migration 216: the whole config only).
     pull: pullTimes(settings || {}),
     stations: stations.map(stationView),
+    // The ones switched off, for the mark on a dish that skipped one (skippedBy()).
+    off: offStations(all),
+    off_names: offNames(all),
     // The screen draws where dishes come from and go to; their ways are
     // worked out when they are sent (item.route), not on the screen. The flow
     // in use here is the starting value: the screen follows the one its
@@ -1037,7 +1041,8 @@ export async function kitchenTestData(tx, tenantId, venueId) {
     // Printer boxes with their own design's layout, and the venue's, as the
     // sequencer has them (loadKitchenConfig()), so the bench's tickets match.
     stations: base.stations.map(s => withDesign(s, designs)),
-    off: offStations(all),
+    off: base.off,
+    off_names: base.off_names,
     ticket_layout: designs.venue,
     courses: base.courses,
     order_types: base.order_types,

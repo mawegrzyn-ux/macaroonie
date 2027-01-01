@@ -243,7 +243,7 @@ Questions put to the owner with no answer yet, and the work that stops until the
   - do the group's recipes have ingredients and a typed method yet? Pepper's first drafts lean on them;
   - which restaurant tries it first?
   Pepper changes the kitchen flow too since 1 Jan, on the owner's yes (`docs/claude/areas/kitchen.md`).
-  A dish skips a station switched off since 1 Jan, on the owner's yes (item 884 has what is left).
+  A dish skips a station switched off since 1 Jan, and its ticket says so, on the owner's yes (item 884 has what is left).
 - **Food safety readings marked wrongly before #712** (`docs/claude/outstanding/hs.md` item 770): migration
   406 ran on 23 Dec. It changed none, and left 757 where the wrong mark can't be shown. The owner has been told.
 - **Delivery checks on the wrong day, from before #728** (`docs/claude/outstanding/purchasing.md` item 768):

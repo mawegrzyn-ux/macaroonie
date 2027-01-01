@@ -64,7 +64,7 @@ function textLines(ops, text, style) {
  * none = the built-in one).
  * send: { station, table, tab, name, tabName, number, type, tent, covers, server, checkNo, sentAt, reprint, void,
  *         allergy, allergyUpdate, slip,
- *         courses: [{ name, hold, lines: [{ qty, name, seat, modifiers: [{ kind: 'add'|'remove'|'note', text }], note, allergies }] }] }
+ *         courses: [{ name, hold, lines: [{ qty, name, seat, modifiers: [{ kind: 'add'|'remove'|'note'|'part'|'skipped', text }], note, allergies, skipped }] }] }
  * allergy: the order's allergy flag as one line (shared/pos/allergy.js), printed
  * at the top of the dishes on every ticket; allergyUpdate: a ticket of its own
  * saying the flag changed (shared/pos/kitchenPrint.js); slip: { n, of } on a
@@ -125,7 +125,10 @@ export function kitchenTicket(send, layout = null) {
         for (const line of course.lines || []) {
           const seat = o.seats !== false && line.seat ? '  S' + line.seat : ''
           ops.push({ t: 'text', text: line.qty + ' x ' + line.name + seat, bold: true, tall })
+          // A closed station it skipped: nobody made it there.
+          if (line.skipped) ops.push({ t: 'text', text: '! ' + line.skipped.toUpperCase(), indent: 4, bold: true, tall })
           for (const m of line.modifiers || []) {
+            if (m.kind === 'skipped') { ops.push({ t: 'text', text: '! ' + m.text.toUpperCase(), indent: 4 + (m.depth || 0) * 2, bold: true, tall }); continue }
             const mark = m.kind === 'remove' ? '- ' : m.kind === 'note' ? '* ' : m.kind === 'part' ? '> ' : '+ '
             ops.push({ t: 'text', text: mark + m.text, indent: m.kind === 'part' ? 2 : 4 + (m.depth || 0) * 2, tall, bold: m.kind === 'part' })
           }

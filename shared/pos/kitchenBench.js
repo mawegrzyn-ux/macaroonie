@@ -109,6 +109,7 @@ export function createBench(data, { now = () => new Date().toISOString(), rng = 
       enabled: (data.stations || []).some(s => BUMP_KINDS.includes(s.kind) || s.kind === 'printer'),
       stations,
       off: data.off || {},
+      off_names: data.off_names || {},
       ticket_layout: data.ticket_layout || null,
       flows: (data.flows || []).map(f => ({ id: f.id, name: f.name, links: f.links || [] })),
       courses: by(data.courses, c => ({ name: c.name, sort_order: c.sort_order })),
@@ -175,6 +176,8 @@ export function createBench(data, { now = () => new Date().toISOString(), rng = 
       venue: data.venue,
       settings: data.settings,
       stations: data.stations,
+      off: data.off || {},
+      off_names: data.off_names || {},
       flow: flow?.links || [],
       // ready: whether a screen may put it in use, by the rule the bench decides switches with.
       flows: (data.flows || []).map(f => ({ id: f.id, name: f.name, station_ids: f.station_ids || [], ready: flowReadyForScreens(f, cfg().enabled) })),

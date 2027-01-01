@@ -16,8 +16,10 @@ import {
   itemRoute, routeOrder, flowProblems, flowWarnings, readyOrders, boardState, itemWhere, START,
   resolveBalances, stationLoad, orderStatus, statusOf, STATUS_LOOKS, STATUS_ANIMS, linkRank, isExcept,
   stationPace, typeWaiting, PACE_TICKETS, PACE_MINUTES,
-  balanceTicket, flowReadyForScreens, linksInUse, offStations, nodeState, isBumpKind,
+  balanceTicket, flowReadyForScreens, linksInUse, offStations, nodeState, isBumpKind, skippedBy, partRows,
 } from '../kitchen.js'
+import { skipWords } from '../flowWords.js'
+import { ticketLook } from '../kitchenColours.js'
 
 const uuid = () => globalThis.crypto.randomUUID()
 
@@ -1644,5 +1646,142 @@ test('random flows with stations switched off: the way drawn with them, those ta
     }
   }
   assert.ok(skipped > 300, 'stations are skipped: ' + skipped)
+})
+
+// ── The mark on a dish that skipped a closed station ─────────────
+
+test('a dish says which closed station it skipped: as it was sent, closed since, and open again', () => {
+  const named = (flow, off = '') => { const c = offCfg(flow, off); return { ...c, enabled: true, off_names: Object.fromEntries(Object.keys(c.off).map(id => [id, 'Station ' + id])) } }
+  const STEAK = uuid(), CAKE = uuid(), SEC = uuid(), line = [['', 'g'], ['g', 'c'], ['c', 'p']], at = '2027-01-01T12:00:00.000Z', open = named(line)
+  const order = (cfg, item = {}) => {
+    const orderId = crypto.randomUUID(), id = onlineOrderId(orderId)
+    const r = applyKitchenEvent({}, { id: ulid(), venue_id: VENUE, device_id: null, staff_id: null, check_id: null, type: 'kitchen.order_in', client_at: at, received_at: at, payload: { order: { id, order_id: orderId, number: '1', items: [{ id: '1', item_id: STEAK, section_id: SEC, name: 'Steak', qty: 1, ...item }] } } }, cfg)
+    assert.ok(r.ok, r.error)
+    return r.orders[id]
+  }
+  const say = (o, cfg, id = 'p') => { const t = stationTickets({ [o.id]: o }, cfg.stations[id], at, cfg)[0]; return t && skipWords(t.items[0].skipped) }
+  const sent = order(named(line, 'g'))
+  assert.deepEqual(sent.items[0].skips, [{ id: 'g', name: 'Station g', from: ['start'] }])
+  assert.deepEqual([say(sent, named(line, 'g'), 'c'), say(sent, open, 'c')], ['Station g is off', 'g was off'], 'on again, it still says so')
+  assert.equal(say(order(named(line, 'gc')), named(line, 'gc')), 'Station g and Station c are off')
+  assert.equal(say(order(named(line, 'gc')), named(line, 'c')), 'Station c is off, g was off')
+  // Sent while it was on, closed before the dish was done there; done there first, nothing to say.
+  const before = order(open)
+  assert.equal(before.items[0].skips, undefined)
+  assert.equal(say(before, named(line, 'g'), 'c'), 'Station g is off')
+  Object.assign(before.items[0], { done: { g: at }, timed: { g: { at, how: 'tapped' } } })
+  assert.equal(say(before, named(line, 'g'), 'c'), '')
+  // Only where dishes are made: a Sleeper or a printer that is off is nobody missing. A dish another link took was made.
+  assert.equal(order(named([['', 's'], ['s', 'p']], 's')).items[0].skips, undefined)
+  assert.equal(order(named([['', 'c', [{ kind: 'item', id: STEAK }]], ['', 'g'], ['g', 'p']], 'c')).items[0].skips, undefined)
+  // A meal deal says it on the part that skipped it.
+  const deal = order(named([['', 'g', [{ kind: 'item', id: STEAK }]], ['', 'c'], ['g', 'p'], ['c', 'p']], 'g'), { item_id: uuid(), parts: [{ item_id: STEAK, section_id: SEC, name: 'Steak' }, { item_id: CAKE, section_id: SEC, name: 'Cake' }] })
+  const shut = named([], 'g'), view = stationTickets({ [deal.id]: deal }, shut.stations.p, at, shut)[0]
+  assert.equal(deal.items[0].skips, undefined)
+  assert.deepEqual(deal.items[0].parts.map(p => (p.skips || []).map(s => s.id)), [['g'], []])
+  assert.deepEqual([view.items[0].skipped, view.items[0].parts.map(p => skipWords(p.skipped))], [[], ['Station g is off', '']])
+})
+
+const KID = Object.fromEntries(Object.keys(OFF_KINDS).map(x => [x, uuid()])), letter = id => Object.keys(KID).find(x => KID[x] === id) || id
+
+/** A little kitchen: named stations, one order sent, events at its stations, and what a station's ticket says. */
+function markKitchen(line, off = '') {
+  const at = n => new Date(Date.parse('2027-01-01T12:00:00.000Z') + n * 1000).toISOString(), SEC = uuid()
+  let shut = off, orders = {}, n = 0, id = null
+  // The stations by letter, with real ids for the events.
+  const on = (o, f) => Object.fromEntries(Object.entries(o).map(([x, v]) => [KID[x], f(v, x)]))
+  const cfg = () => {
+    const c = offCfg(line, shut)
+    return {
+      enabled: true, stations: on(c.stations, (v, x) => ({ ...v, id: KID[x], settings: { show_upcoming: true } })), off: on(c.off, v => v), off_names: on(c.off, (v, x) => 'Station ' + x),
+      flow: c.flow.map(l => ({ ...l, from: l.from && KID[l.from], to: KID[l.to] })), balance: { open: {}, last: {} },
+    }
+  }
+  const event = (type, payload) => {
+    const r = applyKitchenEvent(orders, { id: ulid(), venue_id: VENUE, device_id: 'K1', staff_id: null, check_id: null, type, client_at: at(++n), received_at: at(n), payload }, cfg())
+    assert.ok(r.ok, r.error)
+    orders = { ...orders, ...r.orders }
+  }
+  const ticket = station => stationTickets(orders, cfg().stations[KID[station]], at(n + 1), cfg())[0]
+  return {
+    send: items => { const o = crypto.randomUUID(); id = onlineOrderId(o); event('kitchen.order_in', { order: { id, order_id: o, number: '1', items: items.map((x, i) => ({ id: String(i), item_id: uuid(), section_id: SEC, name: 'Steak', qty: 1, ...x })) } }) },
+    shut: x => { shut = x },
+    done: (station, payload = {}) => event('kitchen.item_done', { order_id: id, station_id: KID[station], item_id: '0', done: true, ...payload }),
+    check: (station, checked = true) => event('kitchen.item_checked', { order_id: id, station_id: KID[station], item_id: '0', checked }),
+    bump: station => event('kitchen.bumped', { order_id: id, station_id: KID[station] }),
+    says: station => { const i = ticket(station)?.items[0]; return i && (i.parts ? i.parts.map(p => skipWords(p.skipped)) : skipWords(i.skipped)) },
+    top: station => ticketLook(ticket(station), cfg().stations[KID[station]]).key,
+    get item() { return orders[id].items[0] },
+    ticket, cfg,
+  }
+}
+
+test('the mark stays true: made there or not, taken early, closed and open again', () => {
+  const line = [['', 'g'], ['g', 'c'], ['c', 'p'], ['p', 'r']]
+  // Cooked at the grill, then the next prep station is closed: marked, and the pass still says PREPARED.
+  let k = markKitchen(line); k.send([{}]); k.done('g'); k.shut('c')
+  assert.deepEqual([k.says('p'), k.top('p')], ['Station c is off', 'head_prepared'])
+  // Nobody made it anywhere: not PREPARED.
+  k = markKitchen(line, 'gc'); k.send([{}])
+  assert.deepEqual([k.says('p'), k.top('p')], ['Station g and Station c are off', 'head'])
+  // The pass takes it early past the closed grill: that is not made there, ticked, unticked or bumped.
+  k = markKitchen(line); k.send([{}]); k.shut('g'); k.check('p')
+  assert.equal(k.says('p'), 'Station g is off')
+  k.check('p', false)
+  assert.equal(k.says('p'), 'Station g is off')
+  k = markKitchen(line); k.send([{}]); k.shut('g'); k.bump('p')
+  assert.equal(k.says('r'), 'Station g is off')
+  // A later station has worked on it: open again, it says the grill was off, until the grill makes it after all.
+  k = markKitchen(line); k.send([{}]); k.shut('g'); k.done('c'); k.shut('')
+  assert.deepEqual([k.says('p'), k.says('g')], ['g was off', ''])
+  k.done('g')
+  assert.equal(k.says('p'), '')
+  // Open again before anyone else worked on it: the grill makes it, nothing to say.
+  k = markKitchen(line); k.send([{}]); k.shut('g'); k.shut('')
+  assert.equal(k.says('p'), '')
+})
+
+test('the mark on a meal deal is each part\'s own', () => {
+  const parts = [{ item_id: uuid(), name: 'Steak' }, { item_id: uuid(), name: 'Ribs' }]
+  const k = markKitchen([['', 'g'], ['g', 'p']]); k.send([{ parts }]); k.done('g', { parts: [0] }); k.shut('g')
+  assert.deepEqual(k.says('p'), ['', 'Station g is off'])
+  // Two of the same part, one made and one not, are two rows.
+  const same = markKitchen([['', 'g'], ['g', 'p']]); same.send([{ parts: [parts[0], parts[0]] }]); same.done('g', { parts: [0] }); same.shut('g')
+  assert.deepEqual(partRows(same.ticket('p').items[0].parts).map(r => [r.count, r.indexes, skipWords(r.part.skipped)]), [[1, [0], ''], [1, [1], 'Station g is off']])
+})
+
+test('a dish that only the pass got, as nobody works after the closed station, is marked; one another station made is not', () => {
+  const MAINS = uuid(), mains = [{ kind: 'section', id: MAINS }]
+  let k = markKitchen([['', 'g', mains], ['', 'p']], 'g'); k.send([{ section_id: MAINS }])
+  assert.deepEqual([k.says('p'), k.top('p')], ['Station g is off', 'head'])
+  k = markKitchen([['', 'g', mains], ['', 'f'], ['f', 'p']], 'g'); k.send([{ section_id: MAINS }])
+  assert.equal(k.says('p'), '')
+  // A dish that never goes to a prep station has nothing to say.
+  k = markKitchen([['', 'g', mains], ['', 'p']], 'g'); k.send([{ }])
+  assert.equal(k.says('p'), '')
+})
+
+test('behind a Splitter only the station picked counts, and a held course says nothing before it is decided', () => {
+  // g then c, or f then the pass: c is off.
+  const k = markKitchen([['', 'x'], ['x', 'g'], ['x', 'f'], ['g', 'c'], ['f', 'p'], ['c', 'p']], 'c'); k.send([{}])
+  assert.equal(k.says('p'), k.item.route[KID.g] ? 'Station c is off' : '')
+  const held = { route: { [KID.x]: ['start'], [KID.g]: [KID.x], [KID.f]: [KID.x], [KID.p]: [KID.g, KID.f] }, done: {} }, cfg = markKitchen([['', 'x']], 'g').cfg()
+  assert.deepEqual(skippedBy(held, cfg), [])
+  let n = 20270103
+  const rand = m => { n = (n * 1103515245 + 12345) % 2147483648; return Math.floor(n / 65536) % m }
+  const ends = [['', 'x'], ['', 'g'], ['', 'f'], ['x', 'g'], ['x', 'f'], ['x', 'c'], ['g', 'c'], ['f', 'c'], ['f', 's'], ['s', 'c'], ['g', 'p'], ['c', 'p'], ['f', 'p'], ['p', 'r']]
+  let marked = 0
+  for (let i = 0; i < 1500; i++) {
+    const off = ['g', 'f', 'c', 's'].filter(() => !rand(3)).join(''), line = ends.filter(() => rand(3)), t = markKitchen(line, off)
+    t.send([{}])
+    const route = t.item.route, c = t.cfg(), drawn = itemRoute({}, { ...c, show_off: true }), ids = (t.item.skips || []).map(s => s.id)
+    if (!Object.keys(route).some(id => c.stations[id]?.kind === 'prep')) continue
+    // What it passes walking the way drawn, by the stations it was really given.
+    const met = new Set(['start'])
+    for (let more = true; more;) { more = false; for (const [id, preds] of Object.entries(drawn)) if (!met.has(id) && (route[id] || c.off[id] || id === KID.x) && preds.some(p => met.has(p))) { met.add(id); more = true } }
+    assert.deepEqual([...ids].sort(), [...met].filter(id => c.off[id] === 'prep').sort(), JSON.stringify({ off, line, route: Object.keys(route).map(letter), ids: ids.map(letter) }))
+    marked += ids.length
+  }
+  assert.ok(marked > 200, 'marks: ' + marked)
 })
 

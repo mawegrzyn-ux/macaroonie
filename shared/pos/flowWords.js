@@ -56,6 +56,13 @@ export function boxWords(box, { printer, here = true } = {}) {
   }
 }
 
+/** The mark on a dish that skipped closed stations (skippedBy()): "Grill is off", "Grill was off" once it is on again. '' for none. */
+export function skipWords(skipped) {
+  const say = (list, one, many) => (list.length ? [listWords(list.map(s => s.name)) + (list.length > 1 ? many : one) + ' off'] : [])
+  const list = skipped || []
+  return [...say(list.filter(s => s.off), ' is', ' are'), ...say(list.filter(s => !s.off), ' was', ' were')].join(', ')
+}
+
 // ── Links ─────────────────────────────────────────────────────
 
 /** One filter entry's name. lk: { items, sections, streams, types, devices } by id; a shared flow names streams and tills. */

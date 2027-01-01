@@ -38,6 +38,7 @@ import {
   itemState, readyOrders, isOrderLevel, stationSettings, partRows,
 } from '@shared/pos/kitchen.js'
 import { orderInfo } from '@shared/orderInfo.js'
+import { skipWords } from '@shared/pos/flowWords.js'
 import { ticketColours, sectionColour, rowLook, ticketLook, orderTypeLook } from '@shared/pos/kitchenColours.js'
 import { lookFor, courseBand } from '@shared/pos/kitchenLook.js'
 import {
@@ -458,7 +459,7 @@ function Ticket({ t, n, station, now, text, selected, alert, onSelect, names, ty
   const asleep = !!t.sleeping_until
   const tone = asleep ? 'ok' : ageTone(t.since, now, station)
   const fresh = alert && Date.now() - alert < 30000
-  // At the expo / a runner: every dish has reached it (prepared), or every
+  // At the expo / a runner: every dish made and here (prepared), or every
   // dish is ticked off, waiting for READY / DONE (the packing check).
   const { key: headKey, prepared: allDone, checked } = ticketLook(t, station, !!fresh)
   // Dishes on this ticket go on different ways: label each one.
@@ -608,6 +609,8 @@ function ItemRow({ item, order, station, text, names, showNext, look }) {
           Allergy: {item.allergies.join(', ')}
         </div>
       )}
+      {/* A closed station it skipped: nobody made it there. Outside the dim wrapper too. */}
+      {st !== 'voided' && <Skipped skipped={item.skipped} text={text} />}
       <div style={dim}>
         {show.body.route_lines && st === 'upcoming' && item.sleeps?.length > 0 && (
           <div className={info('text-indigo-200')} data-testid="kds-sleeps">
@@ -636,6 +639,7 @@ function ItemRow({ item, order, station, text, names, showNext, look }) {
                 <span className="flex-1 min-w-0 break-words" style={partColour ? { color: partColour } : undefined} data-testid="kds-part">› {row.count > 1 ? row.count + ' x ' : ''}{p.name}</span>
                 {row.ticked && <Check size={16} className="shrink-0" data-testid="kds-part-tick" />}
               </div>
+              {st !== 'voided' && <Skipped skipped={p.skipped} text={text} />}
               <Mods mods={p.mods} text={text} depth={2} look={look} />
             </div>
           )
@@ -644,6 +648,12 @@ function ItemRow({ item, order, station, text, names, showNext, look }) {
       </div>
     </div>
   )
+}
+
+/** "Grill is off" on a dish, or a meal deal's part, that skipped a closed station. */
+function Skipped({ skipped, text }) {
+  const words = skipWords(skipped)
+  return words ? <div className="pl-5 pr-2 pb-0.5"><span className={cx('inline-block bg-orange-500 text-black font-bold px-1 rounded', text.mod)} data-testid="kds-skipped">{words}</span></div> : null
 }
 
 function Mods({ mods, text, depth, look }) {

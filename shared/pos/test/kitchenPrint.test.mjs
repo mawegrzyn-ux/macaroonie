@@ -741,3 +741,19 @@ test('a later way into the printer counts its own slips (the owner\'s flow: Orde
   assert.deepEqual(titles(bump(t, c, PILOT), 'pKitchen'), ['Table 5 · slip 1 of 2', 'Table 5 · slip 2 of 2'], 'Pilot\'s bump prints its own 1 of 2, 2 of 2')
   assert.equal(printsDue(t.orders, kcfg, at()), false)
 })
+
+test('a printed dish says which closed station it skipped, a meal deal on its part, a VOID nothing', () => {
+  // The grill is closed: food goes on to the pass, and its printer prints as the order is sent.
+  const { [GRILL]: gone, ...open } = cfg.stations
+  const shut = { ...cfg, stations: open, off: { [GRILL]: 'prep' }, off_names: { [GRILL]: 'Grill' }, flow: [link(null, KP), link(null, GRILL, ['item', PAD_THAI], ['item', BURGER]), link(null, PASS), link(GRILL, PASS)] }
+  const t = till(shut), c = openTable(t)
+  const pad = lineOf('Pad Thai', PAD_THAI, FOOD)
+  const text = textOf(addAndSend(t, c, [pad, lineOf('Salad', SALAD, FOOD), lineOf('Burger meal', MEAL, FOOD, { combo: [{ item_id: BURGER, section_id: FOOD, name: 'Burger' }, { item_id: COLA, section_id: DRINKS, name: 'Cola' }] })]), 'pK')
+  const rows = text.split('\n').map(x => x.trim()).filter(Boolean)
+  const after = name => rows[rows.findIndex(r => r.includes(name)) + 1]
+  assert.deepEqual([after('1 x Pad Thai'), after('> Burger')], ['! GRILL IS OFF', '! GRILL IS OFF'], text)
+  assert.equal(rows.filter(r => r.includes('GRILL IS OFF')).length, 2, text)
+  const voided = t.send(ev('line.voided', { line_id: pad.id, reason: 'Mistake' }, { check_id: c }))
+  assert.doesNotMatch(textOf(voided, 'pK', 'void'), /GRILL/)
+  assert.ok(gone)
+})
