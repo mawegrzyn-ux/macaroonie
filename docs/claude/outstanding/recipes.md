@@ -170,3 +170,15 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - A recipe that uses the same prep recipe a great many times, nested, is slow to cost, for whoever takes it too (the cost engine, as before).
 - Taken from a pack, then its variation link taken off: it keeps the mark. Retyped: nothing can tell.
 - An own unit in a recipe (a cup) comes as the base unit when the franchisee's item doesn't know it: the pack doesn't add units to its items.
+
+**880. Process flows: planned, not built** *(31 Dec 2026, `docs/PROCESS_FLOWS.md`)*
+- How each dish, prep, ingredient and visit is done, step by step at its station, laid over the kitchen flow; charts, labels by state, today's prep and thaw list, checks at the step, and in the end the live restaurant. A plan and pictures only
+  (`docs/mockups/process-flows/`). Building it has not been asked for.
+- Waiting on the owner: the seven decisions at the top of the plan, whether the group's recipes have ingredients and typed methods yet, and which venue tries it first.
+- Steps 0 (times on booking statuses), 1 (the steps of a recipe) and 7 (labels by state) lean on nothing and can be started on their own. Steps 1, 7 and 8 are the shortest way to something a kitchen uses every day.
+- The plan was changed on 31 Dec 2026 after a real kitchen's documents were tried on it (section 15). They are the owner's and not in the repository.
+
+**881. Process flows: what the plan could not settle** *(31 Dec 2026, `docs/PROCESS_FLOWS.md` 15)*
+- Whether cooks open a card in service, how good "what is ready" is when nobody taps the last tub, how long the hands' part of a step takes, and how the list of steps feels under a finger: only use can tell.
+- The research comes from search extracts (`docs/process-flows-research/README.md`).
+- Notes found out of date on the way are listed in the plan's 15.1 and were not changed.
