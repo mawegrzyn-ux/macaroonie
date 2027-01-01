@@ -94,3 +94,25 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - The items aren't in the report builder (`cash.expenses` has the summary line only), nor in the plain expense form or Pepper's `add_expense`.
 - A receipt can't be attached from the receipts page: Open the day does it.
 - A receipt over 12 MB gets no small picture from the job and can't have its items read later (`mediaBytes()`); one attached now gets its picture whatever its size.
+
+**905. Deliveroo and Just Eat from another tool: what step 1 leaves** *(migration 448, 1 Jan 2027)*
+- It has met made-up reports only, never the real tool. Look at the first real day beside both apps' own pages: which statuses they use (`statusKind()`), whether Deliveroo calls a partly refunded order Refunded (then it is left out whole today), and whether an item's price on Just Eat is for one or for the line.
+- Who pays for a Just Eat StampCard is a question for the owner. Until then it is a figure of its own and in no total.
+- An order read wrongly and then right (another number) stays and counts beside the right one, marked as not in the last report. There is no button to leave one out.
+- An order sent first with a time on one side of midnight and then on the other is two orders; the first is marked as not in the last report.
+- At a venue that trades past midnight the late orders come with the next day's report, so a day sent in before that says it differs. Help says to wait for it; the day itself doesn't.
+- A fee or discount Just Eat doesn't show is taken as nought only when the order's other parts add up to its total; StampCards not shown are not known. Just Eat's refunds are kept and are no figure yet: none have been seen.
+- An order that couldn't be read keeps its day's figures not known until a report reads it. One that was only a misreading has to be typed in by hand.
+- The commission comes only on the weekly invoice, so it is no figure to fill from.
+- Nobody is pushed a notice when a day doesn't come in: the settings page says it, and so does the scheduled fill's last result.
+
+**906. Deliveroo and Just Eat, step 2: everywhere else GloriaFood's orders reach** *(not started)*
+- First the owner's answer: are these orders rung up on a till as well? Like `rung_up_on_till` for GloriaFood, unanswered must count nowhere.
+- Sales by channel, the forecast and its calendar: they belong in the Delivery apps channel (`delivery`), never in a new one. A venue with `forecast_venue_settings.delivery_from_recon` on reads that channel from Cash-up, which these orders now fill: read one or the other, never both. Nothing reads `delivery_app_orders` for sales today, so nothing counts twice yet.
+- Dishes to ours by name (`mapCheck()`, `shared/gloriafoodMapping.js`) for stock usage, food cost and recipe coverage. The items are kept in GloriaFood's shape for it.
+- The Online orders page on past days (view only), Transactions, the report subjects (`delivery_app_orders`, `_refunds`, `_days` are planned in the catalogue) and a Pepper tool that lists a day.
+
+**907. What else arrives in the daily report and is only kept** *(1 Jan 2027; `delivery_app_pushes.body`, a year)*
+- Reviews: could go to the Reviews page, waiting for a person's yes (`routes/reviews.js` knows both apps). Check the apps' partner terms before showing one in public.
+- Weekly invoices: sales, commission, VAT and payout, to check the payout against the bank.
+- Ratings, late and wrong orders, advertising, menu conversion, delivery areas, new and returning customers, items sold.

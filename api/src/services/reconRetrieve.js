@@ -15,15 +15,17 @@
 //                          and never a submitted day
 //
 // The fills themselves are each system's own (applyLoyverseDays(),
-// applyGloriaFoodDays()), so a figure is worked out in one place.
+// applyGloriaFoodDays(), applyDeliveryAppDays()), so a figure is worked out in one place.
 
 import { withTenant, systemSql } from '../config/db.js'
 import { applyLoyverseDays } from '../routes/loyverse.js'
 import { applyGloriaFoodDays } from '../routes/gloriafood.js'
+import { applyDeliveryAppDays } from '../routes/deliveryApps.js'
 
 export const RETRIEVE_SOURCES = [
   { key: 'loyverse',   label: 'Loyverse',   table: 'pos_connection_venues',   apply: applyLoyverseDays },
   { key: 'gloriafood', label: 'GloriaFood', table: 'gloriafood_venue_links', apply: applyGloriaFoodDays },
+  { key: 'delivery_apps', label: 'Deliveroo and Just Eat', table: 'delivery_app_links', apply: applyDeliveryAppDays },
 ]
 
 // The scheduled fill: the day just ended and the two before it.
@@ -35,7 +37,8 @@ export async function linkedSources(tx, tenantId, venueId) {
     SELECT EXISTS (SELECT 1 FROM pos_connection_venues l
                      JOIN pos_connections c ON c.id = l.connection_id AND c.tenant_id = l.tenant_id AND c.system = 'loyverse'
                     WHERE l.tenant_id = ${tenantId} AND l.venue_id = ${venueId}) AS loyverse,
-           EXISTS (SELECT 1 FROM gloriafood_venue_links WHERE tenant_id = ${tenantId} AND venue_id = ${venueId}) AS gloriafood`
+           EXISTS (SELECT 1 FROM gloriafood_venue_links WHERE tenant_id = ${tenantId} AND venue_id = ${venueId}) AS gloriafood,
+           EXISTS (SELECT 1 FROM delivery_app_links WHERE tenant_id = ${tenantId} AND venue_id = ${venueId}) AS delivery_apps`
   return RETRIEVE_SOURCES.filter(s => row?.[s.key]).map(s => ({ key: s.key, label: s.label }))
 }
 
@@ -103,7 +106,7 @@ export async function sweepAutoFill(log, { at = new Date() } = {}) {
     try {
       result = await retrieveDays(r.tenant_id, r.venue_id, autoFillDates(now.date), { by: 'Scheduled fill', keepHandEdits: true })
       const failed = result.sources.filter(s => s.error)
-      if (!result.sources.length) error = 'This venue isn\'t linked to Loyverse or GloriaFood.'
+      if (!result.sources.length) error = 'This venue isn\'t linked to Loyverse, GloriaFood or the delivery apps.'
       else if (failed.length) error = failed.map(s => s.label + ': ' + s.error).join(' ')
     } catch (e) {
       error = errorText(e)

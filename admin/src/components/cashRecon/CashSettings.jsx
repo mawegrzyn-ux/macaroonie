@@ -21,6 +21,7 @@ import {
 import { useLeaveQuestion, useUnsavedWork } from '@/components/layout/leaveGuard'
 import { LoyverseSettings } from '@/components/cashRecon/Loyverse'
 import { GloriaFoodSettings } from '@/components/cashRecon/GloriaFood'
+import { DeliveryAppsSettings } from '@/components/cashRecon/DeliveryApps'
 import { RetrieveSettings } from '@/components/cashRecon/Retrieve'
 import { CashReadOnly, SC_EFFECTS, TextInput, parseNum } from './parts'
 
@@ -135,6 +136,7 @@ export function SettingsView({ venueId, onBack }) {
         <Tabs value={tab} onChange={pick} className="flex-wrap" tabs={[
           { key: 'general', label: 'How it works' }, { key: 'income', label: 'Income' }, { key: 'channels', label: 'Takings' },
           { key: 'sc', label: 'Service charges' }, { key: 'expenses', label: 'Petty cash' }, { key: 'loyverse', label: 'Loyverse' }, { key: 'gloriafood', label: 'GloriaFood' },
+          { key: 'delivery_apps', label: 'Deliveroo and Just Eat' },
         ]} />
         {!canManage && <ReadOnlyNotice what="these settings" />}
         <ErrorNote error={error} />
@@ -145,6 +147,7 @@ export function SettingsView({ venueId, onBack }) {
           </div>
           {tab === 'loyverse' && <LoyverseSettings venueId={venueId} config={config} />}
           {tab === 'gloriafood' && <GloriaFoodSettings venueId={venueId} config={config} />}
+          {tab === 'delivery_apps' && config && <DeliveryAppsSettings key={venueId} venueId={venueId} config={config} />}
         </CashReadOnly.Provider>
       </div>
     </div>

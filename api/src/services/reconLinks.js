@@ -10,6 +10,7 @@
 
 import { TENDERS } from '../../../shared/pos/checks.js'
 import { isValidTerm as loyverseValid, termLabel as loyverseLabel } from '../../../shared/loyverse.js'
+import { isValidTerm as appsValid, termLabel as appsLabel } from '../../../shared/deliveryApps.js'
 import { isValidTerm as gloriaValid, termLabel as gloriaLabel } from '../../../shared/gloriafood.js'
 
 export const LINK_GROUPS = ['income', 'takings', 'sc']
@@ -84,6 +85,16 @@ export const LINK_SOURCES = [
       const [link] = await tx`SELECT mappings FROM gloriafood_venue_links WHERE tenant_id = ${tenantId} AND venue_id = ${venueId}`
       if (!link) return null
       return { fields: describe(link.mappings, (_, t) => signedTerm(gloriaValid, gloriaLabel)(t)), note: 'Filled with Fill from GloriaFood' }
+    },
+  },
+  {
+    key: 'delivery_apps',
+    label: 'Deliveroo and Just Eat',
+    where: { tab: 'delivery_apps', label: 'the Deliveroo and Just Eat tab' },
+    async load(tx, tenantId, venueId) {
+      const [link] = await tx`SELECT mappings FROM delivery_app_links WHERE tenant_id = ${tenantId} AND venue_id = ${venueId}`
+      if (!link) return null
+      return { fields: describe(link.mappings, (_, t) => signedTerm(appsValid, appsLabel)(t)), note: 'Filled with Fill in, once the day\'s report has come in' }
     },
   },
 ]

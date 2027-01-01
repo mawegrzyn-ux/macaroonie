@@ -21,6 +21,7 @@ import { Ask, Btn, ErrorNote, Note, PageHeader, Section } from '@/components/kit
 import { useLeaveQuestion, useUnsavedWork } from '@/components/layout/leaveGuard'
 import { FilledMark, filledClass, useFormFill } from '@/components/forms/fill'
 import { GloriaFoodOrdersButton } from '@/components/cashRecon/GloriaFood'
+import { DeliveryAppsDayNote, DeliveryAppsOrdersButton } from '@/components/cashRecon/DeliveryApps'
 import { RetrieveButton } from '@/components/cashRecon/Retrieve'
 import { AmountInput, CashReadOnly, NoteButton, SaveIndicator, StatusBadge, fmt, getMonday, parseNum } from './parts'
 import { balanceWords, daySentence } from './cashWords'
@@ -321,6 +322,7 @@ export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
         <PageHeader title={format(parseISO(date), 'EEEE d MMMM')} says={<span className="inline-flex flex-wrap items-center gap-x-3 gap-y-1"><StatusBadge status={currentStatus} />{daySentence(figures, { started })}<SaveIndicator saving={saving} saved={saved} error={saveErr} /></span>}>
           <Btn onClick={toWeek}><ArrowLeft className="w-4 h-4" /> The week</Btn>
           <GloriaFoodOrdersButton venueId={venueId} date={date} />
+          <DeliveryAppsOrdersButton venueId={venueId} date={date} />
           {!isSubmitted && <RetrieveButton venueId={venueId} dates={[date]} before={settle} />}
           {canUse && !isSubmitted && weekly && <span className="text-sm text-muted-foreground max-w-[14rem]" data-testid="cash-day-weekly-note">Saved as you go. The whole week is sent in from the week.</span>}
           {canUse && !isSubmitted && !weekly && (
@@ -343,6 +345,7 @@ export function DayView({ venueId, date, onBack, hideHeader, onStateChange }) {
             {canUse && isSubmitted && (
               <Note tone="info" testid="cash-day-locked"><span className="flex items-center gap-2"><Lock className="w-4 h-4 shrink-0" />{canUnsubmit ? DAY_SUBMITTED_YOURS : DAY_SUBMITTED}</span></Note>
             )}
+            <DeliveryAppsDayNote venueId={venueId} date={date} sentIn={isSubmitted} />
             {(fill?.values?.amounts ?? []).some(a => pepperAmount(a.kind, a.id)) && (
               <Note tone="info" testid="pepper-cash-note">Pepper&apos;s amounts are marked. They aren&apos;t in the totals or saved until you press OK beside each one, or type over it.</Note>
             )}

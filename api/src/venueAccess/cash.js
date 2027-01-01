@@ -12,6 +12,10 @@ export const answers = {
     'POST /api/gloriafood/venues/:venueId/apply',
     'GET /api/gloriafood/venues/:venueId/day',
     'POST /api/gloriafood/venues/:venueId/preview',
+    'POST /api/delivery-apps/venues/:venueId/apply',
+    'GET /api/delivery-apps/venues/:venueId/day',
+    'GET /api/delivery-apps/venues/:venueId/link',
+    'POST /api/delivery-apps/venues/:venueId/preview',
     'GET /api/integrations/venues/:venueId/day',
     'POST /api/loyverse/venues/:venueId/apply',
     'POST /api/loyverse/venues/:venueId/preview',
@@ -63,6 +67,9 @@ export const answers = {
   // Not ready for a limited person: refused.
   ...later(
     'POST /api/ai/sales-mapping/:connectionId/propose',
+    'GET /api/delivery-apps/venues/:venueId/arrivals',
+    'POST /api/delivery-apps/venues/:venueId/key',
+    'PUT /api/delivery-apps/venues/:venueId/link',
     'GET /api/gloriafood/import-template',
     'GET /api/gloriafood/mapping',
     'PUT /api/gloriafood/mapping/rules',

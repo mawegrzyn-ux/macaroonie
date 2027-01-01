@@ -4,6 +4,7 @@
 // migrations 288 to 290: every ext_* table gets rows), with item mapping
 // rules (migration 292) applied to its lines.
 import { MONDAY } from './parts.mjs'
+import { getApp } from '../app.mjs'
 import { env } from '../../../src/config/env.js'
 import { sharedFakeLoyverse, TOKEN } from '../fake-loyverse.mjs'
 import { timing } from '../../../src/services/connectors/loyverse.js'
@@ -43,6 +44,25 @@ export async function fill(ctx) {
   if (made.dish) await step('gloriafood mapping rule', () => put('/api/gloriafood/mapping/rules', { rules: [{
     venue_id: V, what: 'dish', name: mark + ' Coffee', group_name: null, action: 'map', target_item_id: made.dish.id, target_combo_id: null, target_option_ids: [],
   }] }))
+
+  // Deliveroo and Just Eat (migration 448): the venue's key, and a day another
+  // tool sends with it: an order and a refund, so each table has a row.
+  const apps = await step('delivery apps key', () => post(`/api/delivery-apps/venues/${V}/key`, {}))
+  if (apps && inc) {
+    await step('delivery apps mapping', () => put(`/api/delivery-apps/venues/${V}/link`, { is_on: true, day_starts_at: '04:00', mappings: { income: {}, takings: {}, sc: {} } }))
+    await step('delivery apps report', async () => {
+      const at = MONDAY + 'T19:00:00+00:00'
+      const r = await (await getApp()).inject({
+        method: 'POST', url: '/webhooks/delivery-apps', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + apps.key },
+        payload: JSON.stringify({ schema_version: 2, restaurant: mark + ' Cafe', report_date: MONDAY, sources: { deliveroo: {
+          status: 'ok', sales: { gross_sales: 12, net_sales: 10, orders: 1 },
+          orders: [{ order_number: '4001', placed_at: at, status: 'Delivered at the door', subtotal: 12, items: [{ name: mark + ' Coffee', quantity: 1, price: 12, subtotal: 12 }] }],
+          refunds: [{ order_number: '4001', date: at, status: 'Refunded in part', order_total: 12, partner_refund_value: 2, reason: mark + ' missing' }],
+        } } }),
+      })
+      if (r.statusCode !== 200) throw new Error(r.body)
+    })
+  }
 
   // Sales from other tills: a connection, a venue linked to its store, and a
   // sync (master data, receipts, the history import) from the stand-in.

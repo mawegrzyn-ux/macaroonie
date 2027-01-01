@@ -45,6 +45,7 @@ import { usePermission } from '@/hooks/usePermission'
 import { useRotaPay, useRotaPerms, tipRows, TipMoneyCell, TipsLeftNote } from '@/components/staff/rota'
 import { useLoyverseLink, LoyverseFillModal } from './Loyverse'
 import { useGloriaFoodLink, GloriaFoodFillModal } from './GloriaFood'
+import { useDeliveryAppsLink, DeliveryAppsFillModal } from './DeliveryApps'
 import { useReconLinkPerms } from './reconShared'
 import { Btn } from '@/components/kit'
 
@@ -74,6 +75,7 @@ const IMPORT_OPTIONS = [
   { key: 'hide_week',       label: 'Day only',      hint: 'No Fill this week button' },
   { key: 'hide_loyverse',   label: 'Leave out Loyverse' },
   { key: 'hide_gloriafood', label: 'Leave out GloriaFood' },
+  { key: 'hide_delivery_apps', label: 'Leave out Deliveroo and Just Eat' },
 ]
 
 export const CASH_WIDGET_TYPES = [
@@ -727,13 +729,15 @@ function WeekExpensesWidget({ venueId, ctx }) {
 // when each source last filled it (week-detail's `filled`); tapping a day
 // selects it. Filling needs Cash reconciliation manage; View shows the days
 // only. Options (widget.settings): hide_days, hide_week, hide_loyverse,
-// hide_gloriafood.
+// hide_gloriafood, hide_delivery_apps.
 
 const IMPORT_SOURCES = [
   { key: 'loyverse',   name: 'Loyverse',   Modal: LoyverseFillModal,
     detail: l => [l.store_name, l.day_starts_at && 'Trading day from ' + l.day_starts_at] },
   { key: 'gloriafood', name: 'GloriaFood', Modal: GloriaFoodFillModal,
     detail: l => [l.restaurant?.name, l.last_order_at ? 'Last order received ' + format(new Date(l.last_order_at), 'd MMM HH:mm') : 'No orders received yet'] },
+  { key: 'delivery_apps', name: 'Deliveroo and Just Eat', Modal: DeliveryAppsFillModal,
+    detail: l => [l.last_push_at ? 'Last report ' + format(new Date(l.last_push_at), 'd MMM HH:mm') : 'No report yet'] },
 ]
 
 function hasMappings(link) {
@@ -750,12 +754,13 @@ function ImportWidget({ venueId, ctx, settings = {} }) {
   const links = {
     loyverse:   useLoyverseLink(venueId),
     gloriafood: useGloriaFoodLink(venueId),
+    delivery_apps: useDeliveryAppsLink(venueId),
   }
   const { detail, isLoading, calc } = useReconWeek(venueId, ctx.weekStart)
   const [open, setOpen] = useState(null)   // { source, dates }
 
-  if ((links.loyverse.isLoading || links.gloriafood.isLoading || isLoading) && !detail) return <Loading />
-  const linkError = links.loyverse.error || links.gloriafood.error
+  if ((Object.values(links).some(l => l.isLoading) || isLoading) && !detail) return <Loading />
+  const linkError = Object.values(links).find(l => l.error)?.error
   if (linkError) return <p className="text-sm text-destructive py-4 text-center">{linkError.message || 'Could not load the links.'}</p>
 
   const linked = IMPORT_SOURCES.filter(s => links[s.key].data?.link)
@@ -763,7 +768,7 @@ function ImportWidget({ venueId, ctx, settings = {} }) {
   if (!linked.length) {
     return (
       <div className="py-4 text-center text-sm text-muted-foreground space-y-2">
-        <p>This venue isn&apos;t linked to Loyverse or GloriaFood yet.</p>
+        <p>This venue isn&apos;t linked to Loyverse, GloriaFood or the delivery apps yet.</p>
         {canSetup && (
           <p>Link it in <Link to="/cash-recon" className="text-primary underline underline-offset-2">Cash-up</Link> &gt; Settings.</p>
         )}

@@ -37,6 +37,7 @@ import { httpError }  from '../middleware/error.js'
 import { officeOrigin } from '../services/platformHost.js'
 import { datesBetween } from '../services/loyverseSvc.js'
 import { fillReconDay, reconFields } from '../services/reconFill.js'
+import { mappedFields, cleanMappings, currentValues } from '../services/reconMapping.js'
 import { seal, unseal } from '../services/vault.js'
 import {
   GloriaFoodError, keyHint, newPushToken, pollVenue, ingestOrders, ordersOf, venueDays, seenValues,
@@ -126,62 +127,6 @@ function linkView(link) {
   }
 }
 
-/** Mapped fields that still exist: [{ key, group, id, name, terms, source }]. */
-function mappedFields(fields, mappings) {
-  const out = []
-  for (const group of ['income', 'sc', 'takings']) {
-    for (const row of fields[group]) {
-      const terms = (mappings?.[group]?.[row.id] || []).filter(isValidTerm)
-      if (terms.length) out.push({ key: group + ':' + row.id, group, id: row.id, name: row.name, terms, source: row })
-    }
-  }
-  return out
-}
-
-/** Keep only this venue's active fields and valid terms. */
-function cleanMappings(fields, body) {
-  const mappings = {}
-  for (const group of MAPPING_GROUPS) {
-    const ids = new Set(fields[group].map(r => r.id))
-    mappings[group] = {}
-    for (const [fid, terms] of Object.entries(body?.[group] || {})) {
-      if (!ids.has(fid)) continue
-      const valid = terms.filter(isValidTerm).map(t => ({
-        sign: t.sign, kind: t.kind,
-        ...(t.ref ? { ref: t.ref } : {}), ...(t.label ? { label: t.label } : {}),
-      }))
-      if (valid.length) mappings[group][fid] = valid
-    }
-  }
-  return mappings
-}
-
-/** The values Cash Recon has now for these days: { date: { report, values: { key: amount } } }. */
-async function currentValues(tx, tenantId, venueId, dates) {
-  const reports = await tx`
-    SELECT id, report_date::text AS date, status, gloriafood_filled_at, gloriafood_filled_by
-      FROM cash_daily_reports
-     WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND report_date = ANY(${dates}::date[])
-  `
-  const out = Object.fromEntries(dates.map(d => [d, { report: null, values: {} }]))
-  if (!reports.length) return out
-  const ids = reports.map(r => r.id)
-  const byId = Object.fromEntries(reports.map(r => [r.id, r.date]))
-  for (const r of reports) out[r.date].report = r
-  const [income, takings, sc] = await Promise.all([
-    tx`SELECT report_id, source_id AS id, SUM(gross_amount)::float8 AS amount FROM cash_income_entries
-        WHERE tenant_id = ${tenantId} AND report_id = ANY(${ids}::uuid[]) GROUP BY report_id, source_id`,
-    tx`SELECT report_id, channel_id AS id, SUM(amount)::float8 AS amount FROM cash_takings_entries
-        WHERE tenant_id = ${tenantId} AND report_id = ANY(${ids}::uuid[]) GROUP BY report_id, channel_id`,
-    tx`SELECT report_id, source_id AS id, SUM(amount)::float8 AS amount FROM cash_sc_entries
-        WHERE tenant_id = ${tenantId} AND report_id = ANY(${ids}::uuid[]) GROUP BY report_id, source_id`,
-  ])
-  for (const [group, rows] of [['income', income], ['takings', takings], ['sc', sc]]) {
-    for (const r of rows) out[byId[r.report_id]].values[group + ':' + r.id] = r.amount
-  }
-  return out
-}
-
 function spanOf(from, to) {
   if (to < from) throw httpError(400, 'The end date is before the start date')
   const dates = datesBetween(from, to)
@@ -205,7 +150,7 @@ async function readDays(tenantId, venueId, dates) {
     const venue = await ownVenue(tx, tenantId, venueId)
     const link = await loadLink(tx, tenantId, venueId)
     if (!link) throw httpError(422, 'This venue isn\'t linked to GloriaFood yet. Set it up in Cash-up settings > GloriaFood.')
-    const fields = mappedFields(await reconFields(tx, tenantId, venueId), link.mappings)
+    const fields = mappedFields(await reconFields(tx, tenantId, venueId), link.mappings, isValidTerm)
     const { figures, currency } = await venueDays(tx, { tenantId, venueId, timezone: venue.timezone, link, dates })
     return { venue, link, fields, figures, currency }
   })
@@ -242,7 +187,7 @@ export default async function gloriafoodRoutes(app) {
         throw httpError(422, 'Paste the key from GloriaFood\'s "Poll Accepted Order v2" integration to collect orders this way.')
       }
       const fields = await reconFields(tx, req.tenantId, venueId)
-      const mappings = cleanMappings(fields, body.mappings)
+      const mappings = cleanMappings(fields, body.mappings, isValidTerm)
       // Stored sealed (migration 179); the hint is from the key as typed.
       const key = body.poll_key ? seal(body.poll_key) : old?.poll_key ?? null
       const hint = body.poll_key ? keyHint(body.poll_key) : old?.poll_key_hint ?? null

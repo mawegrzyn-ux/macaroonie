@@ -406,7 +406,7 @@ export function Section() {
         <Mono>cash_daily_reports.loyverse_filled_at</Mono> / <Mono>loyverse_filled_by</Mono>{' '}
         record the last fill; <Mono>GET .../week-detail/:week</Mono> returns them (and
         GloriaFood's) per day as <Mono>days[date].filled</Mono>{' '}
-        <Mono>{'{ loyverse, gloriafood }'}</Mono>, each <Mono>{'{ at, by }'}</Mono> or null,
+        <Mono>{'{ loyverse, gloriafood, delivery_apps }'}</Mono>, each <Mono>{'{ at, by }'}</Mono> or null,
         for the dashboard's import widget (<Mono>cash_import</Mono>, migration 212).
       </P>
       <P>
@@ -543,6 +543,33 @@ export function Section() {
         orders (amounts, payment, fulfil time) against GloriaFood&apos;s own order list, and that the
         integration accepts our address.
       </InfoBox>
+      <H3>Deliveroo and Just Eat from another tool (migration 448)</H3>
+      <P>
+        Another tool reads the two partner pages and POSTs one JSON report a day. Kept beside{' '}
+        <Mono>gloriafood_orders</Mono>, not in it: that table is keyed on GloriaFood&apos;s own ids and its rows feed
+        the live board and the kitchen. What is shared is the fill: <Mono>services/reconMapping.js</Mono>{' '}
+        (<Mono>mappedFields()</Mono>, <Mono>cleanMappings()</Mono>, <Mono>currentValues()</Mono>, GloriaFood&apos;s too),{' '}
+        <Mono>fillReconDay()</Mono> with source <Mono>delivery_apps</Mono>, <Mono>RETRIEVE_SOURCES</Mono> and{' '}
+        <Mono>LINK_SOURCES</Mono>. Rules: <Mono>shared/deliveryApps.js</Mono>.
+      </P>
+      <DataTable
+        head={['Part', 'What it does']}
+        rows={[
+          ['POST /webhooks/delivery-apps', 'Authorization: Bearer <key>, checked before the body is read (preParsing): 401 otherwise. 4 MB, 30 a minute an address. 200 with { added, updated, unchanged, older, refunds, no_longer_sent, refused, refused_count, sources, warnings }; 422 with error (and refused) when nothing could be kept; 500 when it was kept but could not be read.'],
+          ['GET | PUT /api/delivery-apps/venues/:venueId/link', 'View: the address, the key\'s last four, mappings. Save (owner/admin + cash_recon manage): { is_on, day_starts_at, mappings }, all of it each time.'],
+          ['POST .../key', 'A new key (mdk_ and 32 random bytes), in this answer only; delivery_app_links.key_hash holds its SHA-256. The one before stops.'],
+          ['GET .../arrivals, GET .../day?date=', 'The last 14 days and what came in; one trading day\'s orders, refunds and figures. View. sent_in_different: a submitted day\'s mapped lines that now differ (sentInDifferent()).'],
+          ['POST .../preview, POST .../apply', 'As GloriaFood\'s. A value is null when not known; apply leaves such a line alone and lists it in waiting. Skips: submitted, no_reading, no_sales, not_yet.'],
+          ['delivery_app_orders', 'Unique by venue, app, number and placed_on (the venue\'s calendar day): Deliveroo\'s numbers come round again. Pence, signed as sent, null when not shown. missing_since: not in the last copy of its report. Never deleted.'],
+          ['delivery_app_days, delivery_app_refunds', 'What an app said of its report_date (gross, net, status, and unread_orders / unread_refunds, which leave its figures not known); refunds by number, day and seq, matched to the latest order of that number before them when read.'],
+          ['delivery_app_pushes, jobs/delivery-apps-clear.js', 'Each report as it came, stored in its own transaction first. Names out after 30 days (withoutPeople()), deleted after 366.'],
+        ]}
+      />
+      <P>
+        An older copy (<Mono>generated_at</Mono>) never overwrites a newer one, a part not shown keeps what was known, and a
+        report that says signed out never wipes a day that was read. Sales by channel, the forecast, stock and reports don&apos;t read
+        these orders yet (<Mono>docs/claude/outstanding/cash.md</Mono> 906).
+      </P>
       <H3>GloriaFood: importing past orders (migration 162)</H3>
       <P>
         The API has no history, so days before the link come from the order list GloriaFood&apos;s
@@ -634,7 +661,7 @@ export function Section() {
       </P>
       <H3>Retrieve and the scheduled fill (migration 260)</H3>
       <P>
-        <Mono>services/reconRetrieve.js</Mono>: <Mono>RETRIEVE_SOURCES</Mono> (Loyverse, GloriaFood),{' '}
+        <Mono>services/reconRetrieve.js</Mono>: <Mono>RETRIEVE_SOURCES</Mono> (Loyverse, GloriaFood, Deliveroo and Just Eat),{' '}
         <Mono>linkedSources()</Mono>, <Mono>retrieveDays()</Mono> (each linked system&apos;s own fill,{' '}
         <Mono>applyLoyverseDays()</Mono> / <Mono>applyGloriaFoodDays()</Mono> exported from their routes; one
         failing doesn&apos;t stop the other; over several days <Mono>onlyWithSales</Mono> leaves out days with no

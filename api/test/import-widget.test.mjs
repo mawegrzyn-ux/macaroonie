@@ -66,7 +66,7 @@ test('adding it needs Cash reconciliation: view is enough to add, filling needs 
 
 test('week-detail says when each source last filled a day', async () => {
   const before = await ok(owner.get(`/api/venues/${V}/cash-recon/week-detail/${MONDAY}`))
-  assert.deepEqual(before.days[MONDAY].filled, { loyverse: null, gloriafood: null }, 'nothing filled yet')
+  assert.deepEqual(before.days[MONDAY].filled, { loyverse: null, gloriafood: null, delivery_apps: null }, 'nothing filled yet')
 
   await ok(owner.put(`/api/gloriafood/venues/${V}/link`, {
     method: 'push', mappings: { income: { [income.id]: [{ sign: 1, kind: 'total' }] } },

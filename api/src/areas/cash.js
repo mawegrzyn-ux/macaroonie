@@ -10,6 +10,7 @@ import loyverseRoutes from '../routes/loyverse.js'
 import squareRoutes, { squareReturnRoutes } from '../routes/square.js'
 import gloriafoodRoutes from '../routes/gloriafood.js'
 import gloriafoodMappingRoutes from '../routes/gloriafoodMapping.js'
+import deliveryAppsRoutes, { deliveryAppsWebhookRoutes } from '../routes/deliveryApps.js'
 import integrationsRoutes, { salesWebhookRoutes } from '../routes/integrations.js'
 import itemMappingRoutes from '../routes/itemMapping.js'
 import itemMappingAiRoutes from '../routes/itemMappingAi.js'
@@ -23,6 +24,9 @@ export const routes = [
   [gloriafoodRoutes, { prefix: '/api/gloriafood' }],
   // What GloriaFood's dishes are on our menus, for usage from sales (migration 413).
   [gloriafoodMappingRoutes, { prefix: '/api/gloriafood/mapping' }],
+  // Deliveroo and Just Eat orders another tool sends once a day (migration 448).
+  [deliveryAppsRoutes, { prefix: '/api/delivery-apps' }],
+  [deliveryAppsWebhookRoutes, {}],
   [integrationsRoutes, { prefix: '/api/integrations' }],
   // The item mapping (sales import phase 2, migration 292).
   [itemMappingRoutes, { prefix: '/api/integrations/mapping' }],

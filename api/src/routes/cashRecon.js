@@ -1209,7 +1209,8 @@ export default async function cashReconRoutes(app) {
       const headers = await tx`
         SELECT id, report_date::text AS date, status,
                loyverse_filled_at, loyverse_filled_by,
-               gloriafood_filled_at, gloriafood_filled_by
+               gloriafood_filled_at, gloriafood_filled_by,
+               delivery_apps_filled_at, delivery_apps_filled_by
           FROM cash_daily_reports
          WHERE venue_id    = ${venueId}
            AND tenant_id   = ${req.tenantId}
@@ -1278,8 +1279,8 @@ export default async function cashReconRoutes(app) {
           expenses:       exps,
           total_expenses: totExp.toFixed(2),
           total_card_expenses: totCard.toFixed(2),
-          // When Loyverse / GloriaFood last filled this day (the import widget).
-          filled: Object.fromEntries(['loyverse', 'gloriafood'].map(k => [k,
+          // When each other system last filled this day (the import widget).
+          filled: Object.fromEntries(['loyverse', 'gloriafood', 'delivery_apps'].map(k => [k,
             hdr[k + '_filled_at'] ? { at: hdr[k + '_filled_at'], by: hdr[k + '_filled_by'] ?? null } : null])),
         }
       }
@@ -1585,7 +1586,7 @@ export default async function cashReconRoutes(app) {
       await assertVenueOwnership(tx, req.tenantId, venueId)
       return linkedSources(tx, req.tenantId, venueId)
     })
-    if (!linked.length) throw httpError(422, 'This venue isn\'t linked to Loyverse or GloriaFood. Set one up in Cash-up settings.')
+    if (!linked.length) throw httpError(422, 'This venue isn\'t linked to Loyverse, GloriaFood or the delivery apps. Set one up in Cash-up settings.')
     return retrieveDays(req.tenantId, venueId, body.dates, { by: req.user?.email ?? req.user?.sub ?? null })
   })
 

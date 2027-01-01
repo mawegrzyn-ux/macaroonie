@@ -108,6 +108,9 @@ export const decisions = {
     // What the other till's items are on our menus (migration 292): the
     // mapping's rules; what they decide is on ext_check_lines and ext_line_parts.
     'ext_map_rules',
+    // Deliveroo and Just Eat from another tool (migration 448): the key's
+    // hash and the cash-up mapping.
+    'delivery_app_links',
   ],
   out: {
     // pos_connections is read by the "Sales, every till" subjects
@@ -115,7 +118,7 @@ export const decisions = {
     // off by the secrets test.
     // Other tills' documents as received (migration 289): the normalised
     // ext_* rows are what reports read.
-    'Raw copies kept to normalise again': ['ext_documents'],
+    'Raw copies kept to normalise again': ['ext_documents', 'delivery_app_pushes'],
     'Working state that changes from minute to minute': [
       // What each fill last wrote into a Cash Recon field (migration 260): the
       // scheduled fill's memory of hand changes, not a figure of its own.
@@ -128,7 +131,9 @@ export const decisions = {
   // discounts and taxes one by one, and the other till's catalogue, later.
   planned: {
     cash: {
-      happen: ['ext_check_discounts', 'ext_check_taxes'],
+      // Deliveroo and Just Eat orders (migration 448): with sales by channel,
+      // once a venue has said whether its till rings them up too (outstanding 906).
+      happen: ['ext_check_discounts', 'ext_check_taxes', 'delivery_app_orders', 'delivery_app_refunds', 'delivery_app_days'],
       group: ['ext_catalog'],
     },
   },
@@ -516,6 +521,8 @@ export const subjects = [
       loyverse_filled_by: text('loyverse_filled_by', { label: 'Filled from Loyverse by' }),
       gloriafood_filled_at: moment('gloriafood_filled_at', { label: 'Filled from GloriaFood at' }),
       gloriafood_filled_by: text('gloriafood_filled_by', { label: 'Filled from GloriaFood by' }),
+      delivery_apps_filled_at: moment('delivery_apps_filled_at', { label: 'Filled from Deliveroo and Just Eat at' }),
+      delivery_apps_filled_by: text('delivery_apps_filled_by', { label: 'Filled from Deliveroo and Just Eat by' }),
     },
     skip: ['created_at', 'updated_at'],
   }),
