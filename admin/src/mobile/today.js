@@ -7,7 +7,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useApi } from '@/lib/api'
 import { standardHref } from '@/lib/hosts'
-import { phonePath } from '@shared/nav/phone.js'
+import { phonePath } from '@shared/phonePath.js'
 
 export function useTodayFeed(venueId) {
   const api = useApi()
@@ -20,7 +20,7 @@ export function useTodayFeed(venueId) {
   })
 }
 
-/** Where an office page opens on the phone: { to } in this app (phonePath(), shared/nav/phone.js), or { href } on the office site. */
+/** Where an office page opens on the phone: { to } in this app (phonePath(), shared/phonePath.js), or { href } on the office site. */
 export function opsLink(path) {
   const here = phonePath(path)
   if (here) return { to: here }

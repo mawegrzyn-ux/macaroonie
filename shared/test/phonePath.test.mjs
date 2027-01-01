@@ -1,8 +1,8 @@
-// shared/nav/phone.js: where an office address opens on the phone.
+// shared/phonePath.js: where an office address opens on the phone.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
-import { phonePath } from '../nav/phone.js'
+import { phonePath } from '../phonePath.js'
 import { ROUTE_CATALOG } from '../nav/index.js'
 
 const V = '0b7c1d2e-1111-4222-8333-444455556666'
@@ -29,7 +29,7 @@ test('what the phone has no page for is null: Help, Menus, a stock variance', ()
 })
 
 test('every address in the map is an office page, and where it goes is a phone page', () => {
-  const src = fs.readFileSync(new URL('../nav/phone.js', import.meta.url), 'utf8')
+  const src = fs.readFileSync(new URL('../phonePath.js', import.meta.url), 'utf8')
   const dir = new URL('../../admin/src/routes/', import.meta.url)
   const phone = new Set(fs.readdirSync(dir).filter(f => f.endsWith('.jsx')).flatMap(f => [...fs.readFileSync(new URL(f, dir), 'utf8').matchAll(/path: '([^']+)',\s*shell: 'mobile'/g)].map(m => '/mobile/' + m[1])))
   const office = new Set(ROUTE_CATALOG.map(r => r.route))

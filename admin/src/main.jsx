@@ -5,7 +5,7 @@ import { BrowserRouter, Routes, Route, Navigate, useParams, useLocation } from '
 import { Auth0Provider, useAuth0 } from '@auth0/auth0-react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { sameOriginPath } from '@shared/links.js'
-import { phonePath } from '@shared/nav/phone.js'
+import { phonePath } from '@shared/phonePath.js'
 
 // Flag touch devices on <html> before first render so the Tailwind
 // `notouch:` variant (tailwind.config.js) can gate styles the same way

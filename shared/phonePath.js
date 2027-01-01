@@ -1,4 +1,4 @@
-// shared/nav/phone.js: the phone app's own page for an office address.
+// shared/phonePath.js: the phone app's own page for an office address.
 //
 // The phone (/mobile, ops.<domain>) has its own page for the everyday ones.
 // phonePath() gives it, with the address's ?query (a venue, a day, one order)

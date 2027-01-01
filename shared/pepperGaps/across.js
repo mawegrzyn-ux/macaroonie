@@ -1958,10 +1958,10 @@ export const ACROSS = [
       'A page the phone lacks (Menus, Staff, Settings, For review): Open goes to office.<domain> in the phone\'s browser, or inside the Office app\'s web view (office-app/links.js staysInApp()).',
     ],
     says: 'Open my notices.',
-    buildOn: 'phonePath() in shared/nav/phone.js says which pages the phone has; the forms\' own phone field in shared/forms.js as the pattern for a phone address on a page\'s menu record (shared/nav/<area>.js).',
+    buildOn: 'phonePath() in shared/phonePath.js says which pages the phone has; the forms\' own phone field in shared/forms.js as the pattern for a phone address on a page\'s menu record (shared/nav/<area>.js).',
     size: 'medium', worth: 'low', who: 'Phone users who ask Pepper for a page: now and then.',
     risk: [],
-    proof: 'shared/nav/phone.js and shared/test/nav-phone.test.mjs; the list of pages made from the code (catalog 107, adminRoutes with shell mobile 21, none of the catalogue under /mobile); api/src/ai/tools/general.js 164 to 271.',
+    proof: 'shared/phonePath.js and shared/test/phonePath.test.mjs; the list of pages made from the code (catalog 107, adminRoutes with shell mobile 21, none of the catalogue under /mobile); api/src/ai/tools/general.js 164 to 271.',
   },
   {
     id: 'phone.phone-pages-beyond-pepper', theme: 'phone',
