@@ -179,6 +179,15 @@ export function Section() {
         for a venue&apos;s own (Manage). Nothing here logs food: a line is done by a batch or a label.{' '}
         <Mono>GET /venues/:id/today</Mono> has <Mono>prep</Mono>, which Today shows as one <Mono>prep_to_do</Mono> task.
       </P>
+      <P>
+        <Mono>GET /venues/:id/prep-levels/suggested</Mono> (View) is what sales suggest, a level each:{' '}
+        <Mono>week</Mono> (seven, Sunday first, null for a weekday with no sales behind it),{' '}
+        <Mono>days</Mono> (each open day to the end of next week, the weeks the nightly sales forecast keeps) and{' '}
+        <Mono>why</Mono> when there is none (<Mono>size</Mono>, <Mono>not_kept</Mono>, <Mono>kept_lately</Mono>,{' '}
+        <Mono>no_sales</Mono>). What each holds comes with it, so that one worked out for another size isn&apos;t shown. <Mono>loadSuggested()</Mono> reads{' '}
+        <Mono>usageAhead()</Mono> in <Mono>services/stockForecastSvc.js</Mono>, which the suggested order is worked from too,
+        and <Mono>suggestAmounts()</Mono> turns it into containers. No buffer is added. It never changes what is wanted.
+      </P>
       <H3>Routes (/api/stock)</H3>
       <P>
         <Mono>routes/stock.js</Mono>: <Mono>GET /meta</Mono> (levels, settings, <Mono>me</Mono>),{' '}

@@ -637,7 +637,7 @@ Sizes are minutes of building with tests, browser check and notes, on the scale 
 | | *Every day* | | | | |
 | **7** | **How long it keeps, and its labels** (built 1 Jan 2027) | Labels for thawed, opened and cut food with the right dates | 50 to 85 | stock | nothing |
 | **8** | **Today's prep and thaw list** (built 1 Jan 2027: by weekday; how busy it is and the central kitchen's own figure wait) | Wanted, there, to make, by station and weekday. What is there is typed, or known from labels once step 7 is in; one tap logs it and prints them | 50 to 85 | stock, shell (a source for Today) | 1; thawing, dates and looking ahead need 7 |
-| **9** | **Suggested amounts** | How much, from sales and what is there, beside the typed level | 20 to 35 | stock | 8 |
+| **9** | **Suggested amounts** (built 1 Jan 2027) | How much, from sales and what is there, beside the typed level | 20 to 35 | stock | 8 |
 | | **Stop: one kitchen, two weeks** | | | | |
 | **10** | **Stations and equipment at each venue** | Which screen, fridge and store each station is, and where the kitchen flow disagrees. Set-ups with numbered equipment, and one list of units | 40 to 75, as two | work, hs (the list of units) | 5 |
 | **11** | **Limits in one place, and checks at the right step** | A probe check asked when food is cooked, with what to do if it misses | 100 to 170, as two | hs, work, purchasing, kitchen | 5, 10 |

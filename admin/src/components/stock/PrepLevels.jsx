@@ -16,6 +16,8 @@ import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { Btn, ConfirmDelete, ErrorNote, Field, IconBtn, Modal, NumberBox, Pick, Section, Segmented, inputCls, pickedCls } from '@/components/kit'
 import { ItemFinder, QtyUnit, Spinner } from '@/components/stock/shared'
+import { useSuggested } from '@/components/stock/PrepList'
+import { levelSuggest, suggestionFor } from '@/components/stock/stockWords'
 import { STATES, spanWords } from '@shared/foodKeeps.js'
 import { AMOUNT_MAX, LEVEL_STATES, levelProblem, startWords, weekText } from '@shared/prepList.js'
 import { WEEKDAYS } from '@shared/stock.js'
@@ -49,9 +51,28 @@ function Week({ value, onChange }) {
   )
 }
 
+/** The week, with what sales suggest under it and a button that fills it in: nothing is saved by it. */
+function WeekFromSales({ value, onChange, suggest, here }) {
+  const [filled, setFilled] = useState(0)   // the boxes start again from what was filled in
+  const week = suggest?.week?.map((n, d) => (n == null ? value[d] : Math.min(n, AMOUNT_MAX)))   // a weekday nothing is known of stays as typed
+  const fill = () => { onChange(week); setFilled(x => x + 1) }
+  const differs = week?.some((n, d) => n !== value[d])
+  return (
+    <div className="space-y-3">
+      <Week key={filled} value={value} onChange={onChange} />
+      {suggest && !suggest.why && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2" data-testid="level-suggest-box">
+          <p className="flex-1 min-w-[14rem] text-sm">{levelSuggest(suggest, value, here)}</p>
+          {differs && <Btn onClick={fill} data-testid="level-suggest-use">Fill these in</Btn>}
+        </div>
+      )}
+    </div>
+  )
+}
+
 const Time = ({ value, onChange }) => <input type="time" value={value} onChange={e => onChange(e.target.value)} className={cn(inputCls, 'w-32')} data-testid="level-time" />
 
-function LevelWindow({ data, level, onSaved, onClose }) {
+function LevelWindow({ data, level, suggest, here, onSaved, onClose }) {
   const api = useApi()
   const [thing, setThing] = useState(level ? { kind: level.kind, id: level.item_id || level.recipe_id, name: level.name, units: data.things.find(t => t.id === (level.item_id || level.recipe_id))?.units || (level.each_unit ? [level.each_unit] : []) } : null)
   const [f, setF] = useState(() => level ? { state: level.state, station_id: level.station_id || '', amounts: level.amounts, need_at: level.need_at, days_before: String(level.days_before), each_qty: level.each_qty, each_unit: level.each_unit || bigUnit(thing.units) }
@@ -64,6 +85,8 @@ function LevelWindow({ data, level, onSaved, onClose }) {
   const problem = body && (f.amounts.every(n => n == null) ? 'Say how many to have ready' : f.amounts.some(n => n == null) ? 'Say how many for every day: 0 is none' : levelProblem(body))
   const save = useMutation({ mutationFn: () => (level ? api.put('/stock/prep-levels/' + level.id, body) : api.post('/stock/prep-levels', body)), onSuccess: () => { onSaved(); onClose() } })
   const wait = thing ? waitOf(data, thing.id, f.state) : 0
+  // Worked out for what each holds as it is saved.
+  const sameSize = !!level && f.each_qty === level.each_qty && f.each_unit === (level.each_unit || f.each_unit)
   const states = LEVEL_STATES.filter(k => thing?.kind !== 'item' || k !== 'made')
   return (
     <Modal title={thing ? 'How much ' + thing.name + ' to have ready' : 'What do you want ready each day?'} onClose={onClose} testid="level-window" dirty={!!thing && !level && f.amounts.some(n => n != null)}
@@ -81,7 +104,7 @@ function LevelWindow({ data, level, onSaved, onClose }) {
               {(level ? [level.state] : states).map(k => <Btn key={k} aria-pressed={f.state === k} className={cn(f.state === k && pickedCls)} onClick={() => set({ state: k })} data-state={k}>{STATES[k].label}</Btn>)}
             </div>
           </Field>
-          <Field label="How many" group><Week value={f.amounts} onChange={amounts => set({ amounts })} /></Field>
+          <Field label="How many" group><WeekFromSales value={f.amounts} onChange={amounts => set({ amounts })} suggest={sameSize ? suggest : null} here={here} /></Field>
           <div className="flex flex-wrap gap-4">
             <Field label="Ready by"><Time value={f.need_at} onChange={need_at => set({ need_at })} /></Field>
             <Field label="When it is done"><Pick value={f.days_before} onChange={days_before => set({ days_before })} options={WHEN} label="When it is done" data-testid="level-before" /></Field>
@@ -102,7 +125,7 @@ function LevelWindow({ data, level, onSaved, onClose }) {
 }
 
 /** One venue's own amounts, in place of the group's. */
-function OwnWindow({ venueId, venue, level, onSaved, onClose }) {
+function OwnWindow({ venueId, venue, level, suggest, onSaved, onClose }) {
   const api = useApi()
   const [amounts, setAmounts] = useState(level.own_amounts || level.amounts)
   const [need_at, setNeedAt] = useState(level.own_need_at || level.need_at)
@@ -115,7 +138,7 @@ function OwnWindow({ venueId, venue, level, onSaved, onClose }) {
         {level.own_amounts && <Btn disabled={save.isPending} onClick={() => save.mutate(false)} data-testid="level-own-clear">Same as every venue</Btn>}
         <Btn kind="quiet" onClick={onClose}>Cancel</Btn>{save.error && <div className="basis-full"><ErrorNote error={save.error} /></div>}</>}>
       <p className="text-sm">Every venue has {weekText(level.amounts)}, by {level.need_at}. What you say here is for {venue} only.</p>
-      <Field label="How many" group><Week value={amounts} onChange={setAmounts} /></Field>
+      <Field label="How many" group><WeekFromSales value={amounts} onChange={setAmounts} suggest={suggest} here={venue} /></Field>
       <Field label="Ready by"><Time value={need_at} onChange={setNeedAt} /></Field>
     </Modal>
   )
@@ -130,6 +153,8 @@ export function PrepLevelsSettings({ venueId, venue, many, canManage }) {
   const again = () => qc.invalidateQueries({ queryKey: ['stock'] })
   const gone = useMutation({ mutationFn: id => api.delete('/stock/prep-levels/' + id), onSuccess: again })
   const here = venue || 'this venue'
+  const suggested = useSuggested(venueId, !!data?.levels.length)
+  const suggestFor = l => suggestionFor(suggested, l)
   return (
     <>
       <Section title="How much to have ready" hint={(many ? 'For every venue, unless one has its own. ' : '') + 'The Prep tab works out from it what to do today.'} bodyClass="p-0 space-y-0" testid="stock-levels"
@@ -142,7 +167,8 @@ export function PrepLevelsSettings({ venueId, venue, many, canManage }) {
                 <span className="flex-1 min-w-[12rem]"><span className="font-semibold">{nameOf(l)}</span>{l.station ? ' (' + l.station + ')' : ''}{l.is_active ? '' : ', switched off'}
                   <span className="block">{weekText(l.amounts)}, by {l.need_at}{l.days_before ? ', done ' + WHEN[l.days_before].label.toLowerCase() : ''}.{l.each_qty ? ' Each holds ' + l.each_qty + ' ' + l.each_unit + '.' : ''}</span>
                   {l.state === 'thawed' && !waitOf(data, l.item_id || l.recipe_id, l.state) && <span className="block text-amber-800" data-testid="level-no-wait">{noWait}</span>}
-                  {l.own_amounts && <span className="block font-medium" data-testid="level-own">At {here}: {weekText(l.own_amounts)}, by {l.own_need_at}.</span>}</span>
+                  {l.own_amounts && <span className="block font-medium" data-testid="level-own">At {here}: {weekText(l.own_amounts)}, by {l.own_need_at}.</span>}
+                  {l.is_active && <span className="block text-[13px] text-muted-foreground" data-testid="level-suggest">{levelSuggest(suggestFor(l), l.own_amounts || l.amounts, here, canManage)}</span>}</span>
                 {canManage && (
                   <>
                     {many && !data.venue_problem && <Btn kind="quiet" onClick={() => setOwn(l)} data-testid="level-own-edit">Only {here}</Btn>}
@@ -157,8 +183,8 @@ export function PrepLevelsSettings({ venueId, venue, many, canManage }) {
           </div>
         )}
       </Section>
-      {open && <LevelWindow data={data} level={open.id ? open : null} onSaved={again} onClose={() => setOpen(null)} />}
-      {own && <OwnWindow venueId={venueId} venue={here} level={own} onSaved={again} onClose={() => setOwn(null)} />}
+      {open && <LevelWindow data={data} level={open.id ? open : null} suggest={open.id && !many ? suggestFor(open) : null} here={here} onSaved={again} onClose={() => setOpen(null)} />}
+      {own && <OwnWindow venueId={venueId} venue={here} level={own} suggest={suggestFor(own)} onSaved={again} onClose={() => setOwn(null)} />}
     </>
   )
 }

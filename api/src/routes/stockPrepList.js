@@ -10,6 +10,8 @@
 //   PUT    /venues/:venueId/prep-list/:levelId/count    { day, left }: what is really there for that day; left null takes   Use
 //                                                       the count away. Answers the list
 //   GET    /venues/:venueId/prep-levels                 { levels, stations, things, waits: [{ id, state, mins }], can_manage, venue_problem }   View
+//   GET    /venues/:venueId/prep-levels/suggested       { levels: [{ level_id, why, week, days }] }: what sales say to have     View
+//                                                       ready, a count for each weekday and for each day ahead
 //   POST   /prep-levels                                 LevelBody: one thing in one state, the group's                       Manage
 //   PUT    /prep-levels/:levelId                        LevelBody: the whole level                                           Manage
 //   DELETE /prep-levels/:levelId                                                                                            Manage
@@ -21,7 +23,7 @@ import { withTenant } from '../config/db.js'
 import { requireAuth, requirePermission } from '../middleware/auth.js'
 import { httpError } from '../middleware/error.js'
 import { requireOwnVenue } from '../middleware/venue.js'
-import { loadLevels, loadPrepList } from '../services/prepListSvc.js'
+import { loadLevels, loadPrepList, loadSuggested } from '../services/prepListSvc.js'
 import { loadKeeps } from '../services/stockReadySvc.js'
 import { stockPerson } from '../services/stockSvc.js'
 import { AMOUNT_MAX, LEVEL_STATES, levelProblem } from '../../../shared/prepList.js'
@@ -127,6 +129,9 @@ export default async function stockPrepListRoutes(app) {
       return { levels: levels.map(levelView), stations, waits, things: await loadThings(tx, req.tenantId), can_manage: access.can_manage, venue_problem: venueProblem(req, req.params.venueId) }
     })
   })
+
+  // On its own: it reads four weeks of sales, and the list doesn't wait for it.
+  app.get('/venues/:venueId/prep-levels/suggested', { preHandler: canView }, async req => withTenant(req.tenantId, async tx => ({ levels: await loadSuggested(tx, req.tenantId, req.params.venueId) })))
 
   app.post('/prep-levels', { preHandler: canManage }, async (req, reply) => {
     const b = LevelBody.parse(req.body || {})

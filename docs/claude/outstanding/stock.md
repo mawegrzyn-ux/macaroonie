@@ -216,9 +216,17 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - **A short thaw starts before anyone is in**: six hours for 11:00 is 05:00. The window says the time; The day before is the way round it.
 
 **928. Today's prep and thaw list: not built** *(1 Jan 2027)*
-- **How busy it is**: amounts by a band of sales rather than the day of the week, and suggested amounts from sales (step 9 of the plan).
+- **How busy it is**: amounts by a band of sales rather than the day of the week. What sales suggest is beside the typed ones (929).
 - **One level, not two**: what a central kitchen keeps back (`central_kitchen_items.keep_base`) is still its own figure, and its list on the Kitchen tab doesn't know this one.
 - **On paper and on the phone**: no print of the list, and no page under `/mobile`.
 - **Pepper** reads Home's card only; the list, a count and the amounts are in `shared/pepperGaps/stock.js`.
 - **What should have been done and wasn't**: food not taken out yesterday for today isn't said today; the list is already on tomorrow's.
 - **No history**: the last count is kept, not each one, and nothing says how often a line was late.
+
+**929. What sales suggest to have ready: limits** *(1 Jan 2027, step 9 of `docs/PROCESS_FLOWS.md`, no migration)*
+- **It is as good as the recipes.** An item is used only as dishes with recipes sell it; a dish with none uses nothing. A prep recipe has to be kept as stock, and its container to say what it holds.
+- **It is what the stock counts, before trimming**: cut lettuce is suggested by what whole lettuce sales used, so its boxes come out a little high.
+- **All of an item, whatever it was done to**: thighs that are half thawed and half cooked from frozen are suggested as if all were thawed.
+- **No margin is added** beyond whole containers (a tenth of one over doesn't open another): the order's buffer isn't in it, nor is waste.
+- **For a group with more than one venue** it fills in a venue's own numbers only, not the group's: one venue's sales aren't every venue's.
+- **To the end of next week at most** (the weeks the nightly forecast keeps), **and nothing on a phone or from Pepper.**

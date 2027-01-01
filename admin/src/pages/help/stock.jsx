@@ -457,6 +457,18 @@ export function Section() {
         venue its own numbers and time. <strong>Same as every venue</strong> takes them away again.
       </P>
       <P>
+        Not sure how many? Under each one it says what <strong>sales suggest</strong>, from what the venue&apos;s sales used on
+        each weekday of the last four weeks, in whole tubs or trays. Open the row and <strong>Fill these in</strong> puts
+        those numbers in the boxes, for you to change or save. Nothing changes by itself. On the list, a line says{' '}
+        <em>Sales suggest 6</em> when that day looks different from what you typed: bookings, a holiday and the weather
+        are in that one.
+      </P>
+      <P>
+        For this it needs to know what each tub or tray holds, and the dishes that use it need recipes. A prep recipe has
+        to be one you keep as stock, and only the days since you started count: a weekday it hasn&apos;t sold on yet is left
+        out, and <strong>Fill these in</strong> leaves that day as you typed it.
+      </P>
+      <P>
         <strong>To do today</strong>, at the top of the Prep tab, is the list, station by station: how many are wanted, how
         many are there, and when to start. Chicken that takes a day to thaw is there the day before: <em>By 11:00, for
         tomorrow at 11:00</em>. Tap <strong>Make 4</strong> or <strong>Take out 6</strong>. The batch or the label window
