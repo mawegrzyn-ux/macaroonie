@@ -19,6 +19,10 @@
 //   orderFromPush(), refundFromPush()  one entry -> { order | refund } or { problem }
 //   dayFromPush()                    an app's own figures for the day
 //   summariseDay()                   one trading day of one app
+//   salesPence(source, order)        an order's food after discounts: what sales by channel count
+//   otherDays(orders, day)           a report that holds other days' orders too
+//   asNamedOrder(order)              an order as the item mapping reads GloriaFood's
+//   appTakes(link)                   'yes' | 'no' | 'ask': whether its orders are sales of their own
 //   withoutPeople(body)              a push with people's names taken out
 
 import { zonedInstant } from './localInfo.js'
@@ -179,7 +183,8 @@ export function refundFromPush(r, { timezone = 'Europe/London', now = new Date()
   const order_number = numberOf(r)
   if (!order_number) return { problem: 'no order_number' }
   // A refund may give its day alone: noon of that day on the venue's clock.
-  const at = momentOf(r.date, timezone) || momentOf(String(r.date ?? '') + 'T12:00', timezone)
+  const timed = momentOf(r.date, timezone)
+  const at = timed || momentOf(String(r.date ?? '') + 'T12:00', timezone)
   if (!at) return { order_number, problem: 'date is not a date' }
   if (at.getTime() > now.getTime() + DAY_MS) return { order_number, problem: 'date is in the future' }
   const order_total_pence = moneyPence(r.order_total)
@@ -187,7 +192,7 @@ export function refundFromPush(r, { timezone = 'Europe/London', now = new Date()
   if (order_total_pence === undefined || refund_pence === undefined) return { order_number, problem: 'an amount is not an amount' }
   return {
     refund: {
-      order_number, refunded_at: at.toISOString(), refunded_on: localDay(at, timezone), status: text(r.status, 60),
+      order_number, refunded_at: at.toISOString(), refunded_on: localDay(at, timezone), day_only: !timed, status: text(r.status, 60),
       order_total_pence, refund_pence: refund_pence == null ? null : Math.abs(refund_pence), reason: text(r.reason, 300),
     },
   }
@@ -253,10 +258,44 @@ export function summariseDay(source, { orders = [], reading = null, refunds = []
     }
   }
   return {
+    several_days: reading?.several_days === true,
     reported, known, status: reading?.status ?? null, orders: sales.length, listed: orders.length, no_amount: noAmount, unread, ...kinds,
     app_orders: reading?.app_orders ?? null, missing: orders.filter(o => o.missing_since).length, figures,
   }
 }
+
+/**
+ * An order's sales: its food after discounts, without delivery and service
+ * fees, as every other channel counts (docs/FORECAST.md D1). null when the app
+ * didn't show enough to say. A StampCard is not taken off: who pays for one
+ * isn't known.
+ */
+export function salesPence(source, o) {
+  if (o.subtotal_pence == null) return source === 'deliveroo' ? o.total_pence ?? null : null
+  return source === 'deliveroo' ? o.subtotal_pence : Math.max(0, o.subtotal_pence - Math.abs(o.discount_pence || 0))
+}
+
+/**
+ * Whether a report's orders are of other days than its own (a week sent as one
+ * report): then what the app says of "the day" is of all of them. Up to 06:00
+ * the next morning is still its night.
+ */
+export const otherDays = (orders, reportDate, timezone = 'Europe/London') =>
+  (orders || []).some(o => localDay(new Date(o.placed_at), timezone) !== reportDate
+    && localDay(new Date(new Date(o.placed_at).getTime() - 6 * 3600_000), timezone) !== reportDate)
+
+/** An order's service as GloriaFood's order types: what isn't said is a delivery. */
+export const serviceType = s => (/collect|pick ?up|take ?away/i.test(String(s || '')) ? 'pickup' : 'delivery')
+
+/** An order as shared/gloriafoodMapping.js reads one: dishes by name, no options, no VAT known. */
+export function asNamedOrder(source, o) {
+  const items = (o.items || []).map(i => ({ ...i, options: [] }))
+  const items_pence = items.reduce((s, i) => s + (i.total_pence || 0), 0)
+  return { ...o, status: 'accepted', source, order_type: serviceType(o.service), items, items_pence, subtotal_pence: salesPence(source, o) ?? items_pence, discount_pence: 1, tax_pence: 0, delivery_fee_pence: 0, service_fee_pence: 0 }
+}
+
+/** Until somebody says whether the till rings them up too, they count nowhere: never twice. */
+export const appTakes = link => (link?.rung_up_on_till === false ? 'yes' : link?.rung_up_on_till === true ? 'no' : 'ask')
 
 // ── People ───────────────────────────────────────────────────
 

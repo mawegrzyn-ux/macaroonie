@@ -7,9 +7,13 @@
 // match to accept or another dish to pick. And for a venue with another till,
 // whether its GloriaFood orders are rung up on it too (they would take stock off
 // twice). API: /api/gloriafood/mapping (routes/gloriafoodMapping.js).
+// The same page for Deliveroo's and Just Eat's names (source 'delivery_apps',
+// migration 449): rules of their own, and the question about the till is asked
+// in Cash-up settings.
 
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link } from 'react-router-dom'
 import { Check as Tick, Loader2 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { Btn, Chip, ErrorNote, Field, Modal, Note, Pick, SaveRow, Section, Segmented, inputCls } from '@/components/kit'
@@ -31,16 +35,18 @@ const ruleBody = (t, venueId, action, targets = {}) => ({
   target_item_id: null, target_combo_id: null, target_option_ids: [], ...targets,
 })
 
-export default function GloriaMapping({ venueId, canManage }) {
+export default function GloriaMapping({ venueId, canManage, source = 'gloriafood' }) {
+  const apps = source === 'delivery_apps'
+  const where = apps ? 'Deliveroo and Just Eat' : 'GloriaFood'
   const api = useApi()
   const qc = useQueryClient()
   const [editing, setEditing] = useState(null)
   const [show, setShow] = useState('open')
   const { data, isLoading, error } = useQuery({
-    queryKey: ['gloriafood-mapping', venueId], queryFn: () => api.get('/gloriafood/mapping' + (venueId ? '?venue_id=' + venueId : '')),
+    queryKey: ['gloriafood-mapping', source, venueId], queryFn: () => api.get('/gloriafood/mapping?source=' + source + (venueId ? '&venue_id=' + venueId : '')),
   })
   const done = () => { qc.invalidateQueries({ queryKey: ['gloriafood-mapping'] }); qc.invalidateQueries({ queryKey: ['stock'] }) }
-  const save = useMutation({ mutationFn: rules => api.put('/gloriafood/mapping/rules', { rules }), onSuccess: done })
+  const save = useMutation({ mutationFn: rules => api.put('/gloriafood/mapping/rules', { source, rules }), onSuccess: done })
   const names = useMemo(() => {
     const m = new Map()
     for (const d of data?.our_dishes || []) m.set(d.id, d.name + ' (' + d.menu + ')')
@@ -62,9 +68,15 @@ export default function GloriaMapping({ venueId, canManage }) {
 
   return (
     <div className="space-y-4" data-testid="gloria-mapping">
-      {asking.map(rungUp)}
+      {!apps && asking.map(rungUp)}
+      {apps && asking.length > 0 && (
+        <Note testid="apps-asking">
+          Nobody has said whether {asking.map(v => v.venue_name).join(', ')} {asking.length === 1 ? 'rings' : 'ring'} these orders up on a till too, so they take nothing off stock yet.
+          {' '}<Link to="/cash-recon" className="underline">Say so in Cash-up</Link>: its settings, Deliveroo and Just Eat.
+        </Note>
+      )}
 
-      <Section title="What GloriaFood sells" testid="gloria-things" bodyClass="p-0"
+      <Section title={'What sells on ' + where} testid="gloria-things" bodyClass="p-0"
         hint={'Names from the orders of the last ' + data.days + ' days. One that isn\'t mapped takes nothing off stock.'}
         actions={<Segmented label="Shown" value={show} onChange={setShow} options={[{ value: 'open', label: 'Not mapped' }, { value: 'all', label: 'All' }]} />}>
         {canManage && sure.length > 0 && (
@@ -76,7 +88,7 @@ export default function GloriaMapping({ venueId, canManage }) {
           </div>
         )}
         <div className="px-4"><ErrorNote error={editing ? null : save.error} /></div>
-        {!all.length && <p className="p-4 text-sm text-muted-foreground">No GloriaFood orders in the last {data.days} days.</p>}
+        {!all.length && <p className="p-4 text-sm text-muted-foreground">No {where} orders in the last {data.days} days.</p>}
         {all.length > 0 && !open.length && show === 'open' && <p className="p-4 text-sm text-muted-foreground">Every name is mapped.</p>}
         {['dish', 'option'].map(kind => rows(kind).length > 0 && (
           <div key={kind}>
@@ -100,8 +112,8 @@ export default function GloriaMapping({ venueId, canManage }) {
           </div>
         ))}
       </Section>
-      {venues.filter(v => v.linked && !asking.includes(v)).map(rungUp)}
-      {editing && <Edit t={editing} data={data} venueId={venueId} names={names} onClose={() => setEditing(null)} onDone={() => { done(); setEditing(null) }} />}
+      {!apps && venues.filter(v => v.linked && !asking.includes(v)).map(rungUp)}
+      {editing && <Edit t={editing} source={source} data={data} venueId={venueId} names={names} onClose={() => setEditing(null)} onDone={() => { done(); setEditing(null) }} />}
     </div>
   )
 }
@@ -128,7 +140,7 @@ function RungUp({ v, canManage, onDone }) {
 }
 
 /** One name's rule: what it is on the menus, kept as sold, or no sale. */
-function Edit({ t, data, venueId, names, onClose, onDone }) {
+function Edit({ t, source, data, venueId, names, onClose, onDone }) {
   const api = useApi()
   const own = t.rule && (t.rule.venue_id || '') === (venueId || '') ? t.rule : null
   const from = t.rule || null
@@ -136,7 +148,7 @@ function Edit({ t, data, venueId, names, onClose, onDone }) {
   const [dish, setDish] = useState(from?.target_combo_id || from?.target_item_id || null)
   const [option, setOption] = useState(from?.target_option_ids?.[0] || '')
   const [find, setFind] = useState('')
-  const save = useMutation({ mutationFn: rule => api.put('/gloriafood/mapping/rules', { rules: [rule] }), onSuccess: onDone })
+  const save = useMutation({ mutationFn: rule => api.put('/gloriafood/mapping/rules', { source, rules: [rule] }), onSuccess: onDone })
   const remove = useMutation({ mutationFn: () => api.delete('/gloriafood/mapping/rules/' + own.id), onSuccess: onDone })
   const words = find.trim().toLowerCase().split(/\s+/).filter(Boolean)
   const choices = [

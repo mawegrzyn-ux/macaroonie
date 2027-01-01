@@ -95,8 +95,8 @@ export const starters = [
 
   starter({
     key: 'online_sources',
-    name: 'GloriaFood beside your own ordering',
-    about: 'Online sales week by week from your own ordering page and from GloriaFood, side by side: orders that count, and what they came to.',
+    name: 'Online sales by where they came from',
+    about: 'Online sales week by week from your own ordering page, GloriaFood, Deliveroo and Just Eat, side by side: orders that count, and what they came to.',
     period: { relative: 'last_n_days', n: 84 },
     spec: {
       subject: 'online.sales',

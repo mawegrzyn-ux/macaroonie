@@ -47,7 +47,7 @@ export function ForecastSettings({ venueId, venues, canManage }) {
         <PartsSection key={'p' + venueId + data.parts.map(p => p.id).join()} venueId={venueId} data={data} canManage={canManage} />
         <SwitchSection key={'d' + venueId + data.settings.delivery_from_recon} venueId={venueId} data={data} canManage={canManage} field="delivery_from_recon"
           title="Delivery apps" label="Count Delivery apps from Cash-up"
-          hint="Adds the venue's delivery income from Cash-up as a channel: in the actual sales, last year and the calendar. Leave it off if these orders are rung into the till as well, or they count twice.">
+          hint="Adds the venue's delivery income from Cash-up as a channel: in the actual sales, last year and the calendar. Leave it off if these orders are rung into the till as well, or they count twice. On, they are read from Cash-up only. Off, Deliveroo and Just Eat orders that come in by themselves count instead, once Cash-up settings say no till rings them up.">
           <DeliverySources sources={data.delivery_sources} />
         </SwitchSection>
         <SwitchSection key={'n' + venueId + data.settings.pepper_notes} venueId={venueId} data={data} canManage={canManage} field="pepper_notes"
