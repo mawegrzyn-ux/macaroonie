@@ -22,6 +22,7 @@ import * as hs_ from './hs.js'
 import * as kitchen_ from './kitchen.js'
 import * as localInfo_ from './localInfo.js'
 import * as locations_ from './locations.js'
+import * as logins_ from './logins.js'
 import * as loyalty_ from './loyalty.js'
 import * as menus_ from './menus.js'
 import * as orders_ from './orders.js'
@@ -34,6 +35,7 @@ import * as roles_ from './roles.js'
 import * as rota_ from './rota.js'
 import * as rules_ from './rules.js'
 import * as scene_ from './scene.js'
+import * as screens_ from './screens.js'
 import * as site_ from './site.js'
 import * as staff_ from './staff.js'
 import * as stock_ from './stock.js'
@@ -59,6 +61,7 @@ export const FILES = [
   ['kitchen.js', kitchen_],
   ['localInfo.js', localInfo_],
   ['locations.js', locations_],
+  ['logins.js', logins_],
   ['loyalty.js', loyalty_],
   ['menus.js', menus_],
   ['orders.js', orders_],
@@ -71,6 +74,7 @@ export const FILES = [
   ['rota.js', rota_],
   ['rules.js', rules_],
   ['scene.js', scene_],
+  ['screens.js', screens_],
   ['site.js', site_],
   ['staff.js', staff_],
   ['stock.js', stock_],

@@ -247,7 +247,7 @@ test('a screen was last seen in its own venue\'s time', async () => {
   const screens = [{ name: 'Left', short_code: 'A1', venue_id: V2, venue_name: 'Second', paired: true, online: true, last_seen_at: at }]
   const [{ timezone }] = await sql`SELECT timezone FROM venues WHERE id = ${V2}`
   await sql`UPDATE venues SET timezone = 'Asia/Dubai' WHERE id = ${V2}`
-  const out = await run('screens_status', {}, { app: { inject: async () => ({ statusCode: 200, json: () => ({ screens }) }) } })
+  const out = await run('screens_status', {}, { app: { inject: async ({ url }) => ({ statusCode: 200, json: () => (url.endsWith('/messages') ? [] : { screens }) }) } })
   assert.match(out.screens[0].last_seen, /16:00$/)
   await sql`UPDATE venues SET timezone = ${timezone} WHERE id = ${V2}`
 })

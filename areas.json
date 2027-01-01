@@ -309,6 +309,7 @@
     "admin/src/hooks/**",
     "admin/src/assets/fonts/**",
     "admin/src/index.css",
+    "shared/loginAsks.js",
     "admin/src/lib/accessAsks.js",
     "admin/src/lib/api.js",
     "admin/src/lib/officeColours.js",
@@ -1176,6 +1177,7 @@
     "api/test/pepper-corrections.test.mjs",
     "api/test/pepper-gaps-cover.test.mjs",
     "api/test/pepper-in-full.test.mjs",
+    "api/test/pepper-screens-logins.test.mjs",
     "api/test/pepper-tables.test.mjs",
     "api/test/pepper-wrong-answers.test.mjs",
     "api/test/pepper-whatsapp.test.mjs",
@@ -1236,6 +1238,8 @@
     "api/src/ai/tools/files.js",
     "api/src/ai/tools/forms.js",
     "api/src/ai/tools/devices.js",
+    "api/src/ai/tools/logins.js",
+    "api/src/ai/tools/screens.js",
     "api/src/ai/tools/general.js",
     "api/src/ai/tools/guest.js",
     "api/src/ai/tools/hs.js",
@@ -1765,6 +1769,7 @@
     "shared/screenAssist.js",
     "shared/signage.js",
     "shared/test/signage.test.mjs",
+    "shared/signageWords.js",
     "shared/screenBoards.js",
     "shared/screenLayout.js",
     "shared/test/orderInfo.test.mjs",
@@ -1780,7 +1785,9 @@
     "shared/nav/screens.js",
     "shared/orderInfo.js",
     "shared/screenBoards.js",
-    "shared/screenLayout.js"
+    "shared/screenLayout.js",
+    "shared/signage.js",
+    "shared/signageWords.js"
    ]
   },
   "shell": {

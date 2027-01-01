@@ -200,14 +200,11 @@ export const lines = [
   {
     id: 'core.team-stop', page: '/team', where: 'Logins, a person\'s window and Can\'t sign in', kind: 'change',
     what: 'Stop someone signing in, or let them back in',
-    pepper: 'page', tools: [],
+    pepper: 'yes', tools: ['set_login'],
     routes: ['PATCH /api/team/:userId'],
-    says: 'Sam left today, stop his login.',
-    buildOn: 'PATCH /api/team/:userId with is_active; the route refuses your own login. deactivateAsk() in admin/src/lib/accessAsks.js has the words the page asks with: it would move to shared/ for a card to carry. set_staff_leaving is the neighbour: it ends someone\'s shifts and their till PIN, and not their login. ownerFirst() in api/src/ai/tools/roles.js is the check for the owner.',
-    size: 'small', worth: 'medium', who: 'Owners, when someone leaves, often away from the office',
-    risk: ['permission'], riskNote: 'Stopping a login takes access away, and letting someone back in gives it: the second wants the more careful card.',
-    proof: 'Team.jsx sends is_active false, or true for Let them back in, with PATCH /team/:id (owner only); no tool calls it.',
-    check: 'second',
+    note: 'The owner only, with a typed word both ways, never their own login, and never from a connected AI app. Shifts and the till PIN are set_staff_leaving.',
+    proof: 'api/src/ai/tools/logins.js set_login asks the page\'s own question (shared/loginAsks.js) and sends is_active; api/test/pepper-screens-logins.test.mjs.',
+    check: 'ran',
   },
   {
     id: 'core.team-delete', page: '/team', where: 'Logins, a person\'s window', kind: 'delete',

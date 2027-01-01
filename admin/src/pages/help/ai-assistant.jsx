@@ -108,6 +108,7 @@ export function Section() {
           ['Supplier orders', '"Order 3 boxes of tomatoes and fill in the usual amounts of the rest", "Which deliveries are due today?"', 'Supplier orders, Supplier orders setup'],
           ['Website and marketing', '"Is the website up to date?", "Publish the website", "Put a banner up: closed today", "Switch off the lunch deal", "Any new reviews?", "Make our main colour a darker red", "Which signage screens are offline?"', 'Website, Promotions, Digital signage, Guest emails'],
           ['Support', '"Log an issue: the card machine keeps disconnecting", "Ask for a feature: split bills by seat"', 'Reported problems, Feature requests'],
+          ['Logins', '"Sam has left, stop his login", "Let Jo sign in again"', 'The owner only'],
           ['Finding a page', '"Where do I change the opening times?"', 'The pages you can open'],
           ['How the app works', '"How do I set up tip pots?", "Where do I add a fridge?", "What does variance mean?"', 'Everyone who can use Pepper'],
           ['Your day in one go', '"Brief me on today", "What\'s on at Ware tomorrow?"', 'Each part follows its own area'],
@@ -626,6 +627,13 @@ export function Section() {
         Changing a sitting&apos;s times or covers, and adding or changing tables and which ones join, is done on the
         Booking hours and Tables pages; Pepper gives you the link.
       </P>
+      <H3>Stopping a login by chat</H3>
+      <P>
+        When someone leaves, the group&apos;s owner can say <em>&quot;stop Sam&apos;s login&quot;</em>. The card says who it is,
+        their role and when they last signed in, and asks for their surname to be typed. Nothing they did is deleted, and the
+        owner can let them back in the same way. It is never your own login, and a connected AI app can&apos;t do it. Their
+        shifts and till PIN are apart: give them a last working day too.
+      </P>
       <H3>Website, promotions, reviews, screens and support by chat</H3>
       <P>
         Ask things like <em>"Is the website up to date?"</em>, <em>"Publish the
@@ -642,7 +650,9 @@ export function Section() {
           ['Brand, theme and layout', 'Website view, manage to change', 'What the brand looks like now and which colours are hard to read; change the name, logo and other pictures, colours, fonts, corners, page width and spaces, for the group or for a venue with its own look. A card shows it before and after, and the website shows it once you publish. More in Brand & Theme.'],
           ['Promotions', 'Promotions view, manage to switch', 'What each gives, when, uses and discount given; turn one on or off.'],
           ['Reviews', 'Website view, manage to change', 'Recent reviews with the average; the newest held per review site; put one on the website, take it off, put it before the others, or save your answer to it. With Claude in Chrome connected, record the reviews a venue\'s Google, TripAdvisor, Deliveroo or Just Eat page shows: they wait under To check.'],
-          ['Signage screens', 'Digital signage view, manage to reload', 'Which screens are online and what they show; reload one that looks stuck.'],
+          ['Signage screens', 'Digital signage view, manage to reload', 'Which screens are online, what they show and the messages on them; reload one that looks stuck.'],
+          ['A message on the screens', 'Digital signage use', '"Put: the kitchen closes at 21:30 tonight, on every screen for an hour." The card shows the words, which screens and for how long, and names any that are offline. Undo takes it off; "take that message off the screens" does too.'],
+          ['What a screen shows', 'Digital signage use', '"Put the lunch board on the counter screens." A board, a picture or a playlist, by screen, by where they hang, or on all of them. Undo puts back what each had.'],
           ['Booking emails', 'Guest emails view', 'Recent confirmations, reminders, changes and cancellations: sent, failed (and why) or waiting.'],
           ['Report an issue or ask for a feature', 'Reported problems, Feature requests', 'Logs it for the platform team: an issue with its impact and urgency, or a feature request others can vote for. Pepper can also list your logged issues.'],
         ]}

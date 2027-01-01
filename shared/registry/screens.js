@@ -6,6 +6,6 @@ export const objects = [
     key: 'screens.screens', label: 'Signage screen', plural: 'Signage screens', words: ['screen', 'board', 'playlist', 'wall', 'display', 'menu screen', 'signage', 'poster'],
     table: 'screens', subjects: ['screens.screens', 'screens.boards', 'screens.playlists', 'screens.walls', 'screens.plays'],
     page: '/screens',
-    actions: ['reload_screen'],
+    actions: ['reload_screen', 'show_screen_message', 'take_message_off', 'change_screen_shows'],
   },
 ]

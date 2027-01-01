@@ -34,6 +34,8 @@ import { AS_PEPPER } from '../../middleware/via.js'
 import { ASSISTANT_NAME } from '../../../../shared/assistant.js'
 import { blockTypeName } from '../../../../shared/pageAssist.js'
 import { localParts, shortDate, plural, pickByName, audited, venueFor, venueToday, VenueText, tenantVenueList } from './util.js'
+import { messagesOn } from './screens.js'
+import { screenShows } from '../../../../shared/signageWords.js'
 
 const when = (ts, tz) => {
   if (!ts) return null
@@ -514,7 +516,7 @@ export const siteTools = [
     activity: 'Looked at the signage screens',
     section: 'website',
     title: 'Signage screens',
-    description: 'The signage screens: venue, online or not, what each shows (a board, a picture, a playlist, or its wall), where it hangs, when it was last seen.',
+    description: 'The signage screens: venue, online or not, what each shows (a board, a picture, a playlist, or its wall), where it hangs, when it was last seen; and the messages on them now, until when and on which screens.',
     input: z.object({ venue: VenueText }),
     readOnly: true,
     async run(ctx, input) {
@@ -523,10 +525,13 @@ export const siteTools = [
       const res = await callApi(ctx, 'GET', '/api/screens/screens')
       const zones = new Map((await tenantVenueList(ctx)).map(v => [v.id, v.timezone]))
       const list = res.screens.filter(s => !venue || s.venue_id === venue.id)
+      const messages = await messagesOn(ctx, venue)
       return {
+        messages: messages.length ? messages.map(m => ({ says: m.words, venue: m.venue, ...(m.urgent ? { urgent: true } : {}), where: m.where, reach: m.reach, ...(m.by ? { by: m.by } : {}) })) : 'none on now',
         screens: list.map(s => ({
           screen: s.name + ' (' + s.short_code + ')', venue: s.venue_name, ...(s.place ? { hangs: s.place } : {}),
-          status: !s.paired ? 'not paired yet' : s.online ? 'online' : 'offline',
+          status: !s.paired ? 'not linked yet' : s.online ? 'online' : 'offline', ...(s.online && s.status?.error ? { problem: s.status.error } : {}),
+          ...(s.online ? { now: screenShows(s) } : {}),
           shows: s.wall ? 'wall ' + s.wall.name + (s.shows ? ': ' + s.shows.kind + ' ' + (s.shows.name || '') : '') : s.shows ? s.shows.kind + ' ' + (s.shows.name || '') : 'nothing picked',
           ...(s.last_seen_at ? { last_seen: when(s.last_seen_at, zones.get(s.venue_id) || 'Europe/London') } : {}),
         })),
