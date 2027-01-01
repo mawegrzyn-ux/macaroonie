@@ -3,7 +3,7 @@
 // What a booking says about itself, in words: the office's list and panel and
 // the phone's pages share it. No React (api/test reads it).
 
-import { tableIdsOf } from './tableRuns.js'
+import { tableIdsOf } from '../../../../shared/bookingTables.js'
 
 /** "4 guests", "1 guest". */
 export const guestsText = n => n + (Number(n) === 1 ? ' guest' : ' guests')

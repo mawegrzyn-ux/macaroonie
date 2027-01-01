@@ -10,7 +10,7 @@ export const SUMMARY = [
   'Pepper is good at finding things out and much weaker at doing them. It can answer about most of what the app shows, much of it through the report questions, but it makes fewer than a third of the changes a person can make.',
   'It is strongest in supplier orders, reports, recipes, the sales forecast and stock. It is weakest where a venue is set up and kept running: the till, the kitchen, printers, kiosks, signage screens, customer displays, dashboards and loyalty. On about thirty pages it can answer about something and change nothing.',
   'Most of the gaps are small, because the page already has what a tool would call. Most are also rare jobs, done a few times a year, and not worth building for their own sake. Fewer than forty are worth a lot, and they come first in the list below.',
-  'Running the tools showed some that went wrong without saying so. The four worst were mended on 1 January 2027: a dish can be added to a menu again, a detail Pepper has no place for is refused by name and not dropped, a corrected reading or delivery keeps what was written with it, and closing a day says when online orders stay open. The same day nearly forty more were put right, allergy answers among them: they come from the live menu, and say what nobody checked. What is left is marked Looks wrong under the tools.',
+  'Running the tools showed some that went wrong without saying so. The four worst were mended on 1 January 2027: a dish can be added to a menu again, a detail Pepper has no place for is refused by name and not dropped, a corrected reading or delivery keeps what was written with it, and closing a day says when online orders stay open. The same day nearly forty more were put right, allergy answers among them: they come from the live menu, and say what nobody checked. What is left is marked Looks wrong under the tools. Tables came the same day: which are free, one of your choice, a walk-in, a longer stay and a booking where guests pay a deposit.',
   'Some things are left out on purpose: keys, passwords and PINs, card accounts, how guests pay, and the designs of the till, the kiosk and the signage screens. They are kept apart in the list, with where each was decided, and some have a question for the owner. Logins, roles and what a role may do were among them until the owner said on 1 January 2027 that they belong to Pepper too: they are gaps now.',
 ]
 
@@ -20,12 +20,6 @@ export const FIRST = [
     title: 'Pepper on the phone should know its venue, and its links should open', size: 'small',
     why: 'In a group with several venues Pepper on the phone has to ask which one, every time, and a link in its answer lands on the phone\'s home in place of the page. Two small changes help everyone who uses Pepper away from a desk.',
     across: ['phone.venue-not-known', 'phone.text-links-go-home'],
-  },
-  {
-    title: 'Tables: which are free, this table, a walk-in, a little longer', size: 'medium',
-    why: 'This is what a host asks all service long, and it is where Pepper stops: it lets the app pick the table, can\'t seat a walk-in, and can\'t change when a booking ends. At a venue that takes deposits it can\'t book at all. The page\'s own routes do every one of these.',
-    lines: ['bookings.timeline-free-tables', 'bookings.timeline-book-table', 'bookings.timeline-walk-in', 'bookings.timeline-length', 'bookings.timeline-drag-table', 'bookings.new-booking', 'bookings.change-time-guests', 'bookings.phone-new'],
-    across: ['words.deposit-venue-booking'],
   },
   {
     title: 'Open one order, one voucher or one loyalty member in full', size: 'small',
@@ -56,6 +50,11 @@ export const FIRST = [
     across: ['recent.stale-assumptions', 'recent.ordering-setup'],
   },
   {
+    title: 'Take it back', size: 'medium',
+    why: 'People try things by chat because it is quick, and then want them undone. A copied rota week and a menu\'s changes can\'t be taken back through Pepper, and thirteen of its changes have one button on the page that undoes them and nothing in the chat.',
+    across: ['undo.rota-week-copy', 'undo.menu-draft', 'undo.page-takes-back'],
+  },
+  {
     title: '"Remind me", "at five", "until Sunday"', size: 'large',
     why: 'People say these to an assistant without thinking, and nearly all of them fail. A reminder or a note for the next shift is the small half and useful alone. A clock that starts a rule is the large half, and needs the owner\'s say on what may run with nobody there.',
     across: ['later.remind-me', 'later.no-end-time', 'later.no-clock'],
@@ -67,7 +66,6 @@ export const STEPS = [
   { title: 'Mend the rest of what goes wrong', what: 'The few notes still marked Looks wrong: a report changed through its plan, a week switched between shifts and hours, order numbers for a new location\'s tills, and a reply to a Google review. No new tools.' },
   { title: 'Say what is true', what: 'Help and Pepper\'s own list leave out stock, recipes, vouchers and more, and promise a few things no tool does. The words come first, then the one missing tool Help promises: taking an order back from approval.' },
   { title: 'The phone', what: 'The venue it is at, links that open, and a long paste that isn\'t cut short.' },
-  { title: 'Tables', what: 'Which are free, a table of your choice, a walk-in, a longer stay, and a booking at a venue that takes deposits.' },
   { title: 'One thing in full', what: 'An online order, a gift voucher and a loyalty member, then points and rewards put right.' },
   { title: 'When something stops', what: 'Which devices are working, the kitchen\'s stations, and a ticket printed again.' },
   { title: 'The screens', what: 'A message, what a screen shows, and what is on it now.' },
