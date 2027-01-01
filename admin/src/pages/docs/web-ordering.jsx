@@ -571,8 +571,10 @@ export function Section() {
           ['services/phoneOrderSvc.js', 'What the till asks for and does, the pay page, the text. The order itself is createOrder({ phone }), its payment startPayment() and applyPaymentResult(), as a website order.'],
           ['/pos-api/phone-orders', 'Tills only: GET (today\'s), GET /menu, GET /slots, POST /quote, POST /addresses, POST / (key: sent twice, one order; replaces: the unpaid order it takes the place of), POST /:id/send, POST /:id/cancel. Till permission phone_orders, or approved_by.'],
           ['/manage/order/:token', 'The guest\'s page, POST /start and POST /confirm. /manage/:token sends an order\'s link here.'],
-          ['orders', 'pay_by (when the link ends), taken_by, basket (what the till sent, to change or repeat it), replaces_id.'],
-          ['ordering_settings', 'phone_orders, phone_pay_mins.'],
+          ['/manage/order/:token/change', 'The guest changes it before paying (migration 446): GET the page, GET ../menu (orderingPage() of routes/orderApi.js, also with the website off) and ../slots, POST { order, lines?, when?, delivery?, notes?, allergy_add? }; what is left out stays. changeByGuest() makes a new order in the old one\'s place and moves the links and texts to it. 409 closed: paid, over, changed since, or not allowed.'],
+          ['views/orders/change.eta', 'That page: views/site/shared/ordering.eta with orderChange, in the group\'s published look.'],
+          ['orders', 'pay_by (when the link ends), taken_by, basket (what was ordered, to change or repeat it), replaces_id, guest_change { n, what, from_pence }.'],
+          ['ordering_settings', 'phone_orders, phone_pay_mins, phone_guest_may (dishes, time, address, notes).'],
           ['pos/src/screens/PhoneOrders.jsx', 'The till\'s page; pos/src/lib/phoneOrders.js asks for the list every 10 seconds and says when one is paid.'],
         ]}
       />

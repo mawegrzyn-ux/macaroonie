@@ -224,6 +224,90 @@ function publicStatus(res, venue) {
   return publicOrder(order, items, venue, promotions)
 }
 
+/** All the ordering page draws from: the venue, its menus, prices, times and offers (also a guest changing a phone order, services/phoneOrderSvc.js). */
+export async function orderingPage(venue, settings) {
+  const today = localParts(new Date(), venue.timezone).date
+  const [menu, privacy, promos, allergenNotice, loyalty, site, flows, giftVouchers, findAddress] = await withTenant(venue.tenant_id, async tx => [
+    await loadOrderingMenu(tx, venue, settings, { dates: orderingDates(venue, settings), now: new Date() }),
+    await loadPrivacy(tx, venue.tenant_id),
+    await venuePromotions(tx, venue, today),
+    await loadAllergenNotice(tx, venue.tenant_id),
+    await deviceLoyalty(tx, venue.tenant_id, venue.id, 'online'),
+    await tenantSite(tx, venue.tenant_id),
+    await onlineFlows(tx, venue, settings),
+    await vouchersOn(tx, venue.tenant_id),
+    await canFind(tx, venue.tenant_id),
+  ])
+  const payCtx = { venue, ...(await paymentContext(venue)) }
+  const payBy = how => orderGateways(settings, payCtx, how).map(g => ({ key: g.key, label: how === 'delivery' && !g.online ? 'Pay the driver' : g.label, online: !!g.online }))
+  const dates = orderingDates(venue, settings)
+  const areas = deliversTo(settings)
+  const byDelivery = areas.length ? payBy('delivery') : []
+  return {
+    venue: {
+      id: venue.id, name: venue.name, slug: venue.slug, timezone: venue.timezone, currency: venue.currency || 'GBP',
+      address_line1: venue.address_line1, city: venue.city, postcode: venue.postcode, phone: venue.phone,
+    },
+    ordering: {
+      // Paused, or a delivery is all there is and it has no way to be paid.
+      is_paused: settings.is_paused || (!collectsFrom(settings) && !byDelivery.length),
+      pause_message: settings.is_paused ? (settings.pause_message || null) : null,
+      allow_asap: settings.allow_asap,
+      min_order_pence: settings.min_order_pence,
+      tips_enabled: settings.tips_enabled,
+      tip_percents: settings.tips_enabled ? settings.tip_percents : [],
+      // Whether guests can order to collect (migration 435).
+      collection: collectsFrom(settings),
+      collection_instructions: settings.collection_instructions,
+      dates,
+      // Dates with a name of their own (New Year's Eve), and the ones that can be ordered for early.
+      special_days: dates.map(date => ({ date, name: specialDay(settings, date)?.name || '', open: dayWindows(settings, date).length > 0 }))
+        .filter(d => d.name || !d.open),
+      // Delivery (migration 433), or null: the areas with their charges, so
+      // the page prices as the server will (shared/delivery.js). Off while
+      // a delivery has no way to be paid.
+      delivery: byDelivery.length ? {
+        areas: areas.map(a => ({ id: a.id, name: a.name || '', postcodes: a.postcodes, fee_pence: a.fee_pence || 0, min_order_pence: areaMinimum(a, settings.min_order_pence) })),
+        note: settings.delivery_instructions || null,
+        payment_methods: byDelivery,
+        // Guests can pick their address from a list (migration 436).
+        find_address: findAddress,
+      } : null,
+      today: localParts(new Date(), venue.timezone).date,
+      payment_methods: payBy('collection'),
+      // The checkout's Gift voucher box shows while the group takes gift vouchers (O1).
+      gift_vouchers: giftVouchers,
+    },
+    menus: menu.menus.map(m => ({ ...m, sections: m.sections.map(s => ({ ...s, items: s.items.map(publicItem) })) })),
+    // Combos' dishes (orderable alone or not) and sections' dishes, for
+    // the combo steps (shared/combos.js).
+    combo_parts: Object.fromEntries(Object.entries(menu.partsById).filter(([id]) => menu.comboPartIds.has(id)).map(([id, it]) => [id, publicItem(it)])),
+    section_items: menu.sectionItems,
+    dietary_tags: menu.dietary_tags,
+    allergen_notice: allergenNotice,   // migration 147
+    privacy,
+    // Automatic and tap-to-apply offers; a code offer only reaches the
+    // guest through /promo-code, once they have typed its code.
+    promotions: promos.filter(p => p.apply_mode !== 'code').map(p => publicPromotion(p)),
+    has_promo_codes: promos.some(p => p.apply_mode === 'code'),
+    // Loyalty (migration 211): earning and spending on online orders here;
+    // the guest signs in through /loyalty-api/t/<slug> (the web app's sign-in).
+    // Order flows on online ordering (migration 236): prompts, and dishes
+    // and charges put on by themselves (shared/pos/orderFlows.js), with
+    // the dishes they put on (one in a section hidden on the website too).
+    // The server works them out again when the order is placed.
+    flows: flows ? {
+      ...publicFlows(flows),
+      items: Object.fromEntries(flowDishIds(flows).filter(id => menu.partsById[id]).map(id => [id, publicItem(menu.partsById[id])])),
+    } : null,
+    loyalty: loyalty && site?.slug ? {
+      slug: site.slug, name: loyalty.name, points: loyalty.points, points_label: loyalty.points_label,
+      per_pound: loyalty.per_pound, min_spend_pence: loyalty.min_spend_pence, earn: loyalty.earn, redeem: loyalty.redeem,
+      terms_text: loyalty.signup.terms_text, marketing_text: loyalty.signup.marketing_text, ask_phone: loyalty.signup.ask_phone,
+    } : null,
+  }
+}
+
 export default async function orderApiRoutes(app) {
   app.addHook('onRequest', async (req, reply) => {
     reply.header('Access-Control-Allow-Origin', '*')
@@ -255,86 +339,7 @@ export default async function orderApiRoutes(app) {
 
   app.get('/venues/:venueId', async (req) => {
     const { venue, settings } = await requireOrderingVenue(req.params.venueId)
-    const today = localParts(new Date(), venue.timezone).date
-    const [menu, privacy, promos, allergenNotice, loyalty, site, flows, giftVouchers, findAddress] = await withTenant(venue.tenant_id, async tx => [
-      await loadOrderingMenu(tx, venue, settings, { dates: orderingDates(venue, settings), now: new Date() }),
-      await loadPrivacy(tx, venue.tenant_id),
-      await venuePromotions(tx, venue, today),
-      await loadAllergenNotice(tx, venue.tenant_id),
-      await deviceLoyalty(tx, venue.tenant_id, venue.id, 'online'),
-      await tenantSite(tx, venue.tenant_id),
-      await onlineFlows(tx, venue, settings),
-      await vouchersOn(tx, venue.tenant_id),
-      await canFind(tx, venue.tenant_id),
-    ])
-    const payCtx = { venue, ...(await paymentContext(venue)) }
-    const payBy = how => orderGateways(settings, payCtx, how).map(g => ({ key: g.key, label: how === 'delivery' && !g.online ? 'Pay the driver' : g.label, online: !!g.online }))
-    const dates = orderingDates(venue, settings)
-    const areas = deliversTo(settings)
-    const byDelivery = areas.length ? payBy('delivery') : []
-    return {
-      venue: {
-        id: venue.id, name: venue.name, slug: venue.slug, timezone: venue.timezone, currency: venue.currency || 'GBP',
-        address_line1: venue.address_line1, city: venue.city, postcode: venue.postcode, phone: venue.phone,
-      },
-      ordering: {
-        // Paused, or a delivery is all there is and it has no way to be paid.
-        is_paused: settings.is_paused || (!collectsFrom(settings) && !byDelivery.length),
-        pause_message: settings.is_paused ? (settings.pause_message || null) : null,
-        allow_asap: settings.allow_asap,
-        min_order_pence: settings.min_order_pence,
-        tips_enabled: settings.tips_enabled,
-        tip_percents: settings.tips_enabled ? settings.tip_percents : [],
-        // Whether guests can order to collect (migration 435).
-        collection: collectsFrom(settings),
-        collection_instructions: settings.collection_instructions,
-        dates,
-        // Dates with a name of their own (New Year's Eve), and the ones that can be ordered for early.
-        special_days: dates.map(date => ({ date, name: specialDay(settings, date)?.name || '', open: dayWindows(settings, date).length > 0 }))
-          .filter(d => d.name || !d.open),
-        // Delivery (migration 433), or null: the areas with their charges, so
-        // the page prices as the server will (shared/delivery.js). Off while
-        // a delivery has no way to be paid.
-        delivery: byDelivery.length ? {
-          areas: areas.map(a => ({ id: a.id, name: a.name || '', postcodes: a.postcodes, fee_pence: a.fee_pence || 0, min_order_pence: areaMinimum(a, settings.min_order_pence) })),
-          note: settings.delivery_instructions || null,
-          payment_methods: byDelivery,
-          // Guests can pick their address from a list (migration 436).
-          find_address: findAddress,
-        } : null,
-        today: localParts(new Date(), venue.timezone).date,
-        payment_methods: payBy('collection'),
-        // The checkout's Gift voucher box shows while the group takes gift vouchers (O1).
-        gift_vouchers: giftVouchers,
-      },
-      menus: menu.menus.map(m => ({ ...m, sections: m.sections.map(s => ({ ...s, items: s.items.map(publicItem) })) })),
-      // Combos' dishes (orderable alone or not) and sections' dishes, for
-      // the combo steps (shared/combos.js).
-      combo_parts: Object.fromEntries(Object.entries(menu.partsById).filter(([id]) => menu.comboPartIds.has(id)).map(([id, it]) => [id, publicItem(it)])),
-      section_items: menu.sectionItems,
-      dietary_tags: menu.dietary_tags,
-      allergen_notice: allergenNotice,   // migration 147
-      privacy,
-      // Automatic and tap-to-apply offers; a code offer only reaches the
-      // guest through /promo-code, once they have typed its code.
-      promotions: promos.filter(p => p.apply_mode !== 'code').map(p => publicPromotion(p)),
-      has_promo_codes: promos.some(p => p.apply_mode === 'code'),
-      // Loyalty (migration 211): earning and spending on online orders here;
-      // the guest signs in through /loyalty-api/t/<slug> (the web app's sign-in).
-      // Order flows on online ordering (migration 236): prompts, and dishes
-      // and charges put on by themselves (shared/pos/orderFlows.js), with
-      // the dishes they put on (one in a section hidden on the website too).
-      // The server works them out again when the order is placed.
-      flows: flows ? {
-        ...publicFlows(flows),
-        items: Object.fromEntries(flowDishIds(flows).filter(id => menu.partsById[id]).map(id => [id, publicItem(menu.partsById[id])])),
-      } : null,
-      loyalty: loyalty && site?.slug ? {
-        slug: site.slug, name: loyalty.name, points: loyalty.points, points_label: loyalty.points_label,
-        per_pound: loyalty.per_pound, min_spend_pence: loyalty.min_spend_pence, earn: loyalty.earn, redeem: loyalty.redeem,
-        terms_text: loyalty.signup.terms_text, marketing_text: loyalty.signup.marketing_text, ask_phone: loyalty.signup.ask_phone,
-      } : null,
-    }
+    return orderingPage(venue, settings)
   })
 
   // A promo code typed at the basket: the offer it opens, so the page can

@@ -9,11 +9,11 @@ export const checked = '2026-12-31'
 export const lines = [
   {
     id: 'ordering.phone-orders-setup', page: '/orders/settings', where: 'Online ordering setup, Taking orders', kind: 'setup',
-    what: 'Switch phone orders at the till on or off, and say how long a guest has to pay',
+    what: 'Switch phone orders at the till on or off, say how long a guest has to pay and what they may change themselves',
     pepper: 'page', tools: ['open_page'],
     routes: ['PUT /api/orders/settings/:venueId'],
     says: 'Give guests 45 minutes to pay for a phone order.',
-    buildOn: 'phone_orders and phone_pay_mins on PUT /api/orders/settings/:venueId, every other field sent back as it was.',
+    buildOn: 'phone_orders, phone_pay_mins and phone_guest_may on PUT /api/orders/settings/:venueId, every other field sent back as it was.',
     size: 'small', worth: 'low', who: 'A manager, once a venue',
     risk: [],
     proof: 'No tool calls PUT /api/orders/settings/:venueId (read on 1 Jan 2027).',
@@ -102,7 +102,7 @@ export const lines = [
     says: 'Can I order a green curry and a pad thai for 7 o\'clock?',
     buildOn: 'The chat gives the ordering page\'s link (get_restaurant\'s order_food_online).',
     onPurpose: { why: 'Options, allergens and payment belong on the ordering page; the chat takes no orders and no payments.', where: 'docs/WHATSAPP.md 2.1 and 2.2 (Ordering in the chat); docs/ORDERING_APP.md 10 (a guest chat in the app is not in the plan); api/src/ai/prompts.js:28' },
-    note: 'The same on all three ways in. Payment links for phone orders are being built in another session and are left out here.',
+    note: 'The same on all three ways in.',
     proof: 'No guest tool calls /order-api (api/src/ai/tools/guest.js calls only /widget-api through callApi()); api/src/routes/orderApi.js:412 places an order.',
     check: 'second',
   },

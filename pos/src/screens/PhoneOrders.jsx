@@ -12,7 +12,7 @@ import { phoneCall, toast, useTill } from '../lib/store.js'
 import { cx, useApproval, useTick } from '../components/ui.jsx'
 import { useNarrow } from '../lib/tillLayout.js'
 import PhoneDish, { addsAtOnce } from '../components/PhoneDish.jsx'
-import { EMPTY, clock, formOf, loadPhoneOrders, missing, money, stateWords, textWords, toBody, usePhoneOrders, whenText } from '../lib/phoneOrders.js'
+import { EMPTY, changeText, clock, formOf, loadPhoneOrders, missing, money, stateWords, textWords, toBody, usePhoneOrders, whenText } from '../lib/phoneOrders.js'
 
 let kept = null   // the order being taken, over a change of page
 const TONES = { warn: 'bg-warn-soft text-warn', ok: 'bg-ok-soft text-ok', bad: 'bg-bad-soft text-bad', plain: 'bg-page text-muted' }
@@ -64,6 +64,7 @@ function List({ onNew, onChange }) {
               <div className="flex-1 min-w-[15rem]">
                 <div className="text-lg"><strong>{o.guest_name}</strong>, {money(o.total_pence)}</div>
                 <div className="text-sm text-muted">{whenText(o, tz)}. {o.guest_phone}</div>
+                {o.guest_change && <div className="text-sm font-semibold" data-testid="phone-guest-change">{changeText(o)}</div>}
                 {t && <div className={cx('text-sm font-semibold', t.bad ? 'text-bad' : 'text-muted')}>{t.text}</div>}
               </div>
               <span className={cx('rounded-full px-3 py-1.5 text-sm font-bold', TONES[s.tone])}>{s.label}</span>
