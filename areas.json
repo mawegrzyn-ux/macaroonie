@@ -143,6 +143,7 @@
     "admin/src/components/cashRecon/GloriaFood.jsx",
     "admin/src/components/cashRecon/GloriaMapping.jsx",
     "admin/src/components/cashRecon/DeliveryApps.jsx",
+    "admin/src/components/cashRecon/DeliveryAppsPayouts.jsx",
     "admin/src/components/cashRecon/PeriodReceipts.jsx",
     "admin/src/components/cashRecon/ReceiptItems.jsx",
     "admin/src/components/cashRecon/ReceiptViewer.jsx",
