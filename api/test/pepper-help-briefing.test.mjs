@@ -239,6 +239,23 @@ test('pageNote never names another tenant\'s venue', async () => {
   assert.equal(await pageNote(ids.a, null), null)
 })
 
+test('the phone says which venue it is at, and a shared device the one it belongs to', async () => {
+  const { pageNote } = await import('../src/ai/chat.js')
+  const [v] = await sql`SELECT id, name FROM venues WHERE tenant_id = ${ids.a} ORDER BY name LIMIT 1`
+  const at = ', at venue ' + v.name + ' (venue_id ' + v.id + ').]'
+  assert.equal(await pageNote(ids.a, { path: '/mobile/assistant', venue_id: v.id }), '[Sent from the phone app' + at)
+  assert.equal(await pageNote(ids.a, { path: '/mobile/assistant' }), null, 'not known: Pepper asks')
+  assert.equal(await pageNote(ids.a, { path: '/mobile/assistant', venue_id: venueB.id }), null, 'another group\'s venue is no venue')
+  const device = { deviceVenueId: v.id }
+  assert.equal(await pageNote(ids.a, { path: '/mobile/assistant' }, null, device), '[Sent from the phone app' + at)
+  assert.equal(await pageNote(ids.a, null, null, device), '[Sent from a shared device' + at)
+  assert.equal(await pageNote(ids.a, { path: '/staff' }, null, device), '[Sent from the Staff page (/staff), on a shared device' + at.slice(1))
+  assert.equal(await pageNote(ids.a, { path: '/rota', venue_id: v.id }, null, device), '[Sent from the Rota page (/rota), showing venue ' + v.name + ' (venue_id ' + v.id + ').]', 'the page\'s own venue wins')
+  claude.script.push(() => ({ stop_reason: 'end_turn', content: text('Logged.') }))
+  await ok(owner.post('/api/ai/chat', { message: 'The walk-in is reading 3', page: { path: '/mobile/assistant', venue_id: v.id } }))
+  assert.ok(lastUser().content.some(b => b.text.includes('Sent from the phone app' + at)), 'with the message')
+})
+
 test('a page that doesn\'t fit is left out: the message still goes, with no page line', async () => {
   // The page is context only, so a bad one never stops the drawer working on
   // that page (a starter report's address held a colon the old check refused).

@@ -7,6 +7,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useApi } from '@/lib/api'
 import { standardHref } from '@/lib/hosts'
+import { phonePath } from '@shared/nav/phone.js'
 
 export function useTodayFeed(venueId) {
   const api = useApi()
@@ -19,35 +20,10 @@ export function useTodayFeed(venueId) {
   })
 }
 
-// Office pages with a phone page of their own; the query (?po=, ?order=) goes along.
-const PHONE_PAGES = {
-  '/purchasing': '/mobile/purchasing',
-  '/cash-recon': '/mobile/cash-up',
-  '/orders': '/mobile/orders',
-  '/food-safety': '/mobile/hs-dashboard',
-  '/checklists': '/mobile/hs-dashboard',
-  '/hs-dashboard': '/mobile/hs-dashboard',
-  // Stock counts happen in the walk-in: the phone's count page reads ?venue= and ?count= (Today's stock cards).
-  '/stock': '/mobile/stock-count',
-}
-
-// A tab of an office page with a phone page of its own, or (null) none: the office opens it.
-// Stock's waste and (wave 6) transfers have phone pages; variance is reviewed on the Stock page (phase 6a).
-const PHONE_TABS = { '/stock': { waste: '/mobile/stock-waste', transfers: '/mobile/stock-transfers', kitchen: '/mobile/stock-kitchen', variance: null } }
-
-/** Where a task's page opens on the phone: { to } in this app, or { href } on the office site. */
+/** Where an office page opens on the phone: { to } in this app (phonePath(), shared/nav/phone.js), or { href } on the office site. */
 export function opsLink(path) {
-  const [base, query] = String(path || '/').split('?')
-  const tab = new URLSearchParams(query || '').get('tab')
-  const tabs = PHONE_TABS[base]
-  if (tabs && tab && tab in tabs) {
-    if (tabs[tab]) return { to: tabs[tab] + (query ? '?' + query : '') }
-    const far = standardHref(path)
-    return far ? { href: far } : { to: path }
-  }
-  if (PHONE_PAGES[base]) return { to: PHONE_PAGES[base] + (query ? '?' + query : '') }
-  // A report (a Today alert) opens on the phone's own report page.
-  if (/^\/reports\/[^/]+$/.test(base)) return { to: '/mobile' + base }
+  const here = phonePath(path)
+  if (here) return { to: here }
   const far = standardHref(path)
   return far ? { href: far } : { to: path }
 }

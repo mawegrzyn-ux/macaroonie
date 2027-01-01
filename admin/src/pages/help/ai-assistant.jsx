@@ -138,8 +138,14 @@ export function Section() {
       <P>
         Tap the label to stop sending the page for this chat (it then reads{' '}
         <em>Not sending</em>); tap it again to start. The label follows you as you move
-        between pages with the panel open. The Pepper page and the phone app don&apos;t send a
-        page.
+        between pages with the panel open. The Pepper page doesn&apos;t send a page.
+      </P>
+      <P>
+        In the phone app Pepper is told which venue the phone is at, so &quot;the walk-in is reading 3&quot;
+        needs no venue said. It is the one chosen at the top of the Pepper page, the same as on Today; with none
+        chosen yet, Pepper asks. A shared device is always at the venue it belongs to. Name another venue and
+        Pepper uses that one, and a card says which venue it is for. Links in an answer open the phone&apos;s
+        own page where there is one, at the venue and day they are about.
       </P>
       <P>
         Every message also tells Pepper today&apos;s date and the time at your venues, wherever you

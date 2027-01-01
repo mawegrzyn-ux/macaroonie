@@ -5,6 +5,7 @@ import { BrowserRouter, Routes, Route, Navigate, useParams, useLocation } from '
 import { Auth0Provider, useAuth0 } from '@auth0/auth0-react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { sameOriginPath } from '@shared/links.js'
+import { phonePath } from '@shared/nav/phone.js'
 
 // Flag touch devices on <html> before first render so the Tailwind
 // `notouch:` variant (tailwind.config.js) can gate styles the same way
@@ -134,11 +135,9 @@ function Moved({ to }) {
 // The phone app's own host has no office pages. A notice carries the office's
 // address of what it is about: a page the phone has too opens there with its
 // ?query (an order to approve), anything else is the phone's home.
-const ON_PHONE = { '/purchasing': '/mobile/purchasing' }
 function ToPhonePage() {
   const { pathname, search } = useLocation()
-  const to = ON_PHONE[pathname]
-  return <Navigate to={to ? to + search : '/mobile'} replace />
+  return <Navigate to={phonePath(pathname + search) ?? '/mobile'} replace />
 }
 
 const Placeholder = ({ title }) => (

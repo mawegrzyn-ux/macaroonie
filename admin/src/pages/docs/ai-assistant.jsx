@@ -526,7 +526,12 @@ export function Section() {
         Timeline, Bookings, Rota, Food safety, Online orders, Cash-up). The drawer&apos;s{' '}
         <Mono>ChatView pageAware</Mono> sends <Mono>page: {'{ path, venue_id, date, week }'}</Mono>{' '}
         with each message (not from /ai or /mobile) and shows it as a chip the person can turn
-        off. <Mono>pageNote()</Mono> in <Mono>ai/chat.js</Mono> names the page from{' '}
+        off. The phone&apos;s Pepper page (<Mono>MobileAssistant.jsx</Mono>) sends{' '}
+        <Mono>{'{ path, venue_id }'}</Mono> through <Mono>sendFrom</Mono>, the venue picked there or on Today
+        (<Mono>maca_today_venue</Mono>), else the shared device&apos;s; the route adds a shared device&apos;s venue
+        (<Mono>req.sharedDevice.venue_id</Mono>) for a page that names none, and the line then says where they are
+        (&quot;Sent from the phone app, at venue ...&quot;). Links in an answer go through <Mono>linkFor</Mono> as the
+        cards&apos; buttons do. <Mono>pageNote()</Mono> in <Mono>ai/chat.js</Mono> names the page from{' '}
         <Mono>ROUTE_CATALOG</Mono> (longest matching route) and the venue from the
         tenant&apos;s own venues. Another tenant&apos;s venue id in{' '}
         <Mono>page</Mono> (<Mono>venue_id</Mono>, or <Mono>report.venue_ids</Mono>) is refused by{' '}
