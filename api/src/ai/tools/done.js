@@ -1,12 +1,15 @@
 // src/ai/tools/done.js
 //
-// What Pepper did, and what waits for the person, as the Done by Pepper and
-// For review pages have them (both routes check what the person may see).
+// What Pepper did, what waits for the person and which venue needs someone, as
+// the Done by Pepper and For review pages and Home's Your venues have them (the
+// routes check what the person may see).
 //
 //   done_by_pepper   changes made through Pepper: the person's own, or
 //                    everyone's for a manager of Pepper      ai_assistant, view
 //   waiting_for_me   cards left unanswered, supplier orders to approve, invoices
 //                    read and not booked in, captures                  anyone
+//   venues_ranked    every venue by what needs it most today, with why and the
+//                    share of tasks done in time              venues, manage
 //
 // Never counted or ranked per person (docs/PEPPER_FIRST.md, decision 8).
 
@@ -19,6 +22,7 @@ export const sections = {}
 export const promptLines = [
   'What you did and what waits: done_by_pepper ("what did you change yesterday?": changes made through you, in any chat), waiting_for_me ' +
     '("is anything waiting for me?": cards left unanswered, supplier orders to approve, invoices read, photos and notes). Undo is a button on the card or on /pepper/done; you can\'t press it.',
+  'Several venues: venues_ranked ("which of my places needs me most?": late tasks, checks out of range, missing cash-ups, devices offline, and how much was done in time). One venue in full is day_briefing.',
 ]
 
 const MOST = 30
@@ -82,6 +86,35 @@ export const tools = [
         ...(res.not_included?.length ? { not_looked_at: res.not_included.map(k => NOT_SEEN[k] || k).join(', ') + ': this person has no access to them' } : {}),
         ...(res.errors?.length ? { could_not_load: res.errors.map(e => NOT_SEEN[e.part] || e.part) } : {}),
         answer_them_on: '/review',
+      }
+    },
+  },
+
+  {
+    name: 'venues_ranked',
+    title: 'Which venue needs someone',
+    activity: 'Looked at every venue',
+    section: 'general',
+    modules: ['venues'],
+    needs: 'manage',
+    readOnly: true,
+    description:
+      'Every venue ranked by what needs it most today, with why (tasks late or skipped, checks out of range, a cash-up missing, devices offline), and the ' +
+      'share of its tasks done in time today and this week, as Home shows them. For someone who runs several. By venue, never by person.',
+    input: z.object({}),
+    async run(ctx) {
+      await requireStaffPermission(ctx, 'venues', 'manage')
+      const res = await callApi(ctx, 'GET', '/api/ops/sites')
+      const share = c => (c.share == null ? 'nothing was due' : c.share + '% (' + c.in_window + ' of ' + c.due + ')')
+      const first = res.sites.find(s => s.reasons.length)
+      return {
+        in_short: first ? 'Needs someone first: ' + first.name + '.' : 'No venue has anything late or wrong.',
+        venues: res.sites.map(s => ({
+          venue: s.name, needs: s.reasons.length ? s.reasons.map(r => r.text) : s.recorded ? 'nothing' : 'nothing has been recorded for it today yet',
+          done_in_time_today: share(s.today), done_in_time_this_week: share(s.week),
+        })),
+        all_venues: { done_in_time_today: share(res.today), done_in_time_this_week: share(res.week) },
+        page: '/',
       }
     },
   },

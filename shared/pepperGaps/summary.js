@@ -10,7 +10,7 @@ export const SUMMARY = [
   'Pepper is good at finding things out and much weaker at doing them. It can answer about most of what the app shows, much of it through the report questions, but it makes fewer than a third of the changes a person can make.',
   'It is strongest in supplier orders, reports, recipes, the sales forecast and stock. It is weakest where a venue is set up and kept running: the till, the kitchen, printers, kiosks, signage screens, customer displays and dashboards. On about thirty pages it can answer about something and change nothing.',
   'Most of the gaps are small, because the page already has what a tool would call. Most are also rare jobs, done a few times a year, and not worth building for their own sake. Fewer than forty are worth a lot, and they come first in the list below.',
-  'Running the tools showed some that went wrong without saying so. The four worst were mended on 1 January 2027: a dish can be added to a menu again, a detail Pepper has no place for is refused by name and not dropped, a corrected reading or delivery keeps what was written with it, and closing a day says when online orders stay open. The same day nearly forty more were put right, allergy answers among them: they come from the live menu, and say what nobody checked. What is left is marked Looks wrong under the tools. Tables came the same day: which are free, one of your choice, a walk-in, a longer stay and a booking where guests pay a deposit. So did one online order, gift voucher or loyalty member in full, and whether every device is working. On the phone Pepper knows which venue it is at, and the links in its answers open the phone\'s own pages. It knows what is on the kitchen screens, can close a station and print lost tickets again, and can say what it changed and what waits for you. It can change a recipe, with the cost before and after, and set a draft live. It can add loyalty points, give a reward and add a member at the counter. It can put a message on the signage screens and change what they show, and the owner can have a leaver\'s login stopped.',
+  'Running the tools showed some that went wrong without saying so. The four worst were mended on 1 January 2027: a dish can be added to a menu again, a detail Pepper has no place for is refused by name and not dropped, a corrected reading or delivery keeps what was written with it, and closing a day says when online orders stay open. The same day nearly forty more were put right, allergy answers among them: they come from the live menu, and say what nobody checked. What is left is marked Looks wrong under the tools. Tables came the same day: which are free, one of your choice, a walk-in, a longer stay and a booking where guests pay a deposit. So did one online order, gift voucher or loyalty member in full, and whether every device is working. On the phone Pepper knows which venue it is at, and the links in its answers open the phone\'s own pages. It knows what is on the kitchen screens, can close a station and print lost tickets again, and can say what it changed and what waits for you. It says how a venue takes online orders and changes the hours, a bank holiday\'s times and collection or delivery, and ranks the venues by which needs someone first. It can change a recipe, with the cost before and after, and set a draft live. It can add loyalty points, give a reward and add a member at the counter. It can put a message on the signage screens and change what they show, and the owner can have a leaver\'s login stopped.',
   'Some things are left out on purpose: keys, passwords and PINs, card accounts, how guests pay, and the designs of the till, the kiosk and the signage screens. They are kept apart in the list, with where each was decided, and some have a question for the owner. Logins, roles and what a role may do were among them until the owner said on 1 January 2027 that they belong to Pepper too: they are gaps now.',
 ]
 
@@ -32,9 +32,9 @@ export const FIRST = [
     lines: ['rota.print-share'],
   },
   {
-    title: 'Every venue at a glance', size: 'small',
-    why: 'An owner with five places asks which one needs them today. Home ranks them and says why; Pepper tells about one venue at a time.',
-    lines: ['shell.home-sites-see'],
+    title: 'A delivery booked in at the back door', size: 'small',
+    why: 'The driver waits while somebody counts. Pepper books in what was ordered, and not what came without being ordered, and keeps no invoice. The phone\'s own form works with no signal too.',
+    lines: ['purchasing.phone-book-in'],
   },
   {
     title: 'Keep the receipt and the invoice', size: 'medium',
@@ -43,10 +43,9 @@ export const FIRST = [
     across: ['files.file-not-kept', 'files.invoice-not-booked'],
   },
   {
-    title: 'Online orders tonight: take them later, and close a day for them too', size: 'medium',
-    why: 'Pepper can pause online orders and can\'t say or change the hours, the days with their own times, or where a venue delivers. Closing a day through Pepper closes table bookings only: it now says so when online orders stay open, and closing them too is still a job for the page.',
-    lines: ['ordering.hours-today', 'ordering.setup-see', 'ordering.delivery-see'],
-    across: ['recent.stale-assumptions', 'recent.ordering-setup'],
+    title: 'Online deliveries said as deliveries, and where you deliver', size: 'small',
+    why: 'Pepper still marks an order "collected" that went out with a driver, and can\'t add a postcode or change what a delivery costs.',
+    lines: ['ordering.delivery-areas'], across: ['recent.stale-assumptions', 'recent.ordering-setup'],
   },
   {
     title: 'Take it back', size: 'medium',
@@ -66,7 +65,7 @@ export const STEPS = [
   { title: 'Say what is true', what: 'Help and Pepper\'s own list leave out stock, recipes, vouchers and more, and promise a few things no tool does. The words come first, then the one missing tool Help promises: taking an order back from approval.' },
   { title: 'The phone', what: 'A long paste that isn\'t cut short, a check said aloud when it is saved, and the phone\'s own pages opened by name.' },
   { title: 'Receipts, invoices and files', what: 'The photo kept with the expense, an invoice booked in from the chat, and Excel and Word files read there as the pages read them.' },
-  { title: 'Online ordering', what: 'The hours, tonight\'s change, days with their own times and where a venue delivers: to read first, then to change.' },
+  { title: 'Online ordering', what: 'Where a venue delivers and what it charges, and a delivery said as one in every answer.' },
   { title: 'Take it back', what: 'Undo for a copied rota week and for a menu\'s changes, and the changes the page takes back with one button.' },
   { title: 'Logins and roles', what: 'Who has a login and which venues, then someone\'s role and venues changed. Then what a role may do, in the office and on the till. Every card says who can do more or less afterwards, and giving someone more asks for a typed word.' },
   { title: 'Later', what: 'Reminders and notes for the next shift first. Then an end time for what is switched off. Then a rule that starts by the clock, and more of the things that happen in the app.' },

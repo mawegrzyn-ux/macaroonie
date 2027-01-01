@@ -27,6 +27,7 @@ import * as locations_ from './locations.js'
 import * as logins_ from './logins.js'
 import * as loyalty_ from './loyalty.js'
 import * as menus_ from './menus.js'
+import * as orderingSetup_ from './orderingSetup.js'
 import * as orders_ from './orders.js'
 import * as purchasing_ from './purchasing.js'
 import * as purchasingReturns_ from './purchasingReturns.js'
@@ -69,6 +70,7 @@ export const FILES = [
   ['logins.js', logins_],
   ['loyalty.js', loyalty_],
   ['menus.js', menus_],
+  ['orderingSetup.js', orderingSetup_],
   ['orders.js', orders_],
   ['purchasing.js', purchasing_],
   ['purchasingReturns.js', purchasingReturns_],

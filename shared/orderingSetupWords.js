@@ -1,8 +1,9 @@
-import { areasProblem, areaName, readPostcodes } from '../../../../shared/delivery.js'
+import { areasProblem, areaName, readPostcodes } from './delivery.js'
 
 // Online ordering setup in words: whether guests can order at a venue, what
-// still stops them, and what a Save would be refused for. Relative imports
-// only: api/test reads this file (ordering-setup-words.test.mjs).
+// still stops them, and what a Save would be refused for. For the Online ordering
+// setup page (admin/src/pages/OrderingSettings.jsx) and Pepper's tools for it
+// (api/src/ai/tools/orderingSetup.js).
 
 const count = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : many)
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)

@@ -1,11 +1,11 @@
 // Online ordering setup, redrawn (Counter step 8):
-// admin/src/components/orders/setupWords.js.
+// shared/orderingSetupWords.js.
 //   1  whether guests can order, and what still stops them
 //   2  what a save would be refused for, said before it is sent
 //   3  a save keeps what changed elsewhere since the page was opened
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import * as w from '../../admin/src/components/orders/setupWords.js'
+import * as w from '../../shared/orderingSetupWords.js'
 
 const week = (days, windows = [{ open: '11:00', close: '22:00' }]) => w.DAY_ORDER.map(day => ({ day, windows: days.includes(day) ? windows : [] }))
 const settings = (o = {}) => ({ is_enabled: true, is_paused: false, hours: week([0, 1, 2, 3, 4, 5, 6]), payment_methods: ['pay_at_venue'], ...o })

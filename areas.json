@@ -1079,7 +1079,7 @@
   },
   "ordering": {
    "paths": [
-    "admin/src/components/orders/setupWords.js",
+    "shared/orderingSetupWords.js",
     "api/test/ordering-phone-orders.test.mjs",
     "api/test/ordering-setup-words.test.mjs",
     "shared/orderWords.js",
@@ -1146,6 +1146,7 @@
     "shared/test/ordering-emails.test.mjs"
    ],
    "public": [
+    "shared/orderingSetupWords.js",
     "shared/orderWords.js",
     "admin/src/components/orders/promotionWords.js",
     "admin/src/components/orders/StripeAccountCard.jsx",
@@ -1178,6 +1179,7 @@
     "api/src/services/whatsappErase.js",
     "api/test/pepper-corrections.test.mjs",
     "api/test/pepper-gaps-cover.test.mjs",
+    "api/test/pepper-ordering-setup.test.mjs",
     "api/test/pepper-in-full.test.mjs",
     "api/test/pepper-recipe-changes.test.mjs",
     "api/test/pepper-kitchen-now.test.mjs",
@@ -1253,6 +1255,7 @@
     "api/src/ai/tools/locations.js",
     "api/src/ai/tools/loyalty.js",
     "api/src/ai/tools/menus.js",
+    "api/src/ai/tools/orderingSetup.js",
     "api/src/ai/tools/orders.js",
     "api/src/ai/tools/purchasing.js",
     "api/src/ai/tools/purchasingReturns.js",
