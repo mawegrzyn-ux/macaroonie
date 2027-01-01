@@ -941,6 +941,28 @@ export function Section() {
         while a save runs stays, still to be saved; leaving, or opening another flow, with changes asks. View only: no
         grips, dots or Save; links and boxes still open their panels.
       </P>
+      <H3>Pepper and the flow (1 Jan 2027, no migration)</H3>
+      <P>
+        <Mono>api/src/ai/tools/kitchen.js</Mono>, module Store tech (<Mono>pos_setup</Mono>):{' '}
+        <Mono>kitchen_flows</Mono> reads; <Mono>switch_kitchen_flow</Mono>, <Mono>make_kitchen_flow</Mono> and{' '}
+        <Mono>change_kitchen_flow</Mono> are confirmed and can be undone; <Mono>delete_kitchen_flow</Mono> is destructive.
+        All go through the routes the designer uses. A card says which dishes change their way:{' '}
+        <Mono>flowChanges()</Mono> in <Mono>shared/pos/flowChange.js</Mono> runs <Mono>dishRoute()</Mono> over the flow
+        before and after for every dish, one typed in by hand and what is typed in for a meal deal, for each kind of order
+        the links tell apart (<Mono>ordersToldApart()</Mono>, one with no type too), and groups the ones whose way
+        differs. <Mono>lost</Mono> is a dish that was on a kitchen screen and is on none now; <Mono>dark</Mono> the
+        stations new on its way that no screen shows (<Mono>screensOf()</Mono>). The dishes are the live menu&apos;s, as
+        the tills send them (<Mono>withSoldMenu()</Mono>). <Mono>effect()</Mono> does this at every venue the flow is in
+        use at, with that venue&apos;s setup. The sentences of a flow are <Mono>shared/pos/flowWords.js</Mono>, one for
+        the designer and Pepper.
+      </P>
+      <P>
+        A card&apos;s stamp is the flow before and after, by id, the venues using it, and every line and warning on the
+        card. A change, a switch and an Undo are refused when dishes came in at a venue and none would any more (
+        <Mono>flowReaches()</Mono>). An Undo needs the flow as the change left it and in use nowhere new, and keeps the
+        picture as it stands. <Mono>tidied()</Mono> drops what a flow still names that is gone (a deleted station left
+        out, a dish, a till), which the save would refuse, and the card says so.
+      </P>
       <H3>Order status block</H3>
       <P>
         <Mono>orderStatusHtml()</Mono> in <Mono>shared/screenLayout.js</Mono>. Options: <Mono>board</Mono>{' '}

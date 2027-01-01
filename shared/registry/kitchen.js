@@ -12,4 +12,10 @@ export const objects = [
     table: 'kds_stations', subjects: ['kitchen.stations'],
     page: '/pos/kitchen',
   },
+  {
+    key: 'kitchen.flows', label: 'Kitchen flow', plural: 'Kitchen flows', words: ['flow', 'kitchen route', 'where dishes go'],
+    table: 'kds_flows',
+    page: '/pos/kitchen-flow',
+    actions: ['switch_kitchen_flow', 'make_kitchen_flow', 'change_kitchen_flow', 'delete_kitchen_flow'],
+  },
 ]
