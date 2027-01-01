@@ -39,9 +39,9 @@ export const FIRST = [
     lines: ['ordering.see-one-order', 'vouchers.one-voucher', 'loyalty.member-page', 'loyalty.adjust-points'],
   },
   {
-    title: 'When something stops: is everything working, and switch the kitchen over', size: 'small',
-    why: 'The app already knows which till, printer or screen has a problem and what to do about it, and Pepper has no way to read it. Switching the kitchen to its other flow, closing a station and printing a lost ticket again are one step each on the page.',
-    lines: ['till.board-status', 'hub.see-printers', 'hub.print-again', 'kitchen.switch-flow', 'kitchen.pause-station'],
+    title: 'When something stops: is everything working, and close a station', size: 'small',
+    why: 'The app already knows which till, printer or screen has a problem and what to do about it, and Pepper has no way to read it. Closing a station and printing a lost ticket again are one step each on the page. Switching the kitchen to its other flow came on 1 January 2027.',
+    lines: ['till.board-status', 'hub.see-printers', 'hub.print-again', 'kitchen.pause-station'],
   },
   {
     title: 'Put a message or a picture on the screens', size: 'small',
@@ -76,7 +76,7 @@ export const STEPS = [
   { title: 'The phone', what: 'The venue it is at, links that open, and a long paste that isn\'t cut short.' },
   { title: 'Tables', what: 'Which are free, a table of your choice, a walk-in, a longer stay, and a booking at a venue that takes deposits.' },
   { title: 'One thing in full', what: 'An online order, a gift voucher and a loyalty member, then points and rewards put right.' },
-  { title: 'When something stops', what: 'Which devices are working, the kitchen\'s flow and stations, and a ticket printed again.' },
+  { title: 'When something stops', what: 'Which devices are working, the kitchen\'s stations, and a ticket printed again.' },
   { title: 'The screens', what: 'A message, what a screen shows, and what is on it now.' },
   { title: 'Receipts, invoices and files', what: 'The photo kept with the expense, an invoice booked in from the chat, and Excel and Word files read there as the pages read them.' },
   { title: 'Online ordering', what: 'The hours, tonight\'s change, days with their own times and where a venue delivers: to read first, then to change.' },

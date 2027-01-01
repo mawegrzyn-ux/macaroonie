@@ -568,7 +568,7 @@ export function NodePanel({ id, venueId, station, box, boxes, setup, links, name
       {station && (
         <div className="space-y-1" data-testid={{ balance: 'flow-balance-note', sleeper: 'flow-sleeper-note', setter: 'flow-setter-note', printer: 'flow-printer-note' }[station.kind]}>
           {box && <p className="font-semibold">At this venue</p>}
-          {!station.is_active && <p><Chip tone="due">Not in use</Chip> Dishes pass straight through.</p>}
+          {!station.is_active && <p><Chip tone="due">Not in use</Chip> No dish is sent here, or on from here.</p>}
           <p>{stationLine(station, setup, { printer })}</p>
           {station.kind === 'printer' && kd.ready && (printsIn.own || printAsOf(printsIn.design?.layout) !== 'order') && (
             <p data-testid="flow-printer-design">{printsIn.own ? 'Its own ticket design is ' + printsIn.own.name : 'The venue\'s kitchen design is ' + printsIn.name}, which prints {printAsWords(printsIn.design?.layout)}.</p>

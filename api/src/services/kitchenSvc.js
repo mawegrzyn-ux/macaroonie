@@ -299,7 +299,8 @@ function withDesign(v, designs) {
  * design of its own (settings.design_id) carries that design's layout as
  * stations[id].ticket_layout (kitchenPrintJobs() uses it over the venue's;
  * the venue hub decides with this same config). A station switched off is
- * left out, so dishes pass straight through it. flows = every flow the venue
+ * left out with its links, so no new dish reaches it or goes on from it (one
+ * already on its way passes it). flows = every flow the venue
  * may use (its own, then the shared ones, loadFlows() order) with its links
  * at the venue: [{ id, name, links }]. Which one is in use isn't here (29 Nov
  * 2026): the sequencer reads it per event from its store (venueState().flow,

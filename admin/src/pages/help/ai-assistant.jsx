@@ -98,6 +98,7 @@ export function Section() {
           ['Cash up and wages', '"How did yesterday\'s cash up come out?", "The card machine was £1,240", "Add £12 for milk", "Mark Jo\'s wages paid", "Fill this week from Loyverse"', 'Cash-up'],
           ['Online orders and sold out', '"Any orders waiting?", "Accept 12, ready in 20 minutes", "Refund order 7", "Pause online orders", "Pad Thai is sold out"', 'Online orders'],
           ['Till and kitchen', '"What did the till take yesterday?", "Any checks still open?", "How fast was the kitchen on Saturday?"', 'Till reports'],
+          ['Kitchen flow', '"Where does the cheesecake go in the kitchen?", "Switch the kitchen to Grill down", "Send desserts to Cold"', 'Store tech'],
           ['Reports and figures', '"What were net sales by server last week?", "Which dishes sold most on Fridays?", "Run Sales by day for October", "Save that as a report", "Share it with the managers"', 'Reports, and the area a report is about'],
           ['Menus', '"Which dishes are free from peanuts?", "Pad Thai is £11.75 now", "Publish the menu on Monday at 9am"', 'Menus'],
           ['Supplier orders', '"Order 3 boxes of tomatoes and fill in the usual amounts of the rest", "Which deliveries are due today?"', 'Supplier orders, Supplier orders setup'],
@@ -564,6 +565,7 @@ export function Section() {
           ['Pause online orders', 'Online orders manage', 'With an optional message for guests; start again the same way.'],
           ['See the report', 'Online orders view', 'Orders, sales, tips, discounts, VAT, refunds, by day and payment, top dishes and promotions used.'],
           ['Sold out', 'Online orders view, manage to change', 'What is sold out and until when; mark a dish sold out for today or until it is put back, or back on. The tills, online ordering, the orders board and the signage screens all show it straight away.'],
+          ['The kitchen flow', 'Store tech view, manage to change', 'Where dishes go, another flow put in use, a flow made, copied, changed or deleted. The card says which dishes go another way; see Kitchen screens in Help.'],
           ['Till and kitchen figures', 'Till reports view', 'A trading day\'s figures (live while it is open, else its Z report), the day\'s checks, and kitchen speed by station.'],
         ]}
       />

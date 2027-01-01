@@ -316,8 +316,8 @@ export default function ChatView({ conversationId, onConversationId, className, 
     mutationFn: ({ id, how, via, word, values }) => api.post(`/ai/actions/${id}/${how}`, {
       ...(via ? { via } : {}), ...(word != null ? { word } : {}), ...(values ? { values } : {}),
     }),
-    // How we work stands open beside the chat while Pepper changes a process: it reads it again.
-    onSuccess:  res => { setError(null); apply(res); qc.invalidateQueries({ queryKey: ['work'] }) },
+    // How we work or the kitchen flow designer stands open beside the chat while Pepper changes it: they read it again.
+    onSuccess:  res => { setError(null); apply(res); for (const key of ['work', 'pos-setup', 'prep-times']) qc.invalidateQueries({ queryKey: [key] }) },
     onError:    err => {
       setError(err.message || 'Something went wrong')
       if (conversationId) qc.invalidateQueries({ queryKey: ['ai-conversation', conversationId] })
