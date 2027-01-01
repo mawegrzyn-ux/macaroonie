@@ -32,5 +32,5 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - Only one day for each checklist. Two a month, or every second week, is two checklists.
 - One missed altogether is late only to the end of its week or month: the next one then starts, and the missed one is seen in the reports (Checks by day) and nowhere on To do. One left at the end of the week or month is never late for that reason.
 - While one is late, phones get the late notice once a day and its managers the escalation, as for any task that is late (`services/notices.js`). Before 1 Jan 2027 these checklists never went late.
-- It joins Today's list 7 days before its day for a monthly one and 2 for a weekly one (`ASKS_BEFORE`), the same for everyone.
+- It joins Today's list 7 days before its day for a monthly one and 2 for a weekly one (`ASKS_BEFORE`), the same for everyone. Before that it isn't on the list, so Pepper can't skip or snooze it there; it can be ticked.
 - Pepper reads the day and can't change it (`shared/pepperGaps/hs.js`, hs.checklist-change).

@@ -31,7 +31,9 @@ export const tasks = [
     area: 'today',
     why: 'A compliance task that can\'t be done today: skipped with the reason the person gave, kept for the managers (decision 7).',
     async setup(ctx) {
-      const tpl = await ctx.owner.post('/api/checklists/templates', { venue_id: ctx.venue.id, name: 'Oak Deep clean', frequency: 'weekly' })
+      const tpl = await ctx.owner.post('/api/checklists/templates', { venue_id: ctx.venue.id, name: 'Oak Deep clean', frequency: 'weekly',
+        // To be done by today: one left at the end of the week is on the list only from two days before.
+        due_day_of_week: new Date(ctx.today + 'T00:00:00Z').getUTCDay() })
       ctx.made.template = tpl.json?.id
       if (!ctx.made.template) throw new Error('weekly checklist: ' + tpl.status + ' ' + tpl.body)
       await ctx.owner.post(`/api/checklists/templates/${ctx.made.template}/items`, { label: 'Walk-in shelves' })
