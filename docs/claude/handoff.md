@@ -8,7 +8,7 @@ Each section is replaced, not added to; git keeps the earlier ones. Check a clai
 code before acting on it, as with a compacted summary. Names and where things live only, never a
 credential or secret value.
 
-Last written: 31 Dec 2026 at about 12:30Z. Merged since the file before this one, on the owner's word and with every
+Last written: 1 Jan 2027 at about 02:35Z. Merged since the file before this one, on the owner's word and with every
 check green on the merged head:
 - The hub's printer test on an address of its own, and the file before this one (#774).
 - The live restaurant's view moves freely: walk and fly inside, full screen (#775, no migration).
@@ -90,14 +90,20 @@ check green on the merged head:
 - 31 Dec: what Pepper can't do yet, page by page, is a section of Developer notes with its data in `shared/pepperGaps/` (no
   migration, no tool built; outstanding pepper 860). A pull request that adds a tool, a page or a route that changes something
   changes its line there.
+- 31 Dec: the Arena plan has its glass front and toilets (#831, no migration; its staff rooms are in no file here).
+- 31 Dec and 1 Jan: a card payment can't be taken twice (#833); texts to guests about a booking with the guest's Confirm, and a
+  phone order taken on the till and paid from a texted link (#834, migrations 444 and 445); the guest changes that order before
+  paying (#837, migration 446). `docs/TEXT_MESSAGES.md`, all four steps. None of it has met the real Twilio: see Questions waiting.
+- 1 Jan: **Ask Pepper** and **Capture** on the phone's home screen, two widgets in the Office app (`office-app/widgets/`, no
+  migration, outstanding shell 900). Needs a new build of the app by the owner; not seen on a phone.
 
 WhatsApp for guests, steps 1a and 1b, is on `main` (migration 434, the Guest chats page, `docs/WHATSAPP.md`): the owner
 accepted the plan's eight recommendations on 28 Dec and said yes to the merge on 29 Dec. It answers nobody until a number is
 connected. It waits for the owner's own jobs with Meta (section 12 there) and has met neither the real WhatsApp nor the real
 model; steps 2 to 6 are to be started on their word (`docs/claude/outstanding/pepper.md` 804 to 807).
 
-The highest migration on `main` is 445 (two each of 406, 407, 408, 410, 414 and 444; the runner tracks names).
-The next outstanding number is 861; 880 to 899 are the How we work session's (880 to 883 used).
+The highest migration on `main` is 446 (two each of 406, 407, 408, 410, 414 and 444; the runner tracks names).
+The next outstanding number is 901 (861 to 879 are free too, for Pepper's gaps; 880 to 899 are the How we work session's, 880 to 883 used).
 The next session starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be started
 without them.
 
@@ -221,6 +227,11 @@ Work built or planned but held back, and what releases it.
 ## Questions waiting
 
 Questions put to the owner with no answer yet, and the work that stops until they answer.
+
+- **Texts and phone orders** (`docs/claude/outstanding/texts.md` 845, `ordering.md` 850 and 851): the owner opens a Twilio account and
+  types its keys on the Texts page's Set up (never in a chat), sends one test text, switches booking texts on per venue, and takes
+  one small phone order paid by card and refunded.
+- **The Office app's widgets** (shell 900): a new build on expo.dev (version 1.1.0), then a real phone.
 
 - **nginx restarts on every deploy** (`docs/claude/outstanding/infra.md` item 772): a script doesn't know its own
   change again, adds it once more and restarts nginx, which cuts every open connection for a moment. The owner has
