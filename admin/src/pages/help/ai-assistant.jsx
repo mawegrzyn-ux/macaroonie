@@ -99,6 +99,7 @@ export function Section() {
           ['Cash up and wages', '"How did yesterday\'s cash up come out?", "The card machine was £1,240", "Add £12 for milk", "Mark Jo\'s wages paid", "Fill this week from Loyverse"', 'Cash-up'],
           ['Online orders and sold out', '"Any orders waiting?", "What did order 12 ask for, and what\'s their number?", "Accept 12, ready in 20 minutes", "Refund order 7", "Pause online orders", "Pad Thai is sold out"', 'Online orders'],
           ['Gift vouchers', '"Did the email for voucher V10000234 go?", "What is left on Sam\'s voucher?", "Send it again", "Extend it to June"', 'Gift vouchers'],
+          ['Recipes', '"Put 40 g of cheddar in the burger, not 30, and take the gherkin out", "The curry sauce makes 5 litres now", "I have checked the garlic butter: make it live", "What does the burger cost?"', 'Recipes; Costing for what things cost'],
           ['Loyalty', '"How many points does Sam Patel have?", "Give Sam 50 points, we missed them on Friday", "Give them a free coffee to say sorry", "Add Jo Bell, jo@example.com, they agreed to join", "How do our points work?"', 'Loyalty members; Loyalty for how it works'],
           ['Devices', '"Is everything working at Ware?", "Is the kitchen printer out of paper?", "Which venues have something offline?"', 'Store tech, Digital signage'],
           ['Till and kitchen', '"What did the till take yesterday?", "Any checks still open?", "How fast was the kitchen on Saturday?"', 'Till reports'],
@@ -631,6 +632,17 @@ export function Section() {
       <P>
         Changing a sitting&apos;s times or covers, and adding or changing tables and which ones join, is done on the
         Booking hours and Tables pages; Pepper gives you the link.
+      </P>
+      <H3>Changing a recipe by chat</H3>
+      <P>
+        Say what changes: an ingredient added, taken out or its amount changed, how much the recipe makes, what cooking
+        loses, its name, category, how long it keeps, or a new method. The card shows each thing before and after, and the
+        cost of a portion before and after if you see costs. Name an ingredient as it is in Inventory; one Pepper
+        can&apos;t find is said, never guessed. Undo puts the whole recipe back, unless someone changed it since.
+      </P>
+      <P>
+        When you have checked a draft, say <em>&quot;make the garlic butter live&quot;</em>. The card shows the whole recipe
+        and any line that was read but not matched, one recipe at a time. Until then it counts as not checked.
       </P>
       <H3>What Pepper did, and what waits for you</H3>
       <P>

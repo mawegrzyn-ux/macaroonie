@@ -320,7 +320,9 @@ export function Section() {
         venue, stream, order type and channel in the period, last 30 days without one; the sales field needs till
         reports view), starter Uncosted dishes by sales. Pepper: <Mono>read_recipes</Mono> (consequential; the card pins
         the reading), <Mono>make_recipe</Mono> (consequential), <Mono>link_recipes</Mono> (reversible, Undo puts each
-        cell back), <Mono>recipe_coverage</Mono> (read); the plain form <Mono>recipe</Mono> (<Mono>forms/recipes.js</Mono>,
+        cell back), <Mono>change_recipe</Mono> (reversible) and <Mono>set_recipe_live</Mono> (consequential) in{' '}
+        <Mono>tools/recipeChanges.js</Mono>, which send the whole recipe back (<Mono>bodyOf()</Mono>) and hold the card and
+        Undo to the recipe as it was read, <Mono>recipe_coverage</Mono> (read); the plain form <Mono>recipe</Mono> (<Mono>forms/recipes.js</Mono>,
         the route&apos;s <Mono>RecipeNewBody</Mono>). Evaluation: <Mono>api/eval/tasks/recipes.mjs</Mono> (9 tasks;{' '}
         <Mono>--only=recipes</Mono>).
       </P>

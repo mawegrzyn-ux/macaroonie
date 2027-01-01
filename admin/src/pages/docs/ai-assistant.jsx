@@ -182,6 +182,8 @@ export function Section() {
         rows={[
           ['online_order (tools/orders.js)', 'web_orders view', 'GET /api/orders/:id', 'Words from shared/orderWords.js, the orders board\'s own'],
           ['voucher_details (tools/vouchers.js)', 'vouchers view', 'GET /api/vouchers/:id, /history, /emails', 'emailStateWords() in shared/vouchers.js, shared with the drawer. Emails as hints; words that hold a code are left out (codeInText())'],
+          ['change_recipe (tools/recipeChanges.js)', 'recipes manage', 'GET and PUT /api/recipes/:recipeId, POST /api/recipes/preview for the cost', 'Reversible. The whole recipe goes back with the change in it; the card pins a stamp of it'],
+          ['set_recipe_live', 'recipes manage', 'PUT /api/recipes/:recipeId, GET .../left-out', 'Consequential: one at a time, the whole recipe on the card'],
           ['kitchen_now (tools/kitchenNow.js)', 'pos_setup view', 'kitchenConfigNow() and kitchenSync(), as the screens get them', 'stationTickets(), ageTone(), onOrderCounts(), laterOrders(), readyOrders() in shared/pos/kitchen.js'],
           ['switch_station', 'pos_setup manage', 'PATCH /api/pos/kds-stations/:id', 'The whole station goes back with is_active changed. The card: flowChanges(flow, flow, setup, then) with the station off; refused when no dish would reach any station. Undo switches it back'],
           ['print_ticket_again', 'pos_setup manage, pos_reports view', 'GET /api/pos/venues/:venueId/print-jobs, POST /api/pos/print-jobs/:id/again', 'Failed or cancelled tickets of the last 24 hours, never a drawer job; the card pins their ids'],

@@ -69,7 +69,7 @@ test('the tools: classes, Activity words and their place in the registry', async
   const { ACTION_LABELS } = await import('../../shared/pepperActions.js')
   for (const n of ['read_recipes', 'make_recipe', 'link_recipes']) assert.ok(ACTION_LABELS[n], n + ' has Activity words')
   const { objects } = await import('../../shared/registry/recipes.js')
-  assert.deepEqual(objects.find(o => o.key === 'recipes.recipes').actions, ['read_recipes', 'make_recipe'])
+  assert.deepEqual(objects.find(o => o.key === 'recipes.recipes').actions, ['read_recipes', 'make_recipe', 'change_recipe', 'set_recipe_live'])
   assert.deepEqual(objects.find(o => o.key === 'recipes.links').actions, ['link_recipes'])
 })
 

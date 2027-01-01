@@ -1179,6 +1179,7 @@
     "api/test/pepper-corrections.test.mjs",
     "api/test/pepper-gaps-cover.test.mjs",
     "api/test/pepper-in-full.test.mjs",
+    "api/test/pepper-recipe-changes.test.mjs",
     "api/test/pepper-kitchen-now.test.mjs",
     "api/test/pepper-loyalty.test.mjs",
     "api/test/pepper-screens-logins.test.mjs",
@@ -1482,6 +1483,7 @@
     "admin/src/pages/help/price-creep.jsx",
     "admin/src/pages/help/recipe-packs.jsx",
     "admin/src/pages/help/recipes.jsx",
+    "api/src/ai/tools/recipeChanges.js",
     "api/src/ai/tools/recipes.js",
     "api/src/ai/tools/costingChanges.js",
     "api/src/jobs/recipe-links.js",
@@ -1543,6 +1545,7 @@
     "shared/test/scenarios.test.mjs"
    ],
    "public": [
+    "api/src/ai/tools/recipeChanges.js",
     "api/src/ai/tools/recipes.js",
     "api/src/ai/tools/costingChanges.js",
     "api/src/services/allergenCheckSvc.js",

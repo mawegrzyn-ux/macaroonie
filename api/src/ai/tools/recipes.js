@@ -82,8 +82,8 @@ import { ASSISTANT_NAME } from '../../../../shared/assistant.js'
 const MAX_LIST = 40
 const METHOD_MAX = 2000
 const unitWord = u => (u === 'portion' ? 'portion' : UNITS[u]?.label ?? u)
-const perText = r => (r.per_unit != null ? pounds(r.per_unit) + ' ' + perWord(r.unit) : null)
-const makesText = r => (r.kind === 'prep'
+export const perText = r => (r.per_unit != null ? pounds(r.per_unit) + ' ' + perWord(r.unit) : null)
+export const makesText = r => (r.kind === 'prep'
   ? (r.yield_qty ? fmtNum(r.yield_qty) + ' ' + unitWord(r.yield_unit) + (r.loss_pct ? ' before ' + fmtNum(r.loss_pct) + '% lost in cooking' : '') : 'not set')
   : plural(Number(r.portions || 1), 'portion'))
 
@@ -399,8 +399,8 @@ export const marginTools = [
 // ── Getting recipes in (phase 3) ─────────────────────────────
 
 const MAX_CARD = 40
-const unitText = (qty, unit) => fmtNum(qty) + ' ' + (UNITS[unit]?.label ?? unit)
-const kindText = r => (r.kind === 'prep'
+export const unitText = (qty, unit) => fmtNum(qty) + ' ' + (UNITS[unit]?.label ?? unit)
+export const kindText = r => (r.kind === 'prep'
   ? 'prep' + (r.yield_qty && r.yield_unit ? ', makes ' + unitText(r.yield_qty, r.yield_unit) : ', what it makes not read')
   : 'dish, ' + plural(Number(r.portions || 1), 'portion'))
 const DRAFT_NOTE = 'Each is a draft: it shows as partly costed (not checked yet) until someone checks it on the Recipes page and makes it live.'
@@ -479,7 +479,7 @@ async function readPlan(ctx, input) {
 }
 
 // An ingredient named by the model: an inventory item or a prep recipe, by its exact name, else a sure match by name or code.
-function findThing(name, pickers) {
+export function findThing(name, pickers) {
   const items = (pickers.items || []).filter(i => i.is_active !== false)
   const preps = (pickers.recipes || []).filter(r => r.is_active !== false)
   const want = normName(name)
