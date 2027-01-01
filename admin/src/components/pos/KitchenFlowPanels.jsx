@@ -12,14 +12,14 @@ import { ArrowRight, ArrowUpDown, Copy, Globe, GripVertical, MapPin, MinusCircle
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { Ask, Btn, Check, Chip, ConfirmDelete, ErrorNote, Field, Modal, Note, NumberBox, Pick, Segmented, SortableRows, inputCls } from '@/components/kit'
-import { KIND_LABELS, STATION_KINDS, START, flowName, finishAfter, usedPrepSecs, prepTimeText, togetherBefore } from '@shared/pos/kitchen.js'
+import { isBumpKind, KIND_LABELS, STATION_KINDS, START, flowName, finishAfter, usedPrepSecs, prepTimeText, togetherBefore } from '@shared/pos/kitchen.js'
 import { timerLabel, MAX_TIMERS } from '@shared/pos/kitchenTimers.js'
 import { printerPrints } from '@shared/pos/kitchenPrint.js'
 import { PRINT_AS, printAsOf } from '@shared/pos/ticketLayout.js'
 import { usePrepTimes } from './KitchenPrepTimes'
 import { Cards, FindOne, Panel } from './flowParts'
 import { Fold, Picks } from './shared'
-import { KIND_DOES, KIND_MORE, balanceRule, busyRule, count, linkMode, listWords, stationLine, targetName, targetWords } from './kitchenWords'
+import { KIND_DOES, KIND_MORE, balanceRule, busyRule, count, linkMode, listWords, offWords, stationLine, targetName, targetWords } from './kitchenWords'
 
 export const KIND_STRIP = { start: '#71717a', prep: '#0ea5e9', expo: '#f59e0b', runner: '#8b5cf6', board: '#059669', balance: '#f43f5e', printer: '#57534e', sleeper: '#6366f1', setter: '#f97316' }
 
@@ -568,7 +568,7 @@ export function NodePanel({ id, venueId, station, box, boxes, setup, links, name
       {station && (
         <div className="space-y-1" data-testid={{ balance: 'flow-balance-note', sleeper: 'flow-sleeper-note', setter: 'flow-setter-note', printer: 'flow-printer-note' }[station.kind]}>
           {box && <p className="font-semibold">At this venue</p>}
-          {!station.is_active && <p><Chip tone="due">Not in use</Chip> No dish is sent here, or on from here.</p>}
+          {!station.is_active && <p><Chip tone="due">Not in use</Chip> {offWords(station.kind)[0].toUpperCase() + offWords(station.kind).slice(1)}.</p>}
           <p>{stationLine(station, setup, { printer })}</p>
           {station.kind === 'printer' && kd.ready && (printsIn.own || printAsOf(printsIn.design?.layout) !== 'order') && (
             <p data-testid="flow-printer-design">{printsIn.own ? 'Its own ticket design is ' + printsIn.own.name : 'The venue\'s kitchen design is ' + printsIn.name}, which prints {printAsWords(printsIn.design?.layout)}.</p>
@@ -687,7 +687,7 @@ function printWays(route, id, nameOf, kindOf) {
   }).join('; ') + '.'
 }
 
-export function CheckPanel({ setup, lk, shared, check, setCheck, route, nameOf, kindOf, settingsOf, onClose }) {
+export function CheckPanel({ setup, lk, shared, check, setCheck, route, skipped, closed, nameOf, kindOf, settingsOf, onClose }) {
   const [q, setQ] = useState('')
   // Finish together Sleepers on the way: the prep times they hold the dish by.
   const togetherIds = Object.keys(route || {}).filter(id => kindOf(id) === 'sleeper' && settingsOf(id).hold_mode === 'together')
@@ -697,7 +697,7 @@ export function CheckPanel({ setup, lk, shared, check, setCheck, route, nameOf, 
     for (const id of Object.keys(route || {})) stations[id] = { kind: kindOf(id), settings: settingsOf(id) }
     const prep_times = {}
     // A shared flow's boxes stand for this location's stations of the same name.
-    const here = Object.fromEntries((setup.kds_stations || []).map(st => [flowName(st.name), st.id]))
+    const here = Object.fromEntries([...(setup.kds_stations || [])].sort((a, b) => a.is_active - b.is_active).map(st => [flowName(st.name), st.id]))
     const stationOf = id => (shared ? here[flowName(nameOf(id))] : id)
     for (const id of Object.keys(stations)) {
       if (stations[id].kind !== 'prep') continue
@@ -757,7 +757,7 @@ export function CheckPanel({ setup, lk, shared, check, setCheck, route, nameOf, 
         <div className="rounded-xl bg-muted p-3 space-y-2" data-testid="flow-check-result">
           <p className="text-base font-extrabold">{item.name}</p>
           {!steps.length
-            ? <p>No link takes this dish, so it won&apos;t show on any kitchen screen.</p>
+            ? <p>{closed ? 'Every station it would go to is switched off' : 'No link takes this dish'}, so it won&apos;t show on any kitchen screen.</p>
             : (
               <ol className="space-y-1">
                 <li>Orders in</li>
@@ -770,6 +770,8 @@ export function CheckPanel({ setup, lk, shared, check, setCheck, route, nameOf, 
                 })}
               </ol>
             )}
+          {steps.length > 0 && !passes.some(id => isBumpKind(kindOf(id))) && <p data-testid="flow-check-unseen">It reaches no station with a kitchen screen.</p>}
+          {skipped.length > 0 && <p data-testid="flow-check-skipped">It skips {listWords(skipped.map(nameOf))}, which {skipped.length > 1 ? 'are' : 'is'} switched off.</p>}
           {passes.filter(id => kindOf(id) === 'balance').map(id => (
             <p key={id} data-testid="flow-check-split">
               {nameOf(id)} sends the ticket to {balanceRule(settingsOf(id))}.{busyRule(settingsOf(id), setup) && ' ' + busyRule(settingsOf(id), setup)}

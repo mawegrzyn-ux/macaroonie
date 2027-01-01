@@ -20,6 +20,19 @@ export function listWords(names, joiner = 'and') {
 
 // ── Boxes ─────────────────────────────────────────────────────
 
+/** What switching a station off (In use off) does, by its kind. */
+export function offWords(kind) {
+  switch (kind) {
+    case 'board': return 'no numbers show on it'
+    case 'printer': return 'nothing prints here'
+    case 'sleeper': return 'dishes go straight on'
+    case 'setter': return 'dishes go on and guests aren\'t told'
+    case 'balance': return 'every ticket goes to one station, the first of its own on the Stations list'
+    case 'prep': return 'dishes skip it, and nobody is asked to make them'
+    default: return 'dishes skip it'
+  }
+}
+
 /**
  * What a box does, in the few words that fit on it. printer: as in
  * stationLine(); here: false for a shared flow's box this venue has no
@@ -29,7 +42,7 @@ export function boxWords(box, { printer, here = true } = {}) {
   const s = box.settings || {}
   if (box.kind === 'start') return 'From the till, kiosks and online'
   if (!here) return 'This venue has no ' + box.name
-  if (box.is_active === false) return 'Switched off: no dish is sent here, or on from here'
+  if (box.is_active === false) return 'Switched off: ' + offWords(box.kind)
   switch (box.kind) {
     case 'prep': return 'Cooks make dishes here'
     case 'expo': return 'Checks the whole order'
@@ -86,7 +99,7 @@ export const everything = link => !link.targets.length || (!link.exclude && link
  */
 export function goesWords(links, { box, nameOf, kindOf, lk }) {
   if (!links.length) return []
-  if (box?.kind === 'balance') return ['Each ticket goes to ' + listWords(links.map(l => nameOf(l.to)), 'or') + '.']
+  if (box?.kind === 'balance') return [(box.is_active === false ? 'Every ticket goes to one of ' : 'Each ticket goes to ') + listWords(links.map(l => nameOf(l.to)), 'or') + '.']
   const out = []
   const said = [] // Always links, after the others
   for (const printing of [false, true]) {

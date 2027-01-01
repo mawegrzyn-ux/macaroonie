@@ -12,7 +12,7 @@
 //   flow    one of its kds_flows, or a draft in the same shape: a venue's own
 //           { links, off_station_ids }, a shared one { shared, boxes, links }
 
-import { START, dealPicks, dishRoute, isBumpKind, resolveSharedFlow } from './kitchen.js'
+import { START, dealPicks, dishRoute, isBumpKind, offStations, resolveSharedFlow } from './kitchen.js'
 import { showsInKitchen } from '../catalogue.js'
 import { count, listWords } from './flowWords.js'
 
@@ -84,14 +84,17 @@ export function withSoldMenu(setup, menus) {
 
 // ── A flow here ───────────────────────────────────────────────
 
-/** A flow as the kitchen at this venue follows it: { stations: { [id]: station }, flow: links }, for dishRoute(). */
+/**
+ * A flow as the kitchen at this venue follows it, for dishRoute(): { stations:
+ * { [id]: station } in use, off: { [id]: kind } the ones switched off, flow:
+ * links }. A shared one also says its boxes' stations here: matches.
+ */
 export function flowHere(flow, setup) {
-  const live = (setup.kds_stations || []).filter(s => s.is_active !== false)
-  if (!flow.shared) {
-    const off = new Set(flow.off_station_ids || [])
-    return { stations: byId(live.filter(s => !off.has(s.id))), flow: flow.links || [] }
-  }
-  return { stations: byId(live), flow: resolveSharedFlow(flow, { stations: live, streams: setup.revenue_streams, devices: sendersOf(setup) }).links }
+  const out = new Set(flow.shared ? [] : flow.off_station_ids || []), all = (setup.kds_stations || []).filter(s => !out.has(s.id))
+  const live = all.filter(s => s.is_active !== false), at = { stations: byId(live), off: offStations(all) }
+  if (!flow.shared) return { ...at, flow: flow.links || [] }
+  const { links, matches } = resolveSharedFlow(flow, { stations: all, streams: setup.revenue_streams, devices: sendersOf(setup) })
+  return { ...at, flow: links, matches }
 }
 
 const MAX_WHEN = 200

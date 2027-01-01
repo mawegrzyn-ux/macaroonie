@@ -243,11 +243,11 @@ Questions put to the owner with no answer yet, and the work that stops until the
   said yes on 24 Dec ("fix pls"), in a small pull request of its own, merged when green. It was begun and not
   finished (a safety filter stopped the reply): nothing of it is on a branch. Ask the owner before starting it again.
 - **How we work** (1 Jan, `docs/claude/outstanding/work.md` items 880 to 884, plan `docs/PROCESS_FLOWS.md`). Step 1 is built:
-  stations and the steps of each dish, on the page and by Pepper. No later step has been asked for. Three questions:
+  stations and the steps of each dish, on the page and by Pepper. No later step has been asked for. Two questions:
   - do the group's recipes have ingredients and a typed method yet? Pepper's first drafts lean on them;
   - which restaurant tries it first?
   Pepper changes the kitchen flow too since 1 Jan, on the owner's yes (`docs/claude/areas/kitchen.md`).
-  And one found on the way (item 884): a station switched off stops new dishes instead of letting them pass. Should the kitchen send them on to the next station?
+  A dish skips a station switched off since 1 Jan, on the owner's yes (item 884 has what is left).
 - **Food safety readings marked wrongly before #712** (`docs/claude/outstanding/hs.md` item 770): migration
   406 ran on 23 Dec. It changed none, and left 757 where the wrong mark can't be shown. The owner has been told.
 - **Delivery checks on the wrong day, from before #728** (`docs/claude/outstanding/purchasing.md` item 768):

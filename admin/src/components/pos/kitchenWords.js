@@ -11,7 +11,7 @@ import { count, everything, isExcept, listWords, targetName } from '../../../../
 import { devicesSentence } from './deviceWords.js'
 
 // A box, a link and a whole flow in words: Pepper says them the same way.
-export { boxWords, count, flowDepths, flowSentence, flowSteps, goesWords, isExcept, listWords, targetName, targetWords } from '../../../../shared/pos/flowWords.js'
+export { boxWords, count, flowDepths, flowSentence, flowSteps, goesWords, isExcept, listWords, offWords, targetName, targetWords } from '../../../../shared/pos/flowWords.js'
 
 const minutes = n => count(Number(n) || 0, 'minute')
 

@@ -106,8 +106,9 @@ export function createBench(data, { now = () => new Date().toISOString(), rng = 
     const stations = by(data.stations, s => ({ id: s.id, name: s.name, kind: s.kind, colour: s.colour, settings: stationSettings(s), ...(s.ticket_layout ? { ticket_layout: s.ticket_layout } : {}) }))
     // Every flow, as the sequencer's context has them, and the one in use as cfg.flow.
     cfgCache = withFlowInUse({
-      enabled: (data.stations || []).some(s => ['prep', 'expo', 'runner'].includes(s.kind)),
+      enabled: (data.stations || []).some(s => BUMP_KINDS.includes(s.kind) || s.kind === 'printer'),
       stations,
+      off: data.off || {},
       ticket_layout: data.ticket_layout || null,
       flows: (data.flows || []).map(f => ({ id: f.id, name: f.name, links: f.links || [] })),
       courses: by(data.courses, c => ({ name: c.name, sort_order: c.sort_order })),

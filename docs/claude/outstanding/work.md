@@ -31,7 +31,8 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - A flow that tells more than 200 mixes of type, stream and till apart is looked at one of those at a time, and the card says so.
 - A new shared flow is at once in use at a venue that has no flow of its own (one whose Kitchen screens were never opened); its card doesn't say so.
 
-**884. A station switched off stops new dishes, where the pages promised they pass through** *(found 1 Jan 2027; the words are corrected, the behaviour is as it was)*
-- With Grill, then Cold, then Pass and Cold's In use off, a new dish goes to Grill and never reaches the Pass. With the first station off it reaches none. Only dishes already on their way pass the closed station.
-- The owner's to decide: leave it (a closed station needs a flow without it), or have the kitchen join the links round a station that is off (`flowsWithLinks()` in `kitchenSvc.js`, the same for the venue hub and the designer).
+**884. A station switched off: what is left** *(1 Jan 2027; skipped since then on the owner's yes, `docs/claude/areas/kitchen.md`)*
+- Nobody is told that a dish at the Pass was made by nobody: the ticket looks like any other. A mark on it ("Grill is off") would say so.
+- A dish whose link led to the closed station used to fall to the next closest link (desserts to the Grill with Cold off). Now it skips to what follows Cold, as the owner chose; only when nobody works after Cold does it still fall to the next link.
+- A venue hub with older code stops dishes before the closed station until it updates itself, at its next quiet moment. Meanwhile it also lets a screen switch to a flow whose way in is closed, which it used to refuse.
 - The designer's Check a dish reads the menu's draft, while the tills send a dish with its published section.

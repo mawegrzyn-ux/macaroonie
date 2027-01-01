@@ -61,6 +61,7 @@ import { useLeaveQuestion } from '@/components/layout/leaveGuard'
 import { othersSaved, useUndo } from '@/components/layout/designer'
 import { Btn, Chip, EmptyPage, IconBtn, Note, PageLink, SaveRow, Section, Segmented, ViewOnly } from '@/components/kit'
 import { sameValue } from '@shared/editHistory.js'
+import { flowHere } from '@shared/pos/flowChange.js'
 import { flowProblems, flowWarnings, dishRoute, KIND_LABELS, START, isBumpKind, resolveSharedFlow, boxProblems, flowName } from '@shared/pos/kitchen.js'
 import { normaliseTimers, timerProblems, timerLabel, canEndTimer, newTimerId, DEFAULT_TIMER_TARGET } from '@shared/pos/kitchenTimers.js'
 import { boxWords, flowDepths, flowPageSentence, flowSentence, flowSteps, freeName, isExcept, linkLabel } from './kitchenWords'
@@ -105,10 +106,10 @@ function newUuid() {
   return h.slice(0, 8) + '-' + h.slice(8, 12) + '-' + h.slice(12, 16) + '-' + h.slice(16, 20) + '-' + h.slice(20)
 }
 
-/** A location's stations by flowName(), the first of each name (as resolveSharedFlow()). */
+/** A location's stations by flowName(), the first of each name, one in use before one switched off (as flowHere()). */
 function stationsByName(stations) {
   const out = {}
-  for (const s of stations || []) if (!out[flowName(s.name)]) out[flowName(s.name)] = s
+  for (const s of stations || []) if (!out[flowName(s.name)] || (s.is_active !== false && out[flowName(s.name)].is_active === false)) out[flowName(s.name)] = s
   return out
 }
 
@@ -601,8 +602,11 @@ function FlowDesigner({ venueId, setup, flow, active, canManage, perm, says, tes
 
   // ── Check a dish ──
   const checkItem = lk.items[check.item_id]
-  const route = useMemo(() => {
-    if (!checking || !checkItem) return null
+  // route: the way it takes. drawn: the same way on the picture, with the
+  // stations switched off that it passes.
+  // closed: a link takes it, but only to stations switched off.
+  const { route, drawn, closed } = useMemo(() => {
+    if (!checking || !checkItem) return { route: null, drawn: null, closed: false }
     // A meal deal goes where its picks go, as in the kitchen (dishRoute(),
     // every choice it offers: the setup's `picks`).
     const dish = { item_id: checkItem.id, section_id: checkItem.section_id }
@@ -610,24 +614,19 @@ function FlowDesigner({ venueId, setup, flow, active, canManage, perm, says, tes
       device_id: check.device_id || null,
       revenue_stream_id: check.revenue_stream_id || null, order_type_id: check.order_type_id || null,
     }
-    if (!shared) {
-      const live = Object.fromEntries(inFlow.filter(s => s.is_active).map(s => [s.id, s]))
-      return dishRoute(dish, target, { stations: live, flow: draft.links }, checkItem.picks)
+    // As the kitchen follows it here (flowHere()). A shared flow's way is then
+    // told by its boxes, each this location's station of its name.
+    const at = flowHere(shared ? { shared, boxes: draft.boxes, links: draft.links } : { links: draft.links, off_station_ids: draft.off }, setup)
+    const boxOf = shared && Object.fromEntries(Object.entries(at.matches).map(([box, st]) => [st, box]))
+    const wayOf = cfg => {
+      const way = dishRoute(dish, target, cfg, checkItem.picks)
+      return shared ? Object.fromEntries(Object.entries(way).filter(([id]) => boxOf[id]).map(([id, preds]) => [boxOf[id], preds.map(p => (p === START ? START : boxOf[p])).filter(Boolean)])) : way
     }
-    // A shared flow at this location: its stations, streams and tills; the
-    // way is then drawn on the boxes.
-    const r = resolveSharedFlow({ boxes: draft.boxes, links: draft.links.map(l => ({ ...l, id: l.key })) },
-      { stations, streams: setup.revenue_streams || [], devices: lk.deviceList })
-    const live = Object.fromEntries(stations.filter(s => s.is_active).map(s => [s.id, s]))
-    const boxOf = Object.fromEntries(Object.entries(r.matches).map(([box, st]) => [st, box]))
-    const out = {}
-    for (const [sid, preds] of Object.entries(dishRoute(dish, target, { stations: live, flow: r.links }, checkItem.picks))) {
-      if (boxOf[sid]) out[boxOf[sid]] = preds.map(p => (p === START ? START : boxOf[p])).filter(Boolean)
-    }
-    return out
-  }, [checking, checkItem, check.order_type_id, check.revenue_stream_id, check.device_id, inFlow, draft.links, draft.boxes, shared, stations, setup.revenue_streams, lk.deviceList])
-  const onRoute = (from, to) => !!route?.[to]?.includes(nodeKey(from))
-  const inRoute = id => !!route && (id === START ? Object.keys(route).length > 0 : !!route[id])
+    const all = { ...at.stations, ...Object.fromEntries(Object.entries(at.off).map(([id, kind]) => [id, { kind }])) }
+    return { route: wayOf(at), drawn: wayOf({ ...at, show_off: true }), closed: Object.keys(wayOf({ stations: all, flow: at.flow })).length > 0 }
+  }, [checking, checkItem, check.order_type_id, check.revenue_stream_id, check.device_id, draft.links, draft.boxes, draft.off, shared, setup])
+  const onRoute = (from, to) => !!drawn?.[to]?.includes(nodeKey(from))
+  const inRoute = id => !!drawn && (id === START ? Object.keys(drawn).length > 0 : !!drawn[id])
 
   const save = useMutation({
     mutationFn: draft => api.put(`/pos/kds-flows/${flow.id}`, shared
@@ -844,7 +843,7 @@ function FlowDesigner({ venueId, setup, flow, active, canManage, perm, says, tes
           onChange={patch => updateTimer(selTimer.id, patch)} onRemove={() => removeTimer(selTimer.id)} onClose={() => show()} />
       )}
       {checking && (
-        <CheckPanel kindOf={kindOf} settingsOf={id => (byId[id]?.here || byId[id])?.settings || {}} setup={setup} lk={lk} shared={shared} check={check} setCheck={setCheck} route={route} nameOf={nameOf} onClose={() => setChecking(false)} />
+        <CheckPanel kindOf={kindOf} settingsOf={id => (byId[id]?.here || byId[id])?.settings || {}} setup={setup} lk={lk} shared={shared} check={check} setCheck={setCheck} route={route} closed={closed} skipped={Object.keys(drawn || {}).filter(id => !route[id] && byId[id]?.is_active === false)} nameOf={nameOf} onClose={() => setChecking(false)} />
       )}
       {selLink && (
         <LinkPanel key={selLink.key} link={selLink} lk={lk} setup={setup} shared={shared} canManage={canManage} nameOf={nameOf} fromBalance={kindOf(selLink.from) === 'balance'}
