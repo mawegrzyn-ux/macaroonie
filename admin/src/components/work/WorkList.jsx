@@ -6,7 +6,8 @@ import { ChevronRight, ListOrdered, Search } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Btn, Chip, EmptyPage, Pick, Segmented, inputCls } from '@/components/kit'
 import { StationTag } from './parts'
-import { KIND_WORDS, STATUS, matches, timeLine } from './workWords'
+import { workMatches } from '@shared/work/steps.js'
+import { KIND_WORDS, STATUS, timeLine } from './workWords'
 
 const KINDS = [{ value: '', label: 'All' }, { value: 'dish', label: 'Dishes' }, { value: 'prep', label: 'Prep' }, { value: 'own', label: 'Processes' }]
 const STATES = [
@@ -21,7 +22,7 @@ export function WorkList({ works, stations, filters, onFilters, onOpen }) {
   const { q, kind, state, station } = filters
   const set = key => value => onFilters({ ...filters, [key]: value })
   const byId = useMemo(() => new Map(stations.map(s => [s.id, s])), [stations])
-  const shown = works.filter(w => matches(w, { q, kind, state, station }))
+  const shown = works.filter(w => workMatches(w, { q, kind, state, station }))
   if (!works.length) return <EmptyPage icon={ListOrdered} title="No recipes yet" text="The steps of a dish belong to its recipe. Add recipes on the Recipes page, or write a process of your own, such as taking in a delivery." />
   return (
     <div className="space-y-4">

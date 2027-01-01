@@ -103,12 +103,3 @@ export function stepFacts(step, { station, names }) {
 export const askWrite = name => 'Write the steps of ' + name + ', from its ingredients and its method. Leave out any time nobody has told you.'
 export const askChange = name => 'I want to change the steps of ' + name + '. Show me the steps first.'
 export const askAny = 'Help me write down how we work. Which dishes have no steps yet?'
-
-/** Rows that match what is asked: words in the name or category, a kind, a state. */
-export function matches(w, { q = '', kind = '', state = '', station = '' }) {
-  const words = q.toLowerCase().split(/\s+/).filter(Boolean)
-  return words.every(x => (w.name + ' ' + (w.category || '')).toLowerCase().includes(x))
-    && (!kind || w.kind === kind)
-    && (!state || (state === 'with' ? w.status !== 'none' : state === 'without' ? w.status === 'none' : state === 'missing' ? w.problems > 0 : w.status === state))
-    && (!station || w.stations.includes(station))
-}

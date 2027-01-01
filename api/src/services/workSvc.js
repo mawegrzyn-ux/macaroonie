@@ -21,7 +21,7 @@ import { createHash } from 'node:crypto'
 import { httpError } from '../middleware/error.js'
 import { loadRecipes } from './costingSvc.js'
 import { itemMerges, nowItem } from './itemMerges.js'
-import { STATION_COLOUR_KEYS, allSteps, docShape, docProblems, takesKey, timesOf } from '../../../shared/work/steps.js'
+import { allSteps, docShape, docProblems, takesKey, timesOf } from '../../../shared/work/steps.js'
 
 /** One change to a group's stations or steps at a time: a station can't go while a step that uses it is being saved. */
 export const lockWork = (tx, tenantId) => tx`SELECT pg_advisory_xact_lock(hashtext(${'work:' + tenantId}))`
@@ -84,8 +84,8 @@ export async function saveStations(tx, tenantId, { stations, version }, by) {
   const renamed = stations.filter(s => s.id && had.get(s.id).name !== s.name)
   for (const s of renamed) await tx`UPDATE work_stations SET name = id::text WHERE id = ${s.id} AND tenant_id = ${tenantId}`
   for (const [i, s] of stations.entries()) {
-    const row = { name: s.name, type: s.type, colour: STATION_COLOUR_KEYS.includes(s.colour) ? s.colour : 'slate', sort_order: i }
     const before = s.id && had.get(s.id)
+    const row = { name: s.name, type: s.type, colour: s.colour ?? before?.colour ?? 'slate', sort_order: i }
     if (!before) await tx`INSERT INTO work_stations ${tx({ ...row, tenant_id: tenantId, updated_by: by })}`
     else if (before.name !== row.name || before.type !== row.type || before.colour !== row.colour) await tx`UPDATE work_stations SET ${tx(row)}, updated_at = now(), updated_by = ${by} WHERE id = ${s.id} AND tenant_id = ${tenantId}`
     else await tx`UPDATE work_stations SET sort_order = ${i} WHERE id = ${s.id} AND tenant_id = ${tenantId}`
@@ -219,6 +219,10 @@ export async function saveWork(tx, tenantId, which, body, by) {
   if (!recipe) {
     const [same] = await tx`SELECT id FROM work_processes WHERE tenant_id = ${tenantId} AND lower(btrim(name)) = lower(${body.name}) AND id IS DISTINCT FROM ${row?.id ?? null}`
     if (same) throw httpError(409, 'You have a process called ' + body.name + ' already.', { code: 'name_taken' })
+    // A recipe's steps are the recipe's: two of one name, and nobody could ask for the right one.
+    if (row?.name.toLowerCase() !== body.name.toLowerCase() && [...b.recipes.values()].some(r => r.name.trim().toLowerCase() === body.name.toLowerCase())) {
+      throw httpError(409, body.name + ' is one of your recipes. Write its steps there, or give this another name.', { code: 'name_taken' })
+    }
     if (fresh && b.works.filter(w => !w.recipe_id).length >= MAX_OWN) throw httpError(422, 'A group can have up to ' + MAX_OWN + ' processes of its own', { code: 'too_many' })
     values.name = body.name
   }

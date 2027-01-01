@@ -20,7 +20,7 @@ Under **API**, `src/...` means `api/src/...`; under **Admin portal**, `src/...` 
 
 - `migrations/444_work_recipe_steps.sql`: `work_stations`, `work_processes`, the menu link after Recipes.
 - `src/services/workSvc.js` (public): the only reader and writer of both tables. `loadStations()`, `saveStations()`, `kitchenNames()`, `loadWorks()`, `loadWork()`, `saveWork()`, `deleteWork()`, `lockWork()`.
-- `src/routes/work.js` (`/api/work`), `src/areas/work.js`, `src/venueAccess/work.js` (reads open, changes the group's), `src/reports/catalogue/work.js` (a decision only: no report yet).
+- `src/routes/work.js` (`/api/work`), `src/areas/work.js`, `src/venueAccess/work.js` (reads open, changes the group's), `src/reports/catalogue/work.js` (the reports area's file: a decision only, no report yet).
 - `src/ai/tools/work.js`: Pepper's `find_processes`, `process_steps`, `write_process`, `change_process`, `change_stations`, `delete_process`, all through the routes.
 - Tests: `api/test/work-recipe-steps.test.mjs`, `work-pepper.test.mjs`, `work-page-words.test.mjs`; the sweep's rows `api/test/support/fixtures/work.mjs`.
 

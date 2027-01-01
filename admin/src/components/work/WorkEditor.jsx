@@ -20,7 +20,7 @@ import { DesignerBar, freshCopy, useUndo } from '@/components/layout/designer'
 import { Ask, Btn, Check, Chip, Drawer, EmptyPage, ErrorNote, Field, Note, PageHeader, Section, Segmented, inputCls } from '@/components/kit'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 import { sameValue } from '@shared/editHistory.js'
-import { LIMITS, allSteps, copyDoc, docProblems, movePart, newId, nudgeStep, startingWait, stepNo, timesOf, untimedSteps } from '@shared/work/steps.js'
+import { LIMITS, allSteps, copyDoc, docProblems, movePart, newId, nudgeStep, startingWait, statusNow, stepNo, timesOf, untimedSteps } from '@shared/work/steps.js'
 import { Clock } from './Clock'
 import { StepList } from './StepList'
 import { PartPanel, StepFacts, StepPanel } from './StepPanel'
@@ -82,16 +82,20 @@ export default function WorkEditor({ which, perm, carried, onClose, onMade, onSt
 
   const dirty = !!draft && !!base && !sameValue(draft, base)
   useUnsavedWork(dirty)
-  const problems = useMemo(() => (draft ? docProblems(draft.doc, { stations: new Set(stations.map(s => s.id)), lines: data?.lines ?? null, names: data?.names || {} }) : []), [draft, stations, data])
+  // Every name heard since it was opened: Undo can bring back a step whose ingredient the last answer no longer has.
+  const heard = useRef({})
+  const names = useMemo(() => (heard.current = { ...heard.current, ...data?.names }), [data])
+  const problems = useMemo(() => (draft ? docProblems(draft.doc, { stations: new Set(stations.map(s => s.id)), lines: data?.lines ?? null, names }) : []), [draft, stations, data, names])
   const stops = problems.filter(p => p.stops)
-  // Checked says that all of it is there: with something missing again it goes back to a draft.
-  const status = stops.length ? 'draft' : draft?.status
+  const status = draft && statusNow(draft.status, problems)
   const noName = !which.recipeId && !draft?.name.trim()
   const badTime = Object.values(bad).some(Boolean)
 
   const save = useMutation({
     mutationFn: sent => {
-      const body = { doc: sent.doc, status: sent.status, ...(which.recipeId ? {} : { name: sent.name.trim() }) }
+      // What is gone altogether is left behind, as the server does.
+      const doc = { ...sent.doc, parts: sent.doc.parts.map(p => ({ ...p, steps: p.steps.map(s => ({ ...s, takes: s.takes.filter(k => names[k] != null) })) })) }
+      const body = { doc, status: sent.status, ...(which.recipeId ? {} : { name: sent.name.trim() }) }
       return isNew ? api.post('/work/own', body) : api.put(path, { ...body, version: version.current })
     },
     onSuccess: (res, sent) => {
@@ -159,8 +163,8 @@ export default function WorkEditor({ which, perm, carried, onClose, onMade, onSt
   const openStep = id => { setView('steps'); setPicked(id) }
   const gone = (id, next) => { setDoc(next); setPicked(null); const rows = allSteps(doc), i = rows.findIndex(s => s.id === id); const near = rows[i + 1] || rows[i - 1]; if (near) focusRow(near.id) }
 
-  const panel = step && !change ? <StepFacts key={step.id} step={step} stations={stations} names={data?.names || {}} /> : step ? (
-    <StepPanel key={step.id} write={write === step.id} doc={doc} step={step} stations={stations} lines={data?.lines} names={data?.names || {}} onChange={p => patchStep(step.id, p)}
+  const panel = step && !change ? <StepFacts key={step.id} step={step} stations={stations} names={names} /> : step ? (
+    <StepPanel key={step.id} write={write === step.id} doc={doc} step={step} stations={stations} lines={data?.lines} names={names} onChange={p => patchStep(step.id, p)}
       onNudge={by => setDoc(d => nudgeStep(d, step.id, by))} onCopy={() => copyStep(step.id)} onBad={(box, is) => setBad(b => (!!b[box] === is ? b : { ...b, [box]: is }))}
       onDelete={() => gone(step.id, d => inSteps(d, step.id, steps => steps.filter(s => s.id !== step.id)))} />
   ) : part && change ? (

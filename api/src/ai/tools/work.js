@@ -18,15 +18,17 @@
 //
 // The model is given names and step numbers, never ids (rule 19). A time it
 // isn't told stays empty: the tools say so, and a card shows it. Each
-// card pins the version it was worked out from, so a Confirm never writes over
-// a save made in between; Undo puts the earlier steps back the same way.
+// card is held to what it showed by one stamp: the version it was worked out
+// from and the stations, ingredients and words it came to, so a Confirm never
+// writes over a save made in between, nor takes a station named since for the
+// one on the card. Undo puts the earlier steps back the same way.
 
 import { z } from 'zod'
 import { callApi, requireStaffPermission, ToolError } from '../context.js'
-import { PinnedId, SeenPin, audited, pickByName, plural } from './util.js'
+import { PinnedId, SeenPin, audited, cardStamp, pickByName, plural, sameAsCard } from './util.js'
 import {
   LIMITS, STATION_COLOUR_KEYS, STATION_COLOURS, STATION_TYPES, STATION_TYPE_KEYS, STEP_KIND_KEYS, allSteps, docProblems, kindLabel, linesLeftOut,
-  moveStep, newId, parseStepTime, partName, startingWait, stepNo, timeSays, timeWords, timesOf, untimedSteps,
+  movePart, moveStep, newId, parseStepTime, partName, startingWait, statusNow, stepNo, timeSays, timeWords, timesOf, untimedSteps, workMatches,
 } from '../../../../shared/work/steps.js'
 
 export const order = 86
@@ -52,10 +54,13 @@ const NO_GUESS = 'Never make up a time: leave it out when nobody said it, and it
 const loadList = ctx => callApi(ctx, 'GET', '/api/work')
 const NameText = z.string().trim().min(1).max(200)
 
+/** A row's name; one of the group's own that a recipe was named after since says which it is. */
+const callOf = works => w => (w.kind === 'own' && works.some(x => x !== w && x.name.toLowerCase() === w.name.toLowerCase()) ? w.name + ' (process of your own)' : w.name)
+
 /** The recipe or process of that name, with its steps: { w: its row in the list, one }. */
 async function find(ctx, input) {
   const list = await loadList(ctx)
-  const w = input.id ? list.works.find(x => (x.recipe_id || x.work_id) === input.id) : pickByName(list.works, input.name, x => x.name, 'recipe or process')
+  const w = input.id ? list.works.find(x => (x.recipe_id || x.work_id) === input.id) : pickByName(list.works, input.name, callOf(list.works), 'recipe or process')
   if (!w) throw new ToolError(input.name + ' isn\'t there any more.', 404)
   return { w, one: await callApi(ctx, 'GET', pathOf(w)) }
 }
@@ -155,14 +160,18 @@ async function stepFrom(ctx, one, s, id) {
   }
 }
 
-/** The steps as they are now under a card, and what they'd be called with no id to show. */
-const pins = (w, one) => ({ id: w.recipe_id || w.work_id, seen: one.work?.version || 'none' })
-function unchanged(input, one) {
-  if (input.seen && input.seen !== (one.work?.version || 'none')) throw new ToolError('Someone changed the steps of ' + one.name + ' after this card was made. Look at them again (process_steps), then make the change.', 409)
-}
+/** What a card showed: the version it came from and every station, ingredient, word and time it would save. New parts' and steps' own ids are made up each time. */
+const stampOf = (one, doc = null, more = []) => cardStamp([
+  one.work?.version || 'none', one.name, ...more,
+  (doc?.parts || []).map(p => [p.name, p.together, p.steps.map(s => [s.kind, s.station_id, s.words, s.hands_secs, s.wait_secs, s.takes])]),
+])
+const pins = (w, seen) => ({ ...(w ? { id: w.recipe_id || w.work_id } : {}), seen })
+const stepsOf = one => 'The steps of ' + one.name + ', your stations or what goes in'
+/** The doc without what is gone altogether (a prep recipe deleted since): a save would refuse to bring it back. */
+const withoutGone = (one, doc) => ({ parts: doc.parts.map(p => ({ ...p, steps: p.steps.map(s => ({ ...s, takes: s.takes.filter(k => one.names[k]) })) })) })
 const undoOf = (one, saved) => ({
   recipe_id: one.recipe?.id ?? null, work_id: one.recipe ? null : saved.work.id, name: one.name,
-  before: one.work ? { doc: one.work.doc, status: one.work.status, name: one.name } : null, version: saved.work.version,
+  before: one.work ? { doc: withoutGone(one, one.work.doc), status: one.work.status, name: one.name } : null, version: saved.work.version,
 })
 const saveBody = (one, doc, status, name = one.name) => ({ doc, status, version: one.work?.version ?? null, ...(one.recipe ? {} : { name }) })
 
@@ -192,7 +201,6 @@ async function writePlan(ctx, input) {
     if (list.works.some(x => x.name.toLowerCase() === input.name.toLowerCase())) throw new ToolError('There is a ' + KIND[list.works.find(x => x.name.toLowerCase() === input.name.toLowerCase()).kind] + ' called ' + input.name + ' already: leave new_process out to write its steps.', 409)
     one = { ...BLANK, names: {}, name: input.name, stations: list.stations }
   } else ({ w, one } = await find(ctx, input))
-  unchanged(input, one)
   const doc = { parts: [] }
   for (const p of input.parts) {
     const part = { id: newId(doc), name: p.name || '', together: !!p.at_the_same_time && doc.parts.length > 0, steps: [] }
@@ -200,17 +208,18 @@ async function writePlan(ctx, input) {
     for (const s of p.steps) part.steps.push(await stepFrom(ctx, one, s, newId(doc)))
   }
   if (allSteps(doc).length > LIMITS.steps) throw new ToolError('A process has at most ' + LIMITS.steps + ' steps.', 422)
-  return { w, one, doc }
+  return { w, one, doc, seen: stampOf(one, doc) }
 }
 
 // ── change_process ────────────────────────────────────────
 
-const CHANGES = ['change_step', 'add_step', 'move_step', 'remove_step', 'change_part', 'add_part', 'remove_part']
+const CHANGES = ['change_step', 'add_step', 'move_step', 'remove_step', 'change_part', 'add_part', 'move_part', 'remove_part']
 const ChangeIn = z.object({
   do: z.enum(CHANGES),
   step: z.number().int().min(1).max(LIMITS.steps).optional().describe('The step\'s number as process_steps shows it now (change_step, move_step, remove_step)'),
   after: z.number().int().min(0).max(LIMITS.steps).optional().describe('add_step, move_step: the number of the step it comes after, 0 for first. Left out with part: last in that part'),
   part: z.number().int().min(1).max(LIMITS.parts).optional().describe('The part\'s number as process_steps shows it now'),
+  after_part: z.number().int().min(0).max(LIMITS.parts).optional().describe('move_part: the number of the part it comes after, 0 for first'),
   name: z.string().trim().max(LIMITS.partName).optional().describe('change_part, add_part: its name'),
   at_the_same_time: z.boolean().optional().describe('change_part, add_part: made at the same time as the part above, to be ready together'),
   ...StepFields,
@@ -219,7 +228,6 @@ const ChangeIn = z.object({
 /** Every change in turn. Numbers mean the steps and parts as they were before the first one. */
 async function changePlan(ctx, input) {
   const { w, one } = await find(ctx, input)
-  unchanged(input, one)
   if (!one.work) {
     throw new ToolError(one.head_doc ? one.name + ' follows the steps of ' + one.recipe.head.name + '. Change those, or give it steps of its own with write_process.'
       : one.name + ' has no steps yet: write them with write_process.', 409)
@@ -299,7 +307,12 @@ async function changePlan(ctx, input) {
     } else {
       const p = partAt(need(c, 'part'))
       if (!doc.parts.some(x => x.id === p.id)) throw new ToolError('Part ' + c.part + ' is taken out by another of these changes.', 422)
-      if (c.do === 'remove_part') {
+      if (c.do === 'move_part') {
+        if (c.after_part == null || c.after_part === c.part) throw new ToolError('Say which part ' + partName(was, p.id) + ' comes after (after_part), 0 for first.', 422)
+        const after = c.after_part && partNow(partAt(c.after_part).id)
+        doc = movePart(doc, p.id, after ? doc.parts.filter(x => x.id !== p.id).findIndex(x => x.id === after.id) + 1 : 0)
+        said.push(partName(was, p.id) + ' moves ' + (after ? 'after ' + partName(doc, after.id) : 'to the top'))
+      } else if (c.do === 'remove_part') {
         if (doc.parts.length < 2) throw new ToolError('A process needs at least one part.', 422)
         const goes = partNow(p.id)   // with what was put into it by an earlier change
         doc = { ...doc, parts: doc.parts.filter(x => x.id !== p.id) }
@@ -318,11 +331,9 @@ async function changePlan(ctx, input) {
   }
   if (allSteps(doc).length > LIMITS.steps) throw new ToolError('A process has at most ' + LIMITS.steps + ' steps.', 422)
   const stops = problemsIn(one, doc).filter(p => p.stops)
-  let status = one.work.status
-  if (input.checked != null) status = input.checked ? 'live' : 'draft'
+  const asked = input.checked == null ? one.work.status : input.checked ? 'live' : 'draft'
   if (input.checked && stops.length) throw new ToolError('It can\'t be marked as checked yet: ' + stops.map(p => p.text).join(' '), 422)
-  const back = status === 'live' && stops.length > 0   // something is missing again
-  if (back) status = 'draft'
+  const status = statusNow(asked, stops), back = status !== asked   // something is missing again
   if (input.checked != null && status !== one.work.status) said.push(input.checked ? 'Marked as checked: this is how we do it' : 'Back to a draft')
   let name = one.name
   if (input.rename) {
@@ -331,7 +342,7 @@ async function changePlan(ctx, input) {
     said.push('Called ' + name + ' from now on')
   }
   if (!said.length) throw new ToolError('Say what to change.', 422)
-  return { w, one, doc, said, status, name, back, stops }
+  return { w, one, doc, said, status, name, back, stops, seen: stampOf(one, doc, [status, name]) }
 }
 
 // ── change_stations ───────────────────────────────────────
@@ -394,14 +405,13 @@ export const workTools = [
       await requireStaffPermission(ctx, 'recipes', 'view')
       const { works, stations } = await loadList(ctx)
       const at = input.station && pickByName(stations, input.station, s => s.name, 'station').id
-      const words = (input.words || '').toLowerCase().split(/\s+/).filter(Boolean)
-      const hits = works.filter(w => words.every(x => (w.name + ' ' + (w.category || '')).toLowerCase().includes(x)) && (!at || w.stations.includes(at))
-        && (!input.only || ({ without_steps: w.status === 'none', drafts: w.status === 'draft', checked: w.status === 'live', something_missing: w.problems > 0 })[input.only]))
+      const state = { without_steps: 'without', drafts: 'draft', checked: 'live', something_missing: 'missing' }[input.only]
+      const hits = works.filter(w => workMatches(w, { q: input.words, state, station: at }))
       return {
         found: hits.length, with_steps: works.filter(w => w.status !== 'none').length, of: works.length,
         stations: stations.map(s => s.name),
         processes: hits.slice(0, 40).map(w => ({
-          name: w.name, what: KIND[w.kind],
+          name: callOf(works)(w), what: KIND[w.kind],
           status: { none: 'no steps yet', draft: 'a draft to check', live: 'checked', head: 'follows ' + w.head }[w.status],
           ...(w.steps ? { steps: w.steps, from_start_to_ready: timeSays(w.clock), somebodys_hands: timeSays(w.hands), stations: w.stations.map(id => stations.find(s => s.id === id)?.name).filter(Boolean) } : {}),
           ...(w.problems ? { things_missing: w.problems } : {}),
@@ -449,12 +459,13 @@ export const workTools = [
     confirm: true,
     async describe(ctx, input) {
       await requireStaffPermission(ctx, 'recipes', 'manage')
-      const { w, one, doc } = await writePlan(ctx, input)
+      const { w, one, doc, seen } = await writePlan(ctx, input)
       const t = totals(doc), left = linesLeftOut(doc, one.lines || [])
       const there = one.work ? allSteps(one.work.doc).length : 0
       const open = untimedSteps(doc).length
       const noStation = allSteps(doc).filter(s => !s.station_id).length
       const warnings = [
+        ...(!one.work && one.head_doc ? ['It follows the steps of ' + one.recipe.head.name + ' now. After this it has its own, and a change there no longer reaches it.'] : []),
         ...(there ? ['This takes the place of the ' + plural(there, 'step') + ' there now' + (one.work.status === 'live' ? ', which someone has checked' : '') + '.'] : []),
         ...(left.length ? ['In no step yet: ' + left.map(l => l.name).join(', ') + '.'] : []),
         ...(noStation ? [plural(noStation, 'step') + ' with no station.'] : []),
@@ -465,12 +476,13 @@ export const workTools = [
         lines: [...docLines(doc, one), 'From start to ready: ' + t.clock + '. Somebody\'s hands: ' + t.hands + '.', 'It is a draft until someone checks it on How we work.'],
         ...(warnings.length ? { warningTitle: 'Check', warnings } : {}),
         confirmLabel: 'Write them',
-        pin: w ? pins(w, one) : {},
+        pin: pins(w, seen),
       }
     },
     async run(ctx, input) {
       await requireStaffPermission(ctx, 'recipes', 'manage')
-      const { w, one, doc } = await writePlan(ctx, input)
+      const { w, one, doc, seen } = await writePlan(ctx, input)
+      sameAsCard(input, seen, stepsOf(one))
       return audited(ctx, 'write_process', { name: one.name, steps: allSteps(doc).length }, async () => {
         const saved = w ? await callApi(ctx, 'PUT', pathOf(w), { body: saveBody(one, doc, 'draft') }) : await callApi(ctx, 'POST', '/api/work/own', { body: { name: one.name, doc, status: 'draft' } })
         const t = totals(doc)
@@ -491,7 +503,7 @@ export const workTools = [
     section: 'work',
     title: 'Change the steps of a process',
     description: 'Changes single things in a recipe\'s steps or a process of the group\'s own: a step\'s words, station, times or what goes in; a step ' +
-      'added, moved or taken out; a part named, added, taken out or made at the same time as the one above; marked as checked or back to a ' +
+      'added, moved or taken out; a part named, added, moved, taken out or made at the same time as the one above; marked as checked or back to a ' +
       'draft; a process of the group\'s own renamed. Read process_steps first. Step and part numbers are as it shows them, before any of these ' +
       'changes, also when several are made in one call. A checked process stays checked unless something is then missing. Mark one as checked ' +
       'only when the person says they have checked it. ' + NO_GUESS,
@@ -513,12 +525,13 @@ export const workTools = [
         lines: [...p.said, ...(a.clock !== b.clock ? ['From start to ready: ' + b.clock + ', was ' + a.clock] : []), ...(a.hands !== b.hands ? ['Somebody\'s hands: ' + b.hands + ', was ' + a.hands] : [])],
         ...(warnings.length ? { warningTitle: 'Check', warnings } : {}),
         confirmLabel: 'Change it',
-        pin: pins(p.w, p.one),
+        pin: pins(p.w, p.seen),
       }
     },
     async run(ctx, input) {
       await requireStaffPermission(ctx, 'recipes', 'manage')
       const p = await changePlan(ctx, input)
+      sameAsCard(input, p.seen, stepsOf(p.one))
       return audited(ctx, 'change_process', { name: p.one.name, changes: p.said }, async () => {
         const saved = await callApi(ctx, 'PUT', pathOf(p.w), { body: saveBody(p.one, p.doc, p.status, p.name) })
         const t = totals(p.doc)
@@ -600,14 +613,14 @@ export const workTools = [
       return {
         title: 'Delete the steps of ' + one.name + '?',
         lines: [plural(allSteps(one.work.doc).length, 'step') + (one.work.status === 'live' ? ', checked' : ', a draft') + '.', one.recipe ? 'The recipe stays.' : 'The process goes too.', 'This can\'t be undone.'],
-        confirmLabel: 'Delete', pin: pins(w, one),
+        confirmLabel: 'Delete', pin: pins(w, stampOf(one)),
       }
     },
     async run(ctx, input) {
       await requireStaffPermission(ctx, 'recipes', 'manage')
       const { w, one } = await find(ctx, input)
       if (!one.work) throw new ToolError(one.name + ' has no steps of its own to delete.', 409)
-      unchanged(input, one)
+      sameAsCard(input, stampOf(one), 'The steps of ' + one.name)
       return audited(ctx, 'delete_process', { name: one.name }, async () => {
         await callApi(ctx, 'DELETE', pathOf(w))
         return { deleted: one.name, message: one.recipe ? 'The steps of ' + one.name + ' are deleted. The recipe is still there.' : one.name + ' is deleted.' }

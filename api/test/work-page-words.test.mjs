@@ -5,7 +5,8 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { atOnce, lanesOf, listSentence, matches, partHint, startSays, stationTime, stepFacts, stepTime, takesSays, timeLine, totalSays } from '../../admin/src/components/work/workWords.js'
+import { atOnce, lanesOf, listSentence, partHint, startSays, stationTime, stepFacts, stepTime, takesSays, timeLine, totalSays } from '../../admin/src/components/work/workWords.js'
+import { statusNow, workMatches as matches } from '../../shared/work/steps.js'
 
 const known = secs => ({ secs, known: true }), atLeast = secs => ({ secs, known: false })
 const work = over => ({ name: 'Crispy fish burger', category: 'Burgers', kind: 'dish', status: 'draft', problems: 0, stations: ['s1'], steps: 3, ...over })
@@ -86,4 +87,10 @@ test('search and filters', () => {
   assert.ok(matches(work({ status: 'none' }), { state: 'without' }) && !matches(work(), { state: 'without' }))
   assert.ok(matches(work({ problems: 2 }), { state: 'missing' }) && !matches(work(), { state: 'missing' }))
   assert.ok(matches(work(), { station: 's1' }) && !matches(work(), { station: 's2' }))
+})
+
+test('checked goes back to a draft only for what stops it', () => {
+  assert.equal(statusNow('live', [{ stops: false }]), 'live')
+  assert.equal(statusNow('live', [{ stops: false }, { stops: true }]), 'draft')
+  assert.equal(statusNow('draft', []), 'draft')
 })

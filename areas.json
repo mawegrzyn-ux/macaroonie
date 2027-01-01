@@ -2723,7 +2723,6 @@
     "admin/src/pages/docs/how-we-work.jsx",
     "admin/src/pages/help/how-we-work.jsx",
     "api/src/ai/tools/work.js",
-    "api/src/reports/catalogue/work.js",
     "api/src/routes/work.js",
     "api/src/services/workSvc.js",
     "api/test/work-page-words.test.mjs",
@@ -2738,7 +2737,6 @@
    ],
    "public": [
     "api/src/ai/tools/work.js",
-    "api/src/reports/catalogue/work.js",
     "api/src/services/workSvc.js",
     "shared/nav/work.js",
     "shared/work/steps.js"

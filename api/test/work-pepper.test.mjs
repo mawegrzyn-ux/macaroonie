@@ -177,6 +177,13 @@ test('change_process: every line of the card says what Confirm does', async () =
   assert.deepEqual((await lines([{ do: 'change_part', part: 3, name: 'Build it', at_the_same_time: true }, { do: 'add_part', name: 'The tray', at_the_same_time: true }])).slice(0, 2), [
     'Together: is called Build it from now on, and is made at the same time as The bun', 'New part: The tray, at the same time as Build it'])
   for (const changes of [[{ do: 'move_step', step: 1, after: 3 }, { do: 'move_step', step: 1, after: 5 }], [{ do: 'change_step', step: 2, kind: 'cook' }]]) assert.equal(typeof await lines(changes), 'string')
+  // A whole part moves too.
+  const parts = await call(owner, 'change_process', { name: burger.name, changes: [{ do: 'move_part', part: 3, after_part: 1 }] })
+  assert.equal(parts.card.lines[0], 'Together moves after The fish')
+  await confirm(parts.card.id)
+  assert.deepEqual((await steps(burger.name)).doc.parts.map(p => p.name), ['The fish', 'Together', 'The bun'])
+  await ok(undo(parts.card.id))
+  assert.equal((await lines([{ do: 'move_part', part: 2, after_part: 0 }]))[0], 'The bun moves to the top')
   // Put behind each other, they don't go round for ever.
   assert.equal((await lines([{ do: 'move_step', step: 3, after: 5 }, { do: 'move_step', step: 5, after: 3 }, { do: 'add_step', after: 5, what: 'Wipe', kind: 'clean', hands: '0:05' }])).length, 5)
 })
@@ -205,7 +212,7 @@ test('a card made before someone else\'s save changes nothing, and neither does 
   other.parts[0].name = 'The cod'
   const saved = (await ok(owner.put(path, { doc: other, status: 'live', version: now.version }))).work
   const r = await confirm(card.id)
-  assert.match(JSON.stringify(r.items.filter(i => i.type === 'action').at(-1)), /changed the steps/)
+  assert.match(JSON.stringify(r.items.filter(i => i.type === 'action').at(-1)), /changed since this card was made/)
   assert.equal((await steps(burger.name)).version, saved.version)
   const next = await call(owner, 'change_process', { name: burger.name, changes: [{ do: 'change_step', step: 1, hands: '0:30' }] })
   await confirm(next.card.id)
@@ -214,6 +221,29 @@ test('a card made before someone else\'s save changes nothing, and neither does 
   const kept = await steps(burger.name)
   await undo(next.card.id)
   assert.equal((await steps(burger.name)).version, kept.version, 'the later save stays')
+})
+
+test('Confirm saves the station and the ingredient the card showed, never one named since', async () => {
+  const own = await call(owner, 'write_process', { name: 'Set up the line', new_process: true, parts: [{ steps: [{ what: 'Lay out the lettuce', station: 'col', kind: 'other', goes_in: ['iceberg'] }] }] })
+  assert.match(own.card.lines[0], /^1\. Cold: .*goes in: Iceberg lettuce\)/)
+  const change = await call(owner, 'change_process', { name: burger.name, changes: [{ do: 'change_step', step: 1, station: 'col' }] })
+  const list = await ok(owner.get('/api/work/stations')), bare = list.stations.map(({ id, name, type, colour }) => ({ id, name, type, colour }))
+  const more = await ok(owner.put('/api/work/stations', { version: list.version, stations: [...bare, { name: 'Col', type: 'store', colour: 'blue' }] }))
+  for (const { card } of [own, change]) assert.match(JSON.stringify((await confirm(card.id)).items.filter(i => i.type === 'action').at(-1)), /changed since this card was made/)
+  assert.ok(!(await ok(owner.get('/api/work'))).works.some(w => w.name === 'Set up the line'))
+  await ok(owner.put('/api/work/stations', { version: more.version, stations: more.stations.filter(s => s.name !== 'Col').map(({ id, name, type, colour }) => ({ id, name, type, colour })) }))
+})
+
+test('Undo works also when something the old steps took has been deleted since', async () => {
+  const sauce = await ok(owner.post('/api/recipes', { name: 'Old sauce', kind: 'prep', status: 'live', yield_qty: 1, yield_unit: 'l', lines: [{ item_id: key.Lemon.slice(2), qty: 1, unit: 'each' }] }))
+  const made = await ok(owner.post('/api/work/own', { name: 'Sauce the line', status: 'draft', doc: { parts: [{ id: 'p1', name: '', together: false, steps: [{ id: 's1', kind: 'other', station_id: sid.Build, words: 'Fill the bottles', hands_secs: 60, wait_secs: 0, takes: ['r:' + sauce.id] }] }] } }))
+  await ok(owner.delete('/api/recipes/' + sauce.id))
+  const { card } = await call(owner, 'change_process', { name: 'Sauce the line', changes: [{ do: 'change_step', step: 1, hands: '2 min' }] })
+  await confirm(card.id)
+  await ok(undo(card.id))
+  const back = (await ok(owner.get('/api/work/own/' + made.work.id))).work.doc.parts[0].steps[0]
+  assert.deepEqual([back.hands_secs, back.takes], [60, []])
+  await ok(owner.delete('/api/work/own/' + made.work.id))
 })
 
 test('a process of the group\'s own: written, renamed, deleted with a typed word', async () => {
@@ -241,6 +271,18 @@ test('a variation follows its head recipe until it is given steps of its own', a
   await ok(owner.post(`/api/recipes/${rid[burger.name]}/copy`, { name: 'Fish burger to go', variant: true }))
   assert.match((await read('Fish burger to go')).status, /follows the steps of Crispy fish burger/)
   assert.match((await call(owner, 'change_process', { name: 'Fish burger to go', changes: [{ do: 'remove_step', step: 1 }] })).result, /follows the steps of Crispy fish burger/)
+  const own = await call(owner, 'write_process', { name: 'Fish burger to go', parts: [{ steps: [{ what: 'Box it', station: 'Build', kind: 'assemble' }] }] })
+  assert.match(own.card.warnings[0], /^It follows the steps of Crispy fish burger now\. After this it has its own/)
+})
+
+test('a recipe named after a process of the group\'s own: each can still be asked for', async () => {
+  const doc = { parts: [{ id: 'p1', name: '', together: false, steps: [{ id: 's1', kind: 'other', station_id: sid.Build, words: 'Wipe it', hands_secs: 60, wait_secs: 0, takes: [] }] }] }
+  const made = await ok(owner.post('/api/work/own', { name: 'Tartare', status: 'draft', doc }))
+  const sauce = await ok(owner.post('/api/recipes', { name: 'Tartare', kind: 'prep', status: 'live', yield_qty: 1, yield_unit: 'l', lines: [{ item_id: key.Lemon.slice(2), qty: 1, unit: 'each' }] }))
+  assert.deepEqual(JSON.parse((await call(owner, 'find_processes', { words: 'tartare' })).result).processes.map(p => p.name), ['Tartare', 'Tartare (process of your own)'])
+  assert.equal((await read('Tartare')).what, 'prep recipe')
+  assert.equal((await read('Tartare (process of your own)')).what, 'process of your own')
+  await ok(owner.delete('/api/work/own/' + made.work.id)); await ok(owner.delete('/api/recipes/' + sauce.id))
 })
 
 test('find_processes: what has no steps, what goes through a station', async () => {

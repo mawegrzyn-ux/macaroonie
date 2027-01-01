@@ -21,6 +21,8 @@
 //   timeWords(secs)           the same in words: "6 min 15 sec", for a total or a sentence
 //   timeSays(t)               "6 min 15 sec", "at least" before it while a time is missing, "not known" with none
 //   untimedSteps(doc)         the steps a time is still missing from
+//   statusNow(status, problems)   a draft again while something that stops it is missing
+//   workMatches(row, asked)   whether a row of the list is what was searched or filtered for
 //   startingWait(kind)        a new step's waiting time: nothing, or not known where there always is some
 //
 // A process (never a variable called `process`: that is Node's own):
@@ -298,6 +300,18 @@ export function docProblems(doc, { stations = new Set(), lines = null, names = {
     if (left.length && allSteps(doc).length) add('In no step yet: ' + left.map(l => l.name).join(', ') + '.', false)
   }
   return out
+}
+
+/** Where it stands now: checked says that all of it is there, so with something missing that stops it, it is a draft. */
+export const statusNow = (status, problems) => (problems.some(p => p.stops) ? 'draft' : status)
+
+/** A row of GET /api/work: words in its name or category, a kind, a state, a station. The page's list and Pepper's find_processes. */
+export function workMatches(w, { q = '', kind = '', state = '', station = '' }) {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean)
+  return words.every(x => (w.name + ' ' + (w.category || '')).toLowerCase().includes(x))
+    && (!kind || w.kind === kind)
+    && (!state || (state === 'with' ? w.status !== 'none' : state === 'without' ? w.status === 'none' : state === 'missing' ? w.problems > 0 : w.status === state))
+    && (!station || w.stations.includes(station))
 }
 
 // ── Moving ────────────────────────────────────────────────

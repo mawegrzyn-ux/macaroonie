@@ -45,6 +45,8 @@ test('the stations: kept in their order, and a list changed under you is refused
   const next = await ok(owner.put('/api/work/stations', { version: list.version, stations: turned }))
   assert.deepEqual(next.stations.map(s => s.id), turned.map(s => s.id), 'the same stations, in the new order')
   assert.equal((await errOf(owner.put('/api/work/stations', { version: list.version, stations: turned }), 409)).code, 'stale')
+  const plain = await ok(owner.put('/api/work/stations', { version: next.version, stations: next.stations.map(({ id, name, type }) => ({ id, name, type })) }))
+  assert.deepEqual(plain.stations.map(s => s.colour), next.stations.map(s => s.colour), 'a caller that leaves the colour out changes none')
   // Two that swap names, one new, and one taken away that nothing uses.
   const [x, y, ...rest] = next.stations.map(({ id, name, type, colour }) => ({ id, name, type, colour }))
   const gone = rest.find(s => s.name === 'Cold')
@@ -159,6 +161,7 @@ test('a process of the group\'s own', async () => {
   const made = await ok(owner.post('/api/work/own', { name: 'Receive a delivery', doc, status: 'live' }))
   assert.deepEqual([made.kind, made.recipe, made.lines, made.name], ['own', null, null, 'Receive a delivery'])
   assert.equal((await errOf(owner.post('/api/work/own', { name: 'receive a delivery', doc, status: 'draft' }), 409)).code, 'name_taken')
+  assert.equal((await errOf(owner.post('/api/work/own', { name: burger.name.toUpperCase(), doc, status: 'draft' }), 409)).code, 'name_taken', 'a recipe has that name')
   const renamed = await ok(owner.put('/api/work/own/' + made.work.id, { name: 'Take in a delivery', doc, status: 'draft', version: made.work.version }))
   assert.equal(renamed.name, 'Take in a delivery')
   const row = (await ok(reader.get('/api/work'))).works.find(w => w.work_id === made.work.id)

@@ -15,13 +15,12 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - Notes found out of date on the way are listed in the plan's 15.1 and were not changed.
 
 **882. How we work: limits of step 1** *(1 Jan 2027)*
-- Deleting a recipe deletes its steps, and the Recipes page doesn't say so before it does.
+- Deleting a recipe deletes its steps, a checked process included. The question says so; nothing brings them back.
 - A copied recipe starts without steps, and a recipe pack between groups doesn't carry them.
 - The Recipes page has no link to a recipe's steps, and the steps none to the recipe.
 - A save takes effect at once for everyone: "Checked" is only a mark until publishing (step 5).
 - No history of a process: the last save counts, and Pepper's Undo goes one change back.
 - A variation follows its head recipe whole or not at all.
-- Parts can't be put in another order by Pepper: on the page by dragging, or a part taken out and added again.
 - While a station has many very short steps, the clock draws them in two rows so that their numbers can be read: that isn't two at once.
 - Nobody sees a process on the phone or on paper yet (step 2), and no report reads them.
 
