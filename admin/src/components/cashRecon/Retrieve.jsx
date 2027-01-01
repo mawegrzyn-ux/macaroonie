@@ -5,7 +5,7 @@
 // Loyverse and a Fill from GloriaFood button. GET .../cash-recon/retrieve
 // says which systems are linked and whether the venue skips the preview:
 //   - with the preview: each system's own fill window, one after the other
-//     (LoyverseFillModal, then GloriaFoodFillModal)
+//     (LoyverseFillModal, GloriaFoodFillModal, DeliveryAppsFillModal)
 //   - without: POST .../cash-recon/retrieve fills straight away, and a panel
 //     says what each system filled (submitted days are left as they are)
 // RetrieveSettings is the Retrieve card of Cash Recon settings: skip the
@@ -21,8 +21,9 @@ import { usePermission } from '@/hooks/usePermission'
 import { Btn, ErrorNote, IconBtn, Note, Section, Switch, errorText, inputCls } from '@/components/kit'
 import { LoyverseFillModal } from '@/components/cashRecon/Loyverse'
 import { GloriaFoodFillModal } from '@/components/cashRecon/GloriaFood'
+import { DeliveryAppsFillModal } from '@/components/cashRecon/DeliveryApps'
 
-const MODALS = { loyverse: LoyverseFillModal, gloriafood: GloriaFoodFillModal }
+const MODALS = { loyverse: LoyverseFillModal, gloriafood: GloriaFoodFillModal, delivery_apps: DeliveryAppsFillModal }
 const dayLabel = d => format(parseISO(d), 'EEE d MMM')
 const NUMBER_WORDS = { 1: 'one', 2: 'two', 3: 'three', 4: 'four', 5: 'five', 6: 'six' }
 
@@ -44,6 +45,9 @@ function sourceLine(s) {
   if (submitted.length) parts.push(submitted.join(', ') + ' already sent in, left as it is')
   const quiet = (s.skipped || []).filter(x => x.reason === 'no_sales').length
   if (quiet) parts.push(quiet + ' day' + (quiet === 1 ? '' : 's') + ' with no sales left out')
+  const none = (s.skipped || []).filter(x => x.reason === 'no_reading').map(x => dayLabel(x.date))
+  if (none.length) parts.push('no report for ' + none.join(', '))
+  if (s.waiting?.length) parts.push('not known yet, left as they were: ' + s.waiting.map(w => dayLabel(w.date) + ' ' + w.name).join(', '))
   if (s.kept?.length) parts.push('kept ' + s.kept.length + ' figure' + (s.kept.length === 1 ? '' : 's') + ' changed by hand')
   return s.label + ': ' + (parts.join('; ') || 'nothing to fill')
 }
@@ -79,7 +83,7 @@ export function RetrieveButton({ venueId, dates, before, onApplied, className })
   }
   const next = () => setStep(s => (s == null || s + 1 >= sources.length ? null : s + 1))
   const Modal = step != null ? MODALS[sources[step]?.key] : null
-  const from = sources.map(s => s.label).join(' and ')
+  const from = sources.map(s => s.label).join(', ')
 
   return (
     <>
@@ -140,7 +144,7 @@ export function RetrieveSettings({ venueId, onSaved }) {
 
   return (
     <Section title="Filling in from other tills" testid="cash-retrieve-settings"
-      hint={linked ? 'The figures ' + linked + (data.sources.length > 1 ? ' have' : ' has') + ' go into the day, so nobody types them.' : 'Set up Loyverse or GloriaFood in their own tabs first.'}>
+      hint={linked ? 'The figures ' + linked + (data.sources.length > 1 ? ' have' : ' has') + ' go into the day, so nobody types them.' : 'Set up Loyverse, GloriaFood or Deliveroo and Just Eat in their own tabs first.'}>
       {choice('Fill in straight away', 'On, the button fills every day it covers and says what it did. Off, it shows the figures first and you pick the days.',
         <Switch checked={!!data.skip_preview} onChange={v => save({ retrieve_skip_preview: v }, 'skip')} disabled={!canEdit || !!saving} label="Fill in straight away" />)}
       {choice('Fill in by itself, every day', 'At the time below it fills the day just ended and the ' + (NUMBER_WORDS[data.auto_fill_days - 1] || data.auto_fill_days - 1) + ' days before it. Days already sent in stay as they are, and so does a figure someone changed by hand.',

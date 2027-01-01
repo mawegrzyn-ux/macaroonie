@@ -14,7 +14,7 @@
 //                        venue that submits weekly, migration 259)        use
 //   wages_week           the week's wages: total, bank, cash paid        view
 //   mark_wages_paid      record cash wages handed out                    use
-//   fill_cash_from_till  fill days from Loyverse or GloriaFood           use
+//   fill_cash_from_till  fill days from Loyverse, GloriaFood or the delivery apps   use
 //
 // Figures come from the Cash Recon routes: variance is the /week route's
 // own per-day figure (Takings + cash paid out of the till - (Income + Other
@@ -209,7 +209,8 @@ async function wagesPlan(ctx, input) {
 
 // ── fill from Loyverse / GloriaFood ─────────────────────────
 
-const SOURCES = { loyverse: 'Loyverse', gloriafood: 'GloriaFood' }
+const SOURCES = { loyverse: 'Loyverse', gloriafood: 'GloriaFood', delivery_apps: 'Deliveroo and Just Eat' }
+const PATHS = { loyverse: 'loyverse', gloriafood: 'gloriafood', delivery_apps: 'delivery-apps' }
 
 async function fillPlan(ctx, input) {
   const venue = await venueFor(ctx, input.venue)
@@ -220,18 +221,21 @@ async function fillPlan(ctx, input) {
   const days = Math.round((new Date(to) - new Date(from)) / 86400000) + 1
   if (days > 14) throw new ToolError('Fill up to 14 days at a time.', 422)
   if (to > today) throw new ToolError('Days after today can\'t be filled yet.', 422)
-  const preview = await callApi(ctx, 'POST', `/api/${input.source}/venues/${venue.id}/preview`, { body: { from, to } })
+  const preview = await callApi(ctx, 'POST', `/api/${PATHS[input.source]}/venues/${venue.id}/preview`, { body: { from, to } })
   if (!preview.fields.length) {
     throw new ToolError('Nothing is mapped from ' + SOURCES[input.source] + ' yet: map fields in Cash-up settings > ' + SOURCES[input.source] + '.', 422)
   }
   const cur = preview.currency || venue.currency
   const key = input.source === 'loyverse' ? 'loyverse' : 'source'
-  const fill = preview.days.filter(d => d.status !== 'submitted')
+  // Deliveroo and Just Eat: a day whose report hasn't come in is not known, never nought.
+  const fill = preview.days.filter(d => d.status !== 'submitted' && d.known !== false)
   const lines = [], warnings = []
   for (const d of preview.days) {
     if (d.status === 'submitted') { warnings.push(shortDate(d.date) + ' is sent in and is left as it is.'); continue }
+    if (d.known === false) { warnings.push(shortDate(d.date) + ': no report from ' + SOURCES[input.source] + ' has come in, so it is left out.'); continue }
     const parts = preview.fields.map(f => {
       const v = d.values[f.key]
+      if (input.source === 'delivery_apps' && v?.source == null) return f.name + ' not known yet (left as it is)'
       return f.name + ' ' + money(v?.[key] ?? 0, cur) + (v?.current != null && Math.abs(v.current - (v?.[key] ?? 0)) > 0.004 ? ' (now ' + money(v.current, cur) + ')' : '')
     })
     lines.push(shortDate(d.date) + ': ' + parts.join(', '))
@@ -239,7 +243,7 @@ async function fillPlan(ctx, input) {
     if (unmapped.length) warnings.push(shortDate(d.date) + ': payments not mapped to anything: ' + unmapped.map(p => p.name + ' ' + money(p.amount, cur)).join(', ') + '.')
   }
   if (preview.poll_error) warnings.push('Couldn\'t check GloriaFood for new orders just now: ' + preview.poll_error)
-  if (!fill.length) throw new ToolError('Every day asked for is sent in; nothing to fill.', 422)
+  if (!fill.length) throw new ToolError('Every day asked for is sent in or has no figures yet; nothing to fill.', 422)
   return { venue, dates: fill.map(d => d.date), lines, warnings, from, to }
 }
 
@@ -255,7 +259,7 @@ export const sections = {
 export const promptLines = [
   'Cash-up: cash_day, cash_week (variance), record_cash_day, add_expense, submit_cash_day, ' +
     'submit_cash_week (a venue that submits once a week), wages_week, mark_wages_paid, fill_cash_from_till ' +
-    '(Loyverse, GloriaFood).',
+    '(Loyverse, GloriaFood, Deliveroo and Just Eat).',
 ]
 // How to use them: a paragraph each, after the list.
 export const promptNotes = [
@@ -622,14 +626,14 @@ export const cashTools = [
       'Up to 14 days at a time, none after today, and the fields must be mapped in Cash-up settings.',
     ],
     section: 'cash',
-    title: 'Fill the cash-up from Loyverse or GloriaFood',
+    title: 'Fill the cash-up from Loyverse, GloriaFood or the delivery apps',
     description:
-      'Fills days of Cash-up (default today; up to 14 days) from Loyverse or GloriaFood, using the venue\'s field mapping ' +
+      'Fills days of Cash-up (default today; up to 14 days) from Loyverse, GloriaFood, or the Deliveroo and Just Eat orders sent each morning (delivery_apps), using the venue\'s field mapping ' +
       '(set up in Cash-up settings). Only mapped fields change; submitted days are left as they are. The card shows the ' +
       'figures per day and payments not mapped to anything.',
     input: z.object({
       venue: VenueText,
-      source: z.enum(['loyverse', 'gloriafood']),
+      source: z.enum(['loyverse', 'gloriafood', 'delivery_apps']),
       from: DateStr.optional(),
       to: DateStr.optional(),
     }),
@@ -650,10 +654,11 @@ export const cashTools = [
       await requireStaffPermission(ctx, 'cash_recon', 'use')
       return audited(ctx, 'fill_cash_from_till', input, async () => {
         const p = await fillPlan(ctx, input)
-        const res = await callApi(ctx, 'POST', `/api/${input.source}/venues/${p.venue.id}/apply`, { body: { dates: p.dates } })
+        const res = await callApi(ctx, 'POST', `/api/${PATHS[input.source]}/venues/${p.venue.id}/apply`, { body: { dates: p.dates } })
         return {
           filled: res.filled.map(shortDate),
           ...(res.skipped?.length ? { skipped: res.skipped.map(s => shortDate(s.date) + ' (' + s.reason + ')') } : {}),
+          ...(res.waiting?.length ? { not_known_yet: res.waiting.map(w => shortDate(w.date) + ' ' + w.name) } : {}),
           message: 'Filled ' + plural(res.filled.length, 'day') + '.',
         }
       })

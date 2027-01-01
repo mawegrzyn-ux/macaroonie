@@ -1,8 +1,8 @@
 // src/components/cashRecon/reconShared.jsx
 //
 // The pieces every "fill Cash Recon from another system" link shares:
-// Loyverse (Loyverse.jsx, migration 154) and GloriaFood (GloriaFood.jsx,
-// migration 159).
+// Loyverse (Loyverse.jsx, migration 154), GloriaFood (GloriaFood.jsx,
+// migration 159), Deliveroo and Just Eat (DeliveryApps.jsx, migration 448).
 //
 //   Card, TermChip, SummaryRow     small UI parts
 //   MappingGroups                  each income source, SC source and payment
@@ -146,11 +146,13 @@ export function SummaryRow({ label, days, render }) {
  *   summary      (days, currency) -> <SummaryRow>s about the source's day
  *   notices      (data, refetch) -> node shown above the table (warnings)
  *   fillable     day -> bool (default every day): a day it says no to is
- *                never ticked (Loyverse: a day not synced yet)
+ *                never ticked (Loyverse: a day not synced yet), and says
+ *                `notFillable`. A value of null is not known: shown so, never £0
  */
-const SKIP_WORDS = { submitted: 'already sent in', not_synced: 'not synced yet', no_sales: 'no sales', not_yet: 'not over yet' }
+// Deliveroo and Just Eat: a day whose report hasn't come in
+const SKIP_WORDS = { no_reading: 'no report came in', submitted: 'already sent in', not_synced: 'not synced yet', no_sales: 'no sales', not_yet: 'not over yet' }
 
-export function ReconFillModal({ source, venueId, dates, onClose, onApplied, termLabel, subtitle, hasSales, summary, notices, fillable = () => true }) {
+export function ReconFillModal({ source, venueId, dates, onClose, onApplied, termLabel, subtitle, hasSales, summary, notices, fillable = () => true, notFillable = 'Not synced yet' }) {
   const api = useApi()
   const qc = useQueryClient()
   const from = dates[0], to = dates[dates.length - 1]
@@ -229,7 +231,7 @@ export function ReconFillModal({ source, venueId, dates, onClose, onApplied, ter
                         {locked ? (
                           <div className="mt-1 inline-flex items-center gap-1 text-[11px] text-green-700 min-h-[48px]"><Lock className="w-3 h-3" /> Sent in</div>
                         ) : !fillable(d) ? (
-                          <div className="mt-1 inline-flex items-center gap-1 text-[11px] text-amber-700 min-h-[48px]" data-testid="fill-not-synced"><AlertTriangle className="w-3 h-3" /> Not synced yet</div>
+                          <div className="mt-1 inline-flex items-center gap-1 text-[11px] text-amber-700 min-h-[48px]" data-testid="fill-not-synced"><AlertTriangle className="w-3 h-3" /> {notFillable}</div>
                         ) : (
                           <button type="button" onClick={() => toggle(d.date)} aria-pressed={!!on} disabled={!!result}
                             className={cn('mt-1 w-full min-h-[48px] rounded-xl border text-xs font-medium touch-manipulation flex items-center justify-center gap-1',
@@ -252,18 +254,18 @@ export function ReconFillModal({ source, venueId, dates, onClose, onApplied, ter
                       <tr key={f.key} className="border-b">
                         <td className="sticky left-0 z-[1] bg-background px-3 py-2 align-top">
                           <div className="font-medium">{f.name}</div>
-                          <div className="text-[11px] text-muted-foreground leading-snug">
+                          <div className="text-[11px] text-muted-foreground leading-snug max-w-[18rem]">
                             {f.terms.map((t, i) => (i === 0 ? (t.sign < 0 ? '− ' : '') : (t.sign < 0 ? ' − ' : ' + ')) + termLabel(t)).join('')}
                           </div>
                         </td>
                         {days.map(d => {
                           const v = d.values[f.key]
                           const val = v[source.valueKey]
-                          const same = v.current != null && Math.abs(v.current - val) < 0.005
+                          const same = val != null && v.current != null && Math.abs(v.current - val) < 0.005
                           if (!fillable(d)) return <td key={d.date} className="px-2 py-2 text-right align-top text-muted-foreground">—</td>
                           return (
                             <td key={d.date} className="px-2 py-2 text-right align-top tabular-nums">
-                              <div className={cn('font-semibold', val < 0 && 'text-red-700')}>{money(val, currency)}</div>
+                              <div className={cn('font-semibold', val < 0 && 'text-red-700', val == null && 'text-amber-800')}>{val == null ? 'Not known' : money(val, currency)}</div>
                               <div className="text-[11px] text-muted-foreground">
                                 {v.current == null ? 'empty now' : same ? 'same now' : 'now ' + money(v.current, currency)}
                               </div>
@@ -286,6 +288,7 @@ export function ReconFillModal({ source, venueId, dates, onClose, onApplied, ter
             <div className="text-sm flex-1 min-w-0">
               {result.filled.length > 0 && <span className="text-green-700">Filled {result.filled.map(dayLabel).join(', ')}.</span>}
               {result.skipped.length > 0 && <span className="text-muted-foreground"> Skipped {result.skipped.map(s => dayLabel(s.date) + ' (' + (SKIP_WORDS[s.reason] || s.reason) + ')').join(', ')}.</span>}
+              {result.waiting?.length > 0 && <span className="text-amber-800"> Left as they were, not known yet: {result.waiting.map(w => dayLabel(w.date) + ' ' + w.name).join(', ')}.</span>}
             </div>
           ) : (
             <div className="text-xs text-muted-foreground flex-1 min-w-0">

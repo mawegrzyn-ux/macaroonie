@@ -270,7 +270,7 @@ export function Section() {
       <P>
         The <strong>Filled from other systems</strong> box at the top of each tab lists those
         systems; tap one to change what it fills: tills and kiosks open{' '}
-        <strong>Store tech → Till to cash-up</strong>, Loyverse and GloriaFood open their own
+        <strong>Store tech → Till to cash-up</strong>, Loyverse, GloriaFood and Deliveroo and Just Eat open their own
         tabs here. Online orders don't fill the cash-up yet, so they don't show.
       </P>
       <H3>Staff list — Fixed or Hourly</H3>
@@ -332,7 +332,7 @@ export function Section() {
       </P>
       <H3>Fill in from your other tills</H3>
       <P>
-        When a venue is linked to Loyverse, GloriaFood or both, a day and a week show one{' '}
+        When a venue is linked to Loyverse, GloriaFood or the delivery apps (Deliveroo and Just Eat), a day and a week show one{' '}
         <strong>Fill in</strong> button for all of them. It opens each system&apos;s fill window in turn
         (see below). In Cash-up settings, How it works, <strong>Filling in from other tills</strong> has{' '}
         <strong>Fill in straight away</strong>: the button then fills at once and says what
@@ -501,6 +501,62 @@ export function Section() {
         With <strong>Show GloriaFood orders on the Online orders board</strong> switched on, they also
         show on the board&apos;s past days (never on today&apos;s).
       </P>
+      <H3>Fill from Deliveroo and Just Eat</H3>
+      <P>
+        Another tool can read your Deliveroo and Just Eat partner pages once a day and send the day&apos;s
+        orders here, usually the morning after. Cash-up then fills in from them. They are records of past
+        days: they never reach the kitchen, the live orders or a sound. Owners and admins set it up once
+        for each venue, in Cash-up settings (gear icon) &gt; <strong>Deliveroo and Just Eat</strong>:
+      </P>
+      <DataTable
+        head={['Step', 'What to do']}
+        rows={[
+          ['1. Make a key', 'Tap Make a key and copy it straight into the other tool. It is shown only once. If it is lost or gets out, tap Replace the key: the old one stops at once. Never send the key in a chat or an email.'],
+          ['2. Copy the address', 'Put the address shown there into the other tool as the place to send the daily report. It is the same address for every venue; the key says which venue the orders are for, never the restaurant name in the report.'],
+          ['3. How the key is sent', 'With each report, as the heading Authorization, with the word Bearer, a space and the key. A tool that asks for a token or a secret usually adds the word Bearer itself: paste only the key.'],
+          ['4. Choose what fills each line', 'Tap Add on a line, then a figure. Take off subtracts it, for example Deliveroo orders with Deliveroo refunds taken off. Tap Save.'],
+          ['5. Send one report', 'Ask the tool to send a day, then look at Did each day come in? on the same page.'],
+        ]}
+      />
+      <DataTable
+        head={['Figure', 'What it is']}
+        rows={[
+          ['Deliveroo: Orders', 'The subtotals of the day\'s orders. Deliveroo shows no other amount for an order.'],
+          ['Deliveroo: Gross sales, Net sales', 'Deliveroo\'s own figures for the day.'],
+          ['Just Eat: Orders', 'What guests paid: food, delivery and service fees, after discounts.'],
+          ['Just Eat: Food subtotal, Delivery fees, Service fees, Discounts, StampCards', 'Each part on its own. StampCards don\'t seem to be taken off Just Eat\'s order totals: find out who pays for them before you use that figure.'],
+          ['Just Eat: Total revenue', 'Just Eat\'s own figure for the day.'],
+          ['Deliveroo: Refunds', 'What you paid back that day, on orders from any day. A refund on an order that is itself left out isn\'t taken off twice.'],
+        ]}
+      />
+      <P>
+        An order counts on the day it was placed, with your own start of the day: one placed at 01:00 counts on
+        the day before when the day starts at 04:00. It comes with the next day&apos;s report, so if you trade past
+        midnight, send a day in once the report after it has come. Cancelled, rejected and refunded orders are listed and not
+        counted. An order with a status Macaroonie doesn&apos;t know is not counted either, and says it needs a look.
+        VAT isn&apos;t sent, and the commission comes only on the weekly invoices, so neither can be filled in.
+      </P>
+      <P>
+        <strong>Did each day come in?</strong> shows the last two weeks: a day that didn&apos;t come in, an app
+        that is signed out (log in to it again in the other tool), and orders that couldn&apos;t be read. Such a day
+        is <strong>not known</strong>. Its lines are left as they are and never filled with £0. Send the day
+        again and it is put right: orders are updated, never doubled. An order that was sent before and
+        isn&apos;t in the new report is kept, still counts, and is marked so you can check it.
+      </P>
+      <P>
+        Tap <strong>Fill in</strong> on a day or a week as for the others. The fill that runs by itself goes back three
+        days, so yesterday&apos;s orders are in at the latest the next morning. Set its time after the report usually
+        arrives, for example 09:45, to have them the same morning. A day that is <strong>already sent in</strong> never changes: when its orders
+        arrive or change afterwards, the day says so with both figures, and an owner or admin can open it again and fill it in.
+      </P>
+      <P>
+        On a day, tap <strong>Deliveroo and Just Eat</strong> to see every order, its dishes and amounts, and the
+        refunds dated that day. Each report is kept as it came for a year; the names of people who wrote a review are taken out of
+        it after 30 days. The orders stay.
+      </P>
+      <InfoBox type="warn">
+        If you also ring these orders up on a till that fills the cash-up, map them only once, or the day counts them twice.
+      </InfoBox>
     </section>
   )
 }
