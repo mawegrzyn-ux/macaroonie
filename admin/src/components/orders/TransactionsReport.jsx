@@ -12,7 +12,7 @@ import { Download, ChevronDown, ChevronRight, Loader2 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { Btn, Check, Chip, DateButton, EmptyPage, ErrorNote, Pick, Section, Segmented } from '@/components/kit'
-import { money, timeOf, GloriaFoodBadge } from '@/components/orders/shared'
+import { amount, money, timeOf, GloriaFoodBadge } from '@/components/orders/shared'
 import { shortDay } from '@/components/orders/orderWords'
 
 const PAGE = 100
@@ -137,9 +137,10 @@ export function TransactionsReport({ venueId, venue, today }) {
           </div>
           <p className="text-sm text-muted-foreground max-w-4xl">
             Sales are the totals of counted orders, with tips in and discounts taken off. Net is sales less refunds.
-            {r.totals.not_counted > 0 && <> {r.totals.not_counted} {r.totals.not_counted === 1 ? 'order is' : 'orders are'} listed but not counted (rejected or cancelled, or a GloriaFood test order).</>}
+            {r.totals.not_counted > 0 && <> {r.totals.not_counted} {r.totals.not_counted === 1 ? 'order is' : 'orders are'} listed but not counted (rejected or cancelled, refunded on a delivery app, or a GloriaFood test order).</>}
             {' '}Online orders still waiting for their online payment aren&apos;t listed.
             {r.gloriafood && <> GloriaFood orders are on the day of their {r.gloriafood.day_basis === 'accepted' ? 'accepted' : 'fulfil'} time, each day starting at {String(r.gloriafood.day_starts_at || '00:00').slice(0, 5)} (the GloriaFood link in Cash-up settings), as cash-up fills them.</>}
+            {r.sources.some(s => s.key === 'deliveroo' || s.key === 'just_eat') && <> Deliveroo and Just Eat orders are on the trading day they were placed. Deliveroo shows a subtotal only, and neither sends VAT.</>}
           </p>
 
           <div className="grid lg:grid-cols-3 gap-4 items-start">
@@ -157,7 +158,7 @@ export function TransactionsReport({ venueId, venue, today }) {
                     </div>
                     {twoSources && !source && (
                       <div className="text-muted-foreground mt-0.5">
-                        {[['web', 'Online ordering'], ['gloriafood', 'GloriaFood']]
+                        {[['web', 'Online ordering'], ['gloriafood', 'GloriaFood'], ['deliveroo', 'Deliveroo'], ['just_eat', 'Just Eat']]
                           .filter(([k]) => t[k]?.orders)
                           .map(([k, l]) => `${l} ${money(t[k].net_pence, cur)} (${t[k].orders})`).join(', ')}
                       </div>
@@ -253,7 +254,7 @@ function TxRow({ t, tz, cur, open, onToggle }) {
           <div className="font-medium whitespace-nowrap">#{t.number}</div>
           {t.source === 'gloriafood'
             ? <GloriaFoodBadge className="mt-0.5" />
-            : <span className="text-muted-foreground">Online ordering</span>}
+            : <span className="text-muted-foreground">{t.source_label}</span>}
         </td>
         <td className="px-3 py-2.5">
           <div>{t.status_label}</div>
@@ -263,9 +264,9 @@ function TxRow({ t, tz, cur, open, onToggle }) {
           <div className={cn(!muted && 'text-foreground')}>{t.tender_label}</div>
           {t.tender_detail && <div className="text-muted-foreground">{t.tender_detail}</div>}
         </td>
-        <td className="px-3 py-2.5 text-right whitespace-nowrap tabular-nums">{money(t.total_pence, cur)}</td>
+        <td className="px-3 py-2.5 text-right whitespace-nowrap tabular-nums">{amount(t.total_pence, cur)}</td>
         <td className="px-3 py-2.5 text-right whitespace-nowrap tabular-nums">{t.refunded_pence ? money(t.refunded_pence, cur) : ''}</td>
-        <td className={cn('px-3 py-2.5 text-right whitespace-nowrap tabular-nums font-semibold', muted && 'font-normal line-through')}>{money(t.counted ? t.net_pence : t.total_pence, cur)}</td>
+        <td className={cn('px-3 py-2.5 text-right whitespace-nowrap tabular-nums font-semibold', muted && 'font-normal line-through')}>{amount(t.counted ? t.net_pence : t.total_pence, cur)}</td>
       </tr>
       {open && (
         <tr className="border-b bg-muted">

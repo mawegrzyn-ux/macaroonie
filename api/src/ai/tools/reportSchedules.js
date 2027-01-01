@@ -143,6 +143,8 @@ function deliveryOf(input, current = null) {
     in_message: input.in_email ?? base.in_message,
     attach,
     keep_file: attach === 'none' ? false : (input.keep_file ?? base.keep_file),
+    // Its task on Home isn't Pepper's to change, so it stays.
+    ...(base.today ? { today: true } : {}),
   }
 }
 

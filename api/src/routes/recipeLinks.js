@@ -68,7 +68,7 @@ import {
 } from '../services/dishCostSvc.js'
 import { loadTaxRates } from '../services/taxSvc.js'
 import {
-  recipeFor, recipeCost, dishCost, dishMargin, marginSteps, explain, scopeText, sameScope, ruleText,
+  recipeFor, recipeCost, dishCost, dishMargin, marginSteps, marginWithOptions, explain, scopeText, sameScope, ruleText,
   offeredOptions, dishMap, BASIS_KEYS,
 } from '../../../shared/costing.js'
 import { matchIndex, matchThing } from '../../../shared/itemMatch.js'
@@ -536,6 +536,7 @@ export default async function recipeLinkRoutes(app) {
       const here = { ...ctx, combo: menuCtx(menu) }
       const row = dishMargin(item, section, menu, scope, here, { rates, settings, rules: variantRules(menu) })
       const dc = dishCost(item.id, { options: picks }, scope, here)
+      const priced = marginWithOptions(row, dc, picks)
       const recipe = dc.recipe ? ctx.recipes.get(dc.recipe.id) : null
       const out = {
         dish: { id: item.id, name: item.name, menu_id: menu.id, menu: menu.name, section: section.title, kind: dc.kind, version: menu.version },
@@ -547,12 +548,13 @@ export default async function recipeLinkRoutes(app) {
         Object.assign(out, {
           cost: dc.cost, min: dc.min, max: dc.max, typical: dc.typical, steps: dc.steps.map(({ plain, ...s }) => s), lines: dc.lines,
           recipe_explanation: recipe ? explain(recipe, here, { prices: a.prices }) : null,
+          // With options named, the dish's margin with them: never the plain dish's beside another cost.
           margin: {
-            price_pence: row.price_pence, price_varies: row.price_varies, vat_rate: row.vat_rate, net_pence: row.net_pence,
-            cost_pence: picks.length ? null : row.cost_pence, gp_pence: picks.length ? null : row.gp_pence,
-            cost_pct: picks.length ? null : row.cost_pct, band: picks.length ? null : row.band, thresholds: row.thresholds,
+            price_pence: priced.price_pence, price_varies: priced.price_varies, vat_rate: priced.vat_rate, net_pence: priced.net_pence,
+            cost_pence: priced.cost_pence, gp_pence: priced.gp_pence,
+            cost_pct: priced.cost_pct, band: priced.band, thresholds: priced.thresholds,
             cost_min: row.cost_min ?? null, cost_max: row.cost_max ?? null, cost_pct_min: row.cost_pct_min ?? null, cost_pct_max: row.cost_pct_max ?? null,
-            steps: marginSteps(row), options: row.options,
+            steps: marginSteps(priced), options: row.options,
           },
         })
       } else {

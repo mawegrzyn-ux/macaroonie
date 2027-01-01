@@ -271,7 +271,7 @@ function venueNames(venues) {
 // reports are run, kept and scheduled one by one, and what is on it is
 // changed on its own page.
 const isPageReport = r => r.report_kind === 'page'
-const pageEditPath = id => '/reports/pages/' + encodeURIComponent(id) + '/edit'
+const pageEditPath = id => '/reports/' + encodeURIComponent(id) + '/page'
 
 function pageReportsOf(r) {
   return (r.spec?.blocks || []).filter(b => b.type === 'report').map(b => {

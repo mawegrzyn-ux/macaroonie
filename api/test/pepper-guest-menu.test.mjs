@@ -169,7 +169,7 @@ test('vegan, mild and tofu: the dish with a tofu choice, not the one marked spic
   assert.deepEqual(jungle.matching_option, ['Protein: Tofu'])
   assert.deepEqual(jungle.dietary, ['Vegan'])
   assert.deepEqual(jungle.allergens, { contains: ['Soya'] })
-  assert.equal(jungle.price, 'by choice')
+  assert.equal(jungle.price, 'from £11.50', 'as the menu shows it: its cheapest choice')
   assert.ok(jungle.choices.some(c => /Tofu £11\.50/.test(c)), jungle.choices.join('; '))
   assert.equal(jungle.menu, 'Dinner')
   assert.equal(jungle.section, 'Mains')

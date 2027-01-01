@@ -1794,6 +1794,27 @@ export function menuMargins(menu, scope, ctx, { rates = [], settings = null, wit
   return rows
 }
 
+/**
+ * A dishMargin() row with options picked: dishCost()'s cost with them (dc)
+ * against the price with them. A base option's price is the dish's, an
+ * extra's is added to it, as Menu margins lists them (row.options); `no` and
+ * `light` of something charge nothing. picks: [{ option_id, prefix }]. A meal
+ * deal keeps its range: its options are its picks.
+ */
+export function marginWithOptions(row, dc, picks = []) {
+  if (!picks.length || row.kind === 'deal') return row
+  const priced = picks.filter(p => !['no', 'light'].includes(p.prefix)).map(p => (row.options || []).find(o => o.option_id === p.option_id)).filter(Boolean)
+  const base = priced.find(o => o.mode !== 'extra')
+  const from = base ? base.price_pence : row.price_pence
+  const price = from == null ? null : from + priced.filter(o => o.mode === 'extra').reduce((n, o) => n + o.price_pence, 0)
+  const mg = price == null ? null : margin({ gross_pence: price, vat_rate: row.vat_rate, cost: dc.cost })
+  return {
+    ...row, coverage: dc.coverage, gaps: dc.gaps, price_pence: price, price_varies: base ? false : row.price_varies, cost: dc.cost,
+    net_pence: mg?.net_pence ?? null, vat_pence: mg?.vat_pence ?? null, cost_pence: mg?.cost_pence ?? (dc.cost == null ? null : Math.round(dc.cost * 100)),
+    gp_pence: mg?.gp_pence ?? null, cost_pct: mg?.cost_pct ?? null, gp_pct: mg?.gp_pct ?? null, band: costBand(mg?.cost_pct, row.thresholds),
+  }
+}
+
 /** The price, VAT and margin steps of a dishMargin() row, to show after dishCost()'s: [{ label, text, amount_pence }]. */
 export function marginSteps(row) {
   const money = p => (p == null ? '' : pounds(p / 100))
@@ -1852,7 +1873,7 @@ export function marginSteps(row) {
 // another till's line with no dish is not costed, to be mapped to one.
 
 export const COVERAGE_DAYS = 30
-export const SALE_CHANNELS = { till: 'Till', kiosk: 'Kiosk', online: 'Online orders', imported: 'Other tills', gloriafood: 'GloriaFood' }
+export const SALE_CHANNELS = { till: 'Till', kiosk: 'Kiosk', online: 'Online orders', imported: 'Other tills', gloriafood: 'GloriaFood', delivery: 'Delivery apps' }
 // What usage from sales reads: the same, and what the kitchen made again (used, never sold: inventory.remakes-usage).
 export const USAGE_CHANNELS = { ...SALE_CHANNELS, remake: 'Remakes' }
 export const SOLD_STATES = { costed: 'Costed', uncosted: 'Not costed', left_out: 'Left out' }
@@ -1910,6 +1931,11 @@ export function soldState(sold, ctx = {}) {
       const text = sold.mapping === 'ask' ? 'Say on the Item mapping page, GloriaFood, whether this venue rings its GloriaFood orders up on its other till too.'
         : (sold.mapping === 'kept' ? 'It is kept as sold: map it' : 'Map it') + ' to a menu dish on the Item mapping page, GloriaFood, then link the dish to its recipe.'
       return { state: 'uncosted', reason: 'map', why: null, recipe: null, fixes: [{ kind: 'map', source: 'gloriafood', text }] }
+    }
+    if (sold?.channel === 'delivery') {
+      const text = sold.mapping === 'ask' ? 'Say in Cash-up settings, Deliveroo and Just Eat, whether this venue rings these orders up on a till too.'
+        : (sold.mapping === 'kept' ? 'It is kept as sold: map it' : 'Map it') + ' to a menu dish on the Item mapping page, Deliveroo and Just Eat, then link the dish to its recipe.'
+      return { state: 'uncosted', reason: 'map', why: null, recipe: null, fixes: [{ kind: 'map', source: 'delivery_apps', text }] }
     }
     // Only another till's line is mapped to a dish (the Item mapping page maps nothing else).
     if (sold?.channel !== 'imported') return { state: 'left_out', reason: 'open', why: null, recipe: null, fixes: [] }
@@ -1999,7 +2025,7 @@ export function salesCoverage(rows, ctxFor, { judged = null } = {}) {
     const pence = Math.round(num(r.sales_pence))
     const qty = num(r.qty)
     // A line with no dish by its name: another till's (to map) apart from our own open items (left out).
-    const dishKey = r.dish_id || (r.channel === 'imported' ? 'name:' : r.channel === 'gloriafood' ? 'gloriafood:' : 'open:') + lower(r.name)
+    const dishKey = r.dish_id || (r.channel === 'imported' ? 'name:' : ['gloriafood', 'delivery'].includes(r.channel) ? r.channel + ':' : 'open:') + lower(r.name)
     const key = [dishKey, r.venue_id, r.revenue_stream_id, r.order_type_id, r.dish_id ? '' : r.mapping, pickedKey(r)].join('|')
     let st = seen.get(key)
     if (!st) {

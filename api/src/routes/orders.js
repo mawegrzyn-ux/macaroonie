@@ -10,7 +10,8 @@
 //   GET    /address-lookup                   the group's Ideal Postcodes key (its last four), limit and use
 //   PUT    /address-lookup                   { api_key? , daily_limit? }: the key is checked with the service
 //   DELETE /address-lookup                   guests type their address again
-//   POST   /pause/:venueId                   pause / resume taking orders
+//   POST   /pause/:venueId                   pause / resume taking orders (message: null clears the one
+//                                            guests are told, left out keeps it)
 //   POST   /hours/:venueId                   { until: 'HH:MM' | null } take orders later
 //                                            today (or back to the usual hours), migration 223
 //   GET    /availability/:venueId            orderable dishes with sold-out state
@@ -48,10 +49,11 @@ import {
   changeStatus, changePromisedTime, markPaid, refundOrder, todayHours, extensionFor,
 } from '../services/orderSvc.js'
 import { broadcast } from '../config/ws.js'
+import { boardAppOrders } from '../services/deliveryAppsSvc.js'
 import { boardOrders, boardOrder } from '../services/gloriafoodSvc.js'
 import { kitchenOnGloriaFood } from '../services/kitchenSvc.js'
 import { setSoldOut, soldOutItemIds, announceSoldOut } from '../services/soldOut.js'
-import { onlineTransactions, transactionsCsv, MAX_DAYS } from '../services/onlineSalesSvc.js'
+import { onlineTransactions, transactionsCsv, MAX_DAYS, SOURCES } from '../services/onlineSalesSvc.js'
 import { isScheduled, scheduleLabel } from '../../../shared/menuSchedule.js'
 import { lookupView, removeKey, saveKey, saveLimit } from '../services/addressLookup.js'
 import { areasProblem, MAX_AREAS, MAX_POSTCODES } from '../../../shared/delivery.js'
@@ -284,7 +286,7 @@ export default async function ordersRoutes(app) {
         VALUES (${req.params.venueId}, ${req.tenantId}, ${b.paused}, ${b.message ?? null})
         ON CONFLICT (venue_id) DO UPDATE SET
           is_paused = EXCLUDED.is_paused,
-          pause_message = COALESCE(EXCLUDED.pause_message, ordering_settings.pause_message),
+          pause_message = ${b.message === undefined ? tx`ordering_settings.pause_message` : tx`EXCLUDED.pause_message`},
           updated_at = now()
         RETURNING is_paused, pause_message, is_enabled
       `
@@ -425,7 +427,7 @@ export default async function ordersRoutes(app) {
     venue_id: uuid,
     from:     ymd,
     to:       ymd,
-    source:   z.enum(['web', 'gloriafood']).optional(),
+    source:   z.enum(Object.keys(SOURCES)).optional(),
     tender:   z.string().min(1).max(120).optional(),
     counted:  z.enum(['0', '1']).optional(),
   })
@@ -495,11 +497,15 @@ export default async function ordersRoutes(app) {
           includeImported: date < localParts(new Date(), venue.timezone).date,
         })
         : []
+      // Deliveroo and Just Eat orders come the next morning: on past days, to look at only.
+      const appOrders = date < localParts(new Date(), venue.timezone).date
+        ? await boardAppOrders(tx, { tenantId: req.tenantId, venueId: venue.id, date, timezone: venue.timezone, currency: venue.currency })
+        : []
       const all = [
         ...orders.map(o => adminOrder(o, byOrder[o.id] || [], {}, promosByOrder[o.id] || [])),
-        ...gfOrders,
+        ...gfOrders, ...appOrders,
       ]
-      if (gfOrders.length) all.sort((a, b) => new Date(a.promised_at) - new Date(b.promised_at))
+      if (gfOrders.length || appOrders.length) all.sort((a, b) => new Date(a.promised_at) - new Date(b.promised_at))
       // Orders for the days after today (New Year's Eve ordered on the 29th):
       // today's board says they are there, whatever day it shows.
       const later = await tx`

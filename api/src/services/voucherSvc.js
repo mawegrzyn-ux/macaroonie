@@ -731,7 +731,8 @@ export function listView(r, { tz = 'Europe/London' } = {}) {
     kind: r.kind, form: r.form, status: r.status, state: voucherState(r),
     face_value_pence: r.face_value_pence, balance_pence: r.balance_pence, uses_left: r.uses_left, currency: r.currency,
     sold_channel: r.sold_channel || null, sold_venue_id: r.sold_venue_id || null, sold_venue_name: r.sold_venue_name || null,
-    buyer_name: r.buyer_name || null, recipient_name: r.recipient_name || null,
+    buyer_name: r.buyer_name || null, from_name: r.from_name || null, recipient_name: r.recipient_name || null,
+    time_zone: zone, last_used_at: r.last_used_at || null,
     activated_at: r.activated_at || null, expires_at: r.expires_at || null,
     expires_on: r.expires_at ? localDay(r.expires_at, zone) : null, created_at: r.created_at,
   }

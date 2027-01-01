@@ -150,12 +150,19 @@ test('a combo is looked up by the dishes it can hold, and says when one of them 
   const free = await pepper('find_dishes', { free_from: ['peanuts'], menu: 'Deals' })
   assert.deepEqual(names(free.dishes), ['Greens'], JSON.stringify(free))
   assert.deepEqual([names(free.no_allergens_recorded), free.no_allergens_recorded_total], [['Rice'], 1])
-  assert.deepEqual(names(free.combos_left_out), ['Rice deal', 'Sure deal'])
-  assert.deepEqual(names((await pepper('find_dishes', { has: ['peanuts'], menu: 'Deals' })).combos_left_out), ['Rice deal', 'Sure deal'], 'nor does it say which combos hold one')
-  // By name: a dish with nothing recorded says so, and a combo says to check its dishes.
+  // A combo goes by every dish it can hold, as the Allergy check page answers it (shared/allergyWords.js).
+  const answers = r => Object.fromEntries((r.combos || []).map(c => [c.name, [c.answer, c.why, c.recorded].filter(Boolean).join(' | ')]))
+  assert.deepEqual(answers(free), { 'Rice deal': 'check first | Some of its dishes have nothing recorded.', 'Sure deal': 'not for this guest | Some of its dishes contain peanuts.' })
+  assert.equal(free.combos_left_out, undefined)
+  assert.deepEqual(answers(await pepper('find_dishes', { has: ['peanuts'], menu: 'Deals' })), {
+    'Rice deal': 'Some of its dishes contain milk. Some of its dishes have nothing recorded: check them.', 'Sure deal': 'Some of its dishes contain milk and peanuts.' }, 'which combos can hold one, and which nobody can say')
+  assert.deepEqual(answers(await pepper('find_dishes', { free_from: ['sesame'], menu: 'Deals' }))['Sure deal'], 'not recorded in any dish it can hold')
+  // The draft has no such answer worked out: its combos are named and left out.
+  assert.deepEqual(names((await pepper('find_dishes', { free_from: ['peanuts'], menu: 'Deals', version: 'draft' })).combos_left_out), ['Rice deal', 'Sure deal'])
+  // By name: a dish with nothing recorded says so, and a combo says what its dishes have.
   const named = await pepper('find_dishes', { search: 'rice', menu: 'Deals' })
   assert.match(named.dishes.find(d => d.name === 'Rice').allergens, /^none recorded/)
-  assert.match(named.dishes.find(d => d.name === 'Rice deal').combo, /check the allergens of each one/)
+  assert.equal(named.dishes.find(d => d.name === 'Rice deal').combo, 'Made of other dishes. Some of its dishes contain milk. Some of its dishes have nothing recorded: check them.')
   assert.deepEqual((await pepper('find_dishes', { search: 'satay', menu: 'Deals' })).dishes[0].allergens, ['Milk (may contain)', 'Peanuts'])
 
   // An allergen on the combo itself doesn't cover for the rice; a diet of one dish is told apart.
@@ -185,6 +192,51 @@ test('a dish with choices says so: nothing is recorded on them', async () => {
   await ok(owner.post(`/api/menus/${m.id}/publish`, {}))
   const items = (await ok(host.get(`/api/menus/${m.id}/allergens?version=live`))).sections[0].items
   assert.deepEqual(items.map(i => [i.name, i.options]), [['Skewers', true], ['Curry', true], ['Rice', undefined], ['Skewer deal', true]])
+
+  // Pepper says so too, on a dish, on a combo that holds one, and once in words.
+  const { tags } = await ok(owner.get(`/api/menus/${m.id}/allergens`))
+  const milk = tags.find(t => t.standard_key === 'milk').id
+  await ok(owner.put(`/api/menus/${m.id}/allergens`, { items: [11, 12, 13].map(n => ({ item_id: id(n), levels: { [milk]: 'contains' } })) }))
+  await ok(owner.post(`/api/menus/${m.id}/publish`, {}))
+  const free = await pepper('find_dishes', { free_from: ['peanuts'], menu: 'Choices' })
+  assert.deepEqual(free.dishes.map(d => [d.name, d.options_not_checked]), [['Skewers', true], ['Curry', true], ['Rice', undefined]])
+  assert.deepEqual(free.combos.map(c => [c.name, c.answer, c.options_not_checked]), [['Skewer deal', 'not recorded in any dish it can hold', true]])
+  assert.match(free.options_not_checked_note, /ask the kitchen/)
+  const rice = await pepper('find_dishes', { search: 'rice', menu: 'Choices' })
+  assert.equal(rice.options_not_checked_note, undefined, 'nothing to say about a dish with no choices')
+})
+
+test('Pepper: an allergy is never answered from a menu\'s draft, and a search says which menus it didn\'t reach', async () => {
+  // The allergen is taken off in the draft: guests are still served what the live menu says.
+  const live = await ok(host.get(`/api/menus/${menu.id}/allergens?version=live`))
+  const peanuts = live.tags.find(t => t.standard_key === 'peanuts').id
+  const pad = live.sections.flatMap(s => s.items).find(i => i.levels[peanuts])
+  const draft = (await ok(owner.get(`/api/menus/${menu.id}/allergens`))).sections.flatMap(s => s.items).find(i => i.id === pad.id)
+  await ok(owner.put(`/api/menus/${menu.id}/allergens`, { items: [{ item_id: pad.id, levels: {} }] }))
+  const found = await pepper('find_dishes', { search: pad.name, menu: menu.name })
+  assert.ok(found.dishes.find(d => d.name === pad.name).allergens.includes('Peanuts'), JSON.stringify(found.dishes))
+  const opened = await pepper('get_menu', { menu: menu.name })
+  assert.match(opened.allergens_note, /^These are the draft's allergens, not what guests are served\..*find_dishes/)
+  assert.doesNotMatch((await pepper('get_menu', { menu: menu.name, version: 'live' })).allergens_note, /draft/)
+  const { PROMPT_NOTES } = await import('../src/ai/tools/index.js')
+  const note = PROMPT_NOTES.find(n => /^Menus: /.test(n))
+  assert.match(note, /Allergy questions: answer from find_dishes only, which reads the live menus/)
+  assert.doesNotMatch(note, /find_dishes or get_menu/)
+  await ok(owner.put(`/api/menus/${menu.id}/allergens`, { items: [{ item_id: pad.id, levels: draft.levels }] }))
+
+  // More live menus than one search reads: the rest are named.
+  const made = []
+  for (let n = 0; n < 21; n++) {
+    const x = await ok(owner.post('/api/menus', { name: 'Zqx list ' + n, slug: 'zqx-list-' + n }))
+    await ok(owner.patch(`/api/menus/${x.id}`, { ...menuSaveBody(await ok(owner.get(`/api/menus/${x.id}`))), is_published: true, sections: [{ title: 'Mains', items: [{ name: 'Zqx dish ' + n, price_pence: 100 }] }] }))
+    await ok(owner.post(`/api/menus/${x.id}/publish`, {}))
+    made.push(x.id)
+  }
+  const many = await pepper('find_dishes', { search: 'zqx dish' })
+  assert.ok(many.menus_not_looked_at.length >= 1, JSON.stringify(Object.keys(many)))
+  assert.match(many.menus_not_looked_at_note, /first 20 menus/)
+  assert.equal((await pepper('find_dishes', { search: 'zqx dish', menu: 'Zqx list 3' })).menus_not_looked_at, undefined)
+  for (const x of made) await ok(owner.delete(`/api/menus/${x}`))
 })
 
 test('a tag whose code changes, or that is joined to another, keeps its dishes on the live menus', async () => {

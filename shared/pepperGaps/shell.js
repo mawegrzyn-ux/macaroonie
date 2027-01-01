@@ -533,7 +533,6 @@ export const skipped = [
 
 // What was found about a tool beside the lines.
 export const toolNotes = [
-  { tool: 'my_tasks', kind: 'bug', note: 'It leaves out the feed\'s errors. When an area can\'t be loaded, Home says so (Couldn\'t load ... just now); my_tasks returns the rest as if it were the whole list, so Pepper can say nothing is late while the checks simply failed to load.' },
   { tool: 'my_tasks', kind: 'limit', note: 'One venue a call, and it drops the feed\'s suggestions and set-up gaps, so Pepper can\'t say why Home suggests a page or which venue needs someone most.' },
   { tool: 'snooze_task', kind: 'stale', note: 'KIND_WORDS, the extra words tasks are found by, stops at the kinds of November: stock counts and transfers, dishes over their cost target, allergen checks to review, a credit note overdue and the gift voucher tasks have none, so they are matched on their title and detail alone. The same list serves skip_task and assign_task.' },
   { tool: 'skip_task', kind: 'limit', note: 'No Undo, though the route has unskip and the page has Bring back. A skip made by mistake through Pepper can only be put right on Home.' },
@@ -549,7 +548,6 @@ export const toolNotes = [
   { tool: 'day_briefing', kind: 'words', note: 'Its code has a part its description and prompt line leave out: supplier orders running late (orders_running_late). The prompt line also leaves out local info and orders to approve.' },
   { tool: 'role_description', kind: 'limit', note: 'One role a call: the Side menu page lists every role\'s suggestions at once.' },
   { tool: 'my_tasks', kind: 'limit', note: 'It drops each task\'s own address (the order to book in, the count, the transfer, the voucher), so Pepper can only offer the page a task is on, where Home\'s button opens the thing itself.' },
-  { tool: 'day_briefing', kind: 'bug', note: 'Its tasks part is my_tasks, so when part of the list can\'t be loaded the briefing counts the rest and says nothing.' },
   { tool: 'skip_task', kind: 'limit', note: 'Six tasks at most from one request, and the card doesn\'t say there were more: with eight dishes sold out, skipping "sold out" takes the first six. The same for snooze_task and assign_task.' },
   { tool: 'role_description', kind: 'stale', note: 'A suggestion\'s venue and tab are on the route\'s answer and on the page ("Bookings at Soho, Today"); the tool gives the page, note and name only.' },
   { tool: 'suggest_pages_to_role', kind: 'stale', note: 'It leaves a page out as already suggested whatever venue or tab that suggestion opens at. The route takes the same page again at another venue or tab.' },

@@ -290,7 +290,7 @@ export async function copySettings(tx, tenantId, fromVenueId, toVenueIds, byName
  * type a total): the till and online orders always (the reader lists them at
  * every venue), kiosks where the venue has a kiosk, GloriaFood and the other
  * till where linked or sold, Delivery apps where the forecast settings count
- * them, and any channel the venue's forecast already has figures for.
+ * them or their own orders come in and no till rings them up, and any channel the venue's forecast already has figures for.
  */
 export async function venueChannels(tx, tenantId, venueIds) {
   if (!venueIds.length) return {}
@@ -301,7 +301,9 @@ export async function venueChannels(tx, tenantId, venueIds) {
             OR EXISTS (SELECT 1 FROM gloriafood_orders o WHERE o.tenant_id = v.tenant_id AND o.venue_id = v.id)) AS gloriafood,
            (EXISTS (SELECT 1 FROM pos_connection_venues l WHERE l.tenant_id = v.tenant_id AND l.venue_id = v.id)
             OR EXISTS (SELECT 1 FROM ext_checks e WHERE e.tenant_id = v.tenant_id AND e.venue_id = v.id)) AS imported,
-           COALESCE(fs.delivery_from_recon, false) AS delivery,
+           (COALESCE(fs.delivery_from_recon, false)
+            OR (EXISTS (SELECT 1 FROM delivery_app_links a WHERE a.tenant_id = v.tenant_id AND a.venue_id = v.id AND a.rung_up_on_till = false)
+                AND EXISTS (SELECT 1 FROM delivery_app_days a WHERE a.tenant_id = v.tenant_id AND a.venue_id = v.id))) AS delivery,
            ARRAY(SELECT DISTINCT f.channel FROM sales_forecasts f
                   WHERE f.tenant_id = v.tenant_id AND f.venue_id = v.id AND f.channel <> 'all') AS stored
       FROM venues v

@@ -502,7 +502,7 @@ const SOURCES = {
     return [...ahead, {
       key: 'web_orders:' + v.id, area: 'online_orders', kind: 'online_orders', compliance: false,
       title: plural(waiting.length, 'online order') + ' waiting to be accepted',
-      detail: waiting.slice(0, 3).map(o => '#' + (o.day_number ?? o.number ?? '') + (o.customer_name ? ' ' + o.customer_name : '')).join(', '),
+      detail: waiting.slice(0, 3).map(o => (o.source === 'gloriafood' ? 'GF ' : '#') + (o.order_number ?? '') + (o.guest_name ? ' ' + o.guest_name : '')).join(', '),
       due: null, group: 'now',
       action: { path: '/orders', label: 'Open the board' },
     }]
@@ -563,7 +563,7 @@ const SOURCES = {
   // while the venue trades (the Tech board, shared/techBoard.js deviceOnline()).
   async devices(ctx, v, s) {
     const board = await once(s, 'board', () => callApi(ctx, 'GET', `/api/tech-board/venues/${v.id}`))
-    const names = { till: 'Till', kds: 'Kitchen screen', kiosk: 'Kiosk', hub: 'Venue hub' }
+    const names = { terminal: 'Till', display: 'Customer display', kds: 'Kitchen screen', kiosk: 'Kiosk', hub: 'Venue hub' }
     const out = []
     for (const d of board.devices || []) {
       if (!d.paired || d.in_picture || deviceOnline(d) || !(await offlineMatters(ctx, v, s, d.last_seen_at))) continue

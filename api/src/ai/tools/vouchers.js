@@ -23,7 +23,7 @@ import { z } from 'zod'
 import { ToolError, callApi, requireStaffPermission, isStaff } from '../context.js'
 import { audited, money, plural } from './util.js'
 import {
-  looksLikeCode, codeInText, normaliseVoucherNo, STATUS_WORDS, KIND_WORDS, SELL_WORDS, actionProblem, extendProblem, dayWords, localDay, REASON_MAX, CANCEL_WORD,
+  looksLikeCode, codeInText, normaliseVoucherNo, STATUS_WORDS, KIND_WORDS, SELL_WORDS, actionProblem, resendProblem, wasSold, extendProblem, dayWords, localDay, REASON_MAX, CANCEL_WORD,
 } from '../../../../shared/vouchers.js'
 
 const NO_CODES = 'A voucher\'s code is never typed to Pepper: give its number (V and 8 digits, on the voucher and the receipt), or the last 4 characters of its code with the buyer\'s or recipient\'s name.'
@@ -48,7 +48,10 @@ function noCodeInWords(...texts) {
 
 /** A voucher in the words Pepper is given: no code, no email, no ids. */
 function voucherLine(v) {
-  const left = v.kind === 'item' ? (Number(v.uses_left) > 0 ? 'not used yet' : 'used') : pounds(v.balance_pence) + ' left of ' + pounds(v.face_value_pence)
+  // An item voucher with no use left was used only when somebody used it: one that expired, was cancelled or was
+  // never sold has none either.
+  const itemLeft = () => (Number(v.uses_left) > 0 ? 'not used yet' : v.last_used_at || (v.state || v.status) === 'used' ? 'used' : wasSold(v) ? 'never used' : 'not sold')
+  const left = v.kind === 'item' ? itemLeft() : pounds(v.balance_pence) + ' left of ' + pounds(v.face_value_pence)
   return {
     voucher: v.voucher_no,
     design: v.design_name || null,
@@ -59,6 +62,7 @@ function voucherLine(v) {
     ...(v.activated_at ? { sold_on: localDay(v.activated_at, v.time_zone || 'Europe/London') } : {}),
     ...(v.expires_on ? { expires: v.expires_on } : {}),
     ...(v.buyer_name ? { bought_by: v.buyer_name } : {}),
+    ...(v.from_name && v.from_name !== v.buyer_name ? { from: v.from_name } : {}),
     ...(v.recipient_name ? { for: v.recipient_name } : {}),
   }
 }
@@ -123,7 +127,7 @@ export const tools = [
     readOnly: true,
     description:
       'Finds gift vouchers by their number (V and 8 digits), by the last 4 characters of the code together with the buyer\'s ' +
-      'or recipient\'s name, by a buyer\'s or recipient\'s name, or by a whole email address. Gives each one\'s number, ' +
+      'or recipient\'s name, by a buyer\'s or recipient\'s name or the name it is from, or by a whole email address. Gives each one\'s number, ' +
       'design, kind, status, what is left on it, where and when it was sold, when it expires and the names on it. Never ' +
       'takes or shows a code.',
     input: z.object({
@@ -200,14 +204,14 @@ export const tools = [
     async describe(ctx, input) {
       await requireStaffPermission(ctx, 'vouchers', 'use')
       const v = await pinnedVoucher(ctx, input)
-      const why = actionProblem(v, 'resend')
+      const why = resendProblem(v)   // the route's own rule: who holds it, and an address on file
       if (why) throw new ToolError(why, 409)
       const to = v.recipient_email_hint || v.buyer_email_hint
       return {
         title: 'Send gift voucher ' + v.voucher_no + ' again?',
         lines: [
           (v.design_name ? v.design_name + ', ' : '') + voucherLine(v).value + '.',
-          to ? 'It goes to the address on file (' + to + ').' : 'It goes to the address on file.',
+          'It goes to the address on file (' + to + ').',
         ],
         confirmLabel: 'Send it again',
         pin: { voucher_id: v.id },

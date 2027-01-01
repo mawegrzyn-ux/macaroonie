@@ -27,7 +27,7 @@ import { z } from 'zod'
 import { ToolError, isStaff, callApi, staffPermissionLevel, levelAtLeast } from '../context.js'
 import { officeOrigin } from '../../services/platformHost.js'
 import { MODULES } from '../../config/modules.js'
-import { DateStr, TimeStr, VenueText, venueFor, venueToday, mondayOf, longDate, pickByName, pickCheckTime, reference, tenantVenueList, saidNumbers, isSaid } from './util.js'
+import { DateStr, TimeStr, VenueText, venueFor, venueToday, mondayOf, longDate, pickByName, pickCheckTime, staffReference, isReference, tenantVenueList, saidNumbers, isSaid } from './util.js'
 import { rotaPlan } from './rota.js'
 import { FORMS, FORM_KEYS, FILLABLE_FORMS, fieldsLine } from '../../../../shared/forms.js'
 import { PLAIN_FORMS, plainFields, customObjectOf } from '../../forms/index.js'
@@ -311,8 +311,7 @@ async function pickBooking(ctx, venue, date, text) {
   if (!text) throw new ToolError('Which booking? Give the guest\'s name or the booking\'s reference.', 422)
   const rows = (await callApi(ctx, 'GET', `/api/bookings?venue_id=${venue.id}&date=${date}&limit=200`) || [])
     .filter(b => !['cancelled', 'no_show'].includes(b.status))
-  const ref = String(text).trim().replace(/^#/, '').toUpperCase()
-  const byRef = rows.filter(b => reference(b.id) === ref)
+  const byRef = rows.filter(b => isReference({ venue_name: venue.name, ...b }, text))
   if (byRef.length === 1) return byRef[0]
   return pickByName(rows, text, b => b.guest_name, 'booking on ' + longDate(date), 'There are no bookings that day.')
 }
@@ -441,7 +440,7 @@ export const formTools = [
       let booking = null
       if (input.form === 'booking_change') {
         const b = await pickBooking(ctx, venue, date, input.booking)
-        booking = { id: b.id, guest_name: b.guest_name, reference: reference(b.id) }
+        booking = { id: b.id, guest_name: b.guest_name, reference: staffReference(b) }
       }
       const ref = f.by === 'week' ? { week: monday } : f.by === 'date' ? { date } : {}
       if (template) ref.template = template

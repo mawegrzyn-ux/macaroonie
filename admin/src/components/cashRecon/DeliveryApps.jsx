@@ -13,14 +13,15 @@
 // What counts and what isn't known is shared/deliveryApps.js: a figure that
 // is null is shown as not known, never as nought.
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { format, parseISO } from 'date-fns'
 import { ChevronLeft, ChevronRight, Copy, KeyRound, ReceiptText } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { APPS, FIGURES, termLabel } from '@shared/deliveryApps.js'
-import { Ask, Btn, Chip, ErrorNote, Field, IconBtn, Modal, Note, Pick, SaveRow, Section, Segmented, Switch, inputCls } from '@/components/kit'
+import { Ask, Btn, Chip, ErrorNote, Field, IconBtn, Modal, Note, Pick, SaveRow, Section, Segmented, Switch, btnCls, inputCls } from '@/components/kit'
 import { DAY_STARTS, MappingGroups, ReconFillModal, SummaryRow, money, useReconLinkPerms } from './reconShared'
 
 const when = iso => (iso ? format(new Date(iso), 'd MMM, HH:mm') : '')
@@ -42,7 +43,7 @@ export function useDeliveryAppsLink(venueId) {
 // ── Settings ─────────────────────────────────────────────────────────────────
 
 const draftOf = (link, usualStart) => ({
-  is_on: link?.is_on ?? true, day_starts_at: link?.day_starts_at ?? usualStart ?? '00:00',
+  is_on: link?.is_on ?? true, rung_up_on_till: link?.rung_up_on_till ?? null, day_starts_at: link?.day_starts_at ?? usualStart ?? '00:00',
   mappings: { income: {}, takings: {}, sc: {}, ...(link?.mappings || {}) },
 })
 
@@ -56,14 +57,27 @@ export function DeliveryAppsSettings({ venueId, config }) {
   const saved = JSON.stringify(draftOf(link, data?.usual_start))
   const base = useMemo(() => JSON.parse(saved), [saved])
   const [draft, setDraft] = useState(base)
-  useEffect(() => { setDraft(base) }, [base])
+  // A save of one part leaves what is being changed in the other.
+  const was = useRef(base)
+  useEffect(() => {
+    const before = was.current
+    was.current = base
+    setDraft(d => Object.fromEntries(Object.keys(base).map(k => [k, JSON.stringify(d[k]) === JSON.stringify(before[k]) ? base[k] : d[k]])))
+  }, [base])
   const [picking, setPicking] = useState(null) // { group, id, name }
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ['cash-retrieve', venueId] })
     return qc.invalidateQueries({ queryKey: ['delivery-apps-link', venueId] })
   }
-  const save = useMutation({ mutationFn: body => api.put(`/delivery-apps/venues/${venueId}/link`, body), onSuccess: refresh })
-  const dirty = JSON.stringify(draft) !== JSON.stringify(base)
+  const save = useMutation({
+    mutationFn: body => api.put(`/delivery-apps/venues/${venueId}/link`, body),
+    // What was saved as it came back: the same terms in another key order are no change.
+    onSuccess: r => { setDraft(d => ({ ...draftOf(r.link, data?.usual_start), rung_up_on_till: d.rung_up_on_till })); return refresh() },
+  })
+  const saveTill = useMutation({ mutationFn: body => api.put(`/delivery-apps/venues/${venueId}/link`, body), onSuccess: refresh })
+  // The question about the till has its own Save.
+  const mine = d => JSON.stringify({ ...d, rung_up_on_till: null })
+  const dirty = mine(draft) !== mine(base)
   const setField = (group, id, terms) => setDraft(d => {
     const g = { ...d.mappings[group] }
     if (terms.length) g[id] = terms
@@ -82,6 +96,19 @@ export function DeliveryAppsSettings({ venueId, config }) {
       {ready && !canSetup && <Note tone="info">Only owners and admins can change this. You can see how it is set up.</Note>}
       <KeySection venueId={venueId} data={data} canSetup={canSetup} onMade={refresh} />
       <Arrivals venueId={venueId} />
+      <Section title="Are these orders rung up on a till too?" testid="delivery-apps-till"
+        hint="So the sales figures, the forecast and stock count each order once. The cash-up fills in the same either way.">
+        {draft.rung_up_on_till == null && <Note>Until you answer, these orders are left out of the sales figures and take nothing off stock.</Note>}
+        <Segmented label="Rung up on a till too" value={draft.rung_up_on_till == null ? null : draft.rung_up_on_till ? 'yes' : 'no'} disabled={!canSetup}
+          onChange={v => setDraft(d => ({ ...d, rung_up_on_till: v === 'yes' }))}
+          options={[{ value: 'no', label: 'No, only on the apps', testid: 'rung-no' }, { value: 'yes', label: 'Yes, on a till as well', testid: 'rung-yes' }]} />
+        {draft.rung_up_on_till === true && <p className="text-sm text-muted-foreground">The till&apos;s sale counts, so these orders don&apos;t count again.</p>}
+        {draft.rung_up_on_till === false && <p className="text-sm text-muted-foreground">They count as Delivery apps. Their dishes come off stock once each name is matched to one of yours.</p>}
+        <div className="flex flex-wrap items-center gap-3">
+          {canSetup && <SaveRow dirty={draft.rung_up_on_till !== base.rung_up_on_till} mutation={saveTill} onSave={() => saveTill.mutate({ ...base, rung_up_on_till: draft.rung_up_on_till })} testid="delivery-apps-till-save" />}
+          {link?.last_push_at && <Link to="/integrations/mapping?connection=delivery_apps" className={btnCls('plain')}>Match the dish names</Link>}
+        </div>
+      </Section>
       <Section title="What fills each line" testid="delivery-apps-mapping"
         hint="Each line of the cash-up is filled with the figures you add to it. A line with none is never changed.">
         <div className="text-sm text-muted-foreground space-y-1">
@@ -102,7 +129,7 @@ export function DeliveryAppsSettings({ venueId, config }) {
           </div>
           <Switch checked={draft.is_on} disabled={!canSetup} label="Take in new orders" onChange={v => setDraft(d => ({ ...d, is_on: v }))} />
         </div>
-        {canSetup && <SaveRow dirty={dirty} mutation={save} onSave={() => save.mutate(draft)} testid="delivery-apps-save" />}
+        {canSetup && <SaveRow dirty={dirty} mutation={save} onSave={() => save.mutate({ ...draft, rung_up_on_till: base.rung_up_on_till })} testid="delivery-apps-save" />}
       </Section>
       {picking && (
         <FigurePicker name={picking.name} onClose={() => setPicking(null)}
@@ -193,6 +220,7 @@ function appState(a, arrived) {
 /** What needs a look on an app's day that did come in. */
 function looks(a) {
   return [
+    a.several_days && 'Its report held other days too, so its totals are not used. Send one report for each day',
     a.unknown && plural(a.unknown, 'order') + ' with a status we don\'t know, not counted',
     a.no_amount && plural(a.no_amount, 'order') + ' with no amount',
     a.missing && plural(a.missing, 'order') + ' sent before but not the last time, still counted',
@@ -215,6 +243,7 @@ function Arrivals({ venueId }) {
               <span className="w-28 shrink-0 text-sm font-semibold pt-0.5">{dayName(d.date)}</span>
               <div className="flex-1 min-w-[14rem] space-y-1">
                 {!d.arrived && <Chip tone={d.due ? 'plain' : 'late'}>{d.due ? 'Due this morning' : 'Did not come in'}</Chip>}
+                {!d.arrived && d.apps.some(a => a.listed > 0) && <p className="text-sm text-muted-foreground">{plural(d.apps.reduce((n, a) => n + a.listed, 0), 'order')} came with another day&apos;s report. This day needs a report of its own.</p>}
                 {d.arrived && d.apps.map(a => {
                   const [tone, text, more] = appState(a, true)
                   return (

@@ -10,18 +10,12 @@ export const SUMMARY = [
   'Pepper is good at finding things out and much weaker at doing them. It can answer about most of what the app shows, much of it through the report questions, but it makes fewer than a third of the changes a person can make.',
   'It is strongest in supplier orders, reports, recipes, the sales forecast and stock. It is weakest where a venue is set up and kept running: the till, the kitchen, printers, kiosks, signage screens, customer displays, dashboards and loyalty. On about thirty pages it can answer about something and change nothing.',
   'Most of the gaps are small, because the page already has what a tool would call. Most are also rare jobs, done a few times a year, and not worth building for their own sake. Fewer than forty are worth a lot, and they come first in the list below.',
-  'Running the tools showed some that went wrong without saying so. The four worst were mended on 1 January 2027: a dish can be added to a menu again, a detail Pepper has no place for is refused by name and not dropped, a corrected reading or delivery keeps what was written with it, and closing a day says when online orders stay open. What is left is marked Looks wrong under the tools.',
+  'Running the tools showed some that went wrong without saying so. The four worst were mended on 1 January 2027: a dish can be added to a menu again, a detail Pepper has no place for is refused by name and not dropped, a corrected reading or delivery keeps what was written with it, and closing a day says when online orders stay open. The same day nearly forty more were put right, allergy answers among them: they come from the live menu, and say what nobody checked. What is left is marked Looks wrong under the tools.',
   'Some things are left out on purpose: keys, passwords and PINs, card accounts, how guests pay, and the designs of the till, the kiosk and the signage screens. They are kept apart in the list, with where each was decided, and some have a question for the owner. Logins, roles and what a role may do were among them until the owner said on 1 January 2027 that they belong to Pepper too: they are gaps now.',
 ]
 
 // The gaps to close first: { title, why, size, lines: [line ids], across: [ids in across.js] }.
 export const FIRST = [
-  {
-    title: 'Make allergy answers safe to rely on', size: 'small',
-    why: 'Pepper can answer from a menu that isn\'t published yet, and doesn\'t say when a sauce or a side was never checked. The allergens of a supplier\'s product, read off a sheet, are saved with one tap, though the app\'s own rule asks for a typed word.',
-    lines: ['menus.allergy-free-from', 'menus.allergy-combo', 'menus.allergy-phone', 'recipes.read-product-allergens'],
-    across: ['words.allergy-answers-from-the-draft', 'words.allergen-reading-one-tap'],
-  },
   {
     title: 'Pepper on the phone should know its venue, and its links should open', size: 'small',
     why: 'In a group with several venues Pepper on the phone has to ask which one, every time, and a link in its answer lands on the phone\'s home in place of the page. Two small changes help everyone who uses Pepper away from a desk.',
@@ -70,8 +64,7 @@ export const FIRST = [
 
 // A suggested order, each step small enough to ship by itself.
 export const STEPS = [
-  { title: 'Mend the rest of what goes wrong', what: 'The margin of a dish with an option, a delivery without an order corrected to fewer packs, a voucher found by the name it is from, and the other notes marked Looks wrong. No new tools.' },
-  { title: 'Allergies', what: 'The live menu for every allergy answer, a word about choices nobody checked, and a typed word before a sheet\'s allergens are saved.' },
+  { title: 'Mend the rest of what goes wrong', what: 'The few notes still marked Looks wrong: a report changed through its plan, a week switched between shifts and hours, order numbers for a new location\'s tills, and a reply to a Google review. No new tools.' },
   { title: 'Say what is true', what: 'Help and Pepper\'s own list leave out stock, recipes, vouchers and more, and promise a few things no tool does. The words come first, then the one missing tool Help promises: taking an order back from approval.' },
   { title: 'The phone', what: 'The venue it is at, links that open, and a long paste that isn\'t cut short.' },
   { title: 'Tables', what: 'Which are free, a table of your choice, a walk-in, a longer stay, and a booking at a venue that takes deposits.' },

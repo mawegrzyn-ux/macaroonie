@@ -70,7 +70,7 @@
 import { z } from 'zod'
 import { withTenant } from '../../config/db.js'
 import { callApi, requireStaffPermission, ToolError } from '../context.js'
-import { VenueText, venueFor, tenantVenueList, pickByName, plural, audited } from './util.js'
+import { VenueText, venueFor, tenantVenueList, pickByName, plural, audited, pickQuote } from './util.js'
 import { fmtNum, UNITS } from '../../../../shared/procurement.js'
 import { pounds, perWord, perBaseText, BASIS_KEYS, COVERAGE, BANDS, sameScope, toBase, inRecipeUnit, YIELD_UNITS, readLineKept } from '../../../../shared/costing.js'
 import { moveWords, dayWords } from '../../../../shared/priceCreep.js'
@@ -331,7 +331,7 @@ export const marginTools = [
           ? { cost: c.min != null ? pounds(c.min) + ' to ' + pounds(c.max) + ' by what is picked' : 'not costed', cost_pct: m.cost_pct_min != null ? pct(m.cost_pct_min) + ' to ' + pct(m.cost_pct_max) : null }
           : { cost: c.cost != null ? pounds(c.cost) : 'not costed' }),
         price: m.price_pence != null ? (m.price_varies ? 'from ' : '') + money(m.price_pence) + ' with VAT' : 'no price',
-        net_of_vat: money(m.net_pence) + ' (' + fmtNum(m.vat_rate, 2) + '% VAT)',
+        ...(m.net_pence != null ? { net_of_vat: money(m.net_pence) + ' (' + fmtNum(m.vat_rate, 2) + '% VAT)' } : {}),
         ...(m.gp_pence != null ? { gross_profit: money(m.gp_pence) } : {}),
         ...(m.cost_pct != null ? { cost_pct: pct(m.cost_pct), against_target: bandText(m.band) + ' (target ' + pct(m.thresholds.target_pct) + ', limit ' + pct(m.thresholds.limit_pct) + ')' } : {}),
         steps: [...(c.steps || []).map(s => s.label + ': ' + s.text + (s.amount != null ? ' = ' + pounds(s.amount) : '')), ...(m.steps || []).map(s => s.label + ': ' + s.text)],
@@ -1092,7 +1092,7 @@ export const creepTools = [
         } : {}),
         ...(r.uncosted?.length ? { not_costed: r.uncosted.map(g => g.text) } : {}),
         ...(r.alerts?.length ? {
-          price_creep_alerts: r.alerts.map(a => dayWords(a.day) + ': crossed ' + pct(a.threshold_pct) + ' at ' + a.venue + ' (' +
+          price_creep_alerts: r.alerts.map(a => dayWords(a.day) + ': ' + (a.direction === 'down' ? 'back under ' : 'over ') + pct(a.threshold_pct) + ' at ' + a.venue + ' (' +
             (pct(a.old_cost_pct) || 'not costed') + ' to ' + pct(a.new_cost_pct) + '): ' + a.cause + (a.seen_by ? ', seen by ' + a.seen_by : '')),
         } : {}),
         page: '/menu-margins?alerts=1',
@@ -1132,22 +1132,13 @@ const STATUS_WORDS = {
 }
 const LIABILITY = 'The declaration on the menu is what guests are told, and the food business is responsible for it: this is a check, only as good as the supplier data under it. A person decides each difference: never advise which to accept.'
 
-/** A supplier product of an item by name (and its supplier's), through the Items and prices page's routes. */
-async function productFor(ctx, itemText, supplierText) {
+/** A supplier product of an item by name, its supplier's, and which pack when they sell it in more than one. */
+async function productFor(ctx, itemText, supplierText, which) {
   const items = await callApi(ctx, 'GET', '/api/inventory/items')
   const item = pickByName(items, itemText, i => i.name, 'item', 'There are no items yet.')
   const quotes = (item.quotes || []).filter(q => q.is_active)
   if (!quotes.length) throw new ToolError(item.name + ' has no supplier price yet: add one first, then its allergens.', 404)
-  let pool = quotes
-  if (supplierText) {
-    const sups = [...new Map(quotes.map(q => [q.supplier_id, { id: q.supplier_id, name: q.supplier_name }])).values()]
-    const s = pickByName(sups, supplierText, x => x.name, 'supplier of ' + item.name)
-    pool = quotes.filter(q => q.supplier_id === s.id)
-  }
-  if (pool.length > 1) {
-    throw new ToolError(item.name + ' has several supplier prices: ' + pool.map(q => q.supplier_name + (q.product_name ? ' (' + q.product_name + ')' : '')).join('; ') + '. Say which supplier.', 409)
-  }
-  return { item, quote: pool[0] }
+  return { item, quote: pickQuote(item.name, quotes, supplierText, which) }
 }
 
 /** What the spec reader read, as the PUT saves it, and the card's lines. */
@@ -1170,6 +1161,7 @@ function specPlan(read) {
   }
 }
 
+const SPEC_FILES = 4   // the reader's own limit (MAX_FILES in routes/allergenRead.js)
 const ReadingPin = z.object({
   contains: z.array(z.enum(ALLERGEN_KEYS)).max(14),
   may_contain: z.array(z.enum(ALLERGEN_KEYS)).max(14),
@@ -1237,7 +1229,9 @@ export const allergenTools = [
 export const allergenChangeTools = [
   {
     name: 'read_product_allergens',
-    class: 'consequential',
+    // A person signs off allergen data a model read, with a typed word (docs/PEPPER_FIRST.md 13, decision 9).
+    class: 'destructive',
+    destructive: true,
     title: 'Read a product\'s allergens',
     activity: 'Read a product\'s allergens off its spec sheet',
     section: 'recipes',
@@ -1245,14 +1239,15 @@ export const allergenChangeTools = [
     modules: ['purchasing_setup'],
     description:
       'Reads a supplier product\'s allergens off its spec sheet or label attached in this chat (a PDF or photos): which ' +
-      'of the 14 allergens it contains and may contain, with the words read. The card shows the reading; confirming saves ' +
-      'them on that supplier price (the Items and prices page), where the Recipes page\'s allergen check reads them. It never ' +
+      'of the 14 allergens it contains and may contain, with the words read. The card shows the reading and the person types a ' +
+      'word to sign it off; that saves them on that supplier price (the Items and prices page), where the Recipes page\'s allergen check reads them. It never ' +
       'changes what a dish declares. item: the inventory item; supplier: whose product it is, when the item has several ' +
-      'prices; attached_files: the files\' names as attached (leave out with from_chat true for every file attached). ' +
+      'prices; product: its code, name or pack, when that supplier sells it in more than one; attached_files: the files\' names as attached (leave out with from_chat true for every file attached). ' +
       'Supplier orders setup manage.',
     input: z.object({
       item: z.string().trim().min(1).max(200).describe('The inventory item'),
       supplier: z.string().trim().max(200).optional().describe('The supplier, when the item has several prices'),
+      product: z.string().trim().min(1).max(120).optional().describe('The supplier code, product name or pack ("6 x 2 kg"), when they sell it in more than one'),
       attached_files: z.array(z.string().trim().min(1).max(200)).max(4).optional().describe('Names of files attached in this chat'),
       from_chat: z.boolean().optional().describe('true: read every photo and PDF attached in this chat'),
       reading: ReadingPin.optional().describe('Never set: the card pins what was read'),
@@ -1260,26 +1255,29 @@ export const allergenChangeTools = [
     confirm: true,
     async describe(ctx, input) {
       await requireStaffPermission(ctx, 'purchasing_setup', 'manage')
-      const { item, quote } = await productFor(ctx, input.item, input.supplier)
+      const { item, quote } = await productFor(ctx, input.item, input.supplier, input.product)
       const got = await chatFiles(ctx, input.attached_files)
       if (!got.files.length) throw new ToolError('Attach the product\'s spec sheet as a PDF or a photo.', 422)
-      const read = await callApi(ctx, 'POST', '/api/ai/allergens/read', { body: { quote_id: quote.id, files: got.files.slice(0, 4) } })
+      // What is read is what is named as its source: the rest of the chat's files are said to be left.
+      const files = got.files.slice(0, SPEC_FILES), left = got.files.length - files.length
+      const read = await callApi(ctx, 'POST', '/api/ai/allergens/read', { body: { quote_id: quote.id, files } })
       const plan = specPlan(read)
       const product = quote.supplier_name + '\'s ' + (quote.product_name || item.name)
       return {
         title: 'Save the allergens of ' + product + '?',
         lines: [...(read.product_name ? ['The sheet is for ' + read.product_name] : []), ...plan.lines,
           'Saved on the supplier price; the Recipes page\'s allergen check then shows any dish whose declaration differs. No dish changes.'],
-        ...(plan.warnings.length ? { warningTitle: 'Check', warnings: plan.warnings } : {}),
+        ...(plan.warnings.length || left ? { warningTitle: 'Check', warnings: [...plan.warnings,
+          ...(left ? ['Only ' + files.map(f => f.name).join(', ') + ' were read: ' + SPEC_FILES + ' files at a time. Name the others to read them.'] : [])] } : {}),
         confirmLabel: 'Save allergens',
-        pin: { reading: { ...plan.body, source: (ASSISTANT_NAME + ' read ' + got.files.map(f => f.name).join(', ')).slice(0, 300) } },
+        pin: { reading: { ...plan.body, source: (ASSISTANT_NAME + ' read ' + files.map(f => f.name).join(', ')).slice(0, 300) } },
       }
     },
     async run(ctx, input) {
       await requireStaffPermission(ctx, 'purchasing_setup', 'manage')
-      const { item, quote } = await productFor(ctx, input.item, input.supplier)
+      const { item, quote } = await productFor(ctx, input.item, input.supplier, input.product)
       if (!input.reading) throw new ToolError('Show the reading on a card first.', 422)
-      return audited(ctx, 'read_product_allergens', { item: input.item, supplier: input.supplier, attached_files: input.attached_files }, async () => {
+      return audited(ctx, 'read_product_allergens', { item: input.item, supplier: input.supplier, product: input.product, attached_files: input.attached_files }, async () => {
         await callApi(ctx, 'PUT', '/api/inventory/quotes/' + quote.id + '/allergens', {
           body: { known: true, contains: input.reading.contains, may_contain: input.reading.may_contain, source: input.reading.source },
         })

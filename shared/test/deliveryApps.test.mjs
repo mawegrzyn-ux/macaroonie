@@ -110,3 +110,16 @@ test('people: names go, everything else stays, the block called customers too', 
   const clean = withoutPeople({ reviews: [{ reviewer: 'Zed', comment: 'Nice', rating: 4 }], sources: { just_eat: { customers: { new_pct: 5 }, orders: [{ customer_name: 'Zed', total: 3 }] } } })
   assert.deepEqual(clean, { reviews: [{ reviewer: null, comment: 'Nice', rating: 4 }], sources: { just_eat: { customers: { new_pct: 5 }, orders: [{ customer_name: null, total: 3 }] } } })
 })
+
+test('sales are the food after discounts, and a week sent at once is not a day', async () => {
+  const { salesPence, otherDays, appTakes, asNamedOrder, serviceType } = await import('../deliveryApps.js')
+  assert.equal(salesPence('deliveroo', { subtotal_pence: 1000 }), 1000)
+  assert.equal(salesPence('just_eat', { subtotal_pence: 1000, discount_pence: -150, stampcard_pence: -500, delivery_fee_pence: 200, total_pence: 1050 }), 850, 'no fees, no StampCard')
+  assert.equal(salesPence('just_eat', { total_pence: 900 }), null, 'a total with its fees in is not the food')
+  const at = t => ({ placed_at: t })
+  assert.equal(otherDays([at('2027-03-09T12:00:00Z'), at('2027-03-10T01:30:00Z')], '2027-03-09'), false, 'its own night')
+  assert.equal(otherDays([at('2027-03-09T12:00:00Z'), at('2027-03-08T12:00:00Z')], '2027-03-09'), true)
+  assert.deepEqual([appTakes({ rung_up_on_till: null }), appTakes(undefined), appTakes({ rung_up_on_till: false }), appTakes({ rung_up_on_till: true })], ['ask', 'ask', 'yes', 'no'])
+  assert.equal(asNamedOrder('deliveroo', { subtotal_pence: null, items: [{ name: 'A', qty: 1, total_pence: 300 }, { name: 'B', qty: 1, total_pence: null }] }).subtotal_pence, 300)
+  assert.deepEqual([serviceType('Collection'), serviceType('Delivery'), serviceType(null)], ['pickup', 'delivery', 'delivery'])
+})

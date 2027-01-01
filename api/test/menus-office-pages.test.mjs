@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs'
 import * as menus from '../../admin/src/components/menus/menuWords.js'
 import * as options from '../../admin/src/components/menus/optionWords.js'
 import * as deliveroo from '../../admin/src/components/menus/deliverooWords.js'
-import * as allergy from '../../admin/src/components/menus/allergyWords.js'
+import * as allergy from '../../shared/allergyWords.js'
 import * as times from '../../admin/src/components/menus/menuTimesWords.js'
 
 test('1: a menu says whether guests have its last changes', () => {

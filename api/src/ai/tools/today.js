@@ -137,12 +137,14 @@ export const todayTools = [
           ...(t.compliance ? { compliance: true } : {}),
           you_can_do_it: !!t.can_act,
         })),
-        ...(list.length ? {} : { note: input.mine ? 'Nothing is assigned to them here.' : 'Nothing to do on the list.' }),
+        ...(list.length ? {} : { note: (input.mine ? 'Nothing is assigned to them here.' : 'Nothing to do on the list.') + (feed.errors?.length ? ' Part of it couldn\'t be read.' : '') }),
         ...((feed.aside || []).length ? {
           off_the_list: feed.aside.map(t => ({
             task: t.title, state: t.state, ...(t.reason ? { reason: t.reason } : {}), ...(t.until_text ? { snoozed: t.until_text } : {}),
           })),
         } : {}),
+        // An area that failed to load isn't an area with nothing to do: Home says so, and so does this.
+        ...(feed.errors?.length ? { couldnt_load: { areas: feed.errors.map(e => e.area), why: 'These couldn\'t be read just now, so their tasks are missing from this list: say so, never that nothing is due there.' } } : {}),
         ...(feed.not_included?.length ? { not_included: { areas: feed.not_included, why: 'The person\'s role can\'t see these areas.' } } : {}),
       }
     },
