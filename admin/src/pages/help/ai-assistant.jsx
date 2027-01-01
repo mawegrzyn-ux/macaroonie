@@ -143,7 +143,7 @@ export function Section() {
       <P>
         In the phone app Pepper is told which venue the phone is at, so &quot;the walk-in is reading 3&quot;
         needs no venue said. It is the one chosen at the top of the Pepper page, the same as on Today; with none
-        chosen yet, Pepper asks. A shared device is always at the venue it belongs to. Name another venue and
+        chosen yet, Pepper asks. A shared device is at the venue it belongs to, unless you pick another for now. Name another venue and
         Pepper uses that one, and a card says which venue it is for. Links in an answer open the phone&apos;s
         own page where there is one, at the venue and day they are about.
       </P>

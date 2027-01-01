@@ -26,10 +26,17 @@ const PAGES = {
 }
 
 // A tab of an office page with a phone page of its own, or (null) none: the office opens it.
-// Variance is reviewed on the Stock page (phase 6a).
+// Every tab of a page above is decided here (phonePath.test.mjs): one left out would
+// open the page's phone page, which is something else.
 const TABS = {
-  '/stock': { waste: '/mobile/stock-waste', transfers: '/mobile/stock-transfers', kitchen: '/mobile/stock-kitchen', variance: null },
-  '/cash-recon': { wages: '/mobile/wages' },
+  '/stock': {
+    counts: '/mobile/stock-count', waste: '/mobile/stock-waste', transfers: '/mobile/stock-transfers', kitchen: '/mobile/stock-kitchen',
+    'on-hand': null, usage: null, variance: null, prep: null, adjustments: null, settings: null,
+  },
+  '/cash-recon': { week: '/mobile/cash-up', wages: '/mobile/wages' },
+  '/orders': { board: '/mobile/orders', report: null, transactions: null },
+  '/food-safety': { today: '/mobile/hs-dashboard', deliveries: null, holds: null, cooking: null },
+  '/purchasing': { order: '/mobile/purchasing', deliveries: '/mobile/purchasing', returns: '/mobile/purchasing' },
 }
 
 // One report: a saved one's id, or a ready-made one's key. Not Past runs, Schedules or the builder.

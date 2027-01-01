@@ -73,6 +73,19 @@ test('online_order: a delivery says where and when it leaves; GloriaFood gives w
   const gf = board.orders.find(o => o.source === 'gloriafood' && o.status !== 'cancelled' && !o.imported)
   const g = await run('online_order', { venue: V, order: 'GF ' + gf.order_number, date: D2 })
   assert.equal(g.from, 'GloriaFood'); assert.ok(g.items.length); assert.equal(g.history, undefined)
+  // Its own amounts, its table and a test order.
+  await sql`UPDATE gloriafood_orders SET discount_pence = 500, service_fee_pence = 150, table_number = '7', order_type = 'dine_in', source = 'admin' WHERE id = ${gf.id}`
+  const t = await run('online_order', { venue: V, order: 'GF ' + gf.order_number, date: D2 })
+  assert.deepEqual([t.discounts, t.service_fee, t.table], ['-£5.00', '£1.50', '7']); assert.match(t.test_order, /not counted in Cash-up/); assert.notEqual(t.how, 'collection')
+})
+
+test('online_order: a Deliveroo or Just Eat order is what came after the day, and says so', async () => {
+  await sql`INSERT INTO delivery_app_orders (tenant_id, venue_id, source, order_number, placed_on, placed_at, report_date, status, service, delivery_fee_pence, discount_pence, total_pence, items)
+            VALUES (${ids.a}, ${V}, 'just_eat', '4411', ${D2}, ${at(D2, '19:05')}, ${D2}, 'Delivered', 'Delivery', 250, 100, 1850, ${sql.json([{ qty: 2, name: 'Pad Thai', total_pence: 1700 }, { qty: 1, name: 'Water' }])})`
+  const o = await run('online_order', { venue: V, order: 'just eat #4411', date: D2 })
+  assert.match(o.from, /^Just Eat, sent here after the day/); assert.match(o.placed, /at \d\d:\d\d$/); assert.equal(o.for, undefined)
+  assert.deepEqual([o.total, o.discounts, o.delivery_fee, o.items.map(i => i.price)], ['£18.50', '-£1.00', '£2.50', ['£17.00', 'not shown']])
+  assert.equal(o.still_to_take, undefined); assert.equal(o.payment, 'Paid on Just Eat')
 })
 
 test('voucher_details: its emails and why one didn\'t go, where it can be spent, its history; never a code', async () => {
@@ -91,6 +104,10 @@ test('voucher_details: its emails and why one didn\'t go, where it can be spent,
   assert.ok((await run('voucher_details', { voucher: v.voucher_no })).emails.some(x => /: Not sent\. The mailbox is full/.test(x)))
   await sql`UPDATE voucher_emails SET failed_at = NULL, last_error = ${EMAIL_HELD} WHERE id = ${e.id}`
   assert.ok((await run('voucher_details', { voucher: v.voucher_no })).emails.some(x => /Not sent yet\. Waiting: the voucher is on hold/.test(x)))
+  // A printed card still in its box: its value comes with the sale.
+  const [box] = await sql`SELECT voucher_no, face_value_pence FROM vouchers WHERE tenant_id = ${ids.a} AND status = 'inactive' LIMIT 1`
+  assert.ok(box, 'the fixtures print a batch')
+  assert.match((await run('voucher_details', { voucher: box.voucher_no })).value, box.face_value_pence ? /^£\d+\.\d\d when it is sold$/ : /^not sold yet$/)
   await assert.rejects(run('voucher_details', { voucher: 'V00000000' }), /No gift voucher has the number/)
   await assert.rejects(run('voucher_details', { voucher: 'ABCD-EFGH-JKLM' }), /code is never typed|isn't a voucher number/)
 })
