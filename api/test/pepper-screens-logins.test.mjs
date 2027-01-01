@@ -80,7 +80,7 @@ test('screens_status says what is on and which screens have it; take_message_off
   // Named or not, what was done at one venue is that venue's; one change at several is said to be missing there.
   const venues = (await sql`SELECT venue_id FROM ai_actions WHERE tenant_id = ${ids.a} AND tool = 'take_message_off' ORDER BY created_at`).map(r => r.venue_id)
   assert.deepEqual(venues, [V.id, V.id])
-  assert.match((await run('done_by_pepper', { venue: V.id })).not_in_this_list, /several venues at once: ask without a venue/)
+  assert.match((await run('done_by_pepper', { venue: V.id })).not_in_this_list, /several venues at once, or to something the venues share.*ask without a venue/)
   assert.equal((await run('done_by_pepper', {})).not_in_this_list, undefined)
   await assert.rejects(card('take_message_off', {}), /No message is on the screens now/)
   assert.equal((await run('screens_status', {})).messages, 'none on now')

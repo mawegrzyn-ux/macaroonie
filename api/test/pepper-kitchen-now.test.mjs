@@ -78,7 +78,7 @@ test('a station closed: where its dishes go, what is on its screen, every other 
   assert.match(c.warnings[0], /^2 tickets are on its screen now and go on to the next station/); assert.equal(c.warnings.length, 1)
   const before = (await stations()).Grill
   const out = await run('switch_station', { ...c.pin, station: 'grill', in_use: false })
-  assert.deepEqual(out.dishes_that_go_another_way, ['Every dish: Pass. Was: Grill, then Pass.']); assert.match(out.to_look_at[0], /^2 tickets are on its screen now/)
+  assert.deepEqual(out.dishes_that_go_another_way, ['Every dish: Pass. Was: Grill, then Pass.']); assert.match(out.to_look_at[0], /^2 tickets were on its screen and have gone on to the next station/)
   const now = (await stations()).Grill
   assert.equal(now.is_active, false); assert.deepEqual({ ...now, is_active: true }, { ...before, is_active: true })
   const closed = await run('kitchen_now', { venue: V.id })
@@ -116,12 +116,28 @@ test('a dish as its ticket has it: what was asked for, its own allergies, a meal
   await sql`UPDATE kds_orders SET state = jsonb_set(state, '{items,0,done}', ${sql.json({ [st.Grill.id]: new Date().toISOString() })}) WHERE tenant_id = ${ids.a} AND state->>'number' = '201'`
   const c = await card('switch_station', { venue: V.id, station: 'pass', in_use: false })
   assert.deepEqual(c.warnings, ['Off every screen at once, made or not, because nothing comes after Pass: 2 x Burger (#201, Sam, online). Tell the kitchen.'])
+  // Opened again, a station where nothing is made doesn't ask who makes it.
+  const shut = await run('switch_station', { venue: V.id, station: 'pass', in_use: false })
+  assert.match((await card('switch_station', { venue: V.id, station: 'pass', in_use: true })).lines.at(-1), /check those orders by hand/)
+  await undo('switch_station', shut)
   // Two cards made while both were open: the second would send dishes another way than it showed.
   const held = await card('switch_station', { venue: V.id, station: 'grill', in_use: false })
   const flow = (await ok(owner.get(`/api/pos/venues/${V.id}/setup`))).kds_flows[0], body = { off_station_ids: [], layout: {}, timers: [] }
   await ok(owner.put('/api/pos/kds-flows/' + flow.id, { ...body, links: [link(null, st.Cold), link(st.Cold, st.Grill), link(st.Grill, st.Pass)] }))
   await assert.rejects(run('switch_station', { ...held.pin, station: 'grill', in_use: false }), /The kitchen changed since this card was made/)
   await ok(owner.put('/api/pos/kds-flows/' + flow.id, { ...body, off_station_ids: [st.Cold.id], links: [link(null, st.Grill), link(st.Grill, st.Pass)] }))
+})
+
+test('a meal deal\'s part made at a station with nothing after it: gone from every screen, though the deal is still at another', async () => {
+  const fryer = await ok(owner.post(`/api/pos/venues/${V.id}/kds-stations`, { name: 'Fryer', kind: 'prep' })), grill2 = await ok(owner.post(`/api/pos/venues/${V.id}/kds-stations`, { name: 'Flat top', kind: 'prep' }))
+  await order(301, 'Lunch deal', { item: { qty: 1, parts: [{ name: 'Burger', options: [] }, { name: 'Fries', options: [] }] } })
+  // Each part to its own station, and no pass after either.
+  const at = id => ({ [id]: ['start'] })
+  const [row] = await sql`SELECT id, state FROM kds_orders WHERE tenant_id = ${ids.a} AND state->>'number' = '301'`, i = row.state.items[0]
+  const items = [{ ...i, parts: [{ ...i.parts[0], route: at(grill2.id) }, { ...i.parts[1], route: at(fryer.id) }], route: { ...at(grill2.id), ...at(fryer.id) } }]
+  await sql`UPDATE kds_orders SET state = ${sql.json({ ...row.state, items })} WHERE id = ${row.id} AND tenant_id = ${ids.a}`
+  const c = await card('switch_station', { venue: V.id, station: 'fryer', in_use: false })
+  assert.deepEqual(c.warnings, ['Off every screen at once, made or not, because nothing comes after Fryer: 1 x Lunch deal: Fries (#301, Sam, online). Tell the kitchen.'])
 })
 
 test('tickets that didn\'t print are printed again: all, one printer\'s, or one', async () => {

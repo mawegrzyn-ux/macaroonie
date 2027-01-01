@@ -218,8 +218,9 @@ export const tools = [
         switched_on: FEATURES.filter(f => s.features[f.key]).map(f => f.label),
         earning: s.features.points ? earnText(s) + (s.points.min_spend_pence ? ' On ' + pounds(s.points.min_spend_pence) + ' or more.' : '') : 'Points are switched off, so nobody earns any.',
         ...(s.features.stamps || !p.stamp_cards.length ? {} : { stamps_note: 'Stamp cards are switched off, so nobody collects stamps on the ones below.' }),
-        ...(s.features.rewards || !p.rewards.length ? {} : { rewards_note: 'Swapping points for rewards is switched off: a reward comes from a full stamp card or from staff.' }),
-        points_run_out: !s.features.points ? 'points are switched off' : s.points.expiry_months ? 'after ' + plural(s.points.expiry_months, 'month') + ' with nothing earned or spent, the whole balance goes' : 'never',
+        ...((s.features.points && s.features.rewards) || !p.rewards.length ? {} : { rewards_note: 'Points can\'t be swapped for rewards now: a reward comes from a full stamp card or from staff.' }),
+        // Points a member still holds run out with points switched off too.
+        points_run_out: s.points.expiry_months ? 'after ' + plural(s.points.expiry_months, 'month') + ' with nothing earned or spent, the whole balance goes' : 'never',
         earn_at: places(LOYALTY_CHANNELS.filter(c => s.channels[c].earn)), use_rewards_at: places(LOYALTY_CHANNELS.filter(c => s.channels[c].redeem)),
         venues: venues || 'every venue',
         rewards: p.rewards.map(r => ({

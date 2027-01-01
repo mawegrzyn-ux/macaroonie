@@ -148,7 +148,7 @@ test('loyalty_programme: the rules, the rewards and what needs sorting out', asy
   const on = (await ok(owner.get('/api/loyalty/programme'))).programme.settings
   await ok(owner.put('/api/loyalty/programme', { enabled: true, settings: { ...on, features: { ...on.features, points: false, rewards: false } } }))
   const off = await run('loyalty_programme')
-  assert.match(off.earning, /^Points are switched off/); assert.equal(off.points_run_out, 'points are switched off'); assert.match(off.rewards_note, /switched off/)
+  assert.match(off.earning, /^Points are switched off/); assert.match(off.points_run_out, /^after 12 months/, 'what they hold still goes'); assert.match(off.rewards_note, /can't be swapped for rewards now/)
   await ok(owner.put('/api/loyalty/programme', { enabled: true, settings: on }))
   await ok(owner.put('/api/loyalty/programme', { enabled: false, settings: (await ok(owner.get('/api/loyalty/programme'))).programme.settings }))
   await assert.rejects(card('add_loyalty_member', { name: 'Al', email: 'al@example.test', agreed: true }), /Loyalty is off/)
@@ -182,7 +182,7 @@ test('erasing a member clears them from Pepper\'s chats and its record; a chat o
   await say(3, 'user', [{ type: 'tool_result', tool_use_id: 'tu_look', content: [{ type: 'text', text: JSON.stringify({ name: 'Text', email: 'sam@example.test', staff_notes: notes }) }] }])
   await say(4, 'assistant', [{ type: 'tool_use', id: 'tu_sam', name: 'change_points', input: { member: 'sam', points: 5, reason: 'Was sick here' } }, { type: 'tool_use', id: 'tu_kim', name: 'change_points', input: { member: 'kim', points: 5, reason: 'Birthday' } }])
   const pend = (id, no, reason, surname) => sql`INSERT INTO ai_pending_actions (tenant_id, conversation_id, tool_use_id, tool, input, card, status, expires_at) VALUES (${ids.a}, ${c2.id}, ${id}, 'change_points',
-    ${sql.json({ member: no, points: 5, reason })}, ${sql.json({ title: 'Give 5 points?', lines: ['member ' + no, 'Why: ' + reason], confirm_word: surname })}, 'pending', now() + interval '1 day')`
+    ${sql.json({ member: no, points: 5, reason })}, ${sql.json({ title: 'Give 5 points?', lines: ['member ' + no, 'Why: ' + reason], confirm_word: surname, class: 'reversible', fields: [{ key: 'reason', label: 'Why', kind: 'text', value: reason }] })}, 'pending', now() + interval '1 day')`
   await pend('tu_sam', sam.member_no, 'Was sick here', 'Patel'); await pend('tu_kim', others.member_no, 'Birthday', 'Okafor')
   const before = await sql`SELECT count(*)::int AS n FROM ai_actions WHERE tenant_id = ${ids.a} AND (input::text ILIKE '%sam patel%' OR result::text ILIKE '%sam patel%')`
   assert.ok(before[0].n > 0, 'the record names them')
@@ -196,4 +196,24 @@ test('erasing a member clears them from Pepper\'s chats and its record; a chat o
   assert.match(await said(about), /Points for \[removed\], \[removed\] please/); assert.match(await said(other), /Sam Patel the chef/)
   assert.match(await said(price), /the price of the soup/); assert.match(await said(longer), /old\.sam@example\.test and sam@example\.test\.au/)
   assert.deepEqual((await sql`SELECT id FROM ai_conversations WHERE tenant_id = ${ids.a} AND closed_reason = 'erased'`).map(r => r.id).sort(), [about, c2.id].sort())
+})
+
+test('what is found for somebody erased: as written, in a tool\'s answer, next to a dash; never a longer address, nor every chat for a guest called Text', async () => {
+  const chat = async content => {
+    const [c] = await sql`INSERT INTO ai_conversations (tenant_id, user_sub, channel, title, system_prompt) VALUES (${ids.a}, ${A.owner}, 'staff_chat', 'x', 'x') RETURNING id`
+    await sql`INSERT INTO ai_messages (tenant_id, conversation_id, seq, role, content) VALUES (${ids.a}, ${c.id}, 1, 'user', ${sql.json(content)})`
+    return async () => (await sql`SELECT content::text AS t FROM ai_messages WHERE conversation_id = ${c.id}`)[0].t
+  }
+  const said = text => chat([{ type: 'text', text }]), answer = o => chat([{ type: 'tool_result', tool_use_id: 'tu', content: [{ type: 'text', text: JSON.stringify(o) }] }])
+  const gone = [
+    await said('It is rae@example.test.She wants a table'), await said('-rae@example.test'), await said('Her email...rae@example.test, <rae@example.test>'), await said('rae@example.test-she asked twice'),
+    await answer({ note: 'Regular.\nRae Nolan likes the window' }), await answer({ note: 'Ring\n07700 900333' }), await answer({ note: 'Write to\n-rae@example.test' }),
+  ]
+  const kept = [await said('mo.rae@example.test, rae@example.test.au and rae@example.test-shop.net'), await said('Soup of the day'), await said('The Textbook is on the shelf')]
+  const guest = (name, email, phone) => sql`INSERT INTO customers (tenant_id, name, email, phone) VALUES (${ids.a}, ${name}, ${email}, ${phone}) RETURNING id`
+  const [rae] = await guest('Rae Nolan', 'rae@example.test', '07700 900333'), [text] = await guest('Text', 'text@example.test', null)
+  const was = await Promise.all(kept.map(f => f()))
+  for (const g of [rae, text]) await ok(owner.post('/api/customers/' + g.id + '/anonymise', {}))
+  for (const f of gone) assert.doesNotMatch(await f(), /rae@example|Rae Nolan|900333/i)
+  assert.deepEqual(await Promise.all(kept.map(f => f())), was)
 })

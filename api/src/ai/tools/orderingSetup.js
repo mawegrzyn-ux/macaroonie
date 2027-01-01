@@ -98,11 +98,7 @@ async function setupPlan(ctx, input) {
     if (unpaid && input.ways === 'delivery') throw new ToolError(unpaid + ' Until then delivery alone would stop every order.', 422)
     if (unpaid) warnings.push(unpaid)
   }
-  // Made longer for today (the board's clock), today keeps its later end whatever its hours are set to.
-  const today = venueToday(venue), weekday = new Date(today + 'T00:00:00Z').getUTCDay()
-  if (was.hours_extension?.date === today && (input.date?.date === today || input.weekdays?.days.includes(DAYS[weekday]))) {
-    throw new ToolError('Today was made longer, until ' + was.hours_extension.until + ', and that would still hold: go back to today\'s usual hours first.', 422)
-  }
+  const today = venueToday(venue)
   const windows = list => list.map(w => { if (w.to < w.from) throw new ToolError(w.from + ' to ' + w.to + ' runs past midnight: end it at 23:59 and start the next day at 00:00.', 422); return { open: w.from, close: w.to } }).sort((a, b) => (a.open < b.open ? -1 : 1))
   for (const name of input.weekdays?.days || []) {
     const d = DAYS.indexOf(name), now = windows(input.weekdays.times), had = windowsOf(next, d)
@@ -130,6 +126,11 @@ async function setupPlan(ctx, input) {
         if (!day.windows.length) warnings.push('Table bookings that day are apart: closing those is done for the venue\'s closed dates.')
       }
     }
+  }
+  // Made longer for today (the orders board), today keeps its later end: said when its hours are changed and that would still hold.
+  const plain = s => JSON.stringify(dayWindows({ ...s, hours_extension: null }, today))
+  if (was.hours_extension?.date === today && plain(was) !== plain(next) && JSON.stringify(dayWindows(next, today)) !== plain(next)) {
+    throw new ToolError('Today was made longer, until ' + was.hours_extension.until + ', and that would still hold: go back to today\'s usual hours first.', 422)
   }
   const set = (key, label, value, text) => {
     if (value === undefined || (value ?? null) === (was[key] ?? null)) return
@@ -184,7 +185,7 @@ export const tools = [
         ...(s.is_paused && s.pause_message ? { paused_message: s.pause_message } : {}),
         ...(stops.length ? { what_stops_guests: stops.map(x => x.text) } : {}),
         // Kept from someone limited to certain venues: then it is said, not taken as fine.
-        ...(stripe === null && s.payment_methods.includes('stripe') ? { not_checked: 'whether the group\'s card account can take payments: Online ordering setup, Payment, says' } : {}),
+        ...(stripe === null && s.payment_methods.includes('stripe') ? { not_checked: 'whether the group\'s card account can take payments: somebody who has every venue sees that on Online ordering setup, Payment' } : {}),
         ...(at ? { postcode: !s.delivery_enabled ? venue.name + ' doesn\'t deliver: ' + (at.ok ? at.postcode + ' is in an area kept for when it does' : 'collection only') + '.' : at.ok && unpaid ? 'Not yet. ' + at.postcode + ' is in an area ' + venue.name + ' delivers to (' + areaName(at.area) + ': ' + charge(at.area) + '), but ' + unpaid[0].toLowerCase() + unpaid.slice(1) : at.ok ? 'Yes, to ' + at.postcode + ' (' + areaName(at.area) + '): ' + charge(at.area) : at.code === 'outside' ? 'No, ' + venue.name + ' doesn\'t deliver there.' : at.error + '.' } : {}),
         ...(input.date ? { that_day: longDate(input.date) + ': ' + (dayWindows(s, input.date).length ? windowsWords(dayWindows(s, input.date)) : 'no online orders') } : {}),
         guests_can_have: WAYS.find(w => w.value === waysOf(s)).label.toLowerCase().replace('both', 'collection or delivery'),
@@ -234,6 +235,8 @@ export const tools = [
       await requireStaffPermission(ctx, 'web_orders', 'manage')
       if (!!input.until === !!input.usual_again) throw new ToolError('Until what time, or the usual hours again?', 422)
       const venue = await venueFor(ctx, input.venue), now = await hoursToday(ctx, venue)
+      // The time changed on a card left until tomorrow makes the card again, and is no way round its day.
+      sameAsCard(input, hoursStamp(now), 'The day or its hours')
       if (input.usual_again && !now.extended) throw new ToolError(venue.name + ' has its usual hours today already: ' + windowsWords(now.usual) + '.', 422)
       const last = now.usual.at(-1)
       const then = input.usual_again ? now.usual : last ? [...now.usual.slice(0, -1), { open: last.open, close: input.until }] : [{ open: now.now, close: input.until }]

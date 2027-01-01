@@ -136,8 +136,14 @@ test('tonight later, and the usual hours again', async t => {
   // While today is longer, its hours can't be made shorter here: the longer end would hold.
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London' }).format(new Date())
   await assert.rejects(card('change_ordering_setup', { venue: V.id, date: { date: today, times: [{ from: '00:00', to: '00:02' }] } }), /made longer, until 23:58/)
-  // A card about today left until tomorrow does nothing then; nor does one about hours somebody changed since.
+  // Its weekday's hours for good, past that end: nothing would still hold, so it isn't refused.
+  const weekday = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'][new Date(today + 'T12:00:00Z').getUTCDay()]
+  const later = { venue: V.id, weekdays: { days: [weekday], times: [{ from: '00:00', to: '23:59' }] } }
+  assert.match((await card('change_ordering_setup', later)).after[0], /00:00 to 23:59$/)
+  await assert.rejects(card('change_ordering_setup', { ...later, weekdays: { days: [weekday], times: [{ from: '00:00', to: '00:02' }] } }), /made longer, until 23:58/)
+  // A card about today left until tomorrow does nothing then; nor does one about hours somebody changed since, with its time changed on it or not.
   await assert.rejects(run('change_ordering_hours', { ...c.pin, until: '23:59' }), /changed since this card was made/)
+  await assert.rejects(card('change_ordering_hours', { ...c.pin, until: '23:59' }), /changed since this card was made/)
   const back = await run('change_ordering_hours', { venue: V.id, usual_again: true })
   assert.equal(back.today, '00:00 to 00:01')
   await ok(owner.post('/api/orders/pause/' + V.id, { paused: true }))

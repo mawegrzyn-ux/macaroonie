@@ -403,7 +403,7 @@ export const unitText = (qty, unit) => fmtNum(qty) + ' ' + (UNITS[unit]?.label ?
 export const kindText = r => (r.kind === 'prep'
   ? 'prep' + (r.yield_qty && r.yield_unit ? ', makes ' + unitText(r.yield_qty, r.yield_unit) : ', what it makes not read')
   : 'dish, ' + plural(Number(r.portions || 1), 'portion'))
-const DRAFT_NOTE = 'Each is a draft: it shows as partly costed (not checked yet) until someone has checked it and makes it live, here in the chat or on the Recipes page.'
+const DRAFT_NOTE = 'Each is a draft: it shows as partly costed (not checked yet) until someone has checked it and makes it live, in Pepper\'s chat in Macaroonie or on the Recipes page.'
 
 /** Files attached in this chat by this person, by name ('all' or none named: every one), as the reader takes them. */
 async function chatFiles(ctx, names) {
@@ -568,7 +568,7 @@ export const changeTools = [
       'Reads recipes from files attached in this chat (photos of recipe cards, a PDF, a CSV) and / or text the person ' +
       'pasted: each recipe\'s name, dish or prep, what it makes, its lines matched to the group\'s inventory items and prep ' +
       'recipes, and its method. The card shows what was read; confirming makes them as DRAFT recipes, never live: a person ' +
-      'checks each and makes it live (on the Recipes page, or with set_recipe_live once they say they have), and until then it shows as partly costed. Lines that match ' +
+      'checks each and makes it live (on the Recipes page, or in Pepper\'s own chat with set_recipe_live once they say they have), and until then it shows as partly costed. Lines that match ' +
       'nothing are kept in each draft\'s notes. attached_files: the files\' names as attached (leave out with from_chat ' +
       'true for every file attached); text: recipes typed or pasted in the chat, as they were written.',
     input: z.object({
@@ -617,7 +617,7 @@ export const changeTools = [
       'inside other recipes, with what it makes: makes_qty and makes_unit g, kg, ml, cl, l, each or portion), and its ' +
       'lines, each an ingredient named as the inventory item or prep recipe it is, with a quantity and unit. An ' +
       'ingredient that matches none is kept in its notes, never guessed. Shown on a card first; a person checks the ' +
-      'draft and makes it live (on the Recipes page, or with set_recipe_live once they say they have). To link it to a menu dish afterwards, use link_recipes.',
+      'draft and makes it live (on the Recipes page, or in Pepper\'s own chat with set_recipe_live once they say they have). To link it to a menu dish afterwards, use link_recipes.',
     input: z.object({
       name: RecipeText,
       kind: z.enum(['dish', 'prep']).optional().describe('dish (default) or prep'),
@@ -653,7 +653,7 @@ export const changeTools = [
         const r = await callApi(ctx, 'POST', '/api/recipes/drafts', { body: p.body })
         return {
           made: r.made[0].name, lines: p.recipe.lines.length, ...(p.recipe.left_out.length ? { kept_in_notes: p.recipe.left_out } : {}),
-          message: 'Made ' + r.made[0].name + ' as a draft. It shows as partly costed until someone has checked it and makes it live, here in the chat or on the Recipes page.',
+          message: 'Made ' + r.made[0].name + ' as a draft. It shows as partly costed until someone has checked it and makes it live, in Pepper\'s chat in Macaroonie or on the Recipes page.',
           page: '/recipes?name=' + encodeURIComponent(r.made[0].name),
         }
       })

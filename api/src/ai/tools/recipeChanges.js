@@ -25,13 +25,14 @@ import { SeenPin, audited, capSides, cardStamp, pickByName, plural } from './uti
 import { findThing, namedExactly, kindText, makesText, perText, unitText } from './recipes.js'
 import { COVERAGE, YIELD_UNITS, inRecipeUnit, needsCheck, toBase } from '../../../../shared/costing.js'
 import { fmtNum } from '../../../../shared/procurement.js'
+import { normName } from '../../../../shared/itemMatch.js'
 
 export const order = 85.5
 export const sections = {}
 export const promptLines = [
   'Changing a recipe: change_recipe (put 40 g of cheddar in instead of 30, take the gherkin out, it makes 12 portions, a new method; the ' +
     'cost before and after), set_recipe_live (a draft the person has checked goes live, one at a time, or back to draft). ' +
-    'Only the person can say a draft is checked: never offer it as done.',
+    'set_recipe_live runs only in Pepper\'s own chat in Macaroonie. Only the person can say a draft is checked: never offer it as done.',
 ]
 
 const FIELDS = ['name', 'kind', 'category', 'code', 'status', 'yield_qty', 'yield_unit', 'portions', 'loss_pct', 'method', 'photo_url', 'shelf_life_hours', 'variant_of', 'notes', 'is_active']
@@ -87,15 +88,43 @@ function methodSides(a, b) {
   return x === y ? ['Method: as it is', 'Method: the same words, set out another way'] : [side(x), side(y)]
 }
 
+const thingOf = l => l.item_id ?? l.sub_recipe_id
+/**
+ * The line an ingredient named means. By the item's name first; one item can be in a recipe twice
+ * (salt in the brine and in the sauce), and then only its amount or note says which. Never a longer
+ * name instead: "Salt" in twice is not the salted butter.
+ */
+function lineNamed(left, text, r) {
+  const want = text.trim().toLowerCase(), said = l => lineText(l).toLowerCase(), name = l => lineName(l).toLowerCase()
+  const exact = left.find(l => said(l) === want)
+  if (exact) return exact
+  const byText = left.filter(l => want.length > name(l).length && said(l).includes(want))
+  if (byText.length === 1) return byText[0]
+  const one = pickByName(left.filter((l, i) => left.findIndex(x => thingOf(x) === thingOf(l)) === i), text, lineName, 'ingredient of ' + r.name, r.name + ' has no ingredients.')
+  const same = left.filter(l => thingOf(l) === thingOf(one)), ways = [...new Set(same.map(lineText))]
+  if (ways.length > 1) throw new ToolError(lineName(one) + ' is in ' + r.name + ' ' + (same.length === 2 ? 'twice' : same.length + ' times') + ': ' + ways.join('; ') + '. Which one? Name it with its amount or its note.', 409)
+  return one
+}
+/** What goes in, by its name or its code; kind: only an item or only a prep recipe. Two that fit are asked about. */
+function thingNamed(text, is, pickers) {
+  const of = is ? { items: is === 'item' ? pickers.items : [], recipes: is === 'item' ? [] : pickers.recipes } : pickers
+  const fit = namedExactly(text, of)
+  if (fit.length === 1) return fit[0]
+  const coded = [...(of.items || []).map(t => ({ kind: 'item', thing: t })), ...(of.recipes || []).map(t => ({ kind: 'recipe', thing: t }))]
+    .filter(x => x.thing.is_active !== false && x.thing.code && [x.thing.code, x.thing.name + ' ' + x.thing.code].some(n => normName(n) === normName(text)))
+  if (coded.length === 1) return coded[0]
+  if (fit.length > 1) throw new ToolError('There is more than one ' + text + ': ' + fit.map(x => (x.kind === 'item' ? 'an inventory item' : 'a prep recipe') + (x.thing.code ? ' (' + x.thing.code + ')' : '')).join(' and ') + '. Which one?', 409)
+  const hit = findThing(text, of)
+  if (!hit) throw new ToolError('There is no ' + (is || 'item or prep recipe') + ' called ' + text + '. Add it on ' + (is === 'prep recipe' ? 'Recipes' : 'Items and prices') + ' first, or use the name it has there.', 404)
+  return hit
+}
+
 /** What a change comes to: { r, was, body, before, after, warnings }, or why not. */
 async function changePlan(ctx, input) {
   const r = await recipeFor(ctx, input.recipe)
   const was = bodyOf(r), body = structuredClone(was), before = [], after = [], warnings = []
   if (input.seen && stamp(was) !== input.seen) throw new ToolError(CHANGED, 409)
   const say = (b, a) => { before.push(b); after.push(a) }
-  // One item can be in a recipe twice (salt in the brine and in the sauce): then it goes by its amount and note.
-  const twice = l => r.lines.filter(x => (x.item_id ?? x.sub_recipe_id) === (l.item_id ?? l.sub_recipe_id)).length > 1
-  const nameIn = l => (twice(l) ? lineText(l) : lineName(l))
   const lines = r.lines.map((l, i) => ({ ...l, at: i }))   // by their place, so two changes to one recipe find the same lines
   const gone = new Set()
   const pickers = input.ingredients?.some(c => c.do !== 'take_out') ? await callApi(ctx, 'GET', '/api/recipes/pickers') : null
@@ -104,10 +133,7 @@ async function changePlan(ctx, input) {
   for (const c of input.ingredients || []) {
     if (c.do === 'add') {
       if (!c.qty) throw new ToolError('How much ' + c.ingredient + ' goes in?', 422)
-      const exact = namedExactly(c.ingredient, pickers).filter(x => !c.is || (x.kind === 'item') === (c.is === 'item'))
-      if (exact.length > 1) throw new ToolError('There is more than one ' + c.ingredient + ': ' + exact.map(x => (x.kind === 'item' ? 'an inventory item' + (x.thing.code ? ' (' + x.thing.code + ')' : '') : 'a prep recipe')).join(' and ') + '. Which one?', 409)
-      const hit = exact[0] ?? findThing(c.ingredient, pickers)
-      if (!hit) throw new ToolError('There is no item or prep recipe called ' + c.ingredient + '. Add it on Items and prices first, or use the name it has there.', 404)
+      const hit = thingNamed(c.ingredient, c.is, pickers)
       const key = hit.kind === 'item' ? 'item_id' : 'sub_recipe_id'
       if (body.lines.some((l, i) => l[key] === hit.thing.id && !gone.has(i))) throw new ToolError(hit.thing.name + ' is in the recipe already: change its amount instead.', 422)
       const line = { item_id: null, sub_recipe_id: null, [key]: hit.thing.id, qty: c.qty, unit: cleanUnit(c.unit || 'each'), yield_pct: c.usable_pct ?? null, note: c.note || null }
@@ -117,9 +143,14 @@ async function changePlan(ctx, input) {
       say('no ' + hit.thing.name, lineText({ ...line, name: hit.thing.name }) + (hit.kind === 'recipe' ? ' (prep recipe)' : ''))
       continue
     }
-    const left = lines.filter(x => !gone.has(x.at)).filter((x, i, all) => all.findIndex(y => nameIn(y) === nameIn(x)) === i)
-    const l = pickByName(left, c.ingredient, nameIn, 'ingredient of ' + r.name, r.name + ' has no ingredients.')
-    if (c.do === 'take_out') { gone.add(l.at); say(lineText(l), lineName(l) + ' taken out'); continue }
+    const left = lines.filter(x => !gone.has(x.at)), l = lineNamed(left, c.ingredient, r)
+    if (c.do === 'take_out') {
+      gone.add(l.at)
+      // The same thing in another line stays in the recipe, and is said to.
+      const stay = left.filter(x => x !== l && thingOf(x) === thingOf(l)).map(lineText)
+      say(lineText(l), stay.length ? lineText(l) + ' taken out; still in it: ' + stay.join('; ') : lineName(l) + ' taken out')
+      continue
+    }
     const now = body.lines[l.at], next = { ...now, ...(c.qty ? { qty: c.qty } : {}), ...(c.unit ? { unit: cleanUnit(c.unit) } : {}), ...(c.usable_pct !== undefined ? { yield_pct: c.usable_pct } : {}), ...(c.note !== undefined ? { note: c.note || null } : {}) }
     if (stamp(now) === stamp(next)) continue
     const thing = l.item_id ? (pickers.items || []).find(i => i.id === l.item_id) : (pickers.recipes || []).find(x => x.id === l.sub_recipe_id)
@@ -209,7 +240,7 @@ export const tools = [
         const p = await changePlan(ctx, input)
         const out = await callApi(ctx, 'PUT', '/api/recipes/' + p.r.id, { body: p.body })
         return {
-          recipe: out.name, now: p.after, ...(out.gaps?.length ? { gaps: out.gaps.map(g => g.text + '. ' + g.fix) } : {}), message: out.name + ' is changed.',
+          recipe: out.name, now: p.after, ...(out.gaps?.length ? { gaps: out.gaps.map(g => g.text + '. ' + g.fix) } : {}), ...(p.warnings.length ? { to_look_at: p.warnings } : {}), message: out.name + ' is changed.',
           page: '/recipes?name=' + encodeURIComponent(out.name), _undo: { recipe_id: p.r.id, before: p.was, after: stamp(bodyOf(out)) },
         }
       })

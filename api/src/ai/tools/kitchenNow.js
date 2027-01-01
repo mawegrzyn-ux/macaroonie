@@ -81,23 +81,27 @@ function waysWith({ venue, s, setup }, in_use) {
   const ways = changes.map(c => changeLine(c, setup)), lost = lostOf(changes), dark = [...new Set(changes.flatMap(c => c.dark))]
   return { ways, lost, dark, back: flow ? lostOf(flowChanges(flow, flow, then, setup)) : [], seen: cardStamp([s.id, in_use, ways, lost, dark]) }
 }
-/** What to look at when a station is closed or opened: the dishes on its screen now, and those no screen shows from then on. */
-async function stationWarnings(ctx, { venue, s, lost, dark }, in_use) {
+/** What to look at when a station is closed or opened: the dishes on its screen, and those no screen shows from then on. done: said after the change, read before it. */
+async function stationWarnings(ctx, { venue, s, lost, dark }, in_use, done = false) {
   const out = []
   const { cfg, orders, now } = in_use ? {} : await kitchenOf(ctx, venue)
   if (cfg?.stations[s.id]) {
     const { [s.id]: _shut, ...stations } = cfg.stations
     const then = { ...cfg, stations, off: { ...cfg.off, [s.id]: s.kind }, off_names: { ...cfg.off_names, [s.id]: s.name } }
-    // A closed station counts as done with, so a dish with nothing after it is on no screen at all.
-    const here = stationTickets(orders, cfg.stations[s.id], now, cfg).map(t => ({ order: t.order, dishes: t.items.filter(i => i.state === 'active').map(i => ({ i, on: itemWhere(i, then, now).length > 0 })) }))
-    const on = here.filter(t => t.dishes.some(d => d.on)).length, gone = here.flatMap(t => t.dishes.filter(d => !d.on).map(d => d.i.qty + ' x ' + d.i.name + ' (' + callIt(t.order) + ')'))
-    if (on) out.push(plural(on, 'ticket') + (on === 1 ? ' is' : ' are') + ' on its screen now and ' + (on === 1 ? 'goes' : 'go') + ' on to the next station, whether made or not. Tell the kitchen.')
-    if (gone.length) out.push('Off every screen at once, made or not, because nothing comes after ' + s.name + ': ' + gone.slice(0, MAX_LINES).join('; ') + (gone.length > MAX_LINES ? '; and ' + (gone.length - MAX_LINES) + ' more' : '') + '. Tell the kitchen.')
+    // A closed station counts as done with, so a dish with nothing after it is on no screen at all. A meal deal goes by its parts made here: the deal can still be at another station, which doesn't show them.
+    const made = i => (i.parts ? i.parts.filter(p => p.route?.[s.id]).map(p => ({ name: i.name + ': ' + p.name, route: p.route })) : [{ name: i.name, route: i.route }])
+    const here = stationTickets(orders, cfg.stations[s.id], now, cfg).map(t => ({ order: t.order, dishes: t.items.filter(i => i.state === 'active').flatMap(i => made(i).map(x => ({ says: i.qty + ' x ' + x.name, on: itemWhere({ ...i, route: x.route }, then, now).length > 0 }))) }))
+    const on = here.filter(t => t.dishes.some(d => d.on)).length, gone = here.flatMap(t => t.dishes.filter(d => !d.on).map(d => d.says + ' (' + callIt(t.order) + ')'))
+    if (on) out.push(plural(on, 'ticket') + (done ? (on === 1 ? ' was' : ' were') + ' on its screen and ' + (on === 1 ? 'has' : 'have') + ' gone' : (on === 1 ? ' is' : ' are') + ' on its screen now and ' + (on === 1 ? 'goes' : 'go')) + ' on to the next station, whether made or not. Tell the kitchen.')
+    if (gone.length) out.push('Off every screen ' + (done ? 'now' : 'at once') + ', made or not, because nothing comes after ' + s.name + ': ' + gone.slice(0, MAX_LINES).join('; ') + (gone.length > MAX_LINES ? '; and ' + (gone.length - MAX_LINES) + ' more' : '') + '. Tell the kitchen.')
   }
-  if (lost.length) out.push('On no kitchen screen from then on: ' + lost.join('; ') + '.')
+  if (lost.length) out.push('On no kitchen screen from ' + (done ? 'now' : 'then') + ' on: ' + lost.join('; ') + '.')
   if (dark.length) out.push('No kitchen screen shows ' + listWords(dark, 'or') + ', so nobody sees its tickets.')
   return out
 }
+/** What opening a station again does for the dishes already sent: its way is fixed when a dish is sent. */
+const comesBack = kind => (!isBumpKind(kind) ? '' : ' Dishes sent before it was closed and not done here yet come back to it. Those sent while it was closed don\'t: '
+  + (kind === 'prep' ? 'tell the kitchen who makes them.' : 'check those orders by hand.'))
 const waysShown = ways => [...ways.slice(0, MAX_LINES), ...(ways.length > MAX_LINES ? ['and ' + plural(ways.length - MAX_LINES, 'more change')] : [])]
 /** What a save of a station sends: every field, with only In use changed (left out, a setting goes back to its default). */
 const stationBody = (s, in_use) => ({ name: s.name, kind: s.kind, colour: s.colour, settings: s.settings, is_active: in_use })
@@ -206,7 +210,7 @@ export const tools = [
         lines: [
           ...(input.in_use ? [] : ['While it is closed ' + offWords(s.kind)]),
           ...(ways.length ? ['Dishes that go another way:', ...waysShown(ways)] : ['No dish goes another way.']),
-          'It counts for the next dish sent.' + (input.in_use ? ' Dishes sent before it was closed and not made yet come back to it. Those sent while it was closed don\'t: tell the kitchen who makes them.' : ''),
+          'It counts for the next dish sent.' + (input.in_use ? comesBack(s.kind) : ''),
         ],
         before: [s.name + ': ' + (input.in_use ? 'closed' : 'open')], after: [s.name + ': ' + (input.in_use ? 'open' : 'closed')],
         ...(warnings.length ? { warningTitle: 'Check', warnings } : {}),
@@ -218,7 +222,7 @@ export const tools = [
       return audited(ctx, 'switch_station', input, async () => {
         const p = await stationPlan(ctx, input), { venue, s, ways, lost } = p
         sameAsCard(input, p.seen, 'The kitchen')
-        const look = await stationWarnings(ctx, p, input.in_use)
+        const look = await stationWarnings(ctx, p, input.in_use, true)
         await callApi(ctx, 'PATCH', '/api/pos/kds-stations/' + s.id, { body: stationBody(s, input.in_use) })
         return {
           venue: venue.name, station: s.name, ...(ways.length ? { dishes_that_go_another_way: waysShown(ways) } : {}), ...(look.length ? { to_look_at: look } : {}),
@@ -241,7 +245,7 @@ export const tools = [
     input: z.object({
       venue: VenueText, printer: z.string().trim().min(1).max(60).optional().describe('Only this printer\'s'),
       ticket: z.string().trim().min(1).max(60).optional().describe('Only the ones with these words, such as an order number'),
-      old_too: z.boolean().optional().describe('Kitchen tickets over ' + OLD_MINS + ' minutes old as well: only once the person says nobody has made them'),
+      old_too: z.boolean().optional().describe('Only where there is no card: leave it out first, and the kitchen tickets over ' + OLD_MINS + ' minutes old are named, to ask whether anyone has made them. A card lists them with a warning either way; to print only some, name one with ticket'),
       ids: z.array(z.string().uuid()).max(MOST).optional().describe('Leave out: the card fills it in'),
     }),
     confirm: true,

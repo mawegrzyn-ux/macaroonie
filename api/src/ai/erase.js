@@ -33,6 +33,7 @@ export { customerWhatsApp } from '../services/whatsappErase.js'   // for the cus
 import { phoneKey } from '../../../shared/phone.js'
 
 const REMOVED = '[removed]'
+const NOBODY = /(?!)/gu   // matches nothing
 const MIN_LENGTH = 3
 /** A capture opened or dismissed this many days ago is cleared, with its photo (migration 281). */
 export const CAPTURE_KEEP_DAYS = 30
@@ -54,18 +55,22 @@ const escapeRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 function matcher(identifiers) {
   // Longest first, so "John Smith" goes before "John Smith's" partials.
-  // A tool's result is stored as JSON inside a text, where a line break is \n and a quote is \": looked for written that way too.
+  // A tool's result is stored as JSON inside a text, where a line break is \n and a quote is \": looked for
+  // written that way too, and the n of a \n before a name is no letter of it.
   const written = [...new Set(identifiers.flatMap(s => [s, JSON.stringify(s).slice(1, -1)]))]
-  // An email is never the end or the start of a longer one: john.smith@ is not smith@.
+  // An email is never the end or the start of a longer one: john.smith@ is not smith@ (LONGER: nor .com.au .com).
   const alts = written.sort((a, b) => b.length - a.length).map(s => (s.includes('@')
-    ? '(?<![\\p{L}\\p{N}_.+%-])' + escapeRe(s) + '(?![\\p{L}\\p{N}_-]|\\.[\\p{L}\\p{N}])'
-    : '(?<![\\p{L}\\p{N}_])' + escapeRe(s) + '(?![\\p{L}\\p{N}_])'))
+    ? '(?:(?<![\\p{L}\\p{N}_]|[\\p{L}\\p{N}_][.+%-])|(?<=\\\\[nrtbf][.+%-]*))' + escapeRe(s) + '(?![\\p{L}\\p{N}_]|-[\\p{L}\\p{N}-]*\\.[\\p{L}\\p{N}])'
+    : '(?:(?<![\\p{L}\\p{N}_])|(?<=\\\\[nrtbf]))' + escapeRe(s) + '(?![\\p{L}\\p{N}_])'))
   return new RegExp(alts.join('|'), 'giu')
 }
+/** After an email: its domain goes on. A capital starts a sentence instead ("sam@example.com.She asked"). */
+const LONGER = /^\.[a-z0-9]/
+const without = (s, re) => s.replace(re, (m, at) => (m.includes('@') && LONGER.test(s.slice(at + m.length)) ? m : REMOVED))
 
 /** Every string in a JSON value with the identifiers replaced. */
 function scrub(value, re) {
-  if (typeof value === 'string') return value.replace(re, REMOVED)
+  if (typeof value === 'string') return without(value, re)
   if (Array.isArray(value)) return value.map(v => scrub(v, re))
   if (value && typeof value === 'object') {
     return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, scrub(v, re)]))
@@ -76,7 +81,11 @@ function scrub(value, re) {
 // What a message block is, and which call it belongs to: never somebody's words, though a guest may be called Text.
 const BLOCK_KEYS = new Set(['type', 'name', 'id', 'tool_use_id'])
 const scrubBlock = (b, re) => Object.fromEntries(Object.entries(b).map(([k, v]) => [k, BLOCK_KEYS.has(k) ? v
-  : k === 'content' && Array.isArray(v) ? v.map(x => (x && typeof x === 'object' ? scrubBlock(x, re) : scrub(x, re))) : scrub(v, re)]))
+  : k === 'content' && Array.isArray(v) ? scrubBlocks(v, re) : scrub(v, re)]))
+const scrubBlocks = (content, re) => (Array.isArray(content) ? content : [content]).map(b => (b && typeof b === 'object' ? scrubBlock(b, re) : scrub(b, re)))
+
+/** A card with the identifiers out of its words: its class, and what kind of box each of its fields is, aren't any. */
+const scrubCard = (card, re) => (card ? { ...scrub(card, re), ...(card.class ? { class: card.class } : {}), ...(card.fields ? { fields: card.fields.map(f => ({ ...f, value: scrub(f.value, re) })) } : {}) } : card)
 
 /** A stored message of an erased chat: no thinking, no files, identifiers out. */
 function scrubMessage(content, re) {
@@ -132,10 +141,14 @@ export async function eraseFromAi(tx, tenantId, values, { bookingIds = [], whats
   // The search above matches text anywhere; a chat is only redacted and
   // closed when something in it matches as a whole word.
   const hit = v => v != null && JSON.stringify(scrub(v, found)) !== JSON.stringify(v)
+  // A message by its words alone: every one has a block called text, and a guest may be too.
+  const says = (content, by) => JSON.stringify(scrubBlocks(content, by)) !== JSON.stringify(Array.isArray(content) ? content : [content])
+  const shows = (card, by) => card != null && JSON.stringify(scrubCard(card, by)) !== JSON.stringify(scrubCard(card, NOBODY))
   // A tool about the person (their notes, why they were given points): nothing it was told or said is kept,
   // where the call is about this one. Another member's in the same chat stays.
   const theirs = v => v != null && JSON.stringify(scrub(v, re)) !== JSON.stringify(v)
-  const emptied = ({ confirm_word: _word, ...card }) => ({ ...card, title: REMOVED, lines: [], before: [], after: [], warnings: [] })
+  // What is kept of its card is how it looked: its words are in the title and lines, and in the boxes that could be changed on it.
+  const emptied = card => ({ ...(card?.class ? { class: card.class } : {}), ...(card?.confirmLabel ? { confirmLabel: card.confirmLabel } : {}), title: REMOVED, lines: [], before: [], after: [], warnings: [] })
   let chats = 0
   for (const { id } of convs) {
     const rows = await tx`
@@ -146,13 +159,13 @@ export async function eraseFromAi(tx, tenantId, values, { bookingIds = [], whats
        WHERE conversation_id = ${id} AND tenant_id = ${tenantId}
     `
     const [c] = await tx`SELECT title FROM ai_conversations WHERE id = ${id} AND tenant_id = ${tenantId}`
-    if (!rows.some(r => hit(r.content)) && !cards.some(a => hit(a.input) || hit(a.card) || hit(a.result)) && !hit(c?.title)) continue
+    if (!rows.some(r => says(r.content, found)) && !cards.some(a => hit(a.input) || shows(a.card, found) || hit(a.result)) && !hit(c?.title)) continue
     chats++
     const blocks = rows.flatMap(r => (Array.isArray(r.content) ? r.content : [r.content])).filter(b => b && typeof b === 'object')
-    const mine = a => empty.includes(a.tool) && [a.input, a.card, a.result].some(theirs)
+    const mine = a => empty.includes(a.tool) && (theirs(a.input) || shows(a.card, re) || theirs(a.result))
     const calls = new Set(cards.filter(mine).map(a => a.tool_use_id))
     for (const b of blocks) {
-      if (b.type === 'tool_use' && empty.includes(b.name) && (theirs(b.input) || blocks.some(x => x.type === 'tool_result' && x.tool_use_id === b.id && theirs(x.content)))) calls.add(b.id)
+      if (b.type === 'tool_use' && empty.includes(b.name) && (theirs(b.input) || blocks.some(x => x.type === 'tool_result' && x.tool_use_id === b.id && says(x.content, re)))) calls.add(b.id)
     }
     const block = b => (b.type === 'tool_use' && calls.has(b.id) ? { ...b, input: {} }
       : b.type === 'tool_result' && calls.has(b.tool_use_id) ? { ...b, content: [{ type: 'text', text: REMOVED }] } : b)
@@ -167,7 +180,7 @@ export async function eraseFromAi(tx, tenantId, values, { bookingIds = [], whats
       await tx`
         UPDATE ai_pending_actions
            SET input  = ${tx.json(mine(a) ? {} : scrub(a.input, re))},
-               card   = ${tx.json(mine(a) ? emptied(a.card) : scrub(a.card, re))},
+               card   = ${tx.json(mine(a) ? emptied(a.card) : scrubCard(a.card, re))},
                result = ${open ? tx.json({ error: 'erased' }) : (a.result == null ? null : tx.json(mine(a) ? {} : scrub(a.result, re)))},
                status = ${open ? 'cancelled' : a.status},
                decided_at = ${open ? new Date() : a.decided_at}

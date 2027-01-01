@@ -80,7 +80,14 @@ test('what can\'t be done is said: an unknown ingredient, one in twice, the wron
   await assert.rejects(card('change_recipe', { recipe: 'burger', portions: 3 }, A.viewer))
   // The same item twice, as the page allows: each goes by its amount and note.
   const pickle = await ok(owner.post('/api/recipes', { name: 'Pickle', kind: 'dish', status: 'live', lines: [{ item_id: gherkin.id, qty: 50, unit: 'g', note: 'chopped' }, { item_id: gherkin.id, qty: 5, unit: 'g', note: 'to top' }] }))
-  await no({ recipe: 'pickle', ingredients: [{ do: 'take_out', ingredient: 'gherkin' }] }, /50 g Gherkin, chopped.*5 g Gherkin, to top/)
+  await no({ recipe: 'pickle', ingredients: [{ do: 'take_out', ingredient: 'gherkin' }] }, /is in Pickle twice: 50 g Gherkin, chopped; 5 g Gherkin, to top\. Which one/)
+  // Never a longer name in its place.
+  const relish = await ok(owner.post('/api/inventory/items', { name: 'Gherkin relish', base_unit: 'g', code: 'GR1' }))
+  await run('change_recipe', { recipe: 'pickle', ingredients: [{ do: 'add', ingredient: 'GR1', qty: 30, unit: 'g' }] })
+  await no({ recipe: 'pickle', ingredients: [{ do: 'take_out', ingredient: 'Gherkin' }] }, /is in Pickle twice/)
+  const one = await card('change_recipe', { recipe: 'pickle', ingredients: [{ do: 'take_out', ingredient: 'gherkin, to top' }, { do: 'take_out', ingredient: 'gherkin relish' }] })
+  assert.deepEqual(one.after.slice(-2), ['5 g Gherkin, to top taken out; still in it: 50 g Gherkin, chopped', 'Gherkin relish taken out'])
+  await run('change_recipe', { recipe: 'pickle', ingredients: [{ do: 'take_out', ingredient: 'gherkin relish' }] }); assert.ok(relish.id)
   await run('change_recipe', { recipe: 'pickle', ingredients: [{ do: 'change', ingredient: '5 g Gherkin, to top', qty: 8 }] })
   assert.deepEqual((await read(pickle.id)).lines.map(l => l.qty), [50, 8])
   // A prep recipe says how many recipes change with it.
@@ -117,7 +124,7 @@ test('a long method: the card shows where it differs and how long each is, and o
   assert.match(b, /^Method \([\d,]+ characters\): \.\.\..*Core must reach 75 C\.$/); assert.match(a, /Core must reach 70 C\.$/); assert.equal(c.warnings, undefined)
   const cut = await card('change_recipe', { recipe: 'burger', method: long.slice(0, 1200) })
   assert.match(cut.warnings[0], /^The new method is much shorter: 1,200 characters where there were /)
-  await run('change_recipe', { recipe: 'burger', method: 'Grill it.' })
+  assert.match((await run('change_recipe', { recipe: 'burger', method: 'Grill it.' })).to_look_at[0], /much shorter/, 'said without a card too')
 })
 
 test('an item and a prep recipe of one name: asked which, never told there is none', async () => {
@@ -127,4 +134,6 @@ test('an item and a prep recipe of one name: asked which, never told there is no
   await assert.rejects(card('change_recipe', { recipe: 'pickle', ingredients: [add] }), /more than one house relish: an inventory item.* and a prep recipe\. Which one/)
   const c = await card('change_recipe', { recipe: 'pickle', ingredients: [{ ...add, is: 'prep recipe' }] })
   assert.match(c.after.at(-1), /^10 g House Relish \(prep recipe\)$/); assert.ok(item.id)
+  // Asked for as a prep recipe, a bought-in item of that name isn't put in instead.
+  await assert.rejects(card('change_recipe', { recipe: 'pickle', ingredients: [{ ...add, ingredient: 'Cheddar', is: 'prep recipe' }] }), /There is no prep recipe called Cheddar/)
 })
