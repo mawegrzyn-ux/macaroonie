@@ -61,11 +61,13 @@ test.after(closeApp)
 test('a detail a tool has no place for is refused by name, and nothing is done', async () => {
   const entries = async () => (await t.sql`SELECT count(*)::int AS n FROM stock_waste WHERE tenant_id = ${t.tenantId}`)[0].n
   const before = await entries()
-  const waste = { venue: V.name, thing: 'item', what: 'Oak Rice', qty: 1, unit: 'kg', reason: 'Spoiled' }
+  const waste = { venue: V.name, thing: 'Oak Rice', what: 'item', qty: 1, unit: 'kg', reason: 'Dropped or spilt' }
   const r = await call('log_waste', { ...waste, undo: true })
   assert.equal(r.ok, false)
   assert.match(r.text, /^log_waste has no place for "undo", so nothing was done\. There it takes: venue, thing, what, .*tell the person plainly/)
   assert.equal(await entries(), before, 'no second entry')
+  await done('log_waste', waste)
+  assert.equal(await entries(), before + 1, 'the same call without it goes through')
   // A look-up too: the answer would be about something else than was asked.
   assert.match((await call('waste_summary', { venue: V.name, to: yesterday })).text, /^waste_summary has no place for "to", so nothing was looked up/)
 })
@@ -82,6 +84,8 @@ test('which details are strays: inside lists, in unions, never in an open map; t
   // A drawing leaves a stray style out: nothing the person said is lost, and a deck isn't written twice.
   assert.deepEqual(audienceTools('staff').filter(x => x.drawing).map(x => x.name).sort(), ['make_deck', 'show_chart', 'show_diagram', 'show_table'])
   assert.equal(says('show_table', { title: 'Covers', columns: [{ label: 'Day', colour: 'red' }], rows: [['Mon']] }), null)
+  // What else is wrong is said with it, so the call is put right in one go.
+  assert.match(says('log_waste', { venue: V.name, undo: true }), /^Invalid input: thing: Required.*\. log_waste has no place for "undo"/)
   // A wrong value is still said as before.
   assert.match(says('log_waste', { venue: V.name }), /^Invalid input: thing: Required/)
 })

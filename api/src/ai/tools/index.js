@@ -364,7 +364,10 @@ export function calledWith(tool, input) {
   const names = [...new Set(extra.map(e => '"' + e.path.replace(/\s+/g, ' ').slice(0, 60) + '"'))]
   const one = names.length === 1
   const takes = [...new Set(extra.flatMap(e => e.takes))]
-  throw new ToolError(tool.name + ' has no place for ' + names.slice(0, 6).join(', ') + (names.length > 6 ? ' and ' + (names.length - 6) + ' more' : '') +
+  // What else is wrong with the call, so it is put right in one go.
+  let wrong = ''
+  try { parseInput(tool, input) } catch (err) { if (!(err instanceof ToolError)) throw err; wrong = err.message + '. ' }
+  throw new ToolError(wrong + tool.name + ' has no place for ' + names.slice(0, 6).join(', ') + (names.length > 6 ? ' and ' + (names.length - 6) + ' more' : '') +
     ', so nothing was ' + (tool.readOnly ? 'looked up' : 'done') + '. ' + (takes.length
       ? 'There it takes: ' + takes.join(', ') + '. If ' + (one ? 'that is' : 'those are') + ' another name for one of these, use its name. If not, call'
       : 'It takes nothing there. Call') + ' it again without ' + (one ? 'it' : 'them') +
