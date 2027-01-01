@@ -63,7 +63,7 @@ export function Section() {
         <Mono>TaskBoard</Mono>, <Mono>FormSheet</Mono>, <Mono>greeting()</Mono>{' '}
         in <Mono>pages/Home.jsx</Mono>; the venue is <Mono>lib/todayVenue.js</Mono>), which take <Mono>linkFor</Mono>: <Mono>opsLink(path)</Mono>{' '}
         sends an office path to the phone&apos;s own page with its query (<Mono>phonePath()</Mono> in{' '}
-        <Mono>shared/nav/phone.js</Mono>: Timeline, Bookings, Rota, Online orders, Cash-up and its Wages tab, Petty cash
+        <Mono>shared/phonePath.js</Mono>: Timeline, Bookings, Rota, Online orders, Cash-up and its Wages tab, Petty cash
         receipts, Supplier orders, Stock and its tabs, Food safety, Checklists, Allergy check, Reports and one report; the phone
         pages read <Mono>?venue=</Mono>, <Mono>?date=</Mono> and <Mono>?week=</Mono> with <Mono>useDeepLink()</Mono>), else to the office site on{' '}
         <Mono>ops.</Mono> (<Mono>standardHref()</Mono>, an <Mono>&lt;a href&gt;</Mono>). Pepper is its

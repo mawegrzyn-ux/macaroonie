@@ -349,7 +349,7 @@ export function Section() {
         list, never is) (Use) and <Mono>stock_count_to_approve</Mono> for whoever may approve{' '}
         (<Mono>approvalProblem()</Mono>). Their action is <Mono>/stock?tab=counts&amp;venue=&amp;count=</Mono>, which
         the phone maps to <Mono>/mobile/stock-count</Mono> (<Mono>phonePath()</Mono> in{' '}
-        <Mono>shared/nav/phone.js</Mono>; the page reads <Mono>?venue=</Mono> and <Mono>?count=</Mono>). Pepper{' '}
+        <Mono>shared/phonePath.js</Mono>; the page reads <Mono>?venue=</Mono> and <Mono>?count=</Mono>). Pepper{' '}
         (<Mono>ai/tools/stock.js</Mono>): <Mono>stock_on_hand</Mono>, <Mono>stock_moves</Mono> (read) and{' '}
         <Mono>count_stock</Mono> (consequential, <Mono>needs: &apos;use&apos;</Mono>; entries in several units, an
         area; the quick count route; since 23 Dec 2026 its card is refused in the staff chat unless every quantity is a number the person said that message, <Mono>unsaidCounts()</Mono> with Pepper&apos;s <Mono>saidNumbers()</Mono>). Wave 10 (25 Dec 2026, <Mono>ai/tools/stockManage.js</Mono>, Stock manage):{' '}
