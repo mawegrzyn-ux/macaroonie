@@ -28,7 +28,7 @@
 // counts without writing.
 
 import { randomUUID } from 'node:crypto'
-import { periodStartFor } from '../utils/checklistPeriod.js'
+import { periodStartFor } from '../../../shared/checklistDue.js'
 import { openDatesOrNull } from './openDays.js'
 import { zonedToUtc } from './orderSvc.js'
 import { loadCookingPicker } from './cookingItems.js'

@@ -40,7 +40,7 @@ import { withTenant } from '../config/db.js'
 import { requireAuth, requirePermission } from '../middleware/auth.js'
 import { CHECK, whoDid } from '../middleware/sharedDevice.js'
 import { httpError } from '../middleware/error.js'
-import { periodStartFor } from '../utils/checklistPeriod.js'
+import { periodStartFor, dueOn } from '../../../shared/checklistDue.js'
 import { hsClosedDates } from '../services/openDays.js'
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/
@@ -51,7 +51,7 @@ const TemplateBody = z.object({
   department:       z.string().max(100).nullable().optional(),
   frequency:        z.enum(['daily', 'weekly', 'monthly']).default('daily'),
   due_day_of_week:  z.number().int().min(0).max(6).nullable().optional(),
-  due_day_of_month: z.number().int().min(1).max(28).nullable().optional(),
+  due_day_of_month: z.number().int().min(1).max(31).nullable().optional(),
   sort_order:       z.number().int().optional(),
 })
 
@@ -286,7 +286,9 @@ export default async function checklistsRoutes(app) {
   // equivalent of a daily/weekly/monthly to-do rollup. When the tenant
   // follows opening days (hs_settings) and the venue is closed on `date`,
   // daily templates come back with not_required: true; weekly and monthly
-  // ones are still due, since their period includes open days.
+  // ones are still due, since their period includes open days. Those two also
+  // say the day they are to be done by and how near it is: do_by and due
+  // (shared/checklistDue.js), null for a daily one.
 
   app.get('/due', {
     preHandler: requirePermission('checklists', 'view'),
@@ -324,6 +326,7 @@ export default async function checklistsRoutes(app) {
           period_start: periodStart,
           instance: instance ?? null,
           not_required: closed && t.frequency === 'daily',
+          ...dueOn(t, date, instance?.status === 'completed'),
         }
       }))
     })

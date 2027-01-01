@@ -76,6 +76,8 @@ function pickSession(sessions, wanted, date, venue) {
 }
 
 const venueLine = (venue, date) => venue.name + ', ' + longDate(date)
+/** The day a weekly or monthly checklist is to be done by, and whether it has gone. Nothing for a daily one. */
+const toDoBy = c => c.do_by ? { do_by: longDate(c.do_by), ...(c.due === 'late' ? { late: true } : {}) } : {}
 
 // ── Readings ───────────────────────────────────────────────
 
@@ -260,7 +262,8 @@ export const hsTools = [
             ...(lists ? {
               checklists: checklists.map(c => ({
                 checklist_id: c.id, name: c.name, frequency: c.frequency,
-                done: c.not_required ? 'not needed (closed)' : c.completed ? 'yes' : 'no',
+                done: c.not_required ? 'not needed (closed)' : c.completed ? 'yes' : c.counts ? 'no' : 'not yet, there is time',
+                ...(c.completed ? {} : toDoBy(c)),
               })),
             } : {}),
             ...(fs ? {
@@ -595,7 +598,8 @@ export const hsTools = [
     activity: 'Looked at the checklists',
     description:
       'The checklists at a venue for a day (default today): each with its checklist_id, how often it runs, ' +
-      'and whether it is done, in progress or not started (weekly and monthly ones count for their whole week or month).',
+      'and whether it is done, in progress or not started. A weekly or monthly one can be ticked all its week or month and ' +
+      'says the day it is to be done by (do_by): it is late only after that day, so never call one with time left missing or overdue.',
     input: z.object({ venue_id: Id, date: DateStr.optional() }),
     readOnly: true,
     async run(ctx, { venue_id, date }) {
@@ -614,6 +618,7 @@ export const hsTools = [
             : d.instance?.status === 'completed' ? 'done'
             : d.instance?.checked_count ? 'in progress' : 'not started',
           ticked: (d.instance?.checked_count ?? 0) + ' of ' + d.template.item_count,
+          ...toDoBy(d),
           ...(d.instance?.completed_by ? { completed_by: d.instance.completed_by } : {}),
         })),
       }

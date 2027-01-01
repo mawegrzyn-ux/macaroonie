@@ -107,6 +107,10 @@ test('how_do_i is loaded in every staff chat request, with day_briefing', () => 
 
 // ── Day briefing ────────────────────────────────────────
 
+// Every part, also one added after this test was written: a part whose tool
+// briefing.js can't find says only that it didn't load.
+const noneFailed = json => assert.deepEqual(Object.entries(json).filter(([, v]) => v?.error).map(([k, v]) => k + ': ' + v.error), [])
+
 test('day_briefing for an owner: every part, for the venue\'s day', async () => {
   const { json } = await callTool('day_briefing', { venue: 'Ware', date: '2026-10-19' })
   assert.equal(json.venue, 'Ware')
@@ -114,8 +118,8 @@ test('day_briefing for an owner: every part, for the venue\'s day', async () => 
   assert.equal(json.day, longDate('2026-10-19'))
   for (const part of ['bookings', 'staff', 'health_and_safety', 'deliveries_due', 'orders_to_approve', 'yesterdays_cash_up', 'online_orders', 'sold_out', 'failed_emails', 'screens_offline']) {
     assert.ok(part in json, part + ' missing')
-    assert.equal(json[part]?.error, undefined, part + ': ' + json[part]?.error)
   }
+  noneFailed(json)
   assert.equal(json.not_included, undefined)
   assert.equal(json.bookings.bookings, 0)
   assert.equal(json.yesterdays_cash_up.date, '2026-10-18')
@@ -138,6 +142,24 @@ test('day_briefing for an operator leaves out what their role can\'t see, and sa
   assert.ok(json.not_included.parts.includes('failed_emails'), json.not_included.parts.join(','))
   assert.ok(!('failed_emails' in json))
   assert.ok('bookings' in json && 'staff' in json)
+  noneFailed(json)
+})
+
+test('day_briefing has the day\'s weather, also for someone who works at one venue', async () => {
+  await ok(owner.post('/api/local-info/items', {
+    venue_id: venue.id, kind: 'weather', title: 'Cold and wet', starts_on: '2026-10-19',
+  }))
+  const at = async sub => {
+    const { json } = await callTool('day_briefing', { venue: 'Ware', date: '2026-10-19' }, { sub })
+    noneFailed(json)
+    assert.deepEqual(json.local_info.today.map(i => i.kind + ': ' + i.title), ['Weather: Cold and wet'], sub)
+  }
+  await at(A.owner)
+  await at(A.operator)
+  const [who] = await sql`SELECT id FROM users WHERE tenant_id = ${ids.a} AND auth0_user_id = ${A.operator}`
+  await ok(owner.put('/api/team/' + who.id + '/venues', { venue_ids: [venue.id], stock: {} }))
+  await at(A.operator)
+  await ok(owner.put('/api/team/' + who.id + '/venues', { venue_ids: null, stock: {} }))
 })
 
 test('day_briefing refuses a day that doesn\'t exist', async () => {

@@ -2,10 +2,12 @@
 // pages are plain modules beside them.
 //   1  the cash-up's words: a balance, a week, a day (cashWords.js)
 //   2  Sales imports: the sentence, what is kept, what goes with a disconnect (importWords.js)
+//   3  the wages list fits the width it has (wagesColumns.js)
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as cash from '../../admin/src/components/cashRecon/cashWords.js'
 import * as imports from '../../admin/src/components/cashRecon/importWords.js'
+import { wagesShape } from '../../admin/src/components/cashRecon/wagesColumns.js'
 
 const week = (...days) => days.map(([name, date, status, variance]) => ({ name, date, status, variance }))
 
@@ -74,4 +76,30 @@ test('1: an amount is read as it was typed: pounds, thousands, and a decimal com
   // The box keeps the comma until the amount is read: "1,2" on the way to "1,234" is not 1.2 yet.
   assert.equal(cash.amountKeys('£1,2'), '1,2')
   assert.equal(cash.amountKeys('12a,5 0'), '12,50')
+})
+
+// The least width a row takes as drawn: its columns, the gaps and the sides.
+const least = (columns, rem = 16) => {
+  const mins = [...columns.matchAll(/minmax\(([\d.]+)rem|(?<![\d.])([\d.]+)rem(?!,)/g)].map(m => Number(m[1] ?? m[2]))
+  return (mins.reduce((a, b) => a + b, 0) + (mins.length - 1) * 0.5 + 1) * rem + 2
+}
+
+test('3: the wages list is never wider than the space it has, at any width, with or without Bank and the bin', () => {
+  for (const bank of [true, false]) for (const bin of [true, false]) for (const rem of [16, 18, 20]) {
+    for (let width = 280; width <= 1100; width++) {
+      const { shape, columns } = wagesShape(width, { bank, bin, rem })
+      if (shape !== 'cards') assert.ok(least(columns, rem) <= width, JSON.stringify({ width, bank, bin, rem, shape, needs: least(columns, rem) }))
+    }
+  }
+})
+
+test('3: a tablet held upright has a line for the amounts and one for the notes; on its side, one line', () => {
+  // The widths measured on the office's Wages page for an iPad of 768, 820 and 834 px, then on its side.
+  for (const width of [624, 676, 690]) assert.equal(wagesShape(width).shape, 'two-line', String(width))
+  for (const width of [880, 1024]) assert.equal(wagesShape(width).shape, 'row', String(width))
+  // A phone, and before it is measured.
+  for (const width of [358, null]) assert.deepEqual(wagesShape(width), { shape: 'cards', columns: null })
+  // Without Bank the same tablet has room for one line from 706 px.
+  assert.equal(wagesShape(706, { bank: false }).shape, 'row')
+  assert.equal(wagesShape(705, { bank: false }).shape, 'two-line')
 })

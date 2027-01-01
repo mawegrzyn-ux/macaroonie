@@ -91,9 +91,22 @@ test('2: a checklist with no tasks is never done, and the day names what is left
   assert.equal(lists.dueSentence([{ ...row('Opening', 3, 0), not_required: true }]), 'Closed on this day: nothing needs doing.')
 })
 
+test('2: a weekly or monthly checklist with time left is no part of the day, and a late one says so', () => {
+  const row = (name, due, do_by, status) => ({ template: { name, item_count: 2 }, instance: { checked_count: status ? 2 : 0, status }, due, do_by })
+  const open = row('Opening', null, null, 'completed'), audit = row('Audit', 'early', '2027-01-31'), deep = row('Deep clean', 'soon', '2027-01-03')
+  assert.equal(lists.runState(audit).label, 'Not started')
+  assert.deepEqual([lists.runState(row('Filters', 'late', '2027-01-15')).label, lists.runState(row('Filters', 'late', '2027-01-15')).tone], ['Late', 'late'])
+  assert.equal(lists.dueSentence([open, audit]), 'Done. Audit has until Sun 31 Jan.')
+  assert.equal(lists.dueSentence([open, audit, deep]), 'Done. 2 more have until later.')
+  assert.equal(lists.dueSentence([audit]), 'Nothing is due on this day. Audit has until Sun 31 Jan.')
+  assert.equal(lists.dueSentence([open, row('Filters', 'late', '2027-01-15')]), '1 of 2 checklists done. Filters is left.')
+})
+
 test('2: how often a checklist is done', () => {
   assert.equal(lists.whenWords({ frequency: 'daily' }), 'Every day')
   assert.equal(lists.whenWords({ frequency: 'weekly', due_day_of_week: 1 }), 'Every week, by Monday')
+  assert.equal(lists.whenWords({ frequency: 'weekly', due_day_of_week: null }), 'Every week, by Sunday')
+  for (const last of [null, 31]) assert.equal(lists.whenWords({ frequency: 'monthly', due_day_of_month: last }), 'Every month, by the last day')
   for (const [n, says] of [[1, '1st'], [2, '2nd'], [3, '3rd'], [11, '11th'], [21, '21st'], [28, '28th']]) {
     assert.equal(lists.whenWords({ frequency: 'monthly', due_day_of_month: n }), 'Every month, by the ' + says)
   }

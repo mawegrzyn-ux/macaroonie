@@ -43,7 +43,7 @@ const short = (due, done) => Math.max(due - done, 0)
 
 /** One venue's day from computeHsStatus() as a report row. */
 export function hsDayRow(tenantId, date, v) {
-  const required = v.checklists.filter(c => !c.not_required)
+  const required = v.checklists.filter(c => c.counts)
   const cat = key => v.categories.find(c => c.key === key) || { expected: 0, completed: 0, unresolved: 0 }
   const fridge = cat('equipment'), hold = cat('hold'), cooking = cat('cooking'), delivery = cat('delivery')
   const checklistsDone = required.filter(c => c.completed).length

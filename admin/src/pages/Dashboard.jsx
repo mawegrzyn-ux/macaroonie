@@ -25,6 +25,7 @@ import { NoAccess } from '@/components/dashboards/widgetTypes'
 import { AllergenLookup } from '@/components/menus/AllergenMatrix'
 import PinStrip from '@/components/home/Pins'
 import { Btn, Chip, EmptyPage, ErrorNote, Modal, PageHeader } from '@/components/kit'
+import { shortDay } from '../../../shared/checklistDue.js'
 
 // The stock tile (inventory phase 6b, stock's): its code loads only when the Overview has it.
 const StockOverviewTile = lazy(() => import('@/components/stock/OverviewTile'))
@@ -165,7 +166,7 @@ function HsTodayStatusBody({ api }) {
                 <div key={c.id} className={cn('flex items-center gap-2 text-sm', c.not_required && !c.completed && 'opacity-60')}>
                   <span className={cn('w-2 h-2 rounded-full shrink-0', c.completed ? 'bg-emerald-500' : 'bg-gray-300')} />
                   <span className="flex-1 min-w-0 break-words">{c.name}</span>
-                  <span className="text-sm text-muted-foreground shrink-0">{c.completed ? 'Done' : c.not_required ? 'Not needed' : 'Not done'}</span>
+                  <span className="text-sm text-muted-foreground shrink-0">{c.completed ? 'Done' : c.not_required ? 'Not needed' : c.due === 'late' ? 'Late' : c.counts ? 'Not done' : 'By ' + shortDay(c.do_by)}</span>
                 </div>
               ))}
               {categories.map(cat => {

@@ -135,3 +135,6 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 
 **775. With a moved clock, the simulator's Postgres never times out or sees a deadlock** *(found 24 Dec 2026 with testing 774, measured on Postgres 16 under libfaketime 0.9.10; small, in sim)*
 - `stack.sh start --at` starts its cluster under libfaketime, which hands out the real time while a process waits, so `statement_timeout`, `lock_timeout` and the deadlock check never fire when the moment is ahead of now: a request that meets a deadlock would wait for good. No scenario is known to. The fake-clock runner's `moved-clock.c` (`.claude/skills/macaroonie-ci-lessons/scripts/`) is the fix there and would do here: `CLOCK_SHIFT=<seconds> LD_PRELOAD=<it compiled>` for Postgres alone.
+
+**902. One simulator test reads the clock** *(1 Jan 2027, `sim/test`, "a paced auditor keeps its calls apart")*
+- It asks for 25 ms between calls paced at 30. On a busy computer the first call can start more than 5 ms late, and it fails: seen once with two API test runs beside it, and not in three runs alone after that. A clock of its own, handed to `paced()`, would settle it.

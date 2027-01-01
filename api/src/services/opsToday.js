@@ -32,6 +32,7 @@ import { openDatesOrNull } from './openDays.js'
 import { formatBase, orderNo, deadlinePassed } from '../../../shared/procurement.js'
 import { SHORT_TOLD_HOURS } from '../../../shared/centralKitchen.js'
 import { weekAhead } from '../../../shared/localInfo.js'
+import { doByWords } from '../../../shared/checklistDue.js'
 import { loadStates, applyStates, canChange } from './opsTasks.js'
 import { deviceOnline } from '../../../shared/techBoard.js'
 import { pageLink } from '../../../shared/nav/links.js'
@@ -251,15 +252,16 @@ const SOURCES = {
 
   async checklists(ctx, v, s) {
     const due = await callApi(ctx, 'GET', `/api/checklists/due?venue_id=${v.id}&date=${s.date}`)
-    return due.filter(d => !d.not_required && d.instance?.status !== 'completed').map(d => {
-      const daily = d.template.frequency === 'daily'
+    // A weekly or monthly one asks from a little before its day (shared/checklistDue.js):
+    // later, then now on the day, then late. It can be ticked on its page all along.
+    return due.filter(d => !d.not_required && d.instance?.status !== 'completed' && d.due !== 'early').map(d => {
       const ticked = d.instance?.checked_count ?? 0
       return {
         key: 'checklist:' + d.template.id, area: 'checklists', kind: 'checklist', compliance: true,
         title: d.template.name,
         detail: [d.template.department, ticked + ' of ' + d.template.item_count + ' ticked',
-          daily ? null : d.template.frequency === 'weekly' ? 'this week' : 'this month'].filter(Boolean).join(' · '),
-        due: null, group: daily ? 'now' : 'later',
+          doByWords(d)].filter(Boolean).join(' · '),
+        due: null, group: { soon: 'later', late: 'late' }[d.due] ?? 'now',
         action: { form: 'checklist', label: ticked ? 'Carry on' : 'Tick it off', ref: { template: d.template } },
       }
     })

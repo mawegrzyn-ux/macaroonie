@@ -28,8 +28,21 @@ export function Section() {
       <H3>How often</H3>
       <P>
         <strong>Every day</strong>, <strong>Every week</strong> or <strong>Every month</strong>. A weekly or monthly
-        checklist stays on To do and can be ticked all week or month. <strong>Best done by</strong> is a reminder of the
-        day, not a limit.
+        checklist can be ticked all week or month, and has a day it is <strong>To be done by</strong>: the end of the
+        week (Sunday) or of the month, or a day you pick, such as the 15th. Change it on Set up: tap the checklist, pick
+        the day and press <strong>Save</strong>.
+      </P>
+      <DataTable
+        head={['When', 'What you see']}
+        rows={[
+          ['Before its day', 'It waits under Not due yet on To do, with its day ("by Sun 31 Jan"). Nothing counts it as missing. Home lists it under later from 7 days before for a monthly one, 2 days for a weekly one.'],
+          ['On its day', 'It is one of the day\'s checks, like a daily one.'],
+          ['After its day', 'Late, in red, on To do and on Home, until it is ticked or the week or month ends.'],
+        ]}
+      />
+      <P>
+        A month without the day you picked (the 30th of February) takes its last day. Closed on the day it falls on? Pick
+        an earlier one: a closed day doesn&apos;t move it.
       </P>
       <H3>More than one person, or past midnight</H3>
       <P>
@@ -54,7 +67,7 @@ export function Section() {
         head={['What', 'On a closed day']}
         rows={[
           ['Daily checklists', 'Not needed. They go last on To do, under Not needed: closed on this day. You can still tick them.'],
-          ['Weekly and monthly checklists', 'Still due.'],
+          ['Weekly and monthly checklists', 'Still to be done by their day.'],
           ['Fridge, freezer, holding and cooking checks', 'Not needed. A line says the venue is closed; anything you record still counts.'],
           ['Overview H&S tiles', 'The day shows as Closed instead of red or amber. A reading out of range still shows as needing an action.'],
         ]}

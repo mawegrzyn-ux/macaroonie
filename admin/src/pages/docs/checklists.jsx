@@ -31,7 +31,7 @@ export function Section() {
       <P>
         Mounted at <Mono>/api/checklists</Mono>, gated by <Mono>requirePermission('checklists', …)</Mono>.
         <Mono> GET /due</Mono> returns every active template of a venue, each with the state of the day, week or month a
-        date falls in (a weekly one is there all week: <Mono>due_day_of_week</Mono> is only a reminder). <Mono>GET
+        date falls in (a weekly one is there all week), with <Mono>do_by</Mono> and <Mono>due</Mono> (below). <Mono>GET
         /instance</Mono> + <Mono>PUT /instance</Mono> load/save the tick state for one
         template on one date — the instance row is created lazily on first PUT. There is
         no complete action: <Mono>PUT /instance</Mono> sets status{' '}
@@ -44,6 +44,20 @@ export function Section() {
         every task not ticked yet. Template
         CRUD and item CRUD/reorder live under <Mono>/templates</Mono> and
         <Mono> /templates/:id/items</Mono>.
+      </P>
+      <H3>The day a weekly or monthly one is to be done by (migration 447)</H3>
+      <P>
+        <Mono>shared/checklistDue.js</Mono> is the one rule. <Mono>due_day_of_week</Mono> (0 Sunday to 6) and{' '}
+        <Mono>due_day_of_month</Mono> (1 to 31, a shorter month takes its last day) name the day; null is the end of the week
+        (Sunday) or of the month. <Mono>doByOf(template, date)</Mono> gives the day, <Mono>dueOn(template, date, done)</Mono>{' '}
+        <Mono>{'{ do_by, due }'}</Mono> with due <Mono>done</Mono>, <Mono>early</Mono>, <Mono>soon</Mono> (the last 7 days of a
+        month&apos;s, 2 of a week&apos;s: <Mono>ASKS_BEFORE</Mono>), <Mono>today</Mono> or <Mono>late</Mono>, both null for a daily
+        one, and <Mono>countsOn(template, date)</Mono> says whether it is one of the day&apos;s checks: from its day to the end of
+        its period. <Mono>periodStartFor()</Mono> is there too. Who uses it: <Mono>GET /due</Mono>,{' '}
+        <Mono>computeHsStatus()</Mono> (each checklist row has <Mono>counts</Mono>, <Mono>do_by</Mono> and <Mono>due</Mono>; the
+        Overview and the Checks by day report add up the ones that count), Today (<Mono>opsToday.js</Mono>: nothing while
+        early, then later, now, late), Pepper&apos;s <Mono>hs_status</Mono> and <Mono>checklists_due</Mono>, and the pages.
+        Migration 447 set the days the old form had filled in by itself (Monday, the 1st) to null.
       </P>
       <H3>Closed days: follow opening days (migration 124)</H3>
       <P>
@@ -71,7 +85,7 @@ export function Section() {
         rows={[
           ['api/src/routes/checklists.js', 'All checklist routes.'],
           ['admin/src/pages/Checklists.jsx', 'Two tabs: To do (the day\'s checklists, each opened in a window to tick) and Set up (Manage: the checklists and their tasks, in a drawer; a pasted list adds many tasks at once).'],
-          ['admin/src/components/checklists/checklistWords.js', 'The page in words, no React (api/test/hs-office-pages.test.mjs): runState() (Done, 3 left, Not started, No tasks yet), dueSentence(), whenWords().'],
+          ['admin/src/components/checklists/checklistWords.js', 'The page in words, no React (api/test/hs-office-pages.test.mjs): runState() (Done, Late, 3 left, Not started, No tasks yet), dueSentence(), whenWords(), isLater(), and the choices of To be done by (DAY_CHOICES, dayPicked(), dayHint()).'],
           ['admin/src/components/hs/venueDay.jsx, dayRules.js', 'useVenueDay(venue): the venue\'s today held from when the person came to it, so a closing round goes on past midnight; NewDayNote is the line that offers the new day. Checklists and Food safety use it.'],
           ['admin/src/components/checklists/shared.jsx', 'ChecklistRunPanel — the tick-list UI, reused as-is by both Checklists.jsx and the H&S Dashboard\'s checklist widget, with a Tick all button. What is on screen is the list as the server has it with this person\'s own unsaved ticks on top (shownTicks()); saves go one at a time (a mutation scope), and one that fails puts the tick back and says which. Accepts a hideHeader + onStateChange mode ({ isCompleted, isPending, hasItems, tickAll, untickAll }) so the host renders ChecklistHeaderAction (Tick all, then an All done badge that offers a confirmed Untick all) in its own header.'],
         ]}

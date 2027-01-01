@@ -269,8 +269,8 @@ export const lines = [
     what: 'See the checklists a venue has: how often each is done, who does it, and its tasks',
     pepper: 'yes', tools: ['checklists_due', 'get_checklist', 'ask_data'],
     routes: [],
-    note: 'ask_data on safety.checklist_templates and safety.checklist_tasks for the day it is best done by.',
-    proof: 'hs.js checklists_due lists every active checklist of the venue with its frequency, department and task count, and get_checklist its tasks; catalogue/safety.js safety.checklist_templates has the best-done-by day.',
+    note: 'ask_data on safety.checklist_templates and safety.checklist_tasks for the day it is to be done by.',
+    proof: 'hs.js checklists_due lists every active checklist of the venue with its frequency, department and task count, and get_checklist its tasks; catalogue/safety.js safety.checklist_templates has the day it is to be done by.',
     check: 'ran',
   },
   {
@@ -288,7 +288,7 @@ export const lines = [
   },
   {
     id: 'hs.checklist-change', page: '/checklists', where: 'Checklists, Set up', kind: 'change',
-    what: 'Change a checklist: its name, how often it is done, the day it is best done by, who does it',
+    what: 'Change a checklist: its name, how often it is done, the day it is to be done by, who does it',
     pepper: 'page', tools: [],
     routes: ['PATCH /api/checklists/templates/:id'],
     says: 'Make the fridge clean checklist monthly, not weekly.',
