@@ -448,7 +448,7 @@ export const lines = [
     what: 'Connect the Stripe account that takes card payments for vouchers on the website',
     pepper: 'page', tools: [],
     routes: [],
-    onPurpose: { why: 'A payment account and its keys: left out on purpose. The card is the ordering area\'s Your Stripe account, shown here too.', where: 'the brief for this list, 31 Dec 2026' },
+    onPurpose: { why: 'A payment account and its keys: left out on purpose. The card is the ordering area\'s Your Stripe account, shown here too.', where: 'docs/PEPPER_FIRST.md 13, decision 12' },
     proof: 'SettingsTab.jsx draws StripeAccountCard from components/orders under Card payments on your website; its routes are the ordering area\'s.',
     check: 'second',
   },

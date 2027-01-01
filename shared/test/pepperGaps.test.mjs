@@ -1,6 +1,7 @@
 // The list of what Pepper can and can't do (shared/pepperGaps): its own shape.
-// It checks the lines against themselves and the folder, not against the
-// tools, routes and pages they name (docs/claude/areas/pepper.md says why).
+// It checks the lines against themselves and the folder, and the rule that
+// compares them with the app on a made-up one. api/test/pepper-gaps-cover.test.mjs
+// runs that rule on the real routes, pages and tools.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -10,8 +11,9 @@ import {
 import { FILES } from '../pepperGaps/files.js'
 import { SUMMARY, FIRST, STEPS, HOW, NOT_CHECKED, KEEPING, CHECKED } from '../pepperGaps/summary.js'
 import { ACROSS, THEMES } from '../pepperGaps/across.js'
+import { coverProblems, changes } from '../pepperGaps/cover.js'
 
-const NOT_AREAS = new Set(['index.js', 'files.js', 'summary.js', 'across.js'])
+const NOT_AREAS = new Set(['index.js', 'files.js', 'summary.js', 'across.js', 'cover.js'])
 
 test('every area file in the folder is in files.js, under its own name', () => {
   const inFolder = fs.readdirSync(new URL('../pepperGaps/', import.meta.url)).filter(f => f.endsWith('.js') && !NOT_AREAS.has(f)).map(f => f.slice(0, -3)).sort()
@@ -99,4 +101,41 @@ test('the gaps across areas each have a theme, and a gap says what to build on',
     if (a.onPurpose) assert.ok(a.onPurpose.why && a.onPurpose.where, a.id + ': on purpose needs why and where')
     else assert.ok(a.says && a.buildOn && (a.size || a.waits) && a.worth, a.id + ': a gap needs says, buildOn, size and worth')
   }
+})
+
+// A small app and a list that covers it, for the rule that compares the two.
+const APP = { routes: ['GET /api/x', 'HEAD /api/x', 'OPTIONS /api/x', 'POST /api/x', 'DELETE /api/x/:id', 'POST /webhooks/x'], pages: ['/x'], tools: ['see_x', 'guest_x'], forms: ['x'] }
+const LIST = [{
+  area: 'x', toolNotes: [{ tool: 'see_x', kind: 'limit', note: 'x' }], skipped: [['POST /webhooks/x', 'Another company\'s own call.']],
+  lines: [
+    { id: 'x.see', page: '/x', tools: ['see_x'], routes: ['GET /api/x'] },
+    { id: 'x.change', page: '/x', form: 'x', tools: [], routes: ['POST /api/x', 'DELETE /api/x/:id'] },
+    { id: 'x.guest', page: null, tools: ['guest_x'], routes: [] },
+  ],
+}]
+const without = (key, value) => ({ ...APP, [key]: APP[key].filter(v => v !== value) })
+const withMore = (key, value) => ({ ...APP, [key]: [...APP[key], value] })
+
+test('a list that covers the app has nothing to put right, and looking needs no line', () => {
+  assert.deepEqual(coverProblems(APP, LIST), [])
+  assert.deepEqual(coverProblems(withMore('routes', 'GET /api/new'), LIST), [])
+  assert.deepEqual(['GET /a', 'HEAD /a', 'OPTIONS /a', 'POST /a', 'PUT /a', 'PATCH /a', 'DELETE /a'].filter(changes), ['POST /a', 'PUT /a', 'PATCH /a', 'DELETE /a'])
+})
+
+test('something new with no line is named: a route that changes something, a page, a tool, a form', () => {
+  for (const [key, value] of [['routes', 'PUT /api/new'], ['routes', 'POST /webhooks/new'], ['pages', '/new'], ['tools', 'new_x'], ['forms', 'new']]) {
+    const out = coverProblems(withMore(key, value), LIST)
+    assert.equal(out.length, 1, key)
+    assert.ok(out[0].includes(value) && /no line/.test(out[0]), out[0])
+  }
+})
+
+test('something the list still names and the app has lost is named, with the line that names it', () => {
+  for (const [key, value, at] of [['routes', 'GET /api/x', 'x.see'], ['routes', 'POST /webhooks/x', 'skipped in x.js'], ['tools', 'guest_x', 'x.guest'], ['forms', 'x', 'x.change']]) {
+    const out = coverProblems(without(key, value), LIST)
+    assert.equal(out.length, 1, value)
+    assert.ok(out[0].startsWith(at + ' names ' + value), out[0])
+  }
+  assert.equal(coverProblems(without('pages', '/x'), LIST).length, 2, 'each line that names it')
+  assert.deepEqual(coverProblems(without('tools', 'see_x'), LIST).map(p => p.split(' names ')[0]), ['x.see', 'toolNotes in x.js'])
 })

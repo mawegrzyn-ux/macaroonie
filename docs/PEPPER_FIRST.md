@@ -450,6 +450,13 @@ section 7 where the two differ. The owner answered ten of its eleven decisions t
     and a ceiling on model spend as a share of price. No paid agent until one has a measured result.
 11. **Segment and retail: agreed.** Franchised and multi-site quick-service first. Retail limited to
     food-led and franchise retail, after stock on hand, as a test.
+12. **Keys stay on their pages, roles and access don't (1 Jan 2027).** Asked with the list of what Pepper
+    can't do (`shared/pepperGaps/`), whether keys, card accounts, roles and access are left out of Pepper on
+    purpose, the owner answered "Roles and access - include". So logins, which role and venues someone has,
+    what a role may do, till roles, what needs a manager, who may order or book in without approval and which
+    AI apps are connected are gaps to close. Keys, tokens, passwords, PINs and card accounts are never typed
+    into or shown in a chat. Decisions 4 and 6 hold for all of it: always a card, as the person on the device,
+    and the page's own permission.
 
 Asked after step 2 (23 Nov 2026): the ask bar hands its words to Pepper's remembered chat, not a new
 one (as the phone's Pepper page already did); `open_page` offers what permissions allow, by the names

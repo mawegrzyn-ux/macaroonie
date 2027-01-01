@@ -56,6 +56,16 @@ export const lines = [
     onPurpose: { why: 'The account\'s key is typed by a person on the page, never in a chat.', where: 'docs/TEXT_MESSAGES.md, section 9' },
     proof: NONE, check: 'read',
   },
+  {
+    id: 'texts.guest-stop', page: null, where: 'The page a text\'s link opens', kind: 'change', guest: true,
+    what: 'Ask for no more texts to my number',
+    pepper: 'no', tools: [], routes: ['POST /manage/:token/no-texts'],
+    says: 'Please stop texting me.',
+    buildOn: 'stopByLink() in api/src/services/textLinks.js goes by the text\'s own link. A chat has no link: on WhatsApp the number is known, and on the website it would have to be proved first.',
+    size: 'medium', worth: 'low', who: 'Guests, now and then',
+    risk: ['guest_data'], riskNote: 'A number nobody proved would let one person stop another\'s texts.',
+    proof: 'None of the guest tools in api/src/ai/tools/guest.js writes text_stops.', check: 'read',
+  },
 ]
 
 export const skipped = [

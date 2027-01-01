@@ -1015,6 +1015,18 @@ export const lines = [
     check: 'second',
   },
   {
+    id: 'bookings.guest-say-coming', page: null, where: 'The manage-booking page, from the restaurant\'s text', kind: 'approve', guest: true,
+    what: 'Say that I\'m coming, when the restaurant asks by text on the day',
+    pepper: 'no', tools: [],
+    routes: ['GET /manage/:token', 'POST /manage/:token/confirm'],
+    says: 'Yes, we\'re still coming tonight.',
+    buildOn: 'confirmByGuest() in api/src/services/guestBookingSvc.js saves it, and canConfirm() says when it may be asked. A guest tool would reach the booking as change_booking does, through the emailed code (request_booking_code, verify_booking_code).',
+    size: 'small', worth: 'low', who: 'Guests asked by text, who mostly press the button in it',
+    risk: [],
+    proof: 'api/src/routes/manageBooking.js POST /:token/confirm is called by the page\'s own button; none of the 12 guest tools in api/src/ai/tools/guest.js sets guest_confirmed_at.',
+    check: 'read',
+  },
+  {
     id: 'bookings.guest-manage-link', page: null, where: 'The manage-booking page', kind: 'see', guest: true,
     what: 'Get the link to my booking\'s own page',
     pepper: 'no', tools: [],
@@ -1055,6 +1067,7 @@ export const lines = [
 
 // Routes that change something and are no line of their own, with why.
 export const skipped = [
+  ['POST /widget-api/venues/:venueId/book', 'For an AI app that reads the booking API\'s own description: a booking in one call. Pepper books with a hold and then a confirm (bookings.guest-book-table).'],
   ['DELETE /api/bookings/holds/:holdId', 'Letting a held time go when New booking is closed or another time is picked: a step of taking a booking (bookings.new-booking).'],
   ['POST /api/venues', 'No page calls it: a new venue is made on New venue (/new-location, the pepper group\'s), through its own routes, and Pepper\'s create_location does the same.'],
   ['PATCH /api/venues/:id/sections/:sid', 'No page calls it: the Tables page adds a section but has no way to rename one or switch it off.'],

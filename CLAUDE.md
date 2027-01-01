@@ -272,7 +272,7 @@ The detail and the reasons are in the area files. These are the ones that bite i
 **Tests**
 
 27. `npm test` in `api/` empties the database it runs against: `DATABASE_URL` must name a database whose name starts with `macaroonie_test`, used by a role that is not a superuser (`resetAndSeed()` refuses anything else), and migrated first (`node scripts/migrate.js`). On a computer other runs share, use one of your own: `eval "$(scripts/test-env.sh <name>)"` makes and migrates `macaroonie_test_<name>` and sets its own Redis database, queue prefix and folders. It, the browser harness and the fake-clock runner refuse a deployed checkout (`docs/claude/areas/infra.md`).
-28. A new table, or a route that takes ids, gets a row made through the API in its area's `api/test/support/fixtures/<area>.mjs` (`fill(ctx)`, run by `order`; rows a later area needs go in `ctx.made`), so the cross-tenant sweep covers it. A named id parameter whose ids come from one table goes in that file's `kinds`.
+28. A new table, or a route that takes ids, gets a row made through the API in its area's `api/test/support/fixtures/<area>.mjs` (`fill(ctx)`, run by `order`; rows a later area needs go in `ctx.made`), so the cross-tenant sweep covers it. A named id parameter whose ids come from one table goes in that file's `kinds`. A new page, Pepper tool, form or route that changes something gets its line in `shared/pepperGaps/<area>.js` (what Pepper can and can't do with it), or `pepper-gaps-cover.test.mjs` fails.
 
 ---
 
