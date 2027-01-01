@@ -91,12 +91,16 @@ export function Section() {
         head={['Area', 'Ask things like', 'Follows your permission for']}
         rows={[
           ['Bookings', '"Is there a table for 4 on Friday at 7?", "Book a table for 2 at 7 tonight for Sam Jones", "Mark the Patel booking arrived"', 'Bookings'],
+          ['Tables during service', '"Which tables are free?", "Walk-in, four people, table 3", "Give table 4 another half hour", "Move the Patels to table 12"', 'Bookings'],
           ['Customers', '"What\'s Jane Smith\'s phone number?", "Take her off the newsletter", "This guest asked us to delete their details"', 'Customers'],
           ['Opening times, closures, tables, booking rules', '"When can people book on Sunday?", "Close Ware on 25 and 26 December", "Let people book up to 60 days ahead"', 'Booking hours, Tables, Booking rules'],
           ['Health & safety', '"Which checks are still to do today?", "Walk-in fridge is 4 degrees", "Tick everything on the opening checklist"', 'Checklists, Food safety, Action log'],
           ['Staff and the rota', '"Who\'s working tomorrow?", "Put Jo on Tuesday lunch", "Sam is off sick on Friday", "Copy last week\'s rota", "Jo\'s last day is 30 November"', 'Staff & rota setup, Rota, Rota pay, Rota tips'],
           ['Cash up and wages', '"How did yesterday\'s cash up come out?", "The card machine was £1,240", "Add £12 for milk", "Mark Jo\'s wages paid", "Fill this week from Loyverse"', 'Cash-up'],
-          ['Online orders and sold out', '"Any orders waiting?", "Accept 12, ready in 20 minutes", "Refund order 7", "Pause online orders", "Pad Thai is sold out"', 'Online orders'],
+          ['Online orders and sold out', '"Any orders waiting?", "What did order 12 ask for, and what\'s their number?", "Accept 12, ready in 20 minutes", "Refund order 7", "Pause online orders", "Pad Thai is sold out"', 'Online orders'],
+          ['Gift vouchers', '"Did the email for voucher V10000234 go?", "What is left on Sam\'s voucher?", "Send it again", "Extend it to June"', 'Gift vouchers'],
+          ['Loyalty', '"How many points does Sam Patel have?", "What rewards does she hold?", "When did she join?"', 'Loyalty members'],
+          ['Devices', '"Is everything working at Ware?", "Is the kitchen printer out of paper?", "Which venues have something offline?"', 'Store tech, Digital signage'],
           ['Till and kitchen', '"What did the till take yesterday?", "Any checks still open?", "How fast was the kitchen on Saturday?"', 'Till reports'],
           ['Kitchen flow', '"Where does the cheesecake go in the kitchen?", "Switch the kitchen to Grill down", "Send desserts to Cold"', 'Store tech'],
           ['Reports and figures', '"What were net sales by server last week?", "Which dishes sold most on Fridays?", "Run Sales by day for October", "Save that as a report", "Share it with the managers"', 'Reports, and the area a report is about'],
@@ -134,8 +138,14 @@ export function Section() {
       <P>
         Tap the label to stop sending the page for this chat (it then reads{' '}
         <em>Not sending</em>); tap it again to start. The label follows you as you move
-        between pages with the panel open. The Pepper page and the phone app don&apos;t send a
-        page.
+        between pages with the panel open. The Pepper page doesn&apos;t send a page.
+      </P>
+      <P>
+        In the phone app Pepper is told which venue the phone is at, so &quot;the walk-in is reading 3&quot;
+        needs no venue said. It is the one chosen at the top of the Pepper page, the same as on Today; with none
+        chosen yet, Pepper asks. A shared device is at the venue it belongs to, unless you pick another for now. Name another venue and
+        Pepper uses that one, and a card says which venue it is for. Links in an answer open the phone&apos;s
+        own page where there is one, at the venue and day they are about.
       </P>
       <P>
         Every message also tells Pepper today&apos;s date and the time at your venues, wherever you
@@ -364,8 +374,8 @@ export function Section() {
         <strong>Book past the usual limits?</strong> with the limits listed in an amber box;
         press <strong>Book anyway</strong> (or <strong>Move anyway</strong>) to go ahead. It
         puts the booking on the smallest free table that fits. If no table fits (a party bigger
-        than any table, say), it goes on the <strong>No table yet</strong> row so you can seat it
-        on the timeline. A table someone is already sitting at is never taken. Guests and the
+        than any table, say), it goes on the <strong>No table yet</strong> row so you can give it
+        one later. A table someone is already sitting at is never taken. Guests and the
         booking widget still can&apos;t book past the limits.
       </P>
       <P>
@@ -374,12 +384,37 @@ export function Section() {
       </P>
       <P>
         Changing a guest&apos;s email through Pepper sends the booking confirmation to the new address
-        while the booking is still ahead.
+        while the booking is still ahead. Moving a booking emails the guest the new details; say{' '}
+        <em>&quot;don&apos;t email them&quot;</em> and it doesn&apos;t. The card says which.
       </P>
-      <InfoBox type="info">
-        Picking a specific table, or changing how long a booking lasts, is still done on the
-        timeline.
-      </InfoBox>
+      <H3>Tables during service</H3>
+      <P>
+        Pepper can do what you do on the Timeline while you stand at the door:
+      </P>
+      <DataTable
+        head={['Say', 'What happens']}
+        rows={[
+          ['"Which tables are free?", "Who is on table 6?", "Which tables are free for six at eight?"', 'The free tables and until when each is free, who has the others, the joined tables that fit your party, and bookings with no table yet.'],
+          ['"Walk-in, four people" or "Walk-in, two, table 3, called Sam"', 'Seats them now, at the table you say or one that fits. If the table is booked later, Pepper says when and offers to seat them until then.'],
+          ['"Book the Patels on table 7 at half past seven", "Join tables 4 and 5 for them"', 'A booking on the table you choose, on several joined, or with no table yet.'],
+          ['"Give table 4 another half hour", "The Patels are here until ten"', 'Changes when the booking ends. If someone else has the table by then, Pepper says who and until when it can run. Undo is on the card.'],
+          ['"Move the Patels to table 12"', 'The card names anyone else who would have to move, and where to. People already seated never move.'],
+        ]}
+      />
+      <P>
+        A table someone has is never double booked: Pepper says who has it and what is free. To put two
+        bookings on one table on purpose, use the Timeline.
+      </P>
+      <P>
+        At a venue where guests pay a deposit online, a booking you make by chat takes none, like one you
+        make on the Bookings page. The card says what the guest would have paid online. To ask for it, open
+        the booking and press <strong>Ask for a deposit</strong>.
+      </P>
+      <P>
+        <em>&quot;Add to the Patels&apos; booking that one of them can&apos;t have nuts&quot;</em> goes in the
+        guest&apos;s own notes, which show beside their name everywhere. Other notes go in the staff notes,
+        which guests never see.
+      </P>
       <H3>Health & safety by chat</H3>
       <P>
         Ask things like <em>"Which H&S checks are still to do today?"</em>,{' '}
@@ -560,6 +595,7 @@ export function Section() {
         head={['You can', 'Who', 'Notes']}
         rows={[
           ['See the day\'s online orders', 'Online orders view', 'Open orders first, with dishes, collection time and whether it is paid; GloriaFood orders too when they show on the board.'],
+          ['Open one order', 'Online orders view', 'Each dish with its options and notes, the guest\'s phone and email, allergies, discounts, charges, how it was paid and what is still to take, and who did what when.'],
           ['Move an order on', 'Online orders manage', 'Accept (with the minutes it takes), preparing, ready, collected, a new collection time, or paid at the counter. An order is its number that day ("12", "GF 3"), or the guest\'s name.'],
           ['Turn down, cancel or refund', 'Online orders manage', 'A reason is needed and the guest is told; a paid order is refunded. A refund can be all that is left or an amount.'],
           ['Pause online orders', 'Online orders manage', 'With an optional message for guests; start again the same way.'],
@@ -587,7 +623,7 @@ export function Section() {
         ]}
       />
       <P>
-        Changing a sitting&apos;s times or covers, tables and combinations is done on the
+        Changing a sitting&apos;s times or covers, and adding or changing tables and which ones join, is done on the
         Booking hours and Tables pages; Pepper gives you the link.
       </P>
       <H3>Website, promotions, reviews, screens and support by chat</H3>

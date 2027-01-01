@@ -4,8 +4,8 @@
 // Choose a table and Walk-in, and the office booking drawer's table edit.
 //   - the venue's active tables by section (the Tables page's order) as 56 px
 //     chips, the picked ones ringed;
-//   - each busy one marked with who has it then and from when (busyTables(),
-//     for the booking's own times, or the time typed, or now for a walk-in);
+//   - each busy one marked with who has it then and from when (busyTables() in
+//     shared/bookingTables.js, for the booking's own times, or the time typed, or now for a walk-in);
 //     with freeFirst the free ones come first in each section;
 //   - a busy table tapped once is amber (ask) until the caller picks it;
 //   - two or more picked read "Join tables: T1 + T2" (the caller joins them,
@@ -13,7 +13,7 @@
 //   - an Unallocated choice where the caller offers one (unallocatedId: the
 //     venue's Unallocated table, or UNALLOCATED when the save makes it).
 // What a choice goes past (R5: a new join, the party outside the seats) is
-// pickerLines(), which each caller puts in its amber box with its other lines.
+// pickerLines() (shared/bookingTables.js), which each caller puts in its amber box with its other lines.
 //
 // Busy marks read the venue's lists for the day before, the day and the day
 // after (useNearbyBookings(): the ['bookings', venue, day] queries every
@@ -25,8 +25,6 @@ import { useQueries } from '@tanstack/react-query'
 import { format, parseISO, addDays } from 'date-fns'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { INACTIVE_STATUSES } from '@/components/bookings/statuses'
-import { tableIdsOf } from '@/components/bookings/tableRuns'
 import { venueTime } from '@/components/bookings/venueTime'
 
 /** The Unallocated choice when the venue may have no Unallocated table yet (admin-override makes it). */
@@ -55,25 +53,6 @@ export function useNearbyBookings(venueId, day) {
     return [...by.values()]
   }, [a, b, c])
   return { bookings, isLoading: qs.some(q => q.isLoading), error: qs.find(q => q.error)?.error ?? null }
-}
-
-/**
- * Who has each table from start to end (Dates or ISO strings): the first
- * booking in the list there that takes a table (not cancelled, no-show or
- * checked out), `leaveOut` (a booking's id) left out. Holds are not in the
- * lists, so they are not marked.
- */
-export function busyTables(bookings, start, end, leaveOut = null) {
-  const by = new Map()
-  if (!start || !end) return by
-  const s = new Date(start)
-  const e = new Date(end)
-  for (const b of bookings ?? []) {
-    if (b.id === leaveOut || INACTIVE_STATUSES.has(b.status)) continue
-    if (!(new Date(b.starts_at) < e && s < new Date(b.ends_at))) continue
-    for (const id of tableIdsOf(b)) if (!by.has(id)) by.set(id, b)
-  }
-  return by
 }
 
 /** "Ann 19:00": who has a table (busyTables()) and from when, or null. */

@@ -4,7 +4,7 @@
 //   3  promotions: a schedule, an offer, whether it is on (promotionWords.js)
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import * as orders from '../../admin/src/components/orders/orderWords.js'
+import * as orders from '../../shared/orderWords.js'
 import * as promos from '../../admin/src/components/orders/promotionWords.js'
 
 const now = Date.parse('2026-12-21T18:00:00Z')

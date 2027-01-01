@@ -30,7 +30,7 @@ import { Fold } from './shared'
 import { TechPage } from './TechPage'
 import { CardMachinePick, useCardReaders } from './CardMachinesSection'
 import { AskFirst, Facts, Step, Steps, WindowFoot, useAtVenue, useLiveSetup, useSetupChanged } from './deviceParts'
-import { DEVICE_WORDS, agoWords, cap, codeProblem, deviceNow, devicesSentence, laterWords, tillLines } from './deviceWords'
+import { DEVICE_WORDS, agoWords, cap, codeProblem, deviceNow, devicesSentence, laterWords, tillLines } from '@shared/deviceWords.js'
 import { RECEIPT_MODE_KEYS, ORDER_PROMPT_KEYS, streamReceiptMode, streamOrderPrompt } from '@shared/pos/tillSettings.js'
 
 const MODES = [

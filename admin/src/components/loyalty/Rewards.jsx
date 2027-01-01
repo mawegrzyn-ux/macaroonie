@@ -12,7 +12,7 @@ import { PriceInput } from '@/components/menus/shared'
 import { DishPicker } from '@/components/menus/DishPicker'
 import { ImageField } from '@/components/website-builder/pages/formParts'
 import { LOYALTY_CHANNELS, CHANNEL_LABELS, REWARD_KINDS, normaliseReward, rewardProblems } from '@shared/loyalty.js'
-import { rewardLine } from './loyaltyWords'
+import { rewardLine } from '@shared/loyaltyWords.js'
 import { WholeNumber } from './parts'
 
 export function RewardsTab({ data, catalog, canManage, editing, onEdit }) {

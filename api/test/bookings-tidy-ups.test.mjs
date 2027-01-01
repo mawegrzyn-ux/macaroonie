@@ -28,7 +28,7 @@ import assert from 'node:assert/strict'
 import { as, ok, sql, closeApp } from './support/app.mjs'
 import { resetAndSeed, A } from './support/seed.mjs'
 import { venueSlots, slotWindowMins } from '../src/routes/slots.js'
-import { pickerLines } from '../../admin/src/components/bookings/pickerLines.js'
+import { pickerLines } from '../../shared/bookingTables.js'
 
 const LONDON = 'Europe/London'
 const YEAR = new Date().getUTCFullYear() + 1

@@ -20,6 +20,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { format, parseISO, startOfWeek, addWeeks } from 'date-fns'
 import { ChevronLeft, ChevronRight, Loader2, Plus, UserRound } from 'lucide-react'
+import { useDeepLink } from '@/lib/deepLink'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
@@ -90,6 +91,11 @@ export default function MobileRota() {
   const [weekStart, setWeekStart] = useState(() => mondayOf(new Date()))
   const [view, setViewRaw] = useState(() => read(VIEW_KEY) || 'day')
   const setView = v => { setViewRaw(v); keep(VIEW_KEY, v) }
+  // ?venue=&week= from a link (Pepper's), as on the office Rota page.
+  useDeepLink('/rota', { ready: venues.length > 0, apply: l => {
+    if (venues.some(v => v.id === l.venue)) setVenueId(l.venue)
+    if (l.week) setWeekStart(l.week)
+  } })
   const { data: week, isLoading, error } = useRotaWeek(venueId, weekStart)
   const { canEditRota } = useRotaPerms()
   const { data: me } = useMe()

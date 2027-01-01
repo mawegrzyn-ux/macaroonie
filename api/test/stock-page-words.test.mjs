@@ -19,6 +19,14 @@ test('On hand says how many items, what they are worth and what is below zero or
   assert.equal(w.onHandSays({ items: [item('Rice', -5), item('Oil', 5)] }), '2 items. 1 is below zero.', 'below zero is never "Nothing is below its usual amount"')
 })
 
+test('a batch\'s label is of its tubs still on the list and good, and what is past its date is said', () => {
+  const now = Date.parse('2027-01-02T12:00:00Z')
+  const r = (id, production_id, use_by, not_after = null) => ({ id, production_id, use_by, not_after })
+  const data = { ready: [r('a', 'b1', '2027-01-02T11:00:00Z'), r('b', 'b1', '2027-01-03T11:00:00Z'), r('c', 'b1', '2027-01-04T11:00:00Z'), r('d', null, null, '2027-01-01T23:59:00Z'), r('e', null, null)] }
+  assert.deepEqual(w.batchTubs(data, 'b1', now), { row: data.ready[1], ids: ['b', 'c'] }); assert.equal(w.batchTubs(data, 'b2', now), null); assert.equal(w.batchTubs(undefined, 'b1', now), null)
+  assert.equal(w.readySays(data, now), ' 5 containers on the kitchen\'s list, 2 past their use-by: throw them away.')
+})
+
 test('what moved an item since its count is said by what moved it', () => {
   assert.deepEqual(w.movedWords({ base_unit: 'g', received_since: 2000, used_since: -500, wasted_since: -250, transferred_since: -1000, returned_since: 0, adjusted_since: 30 }),
     ['2 kg delivered', '500 g taken by sales', '250 g wasted', '1 kg sent to other venues', '30 g added by an adjustment'])

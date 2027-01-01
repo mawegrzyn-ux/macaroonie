@@ -45,6 +45,13 @@ export const objects = [
     page: '/stock',
     open: { page: '/stock', with: ['venue', 'tab'] },
   },
+  // Migration 450: logged, labelled and ended on the page only.
+  {
+    key: 'stock.ready', label: 'Labelled food', plural: 'Labelled food', words: ['thawed', 'defrosted', 'opened', 'cut', 'portioned', 'use by', 'use-by label', 'kitchen label', 'ready in the kitchen'],
+    table: 'work_ready', subjects: ['stock.ready'],
+    page: '/stock',
+    open: { page: '/stock', with: ['venue', 'tab'] },
+  },
   {
     key: 'stock.areas', label: 'Storage area', plural: 'Storage areas', words: ['walk-in', 'dry store', 'shelf', 'count sheet'],
     table: 'stock_areas',

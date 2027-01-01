@@ -15,6 +15,7 @@ import stockVarianceRoutes from '../routes/stockVariance.js'
 import stockFoodCostRoutes from '../routes/stockFoodCost.js'
 import stockForecastRoutes from '../routes/stockForecast.js'
 import foodLabelRoutes from '../routes/foodLabels.js'
+import stockReadyRoutes from '../routes/stockReady.js'
 import stockProductionRoutes from '../routes/stockProduction.js'
 import stockKitchenRoutes from '../routes/stockKitchen.js'
 
@@ -43,4 +44,6 @@ export const routes = [
   [stockKitchenRoutes, { prefix: '/api/stock' }],
   // Food labels: a guest's for a dish, a kitchen one for a prep batch, printed through the hub (inventory.labels, migration 415)
   [foodLabelRoutes, { prefix: '/api/stock' }],
+  // How long food keeps, and the containers of it in the kitchen with their dates and labels (migration 450)
+  [stockReadyRoutes, { prefix: '/api/stock' }],
 ]

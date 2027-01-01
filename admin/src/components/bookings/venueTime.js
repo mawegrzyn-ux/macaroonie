@@ -71,14 +71,3 @@ export function nextQuarter(tz, now = new Date()) {
   const q = (Math.floor(minutesOf(now, tz) / 15) + 1) * 15
   return q < 24 * 60 ? hhmm(q) : ''
 }
-
-/**
- * A walk-in's moment: the venue's day and its clock rounded down to 5
- * minutes, both read from the same instant (so a window open over midnight
- * never pairs the new day with the old time).
- */
-export function walkInNow(tz, now = new Date()) {
-  const c = venueClock(now, tz)
-  const [h, m] = c.time.split(':').map(Number)
-  return { day: c.date, time: hhmm(Math.floor((h * 60 + m) / 5) * 5) }
-}

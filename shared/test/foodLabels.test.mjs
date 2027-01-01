@@ -8,9 +8,10 @@
 // hub that knows nothing of bold.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { dishLabel, prepLabel, writtenAs, labelTextProblem, labelOps, labelText } from '../foodLabels.js'
+import { dishLabel, readyLabel, writtenAs, labelTextProblem, labelOps, labelText } from '../foodLabels.js'
 import { dishResults } from '../allergenCheck.js'
 import { dishMap } from '../costing.js'
+import { datesOf, keepFor } from '../foodKeeps.js'
 import { toText, wrapSpans } from '../pos/tickets.js'
 import { previewHtml } from '../pos/ticketHtml.js'
 
@@ -58,6 +59,11 @@ const make = (ctx, over = {}) => {
   return dishLabel({ dish, live_declared: LIVE, scope: { venue_id: V }, results: dishResults(dish, ctx, [V]).results, made_at: MADE, now: MADE, ...over }, ctx)
 }
 const says = l => l.missing.map(m => m.text).join('\n')
+/** A tub of a batch of a prep recipe, its dates by its recipe. */
+const batch = (r, ctx, use_by = null, more = {}) => {
+  const thing = { kind: 'recipe', id: r.id, name: r.name, shelf_life_hours: r.shelf_life_hours }
+  return readyLabel({ thing, state: 'made', started_at: MADE, dates: datesOf({ keep: keepFor(thing, 'made'), started_at: MADE, now: MADE, use_by, name: r.name }), ...more }, V, ctx)
+}
 
 test('a product\'s words: allergens picked out, one not named added, one it can\'t have said', () => {
   const said = (t, k) => { const w = writtenAs(t, k); return [labelText('', [w.parts], '').text, w.missing, w.extra] }
@@ -138,18 +144,36 @@ test('options: what was picked is in it, a choice that has to be made is asked f
 
 test('a kitchen label prints with something missing, and says so on itself', () => {
   const w = world()
-  const l = prepLabel({ recipe: w.recipes.get('sauce'), made_at: MADE, now: MADE }, V, w)
+  const l = batch(w.recipes.get('sauce'), w)
   assert.deepEqual([l.contains, l.may_contain, l.allergens_known, l.can_print], [['eggs', 'mustard'], ['celery'], true, true])
   assert.match(toText(labelOps(l), 42), /KITCHEN USE ONLY[\s\S]*Contains: EGGS, MUSTARD[\s\S]*Made /)
   const u = world({ quotes: { ketchup: quote('ketchup', null, [], [], { allergens_checked_at: null }) } })
-  const k = prepLabel({ recipe: { ...u.recipes.get('sauce'), shelf_life_hours: null }, made_at: MADE }, V, u)
+  const k = batch({ ...u.recipes.get('sauce'), shelf_life_hours: null }, u)
   assert.equal(k.can_print, true); assert.equal(k.allergens_known, false)
   const text = toText(labelOps(k), 42)
   assert.match(text, /ALLERGENS NOT ALL KNOWN/); assert.match(text, /Known so far: EGGS, MUSTARD/); assert.match(text, /USE BY ____/)
   assert.ok(!/^Contains/m.test(text))
-  const none = prepLabel({ recipe: recipe('x', 'Nothing', 'prep', []), made_at: MADE }, V, w)
+  const none = batch(recipe('x', 'Nothing', 'prep', []), { ...w, recipes: new Map(w.recipes).set('x', recipe('x', 'Nothing', 'prep', [])) })
   assert.equal(none.allergens_known, false)
-  assert.equal(prepLabel({ recipe: w.recipes.get('sauce'), made_at: MADE, now: MADE, use_by: '2026-12-30T00:00:00Z' }, V, w).can_print, false)
+  assert.equal(batch(w.recipes.get('sauce'), w, '2026-12-30T00:00:00Z').can_print, false)
+})
+
+test('a tub\'s label again says what it held when it was logged, whatever its recipe or supplier is now', () => {
+  const w = world()
+  const was = { contains: ['eggs', 'mustard'], may_contain: ['celery'], allergens_known: true, what: 'this Burger sauce' }
+  const noMayo = world({ recipesOver: { sauce: recipe('sauce', 'Burger sauce', 'prep', [{ item_id: 'ketchup', qty: 1, unit: 'kg' }], { shelf_life_hours: 72 }) } })
+  const plain = batch(noMayo.recipes.get('sauce'), noMayo)
+  assert.deepEqual([plain.contains, plain.may_contain, plain.allergens_known], [[], [], true]); assert.match(toText(labelOps(plain), 42).replace(/\s+/g, ' '), /none of the 14 allergens, by its recipe/)
+  const again = batch(noMayo.recipes.get('sauce'), noMayo, null, { was })
+  assert.deepEqual([again.contains, again.may_contain, again.allergens_known], [['eggs', 'mustard'], ['celery'], true], 'the egg is still in the tub')
+  const more = batch(w.recipes.get('sauce'), w, null, { was: { contains: ['milk'], may_contain: ['eggs'], allergens_known: true, what: 'this Burger sauce' } })
+  assert.deepEqual([more.contains, more.may_contain], [['eggs', 'milk', 'mustard'], ['celery']], 'and what is found out since is said too, once')
+  const unsure = batch(w.recipes.get('sauce'), w, null, { was: { ...was, allergens_known: false } })
+  assert.equal(unsure.allergens_known, false); assert.match(says(unsure), /allergens of this Burger sauce weren't all known/)
+  const gone = { ...w, recipes: new Map() }
+  const old = batch(w.recipes.get('sauce'), gone, null, { was })
+  assert.deepEqual([old.contains, old.allergens_known], [['eggs', 'mustard'], true], 'its recipe is gone, the tub is not')
+  assert.equal(batch(w.recipes.get('sauce'), gone).allergens_known, false)
 })
 
 test('the bold words stay bold wherever the line breaks', () => {
@@ -204,7 +228,7 @@ test('any draft stops a guest\'s label, and an empty recipe inside is never none
   const base = world().recipes.get('r')
   assert.match(says(make(world({ recipesOver: { r: { ...base, status: 'draft' } } }))), /Burger is still a draft/)
   const w = world({ recipesOver: { paste: recipe('paste', 'Chilli paste', 'prep', []), dip: recipe('dip', 'Dip', 'prep', [{ item_id: 'ketchup', qty: 100, unit: 'g' }, { sub_recipe_id: 'paste', qty: 1, unit: 'each' }], { shelf_life_hours: 24 }) } })
-  const l = prepLabel({ recipe: w.recipes.get('dip'), made_at: MADE, now: MADE }, V, w)
+  const l = batch(w.recipes.get('dip'), w)
   assert.equal(l.allergens_known, false)
   assert.ok(!/none of the 14/.test(toText(labelOps(l), 42)))
 })
@@ -228,7 +252,7 @@ test('an allergen of the group\'s own is printed as the menu says it, and a kitc
   assert.equal(l.can_print, true)
   assert.match(toText(labelOps(l), 42), /Also contains: KIWI\./)
   const w = world()
-  const k = prepLabel({ recipe: { ...w.recipes.get('sauce'), shelf_life_hours: null }, made_at: MADE, now: MADE, use_by: '2026-12-26T12:00:00Z' }, V, w)
+  const k = batch({ ...w.recipes.get('sauce'), shelf_life_hours: null }, w, '2026-12-26T12:00:00Z')
   assert.equal(k.can_print, true)
   assert.match(toText(labelOps(k), 42), /USE BY Sat 26 Dec 2026/)
 })

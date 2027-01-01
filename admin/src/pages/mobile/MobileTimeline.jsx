@@ -26,6 +26,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Loader2, TriangleAlert, Link2 } from 'lucide-react'
+import { useDeepLink } from '@/lib/deepLink'
 import { useApi } from '@/lib/api'
 import { cn, STATUS_COLOURS } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
@@ -33,7 +34,8 @@ import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
 import {
   usePhoneVenue, useDayBookings, useVenueTables, venueToday, VenueDayBar, BookingSheet, NewBookingSheet, allergyIn, useDayFigures,
 } from '@/components/bookings/phone'
-import { tableRuns, tableIdsOf } from '@/components/bookings/tableRuns'
+import { tableRuns } from '@/components/bookings/tableRuns'
+import { tableIdsOf } from '@shared/bookingTables.js'
 import { venueHours, venueTime } from '@/components/bookings/venueTime'
 import { WalkInChip } from '@/components/bookings/walkIn'
 import { GuestAnswerChip } from '@/components/bookings/guestAnswer'
@@ -54,6 +56,11 @@ export default function MobileTimeline() {
   const hourOf = iso => venueHours(iso, tz)
   const [date, setDate] = useState(null)
   const day = date ?? today
+  // ?venue=&date= from a link (Pepper's), as on the office Timeline.
+  useDeepLink('/timeline', { ready: venues.length > 0, apply: l => {
+    if (venues.some(v => v.id === l.venue)) setVenueId(l.venue)
+    if (l.date) setDate(l.date)
+  } })
   const [open, setOpen] = useState(null)
   const [adding, setAdding] = useState(false)
   const [showAll, setShowAll] = useState(false)

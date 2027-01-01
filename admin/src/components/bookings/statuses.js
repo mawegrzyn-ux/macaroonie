@@ -42,9 +42,6 @@ export function nextStatus(rules, current, today = true) {
   return today || next === 'confirmed' ? next : null
 }
 
-/** Gone from the day's service: hidden from the lists unless asked for. */
-export const INACTIVE_STATUSES = new Set(['cancelled', 'no_show', 'checked_out'])
-
 const money = (amount, currency) => {
   try { return new Intl.NumberFormat('en-GB', { style: 'currency', currency: currency || 'GBP' }).format(amount) } catch { return amount.toFixed(2) }
 }

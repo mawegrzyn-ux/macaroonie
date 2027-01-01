@@ -13,7 +13,7 @@ import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { Ask, Btn, Check, ConfirmDelete, ErrorNote, Field, Modal, Note, Pick, Section, Segmented, inputCls } from '@/components/kit'
 import { formatMemberNo, signupWords } from '@shared/loyalty.js'
-import { JOINED_WORDS, capital, dayWords, heldLine, ledgerLine, lostAnswer, pounds, usedLine } from './loyaltyWords'
+import { JOINED_WORDS, capital, dayWords, heldLine, ledgerLine, lostAnswer, pounds, usedLine } from '@shared/loyaltyWords.js'
 import { StateChip } from './Members'
 import { ReadToThem, Spinner, WholeNumber } from './parts'
 

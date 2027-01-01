@@ -60,12 +60,12 @@ export function Section() {
       <P>
         <Mono>pages/mobile/MobileToday.jsx</Mono> (<Mono>/mobile/today</Mono>, the first tile) is the office
         Today page in one column, built from its exported parts (<Mono>Glance</Mono>,{' '}
-        <Mono>TaskBoard</Mono>, <Mono>FormSheet</Mono>, <Mono>greeting()</Mono>, <Mono>readVenue()</Mono>{' '}
-        in <Mono>pages/Home.jsx</Mono>), which take <Mono>linkFor</Mono>: <Mono>opsLink(path)</Mono>{' '}
-        sends an office path to the phone&apos;s own page (<Mono>/purchasing</Mono> to{' '}
-        <Mono>/mobile/purchasing</Mono> with its query, <Mono>/cash-recon</Mono> to{' '}
-        <Mono>/mobile/cash-up</Mono>, <Mono>/orders</Mono>, <Mono>/food-safety</Mono> and{' '}
-        <Mono>/checklists</Mono> to their phone pages), else to the office site on{' '}
+        <Mono>TaskBoard</Mono>, <Mono>FormSheet</Mono>, <Mono>greeting()</Mono>{' '}
+        in <Mono>pages/Home.jsx</Mono>; the venue is <Mono>lib/todayVenue.js</Mono>), which take <Mono>linkFor</Mono>: <Mono>opsLink(path)</Mono>{' '}
+        sends an office path to the phone&apos;s own page with its query (<Mono>phonePath()</Mono> in{' '}
+        <Mono>shared/phonePath.js</Mono>: Timeline, Bookings, Rota, Online orders, Cash-up and its Wages tab, Petty cash
+        receipts, Supplier orders, Stock and its tabs, Food safety, Checklists, Allergy check, Reports and one report; the phone
+        pages read <Mono>?venue=</Mono>, <Mono>?date=</Mono> and <Mono>?week=</Mono> with <Mono>useDeepLink()</Mono>), else to the office site on{' '}
         <Mono>ops.</Mono> (<Mono>standardHref()</Mono>, an <Mono>&lt;a href&gt;</Mono>). Pepper is its
         own tile; the page links to it. The mobile routes end with a catch-all to the hub, so
         links to pages the phone no longer has (<Mono>/mobile/dashboards</Mono>) land there.

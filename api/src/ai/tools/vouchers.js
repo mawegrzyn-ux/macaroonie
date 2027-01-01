@@ -5,6 +5,8 @@
 //
 //   find_voucher      a voucher by its number, the last 4 of its code with a
 //                     name, a buyer's or recipient's name, or a whole email     vouchers, view
+//   voucher_details   one voucher in full: who it is from and for, where it
+//                     can be spent, its sale, its emails and its history        vouchers, view
 //   voucher_summary   what is owed on vouchers now, sold and redeemed this
 //                     month, expiring in 30 days, how many in each status       vouchers, view
 //   resend_voucher    a voucher's email again, to the address on file           vouchers, use
@@ -21,9 +23,10 @@
 
 import { z } from 'zod'
 import { ToolError, callApi, requireStaffPermission, isStaff } from '../context.js'
-import { audited, money, plural } from './util.js'
+import { audited, localParts, longDate, money, plural, tenantVenueList } from './util.js'
 import {
   looksLikeCode, codeInText, normaliseVoucherNo, STATUS_WORDS, KIND_WORDS, SELL_WORDS, actionProblem, resendProblem, wasSold, extendProblem, dayWords, localDay, REASON_MAX, CANCEL_WORD,
+  neverSold, NEVER_SOLD_WORDS, SPEND_WORDS, PAID_BY_WORDS, SALE_STATUS_WORDS, HISTORY_WORDS, EMAIL_KIND_WORDS, emailStateWords, signedMoney,
 } from '../../../../shared/vouchers.js'
 
 const NO_CODES = 'A voucher\'s code is never typed to Pepper: give its number (V and 8 digits, on the voucher and the receipt), or the last 4 characters of its code with the buyer\'s or recipient\'s name.'
@@ -51,12 +54,15 @@ function voucherLine(v) {
   // An item voucher with no use left was used only when somebody used it: one that expired, was cancelled or was
   // never sold has none either.
   const itemLeft = () => (Number(v.uses_left) > 0 ? 'not used yet' : v.last_used_at || (v.state || v.status) === 'used' ? 'used' : wasSold(v) ? 'never used' : 'not sold')
-  const left = v.kind === 'item' ? itemLeft() : pounds(v.balance_pence) + ' left of ' + pounds(v.face_value_pence)
+  // The page's own way to say it: one still being sold, one never sold, one topped up past what it sold for.
+  // A printed card still in its box has its value from the sale.
+  const left = v.status === 'inactive' ? (v.kind !== 'item' && v.face_value_pence ? pounds(v.face_value_pence) + ' when it is sold' : 'not sold yet') : neverSold(v) ? 'nothing: it was never sold' : v.status === 'pending' ? (v.face_value_pence ? pounds(v.face_value_pence) + ' once it is paid for' : 'not paid for yet')
+    : v.kind === 'item' ? itemLeft() : pounds(v.balance_pence) + ' left' + (v.balance_pence > v.face_value_pence ? ' (sold for ' + pounds(v.face_value_pence) + ')' : ' of ' + pounds(v.face_value_pence))
   return {
     voucher: v.voucher_no,
     design: v.design_name || null,
     kind: KIND_WORDS[v.kind] || v.kind,
-    status: STATUS_WORDS[v.state || v.status] || v.state || v.status,
+    status: neverSold(v) ? NEVER_SOLD_WORDS : STATUS_WORDS[v.state || v.status] || v.state || v.status,
     value: left,
     ...(v.sold_channel ? { sold: (SELL_WORDS[v.sold_channel] || v.sold_channel) + (v.sold_venue_name ? ' at ' + v.sold_venue_name : v.sold_channel !== 'till' ? ' (Head office)' : '') } : {}),
     ...(v.activated_at ? { sold_on: localDay(v.activated_at, v.time_zone || 'Europe/London') } : {}),
@@ -111,7 +117,7 @@ export const sections = {
 }
 
 export const promptLines = [
-  '- Gift vouchers: find_voucher (by its number, the last 4 of its code with a name, a buyer\'s or recipient\'s name, or a whole email), voucher_summary (what is owed on vouchers, sold and redeemed this month, expiring soon), resend_voucher, extend_voucher, cancel_voucher. Reports on vouchers (the liability, sales, redemptions, breakage) are ask_data on the Gift vouchers subjects.',
+  'Gift vouchers: find_voucher (by its number, the last 4 of its code with a name, a buyer\'s or recipient\'s name, or a whole email), voucher_details (one in full: its emails, its history, where it can be spent), voucher_summary (what is owed on vouchers, sold and redeemed this month, expiring soon), resend_voucher, extend_voucher, cancel_voucher. Reports on vouchers (the liability, sales, redemptions, breakage) are ask_data on the Gift vouchers subjects.',
 ]
 
 export const promptNotes = [
@@ -155,6 +161,65 @@ export const tools = [
       return {
         vouchers: rows.slice(0, 10).map(voucherLine),
         ...(rows.length > 10 || out.more ? { more: 'There are more: give the voucher number or more of the name.' } : {}),
+      }
+    },
+  },
+
+  {
+    name: 'voucher_details',
+    section: 'vouchers',
+    title: 'One gift voucher in full',
+    activity: 'Opened the gift voucher',
+    readOnly: true,
+    description:
+      'One gift voucher in full by its number, as its page shows it: what is left, who it is for and from and the message, where it ' +
+      'can be spent, how it was sold and paid, each of its emails (sent, waiting or failed, and why), whether its page was opened, ' +
+      'whether it can be sent again, and its history: every spend, top-up, extension, print and hold, when and by whom. Emails ' +
+      'show as hints. Never takes or shows a code. Find the number with find_voucher.',
+    input: z.object({ voucher: VoucherNo }),
+    async run(ctx, input) {
+      await requireStaffPermission(ctx, 'vouchers', 'view')
+      const v = await voucherByNo(ctx, input.voucher)
+      const [history, emails, venues] = await Promise.all([
+        callApi(ctx, 'GET', '/api/vouchers/' + v.id + '/history'),
+        callApi(ctx, 'GET', '/api/vouchers/' + v.id + '/emails'),
+        tenantVenueList(ctx),
+      ])
+      const tz = v.time_zone || 'Europe/London'
+      const when = at => { const p = localParts(at, tz); return longDate(p.date) + ' at ' + p.time }
+      const rules = v.rules || {}
+      const spend = Object.entries(rules.spend || {}).filter(([, on]) => on).map(([k]) => SPEND_WORDS[k])
+      const why = resendProblem(v)
+      // A reason someone typed on the page may hold a code: it is never passed on.
+      const words = text => (codeInText(text) ? '(left out: it holds a code)' : text)
+      const person = (name, hint) => [name, hint].filter(Boolean).join(', ')
+      return {
+        ...voucherLine(v),
+        ...(person(v.recipient_name, v.recipient_email_hint) ? { for: person(v.recipient_name, v.recipient_email_hint) } : {}),
+        ...(person(v.buyer_name, v.buyer_email_hint) ? { bought_by: person(v.buyer_name, v.buyer_email_hint) } : {}),
+        ...(v.from_name ? { from: v.from_name } : {}),
+        ...(v.message ? { message: words(v.message) } : {}),
+        ...(v.cancel_reason ? { cancelled_because: words(v.cancel_reason) } : {}),
+        spend_at: (Array.isArray(rules.venue_ids) ? rules.venue_ids.map(id => venues.find(x => x.id === id)?.name || 'a venue no longer open').join(', ') : 'Every venue') +
+          (spend.length ? ': ' + spend.join(', ') : ''),
+        ...(v.sold_by ? { sold_by: v.sold_by } : {}),
+        ...(v.sale?.channel === 'office' ? { paid: [PAID_BY_WORDS[v.sale.paid_by] || 'Outside Macaroonie', v.sale.reference && words(v.sale.reference)].filter(Boolean).join(', ') } : {}),
+        ...(v.sale?.channel === 'web' ? { paid: 'Card, on the website: ' + (SALE_STATUS_WORDS[v.sale.status] || v.sale.status).toLowerCase() } : {}),
+        ...(v.deliver_on ? { send_date: dayWords(v.deliver_on) + (v.delivered_at ? ', delivered ' + when(v.delivered_at) : '') } : {}),
+        page_opened: v.first_viewed_at ? plural(v.views, 'time') + ', first ' + when(v.first_viewed_at) : 'not yet, as far as we can tell',
+        emails: emails.length ? emails.slice(0, 10).map(e => {
+          const s = emailStateWords(e, new Date(), when)
+          return (EMAIL_KIND_WORDS[e.kind] || e.kind) + ' to ' + (e.to_hint || 'an address since cleared') + ': ' + s.words +
+            (e.last_error && e.state !== 'sent' ? '. ' + words(e.last_error) : '') + (e.created_by ? ', asked by ' + e.created_by : '')
+        }) : v.recipient_email_hint || v.buyer_email_hint ? 'none yet' : 'none: there is no email address on file for it',
+        can_be_sent_again: why ? 'no: ' + why : 'yes, with resend_voucher',
+        history: history.slice(-25).map(h => [
+          when(h.created_at) + ': ' + (HISTORY_WORDS[h.kind] || h.kind) + (h.amount_pence ? ' ' + signedMoney(h.amount_pence) : ''),
+          h.lost_pence > 0 ? pounds(h.lost_pence) + ' lost' : null,
+          v.kind === 'money' ? pounds(h.balance_after) + ' left' : null,
+          h.venue_name, h.created_by && 'by ' + h.created_by, h.note && words(h.note),
+        ].filter(Boolean).join(', ')),
+        ...(history.length > 25 ? { history_note: 'The newest 25 of ' + history.length + ' lines.' } : {}),
       }
     },
   },

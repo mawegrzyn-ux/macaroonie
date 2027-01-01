@@ -6,7 +6,8 @@ export const objects = [
     key: 'bookings.bookings', label: 'Booking', plural: 'Bookings', words: ['reservation', 'table booking'],
     table: 'bookings', subjects: ['bookings.bookings', 'bookings.deposits', 'bookings.emails'],
     page: '/bookings', open: { page: '/timeline', with: ['venue', 'date'] },
-    actions: ['create_booking', 'change_booking', 'set_booking_status', 'update_guest_details', 'add_booking_note'],
+    actions: ['create_booking', 'change_booking', 'set_booking_status', 'update_guest_details', 'add_booking_note',
+      'seat_walk_in', 'change_booking_length', 'move_to_table'],
     forms: ['booking', 'booking_change'],
   },
   {

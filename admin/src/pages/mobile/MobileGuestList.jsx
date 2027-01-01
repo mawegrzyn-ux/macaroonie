@@ -20,7 +20,8 @@ import { Search, TriangleAlert, StickyNote, Loader2, X } from 'lucide-react'
 import { cn, STATUS_LABELS } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
 import { ReadOnlyNotice } from '@/components/ReadOnlyNotice'
-import { statusChoices, INACTIVE_STATUSES } from '@/components/bookings/statuses'
+import { statusChoices } from '@/components/bookings/statuses'
+import { INACTIVE_STATUSES } from '@shared/bookingTables.js'
 import { venueTime } from '@/components/bookings/venueTime'
 import { WalkInChip } from '@/components/bookings/walkIn'
 import { GuestAnswerChip } from '@/components/bookings/guestAnswer'
@@ -28,6 +29,7 @@ import {
   usePhoneVenue, useDayBookings, useBookingRules, useVenueTables, useSetStatus, venueToday, VenueDayBar, BookingSheet, NewBookingSheet,
   StatusPill, tableText, allergyIn, useDayFigures,
 } from '@/components/bookings/phone'
+import { useDeepLink } from '@/lib/deepLink'
 
 // The host stand's two taps, in the order a guest goes through them.
 const QUICK = ['arrived', 'seated']
@@ -39,6 +41,11 @@ export default function MobileGuestList() {
   const today = venueToday(tz)
   const [date, setDate] = useState(null)
   const day = date ?? today
+  // ?venue=&date= from a link (Pepper's), as on the office Bookings page.
+  useDeepLink('/bookings', { ready: venues.length > 0, apply: l => {
+    if (venues.some(v => v.id === l.venue)) setVenueId(l.venue)
+    if (l.date) setDate(l.date)
+  } })
   const [q, setQ] = useState('')
   const [filter, setFilter] = useState('coming')
   const [open, setOpen] = useState(null)

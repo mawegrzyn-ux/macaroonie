@@ -14,6 +14,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronLeft, ChevronRight, LayoutGrid } from 'lucide-react'
+import { useDeepLink } from '@/lib/deepLink'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { ChecklistHeaderAction, FREQUENCY_LABELS } from '@/components/checklists/shared'
@@ -131,6 +132,11 @@ export function MobileDashboardPage({ apiBase, keyPrefix, defaultNav = 'day', em
   useEffect(() => {
     if (!venueId && venues.length) setVenueId(venues[0].id)
   }, [venues, venueId])
+  // ?venue=&date= from a link (Today's checks, Pepper's), as on the office's Food safety page.
+  useDeepLink('/food-safety', { ready: venues.length > 0, apply: l => {
+    if (venues.some(v => v.id === l.venue)) setVenueId(l.venue)
+    if (l.date) nav.setDate(l.date)
+  } })
 
   const { data: dashboards = [] } = useQuery({
     queryKey: [`${keyPrefix}-dashboards`, venueId],

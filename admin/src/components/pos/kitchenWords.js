@@ -8,7 +8,7 @@
 
 import { STATUS_LOOKS, flowName, isBumpKind } from '../../../../shared/pos/kitchen.js'
 import { count, everything, isExcept, listWords, targetName } from '../../../../shared/pos/flowWords.js'
-import { devicesSentence } from './deviceWords.js'
+import { devicesSentence } from '../../../../shared/deviceWords.js'
 
 // A box, a link and a whole flow in words: Pepper says them the same way.
 export { boxWords, count, flowDepths, flowSentence, flowSteps, goesWords, isExcept, listWords, offWords, targetName, targetWords } from '../../../../shared/pos/flowWords.js'

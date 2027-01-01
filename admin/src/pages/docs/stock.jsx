@@ -108,7 +108,7 @@ export function Section() {
       <H3>Food labels (migration 415)</H3>
       <P>
         <Mono>shared/foodLabels.js</Mono> is the whole rule: <Mono>dishLabel()</Mono> (a guest&apos;s: <Mono>can_print</Mono>{' '}
-        only with nothing in <Mono>missing</Mono>), <Mono>prepLabel()</Mono> (the kitchen&apos;s) and{' '}
+        only with nothing in <Mono>missing</Mono>), <Mono>readyLabel()</Mono> (the kitchen&apos;s, see below) and{' '}
         <Mono>labelOps()</Mono> (what prints). What is in one is <Mono>madeOf()</Mono> in{' '}
         <Mono>shared/allergenCheck.js</Mono>: the cost engine&apos;s walk with the allergen check&apos;s roll-up. The words
         come from <Mono>inv_quotes.ingredients_text</Mono> (saved with the product&apos;s allergens), the order from
@@ -121,7 +121,38 @@ export function Section() {
         <Mono>routes/foodLabels.js</Mono>, under <Mono>/api/stock/venues/:id/labels</Mono>: <Mono>GET /pickers</Mono>,{' '}
         <Mono>POST /preview</Mono> (View), <Mono>POST /print</Mono> (Use): a <Mono>pos_print_jobs</Mono> row of kind{' '}
         <Mono>label</Mono> with a cut after each copy, refused (422 <Mono>label_incomplete</Mono>) while anything is
-        missing.
+        missing. <Mono>queueLabel()</Mono> is the one place a label is queued.
+      </P>
+      <H3>How long food keeps, and its containers (migration 450)</H3>
+      <P>
+        <Mono>food_keeps</Mono>: the group&apos;s figure for an item or a prep recipe in a state (<Mono>ready_after_mins</Mono>,{' '}
+        <Mono>keeps_mins</Mono>, <Mono>counted_from</Mono> start or ready, <Mono>end_of_day</Mono>, <Mono>top_up</Mono>), one
+        per thing and state. A batch made keeps for <Mono>recipes.shelf_life_hours</Mono>, so <Mono>made</Mono> has none.{' '}
+        <Mono>work_ready</Mono>: one row for each tray, tub or box at a venue, with the dates it was given, what it holds, what
+        it was made from (<Mono>from_id</Mono>), its batch (<Mono>production_id</Mono>) and how it went (<Mono>ended_how</Mono>:
+        used, thrown, undone). It also keeps its allergens as they were known when it was logged (<Mono>contains</Mono>,{' '}
+        <Mono>may_contain</Mono>, <Mono>allergens_known</Mono>) and <Mono>not_after</Mono>, the date on its pack or of what
+        it was made from, also when it has no use-by. Containers logged together share <Mono>log_id</Mono>; <Mono>save_key</Mono> on the first
+        makes a repeated save answer with the same rows. It is no stock move and no ledger source reads it.
+      </P>
+      <P>
+        <Mono>shared/foodKeeps.js</Mono> is the whole rule: <Mono>STATES</Mono>, <Mono>keepFor()</Mono>,{' '}
+        <Mono>keepProblem()</Mono>, <Mono>keepWords()</Mono>, <Mono>datesOf()</Mono> (ready at, use by and where it came from;
+        never later than a cap, and null rather than a guess), <Mono>goodUntil()</Mono>, <Mono>soonerProblem()</Mono> and{' '}
+        <Mono>readyState()</Mono> (the word and tone of a row; today is the venue&apos;s trading day). What a label says is{' '}
+        <Mono>readyLabel()</Mono> in <Mono>shared/foodLabels.js</Mono>: with <Mono>was</Mono> (the row printed again, or the one
+        it was made from) its allergens are put together with today&apos;s, never fewer, and only known when both are.{' '}
+        <Mono>services/stockReadySvc.js</Mono> reads the list and adds and ends a batch&apos;s containers.
+      </P>
+      <P>
+        <Mono>routes/stockReady.js</Mono>, under <Mono>/api/stock</Mono>: <Mono>GET /keeps</Mono> (View), <Mono>PUT /keeps</Mono>{' '}
+        and <Mono>DELETE /keeps/:keepId</Mono> (Manage); <Mono>GET /venues/:id/ready</Mono> (on the list, and gone in the last
+        day), <Mono>GET .../ready/pickers</Mono>, <Mono>POST .../ready/preview</Mono> (View); <Mono>POST .../ready</Mono> (logs
+        up to 30 containers, prints with a <Mono>printer_id</Mono>, answers <Mono>print_problem</Mono> when that printer
+        can&apos;t), <Mono>.../ready/end</Mono>, <Mono>.../ready/reopen</Mono> (422 <Mono>undone</Mono> when its batch was),{' '}
+        <Mono>.../ready/sooner</Mono> (a sooner use-by, on the rows) and <Mono>.../ready/:readyId/label</Mono> (Use). A
+        batch&apos;s label is its containers&apos;: <Mono>/labels</Mono> is for dishes only.{' '}
+        <Mono>POST .../production</Mono> takes <Mono>containers</Mono> (1). Report subject <Mono>stock.ready</Mono>.
       </P>
       <H3>Routes (/api/stock)</H3>
       <P>
@@ -348,8 +379,8 @@ export function Section() {
         day, is submitted (a full count, or one of its <Mono>key_list_id</Mono>; a quick count, a key count with no
         list, never is) (Use) and <Mono>stock_count_to_approve</Mono> for whoever may approve{' '}
         (<Mono>approvalProblem()</Mono>). Their action is <Mono>/stock?tab=counts&amp;venue=&amp;count=</Mono>, which
-        the phone maps to <Mono>/mobile/stock-count</Mono> (<Mono>PHONE_PAGES</Mono> in{' '}
-        <Mono>admin/src/mobile/today.js</Mono>; the page reads <Mono>?venue=</Mono> and <Mono>?count=</Mono>). Pepper{' '}
+        the phone maps to <Mono>/mobile/stock-count</Mono> (<Mono>phonePath()</Mono> in{' '}
+        <Mono>shared/phonePath.js</Mono>; the page reads <Mono>?venue=</Mono> and <Mono>?count=</Mono>). Pepper{' '}
         (<Mono>ai/tools/stock.js</Mono>): <Mono>stock_on_hand</Mono>, <Mono>stock_moves</Mono> (read) and{' '}
         <Mono>count_stock</Mono> (consequential, <Mono>needs: &apos;use&apos;</Mono>; entries in several units, an
         area; the quick count route; since 23 Dec 2026 its card is refused in the staff chat unless every quantity is a number the person said that message, <Mono>unsaidCounts()</Mono> with Pepper&apos;s <Mono>saidNumbers()</Mono>). Wave 10 (25 Dec 2026, <Mono>ai/tools/stockManage.js</Mono>, Stock manage):{' '}

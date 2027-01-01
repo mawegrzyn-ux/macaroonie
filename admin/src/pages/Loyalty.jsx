@@ -11,7 +11,7 @@
 //
 // Modules: loyalty (everything but members), loyalty_members (the members
 // list). The rules are shared/loyalty.js; the API is routes/loyalty.js; the
-// page's words are components/loyalty/loyaltyWords.js.
+// page's words are shared/loyaltyWords.js.
 //
 // A member row is the guest's account (migration 325): someone with an
 // account only (made for gift vouchers) isn't in the programme, earns
@@ -27,7 +27,7 @@ import { inRole } from '@/components/InRole'
 import { useLeaveQuestion } from '@/components/layout/leaveGuard'
 import { Btn, Chip, ErrorNote, PageHeader, Tabs, ViewOnly } from '@/components/kit'
 import { signupWords } from '@shared/loyalty.js'
-import { loyaltySentence } from '@/components/loyalty/loyaltyWords'
+import { loyaltySentence } from '@shared/loyaltyWords.js'
 import { Spinner } from '@/components/loyalty/parts'
 import { MembersTab, AddMember } from '@/components/loyalty/Members'
 import { MemberPage } from '@/components/loyalty/MemberPage'
