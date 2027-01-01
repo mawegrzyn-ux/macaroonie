@@ -4,7 +4,7 @@
 // changed, cancelled, run out, sold out meanwhile; and who may.
 import { test, before, after, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { startFakeTwilio, SID, TOKEN } from './support/fake-twilio.mjs'
 
 const fake = await startFakeTwilio()
@@ -17,6 +17,7 @@ const { sweepTexts } = await import('../src/services/textSvc.js')
 const { localParts, expireStaleOrders, applyPaymentResult, startPayment, loadSettings } = await import('../src/services/orderSvc.js')
 const { resolveVenue } = await import('../src/routes/orderApi.js')
 const { withTenant } = await import('../src/config/db.js')
+const { getGateway } = await import('../src/services/paymentGateways/index.js')
 
 const TZ = 'Europe/London'
 const quiet = { info() {}, warn() {}, error() {} }
@@ -204,7 +205,7 @@ test('changed at the till: a new order in its place, the old link over; not once
   const next = await placed({ replaces: old.id, lines: [{ item_id: dish.id, qty: 4, choices: picks() }] })
   assert.equal((await row(old.id)).status, 'cancelled')
   assert.equal((await sql`SELECT status FROM order_payments WHERE id = ${p}`)[0].status, 'cancelled', 'its card form is over')
-  assert.equal((await start(old.token)).json.status, 'cancelled')
+  assert.equal((await start(old.token)).json.status, 'changed')
   const list = (await on('GET', '')).json.orders.map(x => x.id)
   assert.ok(list.includes(next.id) && !list.includes(old.id))
   await pay(next.token)
@@ -305,6 +306,135 @@ test('a card form that opens after another tab has paid: called off, and the ord
   const r = await startPayment(venue, stale, await withTenant(ids.a, tx => loadSettings(tx, V)), slow)
   assert.deepEqual([r.client, off], [null, ['late']])
   assert.equal((await row(id)).payment_status, 'paid')
+})
+
+// ── The guest changes it (migration 446) ─────────────────────
+
+const ALL = ['dishes', 'time', 'address', 'notes']
+const change = (token, b) => guest.post(`/manage/order/${token}/change`, b)
+const nowOf = async token => (await sql`SELECT o.* FROM text_links l JOIN orders o ON o.id = l.order_id WHERE l.token_hash = ${createHash('sha256').update('text-link:' + token).digest('hex')}`)[0]
+
+test('not allowed by the venue: no button, no page, no menu, and a change is refused', async () => {
+  const { id, token } = await placed()
+  assert.ok(!(await guest.get('/manage/order/' + token)).body.includes('Change my order'))
+  assert.equal((await guest.get(`/manage/order/${token}/change`)).status, 302)
+  assert.equal((await guest.get(`/manage/order/${token}/menu`)).status, 409)
+  assert.equal((await change(token, { order: id, notes: 'x' })).status, 409)
+  await save({ phone_guest_may: ['notes'] })
+  const r = await change(token, { order: id, lines: [{ item_id: dish.id, qty: 9, choices: picks() }] })
+  assert.equal(r.status, 422, r.body)
+  assert.equal((await row(id)).status, 'pending_payment', 'nothing has changed')
+  await save({})
+})
+
+test('the guest changes the dishes, the time, the address and the note: a new order on the same link, paid once', async () => {
+  await save({ phone_guest_may: ALL })
+  const { id, token } = await placed()
+  const was = await row(id)
+  const page = await guest.get(`/manage/order/${token}/change`)
+  assert.equal(page.status, 200)
+  for (const secret of ['Flat 9', '07700', 'Zqp Guest']) assert.ok(!page.body.includes(secret), secret)
+  const menu = (await guest.get(`/manage/order/${token}/menu`)).json
+  assert.ok(menu.menus.length && !menu.loyalty && !menu.has_promo_codes, 'the website is off and the menu is there')
+  const open = (await start(token)).json.payment.payment_id
+  const at = (await guest.get(`/manage/order/${token}/slots?date=${TOMORROW}&items=${dish.id}`)).json.slots.at(-1).at
+  const r = await change(token, { order: id, lines: [{ item_id: dish.id, qty: 5, choices: picks() }], when: at, notes: 'ring the bell', allergy_add: 'sesame',
+    delivery: { line1: '7 New Road', line2: null, town: 'Ware', postcode: 'SG12 7AA', instructions: null } })
+  assert.deepEqual([r.status, r.json?.changed], [200, true], r.body)
+  const o = await nowOf(token)
+  assert.notEqual(o.id, id)
+  assert.deepEqual([o.status, new Date(o.promised_at).toISOString(), o.delivery.line1, o.notes, o.allergy_note, o.taken_by],
+    ['pending_payment', at, '7 New Road', 'ring the bell', 'peanuts. Added online: sesame', 'Zqp Taker'])
+  assert.deepEqual([o.guest_change.n, o.guest_change.what, o.guest_change.from_pence], [1, ['dishes', 'time', 'address', 'notes', 'allergies'], was.total_pence])
+  assert.ok(o.total_pence > was.total_pence && new Date(o.pay_by) <= new Date(was.pay_by), 'no more time to pay')
+  assert.equal((await row(id)).status, 'cancelled')
+  assert.equal((await sql`SELECT status FROM order_payments WHERE id = ${open}`)[0].status, 'cancelled', 'the card form for the old total is over')
+  const listed = (await on('GET', '')).json.orders
+  assert.ok(!listed.some(x => x.id === id))
+  assert.deepEqual([listed.find(x => x.id === o.id).state, listed.find(x => x.id === o.id).text_status], ['waiting', 'sent'])
+  assert.match((await guest.get('/manage/order/' + token)).body, /Your changes are saved/)
+  assert.equal((await pay(token)).r.status, 'paid')
+  assert.deepEqual([(await row(o.id)).status, (await row(o.id)).paid_pence], ['accepted', o.total_pence])
+  assert.equal((await change(token, { order: o.id, notes: 'late' })).status, 409, 'not once it is paid')
+})
+
+test('nothing changed makes no new order; what stays is not priced against the guest; the rules are the same', async () => {
+  const { id, token } = await placed()
+  const same = await change(token, { order: id, lines: body().lines, when: SLOT, notes: '' })
+  assert.deepEqual([same.status, same.json?.changed], [200, false], same.body)
+  assert.equal((await nowOf(token)).id, id)
+  assert.match((await change(token, { order: id, lines: [{ item_id: randomUUID(), qty: 1, choices: {} }] })).json.error, /no longer on the menu/)
+  assert.match((await change(token, { order: id, delivery: { line1: '1 Elsewhere', line2: null, town: null, postcode: 'E1 6AN', instructions: null } })).json.error, /don't deliver to E1 6AN/)
+  assert.equal((await row(id)).status, 'pending_payment', 'refused changes leave it')
+})
+
+test('staff and the guest at once: staff\'s change ends the link in words; an old page is sent back to look again', async () => {
+  const a = await placed()
+  await placed({ replaces: a.id })
+  const r = await change(a.token, { order: a.id, notes: 'x' })
+  assert.deepEqual([r.status, r.json.code], [409, 'closed'])
+  assert.match((await guest.get('/manage/order/' + a.token)).body, /Open the newest text from us/)
+  const b = await placed()
+  await ok(change(b.token, { order: b.id, notes: 'one' }))
+  const late = await change(b.token, { order: b.id, notes: 'two' })
+  assert.deepEqual([late.status, late.json.code], [409, 'closed'])
+  const c = await placed()
+  const rs = await Promise.all([on('POST', '', body({ replaces: c.id })), change(c.token, { order: c.id, notes: 'three' })])
+  assert.deepEqual(rs.map(x => x.status).sort(), [200, 409], rs.map(x => x.body).join())
+  assert.equal((await newer(c.id)).filter(o => LIVE.includes(o.status)).length, 1)
+})
+
+test('a page left open never charges another total, and money paid on it goes back', async () => {
+  const { id, token } = await placed()
+  const old = (await start(token)).json.payment.payment_id
+  await ok(change(token, { order: id, lines: [{ item_id: dish.id, qty: 6, choices: picks() }] }))
+  assert.equal((await guest.post(`/manage/order/${token}/start`, { order: id })).json.status, 'changed', 'the page draws itself again')
+  const r = (await guest.post(`/manage/order/${token}/confirm`, { payment_id: old, outcome: 'succeed' })).json
+  assert.match(r.message, /changed while you paid, so that money is on its way back/)
+  const was = await row(id)
+  assert.deepEqual([was.status, was.paid_pence, was.refunded_pence], ['cancelled', was.total_pence, was.total_pence])
+  assert.equal((await nowOf(token)).status, 'pending_payment')
+  const other = await placed()
+  const theirs = (await start(other.token)).json.payment.payment_id
+  assert.equal((await guest.post(`/manage/order/${token}/confirm`, { payment_id: theirs, outcome: 'succeed' })).status, 404, 'never somebody else\'s')
+})
+
+test('the bank has the money and we don\'t know yet: no change by the guest or staff, and no cancel', async () => {
+  const gateway = getGateway('demo')
+  after(() => { delete gateway.read })
+  const doors = { guest: o => change(o.token, { order: o.id, notes: 'x' }), staff: o => on('POST', '', body({ replaces: o.id })), cancel: o => on('POST', `/${o.id}/cancel`, { staff_id: taker }) }
+  for (const [who, go] of Object.entries(doors)) {
+    const o = await placed()
+    await start(o.token)
+    gateway.read = async () => ({ status: 'pending', raw: { pi_status: 'processing' } })
+    const wait = await go(o)
+    assert.deepEqual([wait.status, wait.json.code, (await row(o.id)).status], [409, 'paying', 'pending_payment'], who)
+    gateway.read = async () => ({ status: 'succeeded', raw: {} })
+    const paid = await go(o)
+    assert.deepEqual([paid.status, paid.json.code, (await row(o.id)).status], [409, 'paid', 'accepted'], who)
+    delete gateway.read
+  }
+})
+
+test('the time it has is kept when something else changes, also once that time is not offered any more', async () => {
+  await save({ phone_guest_may: ['notes'] })
+  const { id, token } = await placed()
+  const at = new Date(Date.now() + 20 * 60_000)
+  await sql`UPDATE orders SET promised_at = ${at}, requested_for = ${at} WHERE id = ${id}`
+  const r = await change(token, { order: id, allergy_add: 'sesame' })
+  assert.equal(r.status, 200, r.body)
+  const o = await nowOf(token)
+  assert.deepEqual([o.allergy_note, +new Date(o.promised_at), +new Date(o.requested_for)], ['peanuts. Added online: sesame', +at, +at])
+  await save({ phone_guest_may: ALL })
+})
+
+test('ten changes, then they ring', async () => {
+  const { token } = await placed()
+  const o = await nowOf(token)
+  await sql`UPDATE orders SET guest_change = ${sql.json({ n: 10, what: ['notes'], from_pence: 1 })} WHERE id = ${o.id}`
+  assert.match((await change(token, { order: o.id, notes: 'again' })).json.error, /Please ring us/)
+  assert.ok(!(await guest.get('/manage/order/' + token)).body.includes('Change my order'))
+  await save({})
 })
 
 test('late money that could not go back is on the board and the till, not hidden with the unpaid', async () => {

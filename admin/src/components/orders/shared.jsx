@@ -279,7 +279,7 @@ function OrderCard({ o, tz, nowMs, today, onOpen, step, error }) {
         <span className="flex flex-wrap items-center gap-1.5">
           <span className={cn('text-sm font-semibold tabular-nums mr-1', o.status === 'cancelled' && 'line-through text-muted-foreground')}>{money(o.total_pence, o.currency)}</span>
           {several && <Chip tone={statusOf(o)?.tone}>{statusOf(o)?.label}</Chip>}
-          {o.channel === 'phone' && <Chip tone="info" testid="order-phone">By phone</Chip>}
+          {o.channel === 'phone' && <Chip tone="info" testid="order-phone">{o.guest_change ? 'By phone, changed by the guest' : 'By phone'}</Chip>}
           {here && <Chip tone="info" testid="order-delivery" className="gap-1"><Bike className="w-3.5 h-3.5" /> Delivery{o.delivery?.postcode ? ', ' + o.delivery.postcode : ''}</Chip>}
           {isGloriaFood(o) && <GloriaFoodBadge />}
           {o.imported && <ImportedBadge />}

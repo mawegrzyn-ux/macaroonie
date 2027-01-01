@@ -111,7 +111,7 @@ const SETTINGS_DEFAULTS = {
   collection_instructions: null, confirmation_note: null,
   collection_enabled: true, delivery_enabled: false, delivery_areas: [], delivery_travel_mins: 20, max_deliveries_per_slot: null,
   delivery_pay_on_arrival: false, delivery_instructions: null, special_days: [],
-  phone_orders: false, phone_pay_mins: PENDING_TTL_MINS,
+  phone_orders: false, phone_pay_mins: PENDING_TTL_MINS, phone_guest_may: [],
 }
 
 function normaliseSettings(row, venueId) {
@@ -653,7 +653,7 @@ export async function loadOrderPromotions(tx, orderId) {
   return tx`SELECT name, code, discount_pence, combo_item_id FROM order_promotions WHERE order_id = ${orderId} ORDER BY created_at, name`
 }
 
-async function addEvent(tx, order, type, { from = null, to = null, detail = {}, actor = 'system' } = {}) {
+export async function addEvent(tx, order, type, { from = null, to = null, detail = {}, actor = 'system' } = {}) {
   await tx`
     INSERT INTO order_events (order_id, tenant_id, type, from_status, to_status, detail, actor)
     VALUES (${order.id}, ${order.tenant_id}, ${type}, ${from}, ${to}, ${tx.json(detail)}, ${actor})
@@ -836,6 +836,9 @@ export async function loadPrivacy(tx, tenantId) {
   }
 }
 
+// A guest's own change gets them no more time to pay than they had.
+const earlier = (a, b) => (b && new Date(b) < new Date(a) ? new Date(b) : a)
+
 export const PAID_MEANWHILE = 'The guest has just paid that order, so it can\'t be changed any more.'
 
 // Create an order from the guest's basket. Returns { order, items, payment }.
@@ -848,7 +851,7 @@ export const PAID_MEANWHILE = 'The guest has just paid that order, so it can\'t 
 // reads and ticks again. An order without it (a page from before) records
 // the words worked out now.
 //
-// phone: { by, key, replaces } an order staff take at the till while the guest is on
+// phone: { by, key, replaces, payBy, change, keep } an order staff take at the till while the guest is on
 // the phone (docs/TEXT_MESSAGES.md 5, services/phoneOrderSvc.js): the venue's own
 // switch, not the website's; paid online only, by body.pay_by at the latest; its
 // payment starts when the guest opens the link, so it is returned unpaid.
@@ -880,7 +883,7 @@ export async function createOrder({ venue, body, gatewayCtx = {}, ip = null, pho
       const [taken] = await tx`
         SELECT id FROM orders WHERE replaces_id = ${phone.replaces} AND tenant_id = ${venue.tenant_id} AND venue_id = ${venue.id}
            AND status NOT IN ('cancelled', 'expired', 'rejected') LIMIT 1`
-      if (taken) throw CreateError(409, 'This order was already changed on another till. Look at the list.', { code: 'paid' })
+      if (taken) throw CreateError(409, 'This order was already changed, by the guest or on another till. Look at the list.', { code: 'paid' })
     }
     // The words the guest agrees to, checked against what the page showed
     // before anything is taken or stored (business names, decision 8).
@@ -924,10 +927,15 @@ export async function createOrder({ venue, body, gatewayCtx = {}, ip = null, pho
     let promisedAt
     let isAsap
     let requestedFor = null
-    const serviceDate = body.when === 'asap' ? localParts(now, tz).date : localParts(new Date(body.when), tz).date
+    const serviceDate = phone?.keep ? phone.keep.service_date : body.when === 'asap' ? localParts(now, tz).date : localParts(new Date(body.when), tz).date
     await tx`SELECT pg_advisory_xact_lock(hashtextextended(${venue.id + ':' + serviceDate}, 0))`
-    const day = await computeSlots(tx, { venue, settings, date: serviceDate, now, fulfilment, exceptOrder: phone?.replaces ?? null })
-    if (body.when === 'asap') {
+    const day = phone?.keep ? null : await computeSlots(tx, { venue, settings, date: serviceDate, now, fulfilment, exceptOrder: phone?.replaces ?? null })
+    if (phone?.keep) {
+      // The guest changes something else of an unpaid order: it has its time already.
+      promisedAt = new Date(phone.keep.promised_at)
+      requestedFor = phone.keep.requested_for
+      isAsap = phone.keep.is_asap
+    } else if (body.when === 'asap') {
       if (!day.asap.available) throw CreateError(422, `ASAP ${fulfilment} is not available now: please choose a time`, { code: 'slot_unavailable' })
       promisedAt = new Date(day.asap.promised_at)
       isAsap = true
@@ -1049,7 +1057,7 @@ export async function createOrder({ venue, body, gatewayCtx = {}, ip = null, pho
                           currency, subtotal_pence, discount_pence, tip_pence, total_pence, vat_pence,
                           platform_fee_percent, platform_fee_pence, voucher_pence,
                           payment_method, payment_status, order_type_id, revenue_stream_id,
-                          charges, charges_pence, delivery, delivery_fee_pence, flows, pay_by, taken_by, basket, replaces_id)
+                          charges, charges_pence, delivery, delivery_fee_pence, flows, pay_by, taken_by, basket, replaces_id, guest_change)
       VALUES (${venue.tenant_id}, ${venue.id}, ${phone ? 'phone' : 'web'}, ${fulfilment}, ${serviceDate}, ${Number(next)},
               'pending_payment', ${isAsap}, ${requestedFor}, ${promisedAt}, ${customerId},
               ${body.customer.name}, ${body.customer.email || null}, ${body.customer.phone || null},
@@ -1064,8 +1072,8 @@ export async function createOrder({ venue, body, gatewayCtx = {}, ip = null, pho
                 asked: cleanFlowsAsked(body.flows_asked, new Set(flows.list.map(f => f.id))),
                 off: Object.fromEntries((priced.flows_off || []).map(w => [w.key, true])),
               }) : null},
-              ${phone ? phonePayBy(settings, { now, promisedAt, isAsap, fulfilment }) : null}, ${phone?.by ?? null},
-              ${phone ? tx.json(body.lines) : null}, ${phone?.replaces ?? null})
+              ${phone ? earlier(phonePayBy(settings, { now, promisedAt, isAsap, fulfilment }), phone.payBy) : null}, ${phone?.by ?? null},
+              ${phone ? tx.json(body.lines) : null}, ${phone?.replaces ?? null}, ${phone?.change ? tx.json(phone.change) : null})
       RETURNING ${ORDER_COLS}
     `
     for (const [i, l] of priced.lines.entries()) {
@@ -1314,7 +1322,7 @@ async function refundDuplicate(tenantId, { payment, order }) {
 
 // ── Staff actions ──────────────────────────────────────────────
 
-export async function changeStatus(tenantId, orderId, to, { actor, reason = null, prepMinutes = null, only = null } = {}) {
+export async function changeStatus(tenantId, orderId, to, { actor, reason = null, prepMinutes = null, only = null, also = null } = {}) {
   let from
   const res = await withTenant(tenantId, async tx => {
     const [o] = await tx`SELECT ${ORDER_COLS} FROM orders WHERE id = ${orderId} AND tenant_id = ${tenantId} FOR UPDATE`
@@ -1340,6 +1348,8 @@ export async function changeStatus(tenantId, orderId, to, { actor, reason = null
        RETURNING ${ORDER_COLS}
     `
     await addEvent(tx, u, 'status', { from: o.status, to, actor, detail: reason ? { reason } : {} })
+    // What belongs to the change and must not be left behind by a stop between the two.
+    if (also) await also(tx)
     return u
   })
 

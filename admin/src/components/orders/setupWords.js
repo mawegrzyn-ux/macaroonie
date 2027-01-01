@@ -94,6 +94,14 @@ export function deliveryUnpaid({ settings, gateways, stripeReady }) {
   return null
 }
 
+/** What a guest may change on a phone order before paying (phoneOrderSvc.js GUEST_MAY). */
+export const GUEST_MAY = [
+  { key: 'dishes', label: 'The dishes', hint: 'Add, take off and change dishes from your online menu.' },
+  { key: 'time', label: 'The time' },
+  { key: 'address', label: 'The delivery address', hint: 'Only to a postcode you deliver to. The delivery charge can change.' },
+  { key: 'notes', label: 'The note for the kitchen', hint: 'They see the note your staff typed.' },
+]
+
 /** What keeps phone orders off the tills although they are switched on, each in words. texts: the Texts page's account, undefined when this person can't see it. */
 export function phoneStops({ settings, gateways, stripeReady, texts }) {
   const online = (gateways || []).filter(g => g.online && settings.payment_methods.includes(g.key)).map(g => g.key)

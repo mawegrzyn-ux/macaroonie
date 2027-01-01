@@ -18,11 +18,23 @@ export async function loadPhoneOrders() {
   const r = await phoneCall('get', '')
   if (!r.ok) return
   for (const o of paidSince(list, r.orders)) toast(o.guest_name + ' paid ' + money(o.total_pence) + (o.is_asap ? ': it is in the kitchen' : ''), 'ok', 8000)
+  for (const o of changedSince(list, r.orders)) toast(o.guest_name + ' changed their order: now ' + money(o.total_pence), 'ok', 8000)
   put(r.orders)
 }
 
 /** The orders paid between two lists. */
-export const paidSince = (before, now) => (before ? now.filter(o => o.state === 'paid' && before.find(b => b.id === o.id)?.state === 'waiting') : [])
+export const paidSince = (before, now) => (before ? now.filter(o => o.state === 'paid' && before.some(b => b.state === 'waiting' && (b.id === o.id || b.id === o.replaces_id))) : [])
+
+/** The orders a guest changed between two lists: each change is a new order. */
+export const changedSince = (before, now) => (before ? now.filter(o => o.guest_change && o.state === 'waiting' && !before.some(b => b.id === o.id)) : [])
+
+const WHAT = { dishes: 'the dishes', time: 'the time', address: 'the address', notes: 'the note', allergies: 'the allergies' }
+/** "Changed by the guest: the dishes and the time. It was £23.50." */
+export function changeText(o) {
+  if (!o.guest_change) return null
+  const w = o.guest_change.what.map(k => WHAT[k] || k)
+  return 'Changed by the guest: ' + (w.length > 1 ? w.slice(0, -1).join(', ') + ' and ' + w.at(-1) : w[0]) + '. It was ' + money(o.guest_change.from_pence) + '.'
+}
 
 export function usePhoneWatch(on) {
   useEffect(() => {

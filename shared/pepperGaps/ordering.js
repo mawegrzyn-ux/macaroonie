@@ -9,11 +9,11 @@ export const checked = '2026-12-31'
 export const lines = [
   {
     id: 'ordering.phone-orders-setup', page: '/orders/settings', where: 'Online ordering setup, Taking orders', kind: 'setup',
-    what: 'Switch phone orders at the till on or off, and say how long a guest has to pay',
+    what: 'Switch phone orders at the till on or off, say how long a guest has to pay and what they may change themselves',
     pepper: 'page', tools: ['open_page'],
     routes: ['PUT /api/orders/settings/:venueId'],
     says: 'Give guests 45 minutes to pay for a phone order.',
-    buildOn: 'phone_orders and phone_pay_mins on PUT /api/orders/settings/:venueId, every other field sent back as it was.',
+    buildOn: 'phone_orders, phone_pay_mins and phone_guest_may on PUT /api/orders/settings/:venueId, every other field sent back as it was.',
     size: 'small', worth: 'low', who: 'A manager, once a venue',
     risk: [],
     proof: 'No tool calls PUT /api/orders/settings/:venueId (read on 1 Jan 2027).',
