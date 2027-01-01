@@ -354,7 +354,7 @@ export const orderTools = [
         open: open.map(o => orderLine(o, venue.timezone, venue.currency)),
         ...(input.only_open ? {} : { done: rest.map(o => orderLine(o, venue.timezone, venue.currency)) }),
         count: plural(list.length, 'order'),
-        ...(board.later?.some(d => d.date > date) ? { days_to_come: board.later.filter(d => d.date > date).map(d => longDate(d.date) + ': ' + plural(d.orders, 'order') + (d.fresh ? ', ' + d.fresh + ' to accept' : '')) } : {}),
+        ...(board.later?.some(d => d.date !== date) ? { days_to_come: board.later.filter(d => d.date !== date).map(d => longDate(d.date) + ': ' + plural(d.orders, 'order') + (d.fresh ? ', ' + d.fresh + ' to accept' : '')) } : {}),
       }
     },
   },

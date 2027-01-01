@@ -75,6 +75,7 @@ test('an order for a day to come: read without its day, and asked about before a
   await assert.rejects(card('update_online_order', { venue: V.id, order: '99', action: 'accept' }), /No order 99 on/)
   assert.match((await run('day_briefing', { venue: V.id })).online_orders.days_to_come[0], /1 order, 1 to accept/)
   assert.equal((await run('online_orders', { venue: V.id, date: day(5) })).days_to_come, undefined, 'the day asked about is not still to come')
+  assert.equal((await run('online_orders', { venue: V.id, date: day(6) })).days_to_come.length, 1, 'one before it still is')
   // Two of one name on a day to come: each with its day, so its number isn't taken for today's.
   await order(3, { on: day(4), status: 'placed', name: 'Lee Smith' }); await order(5, { on: day(4), status: 'placed', name: 'Lee Smith' })
   await assert.rejects(run('online_order', { venue: V.id, order: 'smith' }), new RegExp('#3 \\(Lee Smith\\) for .*' + day(4) + '\\), and #5 .*one of those'))
@@ -111,6 +112,8 @@ test('a postcode moved between areas, in either order; the card says what it cos
   assert.deepEqual([c.before, c.after], [['SG12 7: £2.50, from £15.00, in Near'], ['SG12 7: £4.00, from £10.00']])
   const made = await run('change_delivery', { venue: V.id, areas: [part] })
   assert.deepEqual((await card('change_delivery', { venue: V.id, areas: [{ area: 'SG12 7', remove: true }] })).after, ['SG12 7: £2.50, from £15.00, in Near'])
+  // And the other way round: the wide one taken off, its part still has delivery.
+  assert.deepEqual((await card('change_delivery', { venue: V.id, areas: [{ area: 'Near', remove: true }] })).after, ['no delivery to SG12, except SG12 7 (£4.00, from £10.00, in SG12 7)'])
   await undo('change_delivery', made)
   const twice = await card('change_delivery', { venue: V.id, areas: [{ area: 'Near', charge: 3 }, { area: 'near', add: 'SG11' }] })
   assert.deepEqual([twice.before, twice.after], [['Near (SG12): £2.50, from £15.00'], ['Near (SG12, SG11): £3.00, from £15.00']])
@@ -129,6 +132,10 @@ test('what can\'t be done is said: no charge, a postcode that isn\'t one or is i
   await no([{ area: 'Mars', charge: 2 }], /No delivery area called "Mars"/)
   // E1 is never E14: a postcode no area has is said, not matched to a longer one.
   await no([{ area: 'SG1', remove: true }], /No delivery area has SG1\. There is: Near; SG13 7/)
+  await no([{ area: 'SG12 7', charge: 4 }], /SG12 7 is part of Near \(SG12\): change that area, or add SG12 7 as one of its own/)
+  const named = await run('change_delivery', { venue: V.id, areas: [{ add: 'AL1, AL2', charge: 5, name: 'AL3 and round it' }] })
+  assert.match((await card('change_delivery', { venue: V.id, areas: [{ area: 'AL3', charge: 6 }] })).after[0], /^AL3 and round it \(AL1, AL2\): £6\.00/)
+  await undo('change_delivery', named)
   await no([{ area: 'Near', add: Array.from({ length: 201 }, (_, i) => 'B' + (i % 99 + 1) + ' ' + (i % 10)).filter((x, i, all) => all.indexOf(x) === i).concat(Array.from({ length: 110 }, (_, i) => 'L' + (i % 11 + 1) + ' ' + (i % 10))).join(',') }], /an area takes 200/)
   await no([{ remove: true }], /Which area\? Near; SG13 7/)
   await no([{ area: 'Near', remove: true }, { area: 'SG13 7', remove: true }], /That is the last area/)
@@ -143,6 +150,10 @@ test('the road, the most at a time and the driver: nobody able to pay is pointed
   assert.deepEqual(c.after, ['On the road: 35 minutes', 'Deliveries for each time: up to 4', 'Message about a delivery: We ring the bell.'])
   const off = await card('change_delivery', { venue: V.id, pay_the_driver: false })
   assert.match(off.warnings[0], /can't choose Delivery yet/)
+  await ok(owner.post('/api/orders/pause/' + V.id, { paused: true }))
+  const both = (await card('change_delivery', { venue: V.id, pay_the_driver: false })).warnings
+  assert.ok(/are paused/.test(both[0]) && /can't choose Delivery yet/.test(both[1]), both.join(' | '))
+  await ok(owner.post('/api/orders/pause/' + V.id, { paused: false }))
   // Nobody could pay for a delivery already: a new area isn't said to be seen.
   const s = await saved(); await ok(owner.put('/api/orders/settings/' + V.id, { ...s, delivery_pay_on_arrival: false }))
   const unseen = await run('change_delivery', { venue: V.id, areas: [{ add: 'SG14', charge: 3.5 }] })

@@ -119,13 +119,22 @@ function areaNamed(areas, text) {
   const r = readPostcodes(text), code = !r.problems.length && r.postcodes.length === 1 ? r.postcodes[0] : null
   if (!code) return pickByName(areas, text, areaName, 'delivery area', 'There are no delivery areas yet.')
   const hit = areas.find(a => a.postcodes.includes(code)) ?? (fullPostcode(code) ? areaFor(areas, code) : null)
-  if (!hit) throw new ToolError('No delivery area has ' + code + '. ' + (areas.length ? 'There is: ' + areas.map(areaName).join('; ') + '.' : 'There are none yet.'), 404)
-  return hit
+  if (hit) return hit
+  // "SG13" for the area called SG13 Hertford: a whole word of its name.
+  const worded = areas.filter(a => (' ' + (a.name || '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ') + ' ').includes(' ' + code + ' '))
+  if (worded.length === 1) return worded[0]
+  const wide = coveredBy(areas, code)
+  if (wide) throw new ToolError(code + ' is part of ' + areaName(wide) + ' (' + postcodesOf(wide.postcodes) + '): change that area, or add ' + code + ' as one of its own with its charge.', 422)
+  throw new ToolError('No delivery area has ' + code + '. ' + (areas.length ? 'There is: ' + areas.map(areaName).join('; ') + '.' : 'There are none yet.'), 404)
 }
-/** The area guests at an area's postcode come under, a wider one included: SG12 7 in SG12, W1D in W1 (as areaFor() has it for a whole one). */
-function coveredBy(areas, p) {
+/** A postcode of an area and the wider ones it is part of, the closest first: SG12 7, SG12; W1D, W1. */
+function widerOf(p) {
   const [out, inn] = p.split(' ')
-  for (const w of [p, ...(inn?.length > 1 ? [out + ' ' + inn[0]] : []), ...(inn ? [out] : []), ...(/[0-9][A-Z]$/.test(out) ? [out.slice(0, -1)] : [])]) {
+  return [p, ...(inn?.length > 1 ? [out + ' ' + inn[0]] : []), ...(inn ? [out] : []), ...(/[0-9][A-Z]$/.test(out) ? [out.slice(0, -1)] : [])]
+}
+/** The area guests at one come under, a wider one included (as areaFor() has it for a whole postcode). */
+function coveredBy(areas, p) {
+  for (const w of widerOf(p)) {
     const a = areas.find(x => x.postcodes.includes(w))
     if (a) return a
   }
@@ -165,11 +174,15 @@ function changeAreas(areas, asked, { minimum, currency: cur }) {
   if (full) throw new ToolError((full.name || 'One area') + ' would have ' + full.postcodes.length + ' postcodes, and an area takes ' + MAX_POSTCODES + ': put the rest in another one.', 422)
   const wrong = areasProblem(list)
   if (wrong) throw new ToolError(wrong.text, 422)
-  // What delivery to some postcodes costs in the areas given: "SG12 7: £2.50, in Near", or that there is none.
+  // What delivery to some postcodes costs in the areas given: "SG12 7: £2.50, in Near"; or that there is none, but for a part of one that has an area of its own.
+  const parts = (ps, where) => {
+    const in_ = where.map(a => ({ a, has: a.postcodes.filter(q => widerOf(q).some(w => ps.includes(w))) })).filter(x => x.has.length)
+    return in_.length ? ', except ' + in_.map(({ a, has }) => has.join(', ') + ' (' + areaCharge(a, minimum, cur) + ', in ' + areaName(a) + ')').join(' and ') : ''
+  }
   const costs = (postcodes, where) => {
     const by = new Map()
     for (const p of postcodes) { const a = coveredBy(where, p); by.set(a, [...(by.get(a) || []), p]) }
-    return [...by].map(([a, ps]) => (a ? ps.join(', ') + ': ' + areaCharge(a, minimum, cur) + ', in ' + areaName(a) : 'no delivery to ' + ps.join(', '))).join('; ')
+    return [...by].map(([a, ps]) => (a ? ps.join(', ') + ': ' + areaCharge(a, minimum, cur) + ', in ' + areaName(a) : 'no delivery to ' + ps.join(', ') + parts(ps, where))).join('; ')
   }
   const said = touched.flatMap(id => {
     const a = areas.find(x => x.id === id), b = list.find(x => x.id === id)
@@ -264,15 +277,17 @@ async function setupPlan(ctx, input) {
   // What would now stop every order, said before it does, as the page says it.
   const stopsOf = settings => whatStops({ settings, menus: data.online_menus || [], site: null, gateways: data.gateways, stripeReady: ready, today })
   const had = stopsOf(was).map(x => x.key), stops = stopsOf(next).filter(x => !had.includes(x.key)).map(x => 'Guests can\'t order at all with this: ' + x.text)
-  const off = !next.is_enabled ? 'Online ordering is off at ' + venue.name + ', so no guest sees this until it is switched on.'
-    : next.is_paused ? 'Online orders are paused at ' + venue.name + ', so no guest can order until they are started again.'
-    : ![...keys].every(k => /deliver/.test(k)) || stops.length ? null
-    : !next.delivery_enabled ? venue.name + ' offers collection only, so no guest sees this until delivery is switched on.'
-    // Delivery nobody can pay for isn't offered, now that paying the driver goes or since before.
-    : deliveryUnpaid({ settings: next, gateways: data.gateways, stripeReady: ready })
+  const delivery = [...keys].every(k => /deliver/.test(k)) && !stops.length
+  const unseen = [
+    !next.is_enabled ? 'Online ordering is off at ' + venue.name + ', so no guest sees this until it is switched on.'
+      : next.is_paused ? 'Online orders are paused at ' + venue.name + ', so no guest can order until they are started again.'
+        : delivery && !next.delivery_enabled ? venue.name + ' offers collection only, so no guest sees this until delivery is switched on.' : null,
+    // Delivery nobody can pay for isn't offered, now that paying the driver goes or since before: said with a pause too, or it is a surprise afterwards.
+    delivery ? deliveryUnpaid({ settings: next, gateways: data.gateways, stripeReady: ready }) : null,
+  ].filter(Boolean)
   return {
-    venue, was, next, keys: [...keys], before, after, warnings: [...stops, ...warnings, ...(off ? [off] : [])],
-    now: [...stops, off ?? (stops.length ? null : 'Guests see it now.')].filter(Boolean).join(' '), stays: [...keys].some(k => FOR_TONIGHT.includes(k)),
+    venue, was, next, keys: [...keys], before, after, warnings: [...stops, ...warnings, ...unseen],
+    now: [...stops, ...unseen].join(' ') || 'Guests see it now.', stays: [...keys].some(k => FOR_TONIGHT.includes(k)),
   }
 }
 /** What a change of these settings answers, for both tools. */

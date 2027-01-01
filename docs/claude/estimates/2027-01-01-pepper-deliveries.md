@@ -5,8 +5,8 @@ started: 2027-01-01T23:31Z
 built: 2027-01-01T23:33Z
 model: claude-opus-5-6
 effort: high
-review rounds: 1
-findings: 12
+review rounds: 2
+findings: 16
 ---
 # Pepper: a delivery said as one, and where a venue delivers
 
