@@ -1,0 +1,33 @@
+<%
+/* A guest changes their phone order before paying (docs/TEXT_MESSAGES.md 6): the
+   website's ordering page (site/shared/ordering.eta) in the group's published look,
+   on a page of its own, as the website may be switched off. */
+%>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>Change your order &ndash; <%= it.orderVenue.name %></title>
+  <meta name="robots" content="noindex, nofollow"/>
+  <% if (it.look.fonts_url) { %><link rel="stylesheet" href="<%= it.look.fonts_url %>"/><% } %>
+  <style><%~ it.look.css %></style>
+  <style>
+    :root { color-scheme: light; --c-primary: var(--primary); --c-accent: var(--primary); --c-bg: Canvas; --c-surface: Canvas; --c-text: CanvasText;
+      --c-muted: color-mix(in srgb, CanvasText 65%, Canvas); --c-border: color-mix(in srgb, CanvasText 15%, Canvas); }
+    *, *::before, *::after { box-sizing: border-box; }
+    body { margin: 0; background: Canvas; color: CanvasText; font-family: var(--f-body); line-height: 1.5; }
+    .top { text-align: center; padding: 20px 16px 0; }
+    .top img { height: 40px; max-width: 100%; object-fit: contain; }
+    .top strong { font-family: var(--f-heading); font-size: 20px; }
+    :is(.mo, .mo-sheet-back) :is(h1, h2, h3) { color: var(--heading); }
+    /* The brand's colour may be pale: words on it in the ink that reads on it (body: over the page's own white). */
+    body :is(.mo, .mo-sheet-back) :is(.mo-btn:not(.mo-btn-ghost), .mo-tab.is-on, .mo-slot.is-on, .mo-in-basket) { color: var(--on-primary); }
+    a.mo-btn { text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div class="top"><% if (it.look.logo_url) { %><img src="<%= it.look.logo_url %>" alt="<%= it.look.name %>"/><% } else { %><strong><%= it.look.name %></strong><% } %></div>
+  <%~ include('../site/shared/ordering', it) %>
+</body>
+</html>

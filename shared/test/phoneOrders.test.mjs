@@ -6,7 +6,7 @@ import fs from 'node:fs'
 
 const src = fs.readFileSync(new URL('../../pos/src/lib/phoneOrders.js', import.meta.url), 'utf8')
   .replace(/^import \{ useEffect.*$/m, 'const useEffect = () => {}, useSyncExternalStore = () => {}').replace(/^import \{ phoneCall.*$/m, 'const phoneCall = null, toast = null')
-const { EMPTY, formOf, missing, paidSince, stateWords, textWords, toBody, whenText } = await import('data:text/javascript;base64,' + Buffer.from(src).toString('base64'))
+const { EMPTY, changeText, changedSince, formOf, missing, paidSince, stateWords, textWords, toBody, whenText } = await import('data:text/javascript;base64,' + Buffer.from(src).toString('base64'))
 
 const TZ = 'Europe/London'
 const full = { ...EMPTY, lines: [{ key: 1, item_id: 'a', qty: 1, choices: {} }], how: 'delivery', when: 'asap', name: 'Sam', phone: '07700 900123', postcode: 'SG12 9DP', line1: '1 High Street', no_allergies: true }
@@ -48,4 +48,12 @@ test('paid is said once, and never for what was paid before the till looked', ()
   assert.deepEqual(paidSince([w], [p]), [p])
   assert.deepEqual(paidSince([p], [p]), [])
   assert.deepEqual(paidSince(null, [p]), [])
+  assert.deepEqual(paidSince([w], [{ id: 2, replaces_id: 1, state: 'paid' }]).length, 1, 'changed by the guest and paid between two looks')
+})
+
+test('a guest\'s own change is said, with what it was', () => {
+  const o = { id: 2, state: 'waiting', guest_change: { n: 1, what: ['dishes', 'time'], from_pence: 2350 } }
+  assert.equal(changeText(o), 'Changed by the guest: the dishes and the time. It was \u00a323.50.')
+  assert.equal(changeText({}), null)
+  assert.deepEqual([changedSince([{ id: 1 }], [o]), changedSince([o], [o]), changedSince(null, [o])], [[o], [], []])
 })

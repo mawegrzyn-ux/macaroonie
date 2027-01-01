@@ -59,7 +59,7 @@ export function freshCopy({ base, draft, fresh }) {
 export const historyAfter = (h, { draft, fresh }) => (sameValue(draft, fresh) ? h : emptyHistory())
 
 /** What the page says then: othersSaved('this design'). */
-export const othersSaved = what => 'Someone else saved ' + what + ' while you were changing it. Save changes puts yours in place of theirs. Discard changes shows you theirs.'
+export const othersSaved = (what, save = 'Save changes') => 'Someone else saved ' + what + ' while you were changing ' + (/^(the|these) .*s$/.test(what) ? 'them' : 'it') + '. ' + save + ' puts yours in place of theirs. Discard changes shows you theirs.'
 
 /** Undo, Redo or null for a key pressed: never in a box that has an undo of its own. */
 export function undoKey(e) {

@@ -18,7 +18,7 @@ allows it, change. Paid, it goes to the kitchen.
 | 1 | Sending texts: the account, the log, the limits | built 31 Dec 2026, migration 444 |
 | 2 | The booking texts and the guest's Confirm | built 31 Dec 2026, migration 444 |
 | 3 | Phone orders at the till, with a payment link | built 31 Dec 2026, migration 445 |
-| 4 | The guest changes their order from the link | designed here, not built |
+| 4 | The guest changes their order from the link | built 1 Jan 2027, migration 446 |
 
 ## 2. The provider
 
@@ -131,6 +131,11 @@ The venue's setting, all off to begin with: dishes and amounts; notes; the time;
 - **Two at once**: a change names the version it was made from; if staff changed it meanwhile the guest sees the new one
   and is asked to look again. Starting to pay locks the version: a change then cancels that payment first.
 - Allergies: a guest may add to the note, never empty what was said on the phone.
+
+**As built** (1 Jan 2027): the change page is the website's ordering page in a mode of its own (`orderChange`), so the menu, the dish
+window, allergens, prices and times are one implementation. Each save is a new order in the old one's place, as when staff change it; the
+link and the texts move to it, so the guest keeps one link. The version a change names is the order's id. No more time to pay than they
+had, and ten changes at most. Staff's own change does not move the link: they may have corrected the number, and the old one must see nothing.
 
 ## 7. Rules for texts in the UK
 

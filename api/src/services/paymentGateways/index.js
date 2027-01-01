@@ -40,6 +40,8 @@
 //       Throw to refuse. Gateways without refund() can't be refunded
 //       online; staff refund at the counter.
 //
+//   async read({ payment })                    -> { status, raw? }   optional: how it stands at the provider,
+//                                                 without the browser (before an unpaid order is changed)
 //   async cancel({ payment })                  -> void               optional
 //       Called when an unpaid online order expires.
 

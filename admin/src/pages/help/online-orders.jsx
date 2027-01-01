@@ -418,11 +418,18 @@ export function Section() {
         head={['When', 'Do this']}
         rows={[
           ['The text didn\'t come', 'Look under the guest\'s name: it says whether the text arrived. Tap Send again, or tap Change and put the number right.'],
-          ['They want something else', 'Before they pay: tap Change. They get a new link and the old one stops. Once they have paid it can\'t be changed: take a second order for more, or cancel it under Online orders, which gives the money back.'],
+          ['They want something else', 'Before they pay: tap Change. They get a new link and the old one stops. Or let guests do it themselves (below). Once they have paid it can\'t be changed: take a second order for more, or cancel it under Online orders, which gives the money back.'],
           ['They didn\'t pay in time', 'The order is dropped and nothing is cooked. Tap Send a new link to start it again with the same dishes.'],
           ['They paid too late, or twice', 'The money goes back to their card by itself, and the list says so.'],
         ]}
       />
+      <P>
+        <strong>Guests can change it themselves.</strong> Under <strong>Phone orders at the till</strong>, tick what they may
+        change before they pay: the dishes, the time, the delivery address, the note for the kitchen. All are off to begin with.
+        Their link then has a <strong>Change my order</strong> button. Your menu, sold out dishes, smallest order, delivery areas
+        and times are checked again, and they get no extra time to pay. They can add an allergy but never take one off. The till
+        tells you when an order changed, what changed and what it cost before. Once it is paid, or after ten changes, they have to ring.
+      </P>
       <InfoBox type="tip">
         Phone orders use your online menu, prices, hours, delivery areas and charges. A dish you don&apos;t sell online can&apos;t be
         on one. They count as online sales, so they aren&apos;t in the till&apos;s X or Z report. Who may take one is a till

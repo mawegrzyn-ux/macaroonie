@@ -97,8 +97,8 @@ accepted the plan's eight recommendations on 28 Dec and said yes to the merge on
 connected. It waits for the owner's own jobs with Meta (section 12 there) and has met neither the real WhatsApp nor the real
 model; steps 2 to 6 are to be started on their word (`docs/claude/outstanding/pepper.md` 804 to 807).
 
-The highest migration on `main` is 445 (two each of 406, 407, 408, 410 and 414; the runner tracks names).
-The next outstanding number is 861.
+The highest migration on `main` is 446 (two each of 406, 407, 408, 410, 414 and 444; the runner tracks names).
+The next outstanding number is 861; 880 to 899 are the How we work session's (880 to 883 used).
 The next session starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be started
 without them.
 
@@ -227,6 +227,11 @@ Questions put to the owner with no answer yet, and the work that stops until the
   change again, adds it once more and restarts nginx, which cuts every open connection for a moment. The owner has
   said yes on 24 Dec ("fix pls"), in a small pull request of its own, merged when green. It was begun and not
   finished (a safety filter stopped the reply): nothing of it is on a branch. Ask the owner before starting it again.
+- **How we work** (1 Jan, `docs/claude/outstanding/work.md` items 880 to 883, plan `docs/PROCESS_FLOWS.md`). Step 1 is built:
+  stations and the steps of each dish, on the page and by Pepper. No later step has been asked for. Three questions:
+  - do the group's recipes have ingredients and a typed method yet? Pepper's first drafts lean on them;
+  - which restaurant tries it first?
+  - should Pepper change the kitchen flow too (which ticket goes to which screen)? Left out, as a mistake there stops a kitchen.
 - **Food safety readings marked wrongly before #712** (`docs/claude/outstanding/hs.md` item 770): migration
   406 ran on 23 Dec. It changed none, and left 757 where the wrong mark can't be shown. The owner has been told.
 - **Delivery checks on the wrong day, from before #728** (`docs/claude/outstanding/purchasing.md` item 768):

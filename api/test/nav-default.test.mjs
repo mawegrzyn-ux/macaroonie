@@ -1,4 +1,4 @@
-// The default main menu (migrations 196 + 202 + 208 + 211 + 216 + 219 + 221 + 225 + 227 + 228 + 230 + 231 + 235 + 240 + 241 + 243 + 258 + 263 + 273 + 277 + 279 + 291 + 301 + 303 + 307 + 327 + 239 + 352 + 403 + 406 + 409 + 412 + 426 + 434 + 440 + 441): the migrations' tree is the
+// The default main menu (migrations 196 + 202 + 208 + 211 + 216 + 219 + 221 + 225 + 227 + 228 + 230 + 231 + 235 + 240 + 241 + 243 + 258 + 263 + 273 + 277 + 279 + 291 + 301 + 303 + 307 + 327 + 239 + 352 + 403 + 406 + 409 + 412 + 426 + 434 + 440 + 441 + 444): the migrations' tree is the
 // same as DEFAULT_NAV_TREE, every page in the route catalogue is in it once,
 // and a new tenant gets it through /api/me. Migration 241 gave the designers
 // their own links and every entry a description: its SQL is run here on
@@ -184,6 +184,9 @@ test('migrations 196 + 202 + 208 + 211 + 216 + 219 + 221 + 225 + 227 + 228 + 230
   const guests = tree.find(x => (x.children || []).some(n => n.route === '/customers'))
   guests.children.splice(guests.children.findIndex(n => n.route === '/customers') + 1, 0,
     { label: 'Guest chats', icon: 'MessagesSquare', route: '/guest-chats', module: 'guest_chats' })
+  // 444: How we work straight after Recipes.
+  stock.children.splice(stock.children.findIndex(n => n.route === '/recipes') + 1, 0,
+    { label: 'How we work', icon: 'ListOrdered', route: '/how-we-work', module: 'recipes' })
   // 444: Texts straight after Emails.
   const web = tree.find(x => (x.children || []).some(n => n.route === '/email-templates'))
   web.children.splice(web.children.findIndex(n => n.route === '/email-templates') + 1, 0,

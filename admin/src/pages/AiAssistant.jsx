@@ -462,6 +462,10 @@ function changeDetail(r) {
     case 'read_recipes':          return Array.isArray(x.made) ? x.made.slice(0, 3).join(', ') + (x.made.length > 3 ? ' and ' + (x.made.length - 3) + ' more' : '') : null
     case 'make_recipe':           return x.made || null
     case 'link_recipes':          return Array.isArray(x.linked) ? x.linked.slice(0, 2).join('; ') + (x.linked.length > 2 ? ' and ' + (x.linked.length - 2) + ' more' : '') : null
+    case 'write_process':         return x.written ? x.written + (x.steps ? ' (' + x.steps + (x.steps === 1 ? ' step' : ' steps') + ')' : '') : null
+    case 'change_process':        return x.changed ? x.changed + (Array.isArray(x.what) && x.what.length ? ': ' + x.what[0] + (x.what.length > 1 ? ' and ' + (x.what.length - 1) + ' more' : '') : '') : null
+    case 'change_stations':       return Array.isArray(x.what) ? x.what.slice(0, 2).join('; ') + (x.what.length > 2 ? ' and ' + (x.what.length - 2) + ' more' : '') : null
+    case 'delete_process':        return x.deleted || null
     case 'save_scenario':         return x.saved ? x.saved + (x.menu ? ' (' + x.menu + ')' : '') : null
     case 'push_scenario_prices':  return x.scenario ? x.scenario + (x.prices != null ? ' (' + x.prices + (x.prices === 1 ? ' price' : ' prices') + ')' : '') : null
     case 'mark_cost_alerts_seen': return Array.isArray(x.dishes) ? x.dishes.slice(0, 3).join(', ') + (x.dishes.length > 3 ? ' and ' + (x.dishes.length - 3) + ' more' : '') : null

@@ -99,3 +99,9 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - An order for as soon as possible taken just before closing may be paid after it: it is accepted with the time worked out afresh.
 - An unpaid phone order isn't on the Online orders board, only on the tills.
 - A new venue opened like another doesn't get phone orders switched on.
+
+**851. A guest's changes to a phone order: limits** *(1 Jan 2027)*
+- They can't change collection to delivery or back, their name or their number: they ring.
+- Offers to tap and promo codes aren't on the page; automatic offers count. The prompts of order flows aren't asked.
+- An address picked from the list (Find my address) is for the till and the website only: here it is typed.
+- The guest gets no text about a change, as they made it on the page.
