@@ -8,7 +8,7 @@ Each section is replaced, not added to; git keeps the earlier ones. Check a clai
 code before acting on it, as with a compacted summary. Names and where things live only, never a
 credential or secret value.
 
-Last written: 31 Dec 2026 at about 01:10Z. Merged since the file before this one, on the owner's word and with every
+Last written: 31 Dec 2026 at about 12:30Z. Merged since the file before this one, on the owner's word and with every
 check green on the merged head:
 - The hub's printer test on an address of its own, and the file before this one (#774).
 - The live restaurant's view moves freely: walk and fly inside, full screen (#775, no migration).
@@ -49,8 +49,9 @@ check green on the merged head:
 - The website's Publish button shows the number of changes again (#798). The central kitchen's food goes at cost, the owner's
   decision (#803).
 - Delivery by postcode, and days with their own times such as New Year's Eve, in online ordering (#794, migration 433,
-  `docs/claude/history/ordering.md`, outstanding 803). The owner sets it up for New Year's Eve themselves and places one real
-  order first; the VAT on the delivery charge is for their accountant.
+  `docs/claude/history/ordering.md`, outstanding 803). On 31 Dec the owner decided not to deliver that night (a new source of
+  orders is too much for the kitchen on New Year's Eve) and set no day: don't chase it. Before it starts they place one real
+  order, and the VAT on the delivery charge is for their accountant.
 - Each venue offers collection only, delivery only, or both (#802, migration 435, `docs/claude/history/ordering.md`). A free
   check that a delivery postcode exists, and Find my address (#806, migration 436, outstanding ordering 812): the list stays off
   until a group saves its own Ideal Postcodes key on Online ordering setup, Delivery. Neither has met the real service yet.
@@ -79,11 +80,16 @@ check green on the merged head:
 - 31 Dec: the practice restaurant is on the Live restaurant page (a Live / Practice switch, Bring up to date, its PIN) and in no
   venue list; an ordinary venue can be marked for training and is then left out of reports unless picked; the store designer
   picks pictures from Media (#827, migration 443, `docs/PRACTICE_LOCATION.md` 8 and 9, outstanding core 843).
+- 31 Dec: walls and equipment stop whoever walks inside the live restaurant (#830, `shared/scene/solid.js`, no migration). Not
+  tried on a real tablet.
 - 31 Dec: new kiosk designs, voucher cards and printed menus, and the page where a guest pays a deposit, start in the group's
   brand, and words on a bright brand colour are dark (`shared/colour.js` `inkOn()`, no migration). Designs made before keep their
   look (outstanding website 840).
 - The website chat tells guests the days that are closed or have other hours, and a booking or a loyalty join with no phone
   keeps the number on file (no migration, `docs/claude/history/pepper.md` and `bookings.md`).
+- 31 Dec: what Pepper can't do yet, page by page, is a section of Developer notes with its data in `shared/pepperGaps/` (no
+  migration, no tool built; outstanding pepper 860). A pull request that adds a tool, a page or a route that changes something
+  changes its line there.
 
 WhatsApp for guests, steps 1a and 1b, is on `main` (migration 434, the Guest chats page, `docs/WHATSAPP.md`): the owner
 accepted the plan's eight recommendations on 28 Dec and said yes to the merge on 29 Dec. It answers nobody until a number is
@@ -91,9 +97,7 @@ connected. It waits for the owner's own jobs with Meta (section 12 there) and ha
 model; steps 2 to 6 are to be started on their word (`docs/claude/outstanding/pepper.md` 804 to 807).
 
 The highest migration on `main` is 443 (two each of 406, 407, 408, 410 and 414; the runner tracks names).
-The owner said yes on 31 Dec to walls and equipment that stop whoever walks inside the live restaurant (`shared/scene/solid.js`):
-look whether its pull request is merged.
-The next outstanding number is 844.
+The next outstanding number is 861 (845 to 859 were given to the text messages and payment links session).
 The next session starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be started
 without them.
 
@@ -125,7 +129,7 @@ what order, what is not to be touched.
   then stop and ask the owner. One review round for a step; do what was
   asked and record the rest in `docs/claude/outstanding/`, not in the build. Ask before widening.
 - **Real floor plans**: only the Arena plan may be in the code (the owner: 25 Dec, with its cash machine; 30 Dec, its
-  guests' floor upstairs and the passage to the fire exit). The dry store, cold rooms and staff rooms stay out. Any other
+  guests' floor upstairs and the passage to the fire exit; its toilets are part of that floor). The dry store, cold rooms and staff rooms stay out. Any other
   needs the owner's yes for that plan (`docs/claude/areas/scene.md`).
 - **Never** try the live server, macaroonie.com or onethai.com from a session, call the real
   model from a test or check, or let an agent call GitHub's API (the lead uses `gh api` REST).
@@ -190,8 +194,9 @@ what order, what is not to be touched.
 - **The roadmap** is the owner's artifact "Macaroonie roadmap" (a Data artifact: its stories,
   waves and status live in its database). Its stories have ids such as `inventory.<slug>` and
   `bookings.<slug>`; a pull request that builds one names the id in its body, so the roadmap can
-  be brought up to date from the merged pull requests. Update it only when the owner asks. It was last
-  brought up to date on 30 Dec, up to and with #825.
+  be brought up to date from the merged pull requests. Update it only when the owner asks. Its documents are
+  under `data/roadmap/` (parts, waves, initiatives, info): a list of `parts` alone comes back empty. It was last brought up to
+  date on 31 Dec, up to and with #830.
 
 ## Held and why
 
@@ -221,6 +226,12 @@ Questions put to the owner with no answer yet, and the work that stops until the
   change again, adds it once more and restarts nginx, which cuts every open connection for a moment. The owner has
   said yes on 24 Dec ("fix pls"), in a small pull request of its own, merged when green. It was begun and not
   finished (a safety filter stopped the reply): nothing of it is on a branch. Ask the owner before starting it again.
+- **Pepper's gaps** (31 Dec, `docs/claude/outstanding/pepper.md` item 860), three questions:
+  - start with the faults the list found? Adding a dish by chat fails every time, a detail a tool has no place for is dropped
+    without a word, correcting a reading or a delivery through Pepper wipes the action written with it, and closing a day
+    through Pepper leaves online orders open. No new tools. Until then a rejected delivery is corrected on its page, not by chat;
+  - are keys, card accounts, roles and access left out of Pepper on purpose (45 lines rest on the brief alone)?
+  - a check that fails when a new page, tool or changing route has no line in the list: build it?
 - **Food safety readings marked wrongly before #712** (`docs/claude/outstanding/hs.md` item 770): migration
   406 ran on 23 Dec. It changed none, and left 757 where the wrong mark can't be shown. The owner has been told.
 - **Delivery checks on the wrong day, from before #728** (`docs/claude/outstanding/purchasing.md` item 768):

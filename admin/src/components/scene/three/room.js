@@ -9,7 +9,7 @@ import { footprintOf, frameOf, heightsOf, leanOf, slotsOf, solidsOf } from '@sha
 import { TRIMS, layersOf } from '@shared/scene/finishes.js'
 import { holesOf, wallPieces } from '@shared/scene/floor.js'
 import { onLegs } from '@shared/scene/made.js'
-import { along, cutOut, inside, rightWay, sidesOf, toLine } from '@shared/scene/shape.js'
+import { along, cutOut, far, inside, rightWay, sidesOf, toLine } from '@shared/scene/shape.js'
 import { standsOn } from '@shared/scene/things.js'
 import { SOLID } from './lens.js'
 import { makeAir } from './air.js'
@@ -21,6 +21,7 @@ const ON_LEGS = new Set(['roundTable', 'slatStool', 'rack', 'drinksTower', 'padd
 const ON_WALLS = new Set(['accentPanel', 'logo', 'picture', 'wallSign', 'wallLamp', 'wineRack', 'potRail', 'soapTowels', 'glassDoor', 'swingDoor', 'stripCurtain', 'shopFront', 'rollerShutter', 'awning', 'radiator', 'airCon', 'urinal', 'babyTable', 'handDryer', 'mirror', 'toiletSign', 'neonSign', 'neonPicture', 'hangingSign', 'menuBoard', 'wallClock', 'greenWall', 'lightStrip', 'fireExtinguisher', 'fireBlanket', 'alarmButton', 'exitSign', 'firstAid', 'handNotice', 'securityCamera', 'videoWall', 'insectKiller', 'plainDoor', 'electricCupboard', 'doorway', 'window', 'hatch'])
 const CUT = 1.1 // a wall between two rooms is cut to this height, or it would hide the room behind it
 const POSTS = 2.1 // metres between a window's posts
+const RAILS = 3 // and between the rails across a high one
 const FOOT = 0.55 // metres of floor in a wall's shade
 const FLAT_UP = 0.012 // a zone's floor above its room's, so neither shows through
 
@@ -162,7 +163,7 @@ function floors(plan, mats, into) {
     const pts = metres(room.outline)
     // Its underside, and its edge round it and round each hole. Nothing between two pieces: that would throw a line of shade on the floor.
     const over = plan.levels?.length && plan.levels[0].id !== plan.level // the ceiling of the level under it
-    for (const p of pieces(pts)) mesh(into, underside(p, -0.26), mats.finish('matte'), over ? 0xcfc6b6 : 0x33271f)
+    for (const p of pieces(pts)) mesh(into, underside(p, -0.26), mats.finish('matte'), over ? room.under ?? 0xcfc6b6 : 0x33271f)
     mesh(into, edges([...sidesOf(rightWay(pts)).map(([a, b]) => [b, a]), ...holes.flatMap(h => sidesOf(rightWay(h))).filter(s => inside(pts, along(...s, 0.5)))], -0.26, up - 0.001), mats.finish('matte'), 0x33271f)
     const put = (outline, name, y) => {
       const material = mats.floor(name)
@@ -190,9 +191,11 @@ const CEILING = {
 function ceilings(plan, mats) {
   const into = new THREE.Group()
   const holes = plan.above || []
-  /** On top of the walls round it, where these are lower than the level is high. */
+  /** On top of the walls round it that face into it, where these are lower than the level is high. */
   const over = pts => {
-    const tops = (plan.walls || []).filter(w => { const mid = [0, 1].map(k => (w.line[0][k] + w.line[1][k]) / 2000); return !w.inner && sidesOf(pts).some(s => toLine(mid, s).far < 0.3) }).map(w => (w.z?.[1] ?? 2600) / 1000)
+    const round = (plan.walls || []).map(w => ({ w, line: metres(w.line) })).filter(({ w, line }) => !w.inner && sidesOf(pts).some(s => toLine(along(...line, 0.5), s).far < 0.3))
+    const own = round.filter(({ line: [a, b] }) => { const [m, long] = [along(a, b, 0.5), far(a, b) || 1]; return inside(pts, [m[0] - (b[1] - a[1]) / long * 0.4, m[1] + (b[0] - a[0]) / long * 0.4]) })
+    const tops = (own.length ? own : round).map(({ w }) => (w.z?.[1] ?? 2600) / 1000)
     return Math.min(plan.high || 3, tops.length ? Math.max(...tops) : Infinity) - 0.01
   }
   for (const room of plan.rooms) {
@@ -243,7 +246,7 @@ function wallOf(wall, mats, rooms, foot, items) {
   const material = mats.wall(wall.finish)
   if (wall.band) mats.wall(wall.band.finish) // asked for now, also when the wall is built whole only later
   const things = new THREE.Group()
-  const out = { id: wall.id, group: new THREE.Group(), n, mid, things, between, inner: !!wall.inner, whole: !between }
+  const out = { id: wall.id, group: new THREE.Group(), n, mid, things, between, inner: !!wall.inner, clear: !!wall.lean && !!material.userData.glass, whole: !between }
 
   /** The wall up to a height. */
   function build(top) {
@@ -261,10 +264,12 @@ function wallOf(wall, mats, rooms, foot, items) {
         mesh(g, dark, foot, 0x000000).position.set(x, low + FLAT_UP + 0.003, FOOT / 2)
       }
       if (material.userData.glass) {
-        const pane = mesh(g, new THREE.BoxGeometry(w, hi - low, 0.02), material)
+        // A front that leans is seen through from outside too, so its glass is clearer.
+        const pane = mesh(g, new THREE.BoxGeometry(w, hi - low, 0.02), out.clear ? mats.finish('glass') : material, out.clear ? 0xb9d2dc : undefined)
         pane.position.set(x, (low + hi) / 2, -thick / 2)
-        const bar = (bw, bh, bx, by) => mesh(g, new THREE.BoxGeometry(bw, bh, thick), mats.finish('metal'), 0x4a5057).position.set(bx, by, -thick / 2)
-        for (const y of [low + 0.05, hi - 0.03]) bar(w, y < 1 ? 0.1 : 0.06, x, y)
+        const bar = (bw, bh, bx, by) => mesh(g, new THREE.BoxGeometry(bw, bh, thick), mats.finish('metal'), TRIMS[wall.foot]?.colour ?? 0x4a5057).position.set(bx, by, -thick / 2)
+        const rows = Math.max(1, Math.round((hi - low) / RAILS))
+        for (const y of [low + 0.05, ...Array.from({ length: rows - 1 }, (_, i) => low + (i + 1) * (hi - low) / rows), hi - 0.03]) bar(w, y < 1 ? 0.1 : 0.06, x, y)
         const k = Math.max(1, Math.round(w / POSTS))
         for (let i = 0; i <= k; i += 1) bar(0.05, hi - low, x - w / 2 + i * w / k, (low + hi) / 2)
         continue
@@ -304,7 +309,23 @@ function wallOf(wall, mats, rooms, foot, items) {
         }
       }
     }
-    return bake(g)
+    return leant(bake(g))
+  }
+  /** Leans it: its top stands out from its foot by wall.lean at either end. */
+  function leant(g) {
+    if (!wall.lean) return g
+    const [a, b] = metres(wall.lean)
+    for (const { geometry } of g.children) {
+      const at = geometry.attributes.position
+      for (let i = 0; i < at.count; i += 1) {
+        const t = ((at.getX(i) - p[0]) * ex + (at.getZ(i) - p[1]) * ey) / (long * long)
+        const up = (at.getY(i) - lo) / (full - lo)
+        at.setX(i, at.getX(i) + (a[0] + (b[0] - a[0]) * t) * up)
+        at.setZ(i, at.getZ(i) + (a[1] + (b[1] - a[1]) * t) * up)
+      }
+      geometry.computeVertexNormals()
+    }
+    return g
   }
   /** Takes a flat thing that hangs on this wall: it is built into `things`. */
   out.hangs = f => {
@@ -498,9 +519,10 @@ export function buildRoom(plan, mats, skip = null) {
   const air = makeAir({ airs, lamps, lit: slots.map(s => ({ ...s, margin: Math.min(0.32, Math.min(s.wide, s.tall) * 0.42) })), box: [x1, y1, x2, y2], within: p => outlines.some(o => inside(o, p)) })
   group.add(air.group)
   const high = plan.high || 3
-  // What the camera must have in the picture: the rooms, not the square round them.
+  // What the camera must have in the picture: the rooms, not the square round them, and walls that lean out of it.
   const kept = outlines.flat().filter(([x, y]) => x >= x1 - 0.01 && x <= x2 + 0.01 && y >= y1 - 0.01 && y <= y2 + 0.01)
   const corners = (kept.length > 2 ? kept : [[x1, y1], [x2, y1], [x2, y2], [x1, y2]]).flatMap(([x, y]) => [[x, y, 0], [x, y, high]])
+    .concat((plan.walls || []).filter(w => w.lean).flatMap(w => { const [a, b] = [metres(w.line), metres(w.lean)]; return a.map(([x, y], i) => [x + b[i][0], y + b[i][1], w.z[1] / 1000]) }))
   return {
     group, ceiling, walls, slots, devices, lights, air, picks, found, moves, peeks, roofs, corners, box: [x1, y1, x2, y2], high,
     dispose() {

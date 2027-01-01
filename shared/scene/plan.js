@@ -15,6 +15,7 @@ import { COLDEST, MAX_COLD_WAYS, MAX_PARTS, MAX_ROOMS, MAX_THINGS, MAX_WALLS, WA
 
 export const MAX_IN_A_ROW = 20 // menu screens side by side in one row
 const SHADES = ['cone', 'dome', 'bell']
+const MAX_LEAN = 5000 // how far the top of a wall may stand out from its foot
 const MAX_OPENINGS = 40 // each cuts every floor it is on into more pieces
 
 const num = v => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 200000
@@ -73,7 +74,7 @@ export function checkPlan(plan) {
   if (!whole(plan.accent, 0, 0xffffff)) return 'The plan\'s colour isn\'t a colour.'
   if (!Array.isArray(plan.rooms) || !plan.rooms.length || plan.rooms.length > MAX_ROOMS || !plan.rooms.every(r => points(r?.outline))) return 'The plan has no room with an outline.'
   if (!own(plan.rooms) || !plan.rooms.every(r => words(r.name, 60))) return 'Each room needs an id of its own and a level.'
-  if (!plan.rooms.every(r => (r.z == null || num(r.z)) && list(r.zones, 40, z => points(z?.outline) && isFinish(z.floor)) && isFinish(r.floor) && isCeiling(r.ceiling))) return 'A room on the plan has a floor or a ceiling that can\'t be drawn.'
+  if (!plan.rooms.every(r => (r.z == null || num(r.z)) && list(r.zones, 40, z => points(z?.outline) && isFinish(z.floor)) && isFinish(r.floor) && isCeiling(r.ceiling) && whole(r.under, 0, 0xffffff))) return 'A room on the plan has a floor or a ceiling that can\'t be drawn.'
   if (!Array.isArray(plan.items) || plan.items.length > MAX_THINGS) return 'The plan needs a list of at most 400 things.'
   const ids = new Set()
   for (const i of plan.items) {
@@ -120,6 +121,7 @@ export function checkPlan(plan) {
   if (!Array.isArray(plan.walls) || !plan.walls.every(w => points(w?.line, 2) && w.line.length === 2)) return 'A wall on the plan has no line.'
   if (!own(plan.walls)) return 'Each wall needs an id of its own and a level.'
   if (!plan.walls.every(w => heights(w.z) && (w.thick == null || num(w.thick)))) return 'A wall on the plan has no proper height.'
+  if (!plan.walls.every(w => w.lean == null || (points(w.lean, 2) && w.lean.length === 2 && w.lean.flat().every(v => Math.abs(v) <= MAX_LEAN)))) return 'A wall on the plan leans in a way that can\'t be drawn.'
   if (!plan.walls.every(w => isFinish(w.finish) && isDressed(w))) return 'A wall on the plan is made of something that can\'t be drawn.'
   if (picturesOn(plan).length > MAX_PICTURES) return 'The plan has over ' + MAX_PICTURES + ' different pictures of your own.'
   if (looksOn(plan) > MAX_LOOKS) return 'The plan has over ' + MAX_LOOKS + ' different finishes of your own on its floors and walls. Use one of them twice.'

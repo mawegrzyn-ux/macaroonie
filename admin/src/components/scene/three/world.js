@@ -183,7 +183,8 @@ export function makeWorld(canvas, first, brand = null) {
     combined.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
     const faces = (n, at) => n[0] * (eye[0] - at[0]) + n[1] * (eye[1] - at[1]) + (n[2] ? n[2] * (eye[2] - at[2]) : 0) > 0
     for (const w of house.walls) {
-      const seen = allWalls || w.inner || faces(w.n, w.mid)
+      w.near = w.clear && !allWalls && !faces(w.n, w.mid) // looked through from outside: it takes no taps
+      const seen = allWalls || w.inner || w.clear || faces(w.n, w.mid)
       if (w.group.visible !== seen) { w.group.visible = seen; stale = 2 }
     }
     // A screen partly behind the camera can't be laid as a page: it is dark until all of it is ahead.
@@ -366,7 +367,7 @@ export function makeWorld(canvas, first, brand = null) {
     wallAt(x, y) {
       aimRay(x, y)
       let best = null
-      for (const w of house.walls) if (w.group.visible) { const hit = ray.intersectObject(w.group, true)[0]; if (hit && (!best || hit.distance < best.far)) best = { id: w.id, inner: w.inner, far: hit.distance, at: [hit.point.x, hit.point.z, hit.point.y], n: w.n } }
+      for (const w of house.walls) if (w.group.visible && !w.near) { const hit = ray.intersectObject(w.group, true)[0]; if (hit && (!best || hit.distance < best.far)) best = { id: w.id, inner: w.inner, far: hit.distance, at: [hit.point.x, hit.point.z, hit.point.y], n: w.n } }
       return best
     },
     /** The spot at height z seen at a spot of the picture: [x, y], or null in the sky. */

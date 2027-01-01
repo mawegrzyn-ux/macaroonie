@@ -52,18 +52,19 @@ function round(t, shape, half) {
 
 /** Steps between two heights, moved up by `shift`: all of them at the foot, the last few seen from above. */
 function steps(t, s, [low, high], shift) {
+  const [tread, trim] = [t.look('steps', ['wood'], 'metal'), t.look('sides', ['darkWood'], 'metal')]
   const shown = u => u >= low - 0.01 && u <= high + 0.01
   for (const { pts, u, flat, edge } of s.treads) {
     const up = u * M
     if (!shown(up)) continue
     const p = pts.map(q => q.map(v => v * M))
-    slab(t, p, up + shift, flat ? 0.14 : 0.045, ['wood'])
+    slab(t, p, up + shift, flat ? 0.14 : 0.045, tread)
     // The upright under its front edge.
     const [a, b] = p
-    if (!flat && !edge && !s.spiral) bar(t, [a[0], up + shift - s.riser * M / 2 - 0.02, a[1]], [b[0], up + shift - s.riser * M / 2 - 0.02, b[1]], 0.02, s.riser * M, ['darkWood'])
+    if (!flat && !edge && !s.spiral) bar(t, [a[0], up + shift - s.riser * M / 2 - 0.02, a[1]], [b[0], up + shift - s.riser * M / 2 - 0.02, b[1]], 0.02, s.riser * M, trim)
     if (flat) for (const [c, d] of sidesOf(p)) {
       if (s.rails.some(r => [r.a, r.b].some(e => toLine([e[0] * M, e[1] * M], [c, d]).far < 0.05))) continue
-      bar(t, [c[0], up + shift + RAIL, c[1]], [d[0], up + shift + RAIL, d[1]], 0.04, 0.05, ['darkWood'])
+      bar(t, [c[0], up + shift + RAIL, c[1]], [d[0], up + shift + RAIL, d[1]], 0.04, 0.05, trim)
       const n = Math.max(1, Math.round(Math.hypot(d[0] - c[0], d[1] - c[1]) / 0.5))
       for (let i = 0; i <= n; i += 1) t.box(0.025, RAIL, 0.025, BLACK, c[0] + (d[0] - c[0]) * i / n, up + shift + RAIL / 2, c[1] + (d[1] - c[1]) * i / n, 0)
     }
@@ -74,7 +75,7 @@ function steps(t, s, [low, high], shift) {
     const from = Math.max(0, low)
     t.can(0.055, 0.055, top - from + (high > top ? 0.1 : 0), METAL, 0, (top + from) / 2 + shift, 0, 16)
     const spots = Array.from({ length: n + 1 }, (_, i) => [Math.sin(i * step) * (R * M - 0.03), i * s.riser * M, Math.cos(i * step) * (R * M - 0.03)]).filter(p => shown(p[1]))
-    if (spots.length > 2) t.pipe(spots.map(([x, y, z]) => [x, y + RAIL + shift, z]), 0.024, ['darkWood'], spots.length * 3)
+    if (spots.length > 2) t.pipe(spots.map(([x, y, z]) => [x, y + RAIL + shift, z]), 0.024, trim, spots.length * 3)
     for (const [x, y, z] of spots) t.box(0.02, RAIL, 0.02, BLACK, x, y + RAIL / 2 + shift, z, 0)
     return
   }
@@ -89,8 +90,8 @@ function steps(t, s, [low, high], shift) {
     const side = [-(b[1] - a[1]) / l, (b[0] - a[0]) / l].map(v => v * (wide / 2 - 25) * M)
     for (const k of [-1, 1]) {
       const [x1, z1, x2, z2] = [p[0] + side[0] * k, p[1] + side[1] * k, q[0] + side[0] * k, q[1] + side[1] * k]
-      bar(t, [x1, u1 + shift + 0.02, z1], [x2, u2 + shift + 0.02, z2], 0.04, 0.24, ['darkWood'])
-      bar(t, [x1, u1 + shift + RAIL + 0.08, z1], [x2, u2 + shift + RAIL + 0.08, z2], 0.045, 0.05, ['darkWood'])
+      bar(t, [x1, u1 + shift + 0.02, z1], [x2, u2 + shift + 0.02, z2], 0.04, 0.24, trim)
+      bar(t, [x1, u1 + shift + RAIL + 0.08, z1], [x2, u2 + shift + RAIL + 0.08, z2], 0.045, 0.05, trim)
       const n = Math.max(1, Math.round(Math.hypot(x2 - x1, z2 - z1) / 0.42))
       for (let i = 0; i <= n; i += 1) t.box(0.022, RAIL, 0.022, BLACK, x1 + (x2 - x1) * i / n, u1 + (u2 - u1) * i / n + shift + RAIL / 2 + 0.06, z1 + (z2 - z1) * i / n, 0)
     }
