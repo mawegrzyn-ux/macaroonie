@@ -5,11 +5,14 @@
 //
 //   loadLevels(tx, tenantId, venueId, { id })   the group's levels with this venue's own and its last count, in the stations' order
 //   loadPrepList(tx, tenantId, venueId, { now })   { day, zone, day_starts_at, levels, lines }: today's lines, a station at a time
-//   loadSuggested(tx, tenantId, venueId, { now })   [{ level_id, why, week, days }]: what sales say to have ready (step 9)
+//   loadSuggested(tx, tenantId, venueId, { now })   [{ level_id, each_qty, each_unit, why, week, days }]: what sales say to have ready (step 9)
 
 import { atVenue, containerBase, prepLines, suggestAmounts, weekdayOf } from '../../../shared/prepList.js'
 import { keepFor, tradingDay } from '../../../shared/foodKeeps.js'
+import { historyDays } from '../../../shared/forecast.js'
+import { addDays } from '../../../shared/procurement.js'
 import { openDatesOrNull } from './openDays.js'
+import { nightlyWeeks } from './salesForecastSvc.js'
 import { usageAhead } from './stockForecastSvc.js'
 import { loadKeeps, loadReady, venueClock } from './stockReadySvc.js'
 
@@ -17,8 +20,6 @@ const DAY_MS = 86400_000
 // As far ahead as prepLines() looks.
 const AHEAD_DAYS = 32
 const datesFrom = (day, n) => Array.from({ length: n }, (_, i) => new Date(Date.parse(day + 'T12:00:00Z') + i * DAY_MS).toISOString().slice(0, 10))
-// What sales will use is asked for two weeks: a weekday closed once has another.
-const SUGGEST_DAYS = 14
 
 export async function loadLevels(tx, tenantId, venueId, { id = null } = {}) {
   return tx`
@@ -75,13 +76,19 @@ export async function loadSuggested(tx, tenantId, venueId, { now = new Date() } 
      WHERE b.tenant_id = ${tenantId} AND b.held_until IS NULL AND b.recipe_id = ANY(${levels.filter(l => l.recipe_id).map(l => l.recipe_id)}::uuid[])`).map(r => [r.thing, r]))
   const asked = levels.map(l => {
     const item = counted.get(l.item_id || l.recipe_id)
-    const size = item ? containerBase(l, item.base_unit) : null
-    return { level_id: l.id, item, size, why: !item ? 'not_kept' : !size ? 'size' : null }
+    const size = item ? containerBase(l, item.base_unit, recipeOf(l)) : null
+    return { level: l, item, size, why: !item ? 'not_kept' : !size ? 'size' : null }
   })
   const ids = [...new Set(asked.filter(a => !a.why).map(a => a.item.item_id))]
-  const ahead = ids.length ? await usageAhead(tx, tenantId, { venueId, ids, days: datesFrom(tradingDay(now, clock.zone, clock.day_starts_at), SUGGEST_DAYS), now }) : null
-  return asked.map(({ level_id, item, size, why }) => {
+  // To the end of next week: the weeks the nightly sales forecast has made. A day past them is worked out from years of sales.
+  const today = tradingDay(now, clock.zone, clock.day_starts_at)
+  const last = addDays(nightlyWeeks(today).at(-1), 6)
+  const ahead = ids.length ? await usageAhead(tx, tenantId, { venueId, ids, days: datesFrom(today, 14).filter(d => d <= last), now }) : null
+  return asked.map(({ level: l, item, size, why }) => {
     const f = why ? null : ahead.forecastOf(item)
-    return f?.has_history ? { level_id, why: null, ...suggestAmounts(f.days, size) } : { level_id, why: why || 'no_sales', week: null, days: {} }
+    // What it was worked out for goes with it: a size changed since makes it wrong.
+    const says = { level_id: l.id, each_qty: l.each_qty, each_unit: l.each_unit }
+    if (f?.has_history) return { ...says, why: null, ...suggestAmounts(f.days, size) }
+    return { ...says, why: why || (item.since > historyDays(today)[0] ? 'kept_lately' : 'no_sales'), week: null, days: {} }
   })
 }

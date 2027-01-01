@@ -221,13 +221,19 @@ test('the last of it received with no answer, received or cancelled by somebody 
 })
 
 test('what sales suggest, beside what is typed', () => {
-  const s = [{ level_id: 'L', why: null, week: [null, 3, 3, 3, 3, 4, 6], days: { '2027-01-08': 4, '2027-01-09': 6 } }, { level_id: 'M', why: 'size', week: null, days: {} }]
-  assert.equal(w.prepSuggest({ level_id: 'L', day: '2027-01-09', wanted: 4 }, s), 'Sales suggest 6.')
-  assert.equal(w.prepSuggest({ level_id: 'L', day: '2027-01-08', wanted: 4 }, s), '', 'the same is not said')
-  for (const l of [{ level_id: 'L', day: '2027-02-01', wanted: 4 }, { level_id: 'M', day: '2027-01-08', wanted: 4 }, { level_id: 'X', day: '2027-01-08', wanted: 4 }]) assert.equal(w.prepSuggest(l, s), '')
-  assert.equal(w.prepSuggest({ level_id: 'L', day: '2027-01-08', wanted: 1 }, null), '', 'not read yet')
-  assert.equal(w.levelSuggest(s[0], [4, 4, 4, 4, 4, 4, 4], 'Soho', true), 'Sales at Soho suggest Mon to Thu 3, Fri 4, Sat 6, Sun none.')
-  assert.equal(w.levelSuggest(s[0], [9, 3, 3, 3, 3, 4, 6], 'Soho', true), 'Sales at Soho suggest the same.', 'a day it is closed doesn\'t count')
+  const kg = { each_qty: 2.5, each_unit: 'kg' }
+  const s = [{ level_id: 'L', ...kg, why: null, week: [null, 3, 3, 3, 3, 4, 6], days: { '2027-01-08': 4, '2027-01-09': 6 } }, { level_id: 'M', ...kg, why: 'size', week: null, days: {} }]
+  assert.equal(w.prepSuggest({ level_id: 'L', ...kg, day: '2027-01-09', wanted: 4 }, s), 'Sales suggest 6.')
+  assert.equal(w.prepSuggest({ level_id: 'L', each_qty: 5, each_unit: 'kg', day: '2027-01-09', wanted: 4 }, s), '', 'the tubs are another size since it was worked out')
+  assert.equal(w.suggestionFor(s, { id: 'L', ...kg }), s[0])
+  assert.equal(w.suggestionFor(s, { id: 'L', each_qty: 2.5, each_unit: 'g' }), null)
+  assert.equal(w.prepSuggest({ level_id: 'L', ...kg, day: '2027-01-08', wanted: 4 }, s), '', 'the same is not said')
+  for (const l of [{ level_id: 'L', day: '2027-02-01' }, { level_id: 'M', day: '2027-01-08' }, { level_id: 'X', day: '2027-01-08' }]) assert.equal(w.prepSuggest({ ...kg, wanted: 4, ...l }, s), '')
+  assert.equal(w.prepSuggest({ level_id: 'L', ...kg, day: '2027-01-08', wanted: 1 }, null), '', 'not read yet')
+  assert.equal(w.levelSuggest(s[0], [4, 4, 4, 4, 4, 4, 4], 'Soho', true), 'Sales at Soho suggest Mon to Thu 3, Fri 4, Sat 6.', 'a day nothing is known of isn\'t said to need none')
+  assert.equal(w.levelSuggest(s[0], [9, 3, 3, 3, 3, 4, 6], 'Soho', true), 'Sales at Soho suggest the same.', 'nor does it count as different')
+  assert.match(w.levelSuggest({ why: 'kept_lately' }, [], 'Soho', false), /^Kept as stock only lately/)
+  assert.equal(w.levelSuggest({ why: null, week: Array(7).fill(null) }, [], 'Soho', true), '')
   assert.match(w.levelSuggest(s[1], [], 'Soho', true), /^Say what each holds/)
   assert.equal(w.levelSuggest(s[1], [], 'Soho', false), '', 'whoever can\'t say it isn\'t asked')
   assert.match(w.levelSuggest({ why: 'not_kept' }, [], 'Soho', true), /Keep it as stock on the Prep tab/)

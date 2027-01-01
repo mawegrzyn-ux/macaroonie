@@ -27,7 +27,7 @@ const keyOf = venueId => ['stock', venueId, 'ready', 'prep-list']
 /** It reads weeks of sales: nothing waits for it, and nothing is said where it fails. */
 export function useSuggested(venueId, enabled = true) {
   const api = useApi()
-  return useQuery({ queryKey: ['stock', venueId, 'prep-levels', 'suggested'], queryFn: () => api.get(`/stock/venues/${venueId}/prep-levels/suggested`), enabled: !!venueId && enabled, staleTime: 10 * 60_000 }).data?.levels || null
+  return useQuery({ queryKey: ['stock', venueId, 'prep-levels', 'suggested'], queryFn: () => api.get(`/stock/venues/${venueId}/prep-levels/suggested`), enabled: !!venueId && enabled, staleTime: 10 * 60_000, refetchInterval: 10 * 60_000 }).data?.levels || null
 }
 
 function CountBox({ venueId, line, onClose }) {

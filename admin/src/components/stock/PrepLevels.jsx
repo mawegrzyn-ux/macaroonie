@@ -17,7 +17,7 @@ import { cn } from '@/lib/utils'
 import { Btn, ConfirmDelete, ErrorNote, Field, IconBtn, Modal, NumberBox, Pick, Section, Segmented, inputCls, pickedCls } from '@/components/kit'
 import { ItemFinder, QtyUnit, Spinner } from '@/components/stock/shared'
 import { useSuggested } from '@/components/stock/PrepList'
-import { levelSuggest } from '@/components/stock/stockWords'
+import { levelSuggest, suggestionFor } from '@/components/stock/stockWords'
 import { STATES, spanWords } from '@shared/foodKeeps.js'
 import { AMOUNT_MAX, LEVEL_STATES, levelProblem, startWords, weekText } from '@shared/prepList.js'
 import { WEEKDAYS } from '@shared/stock.js'
@@ -54,8 +54,9 @@ function Week({ value, onChange }) {
 /** The week, with what sales suggest under it and a button that fills it in: nothing is saved by it. */
 function WeekFromSales({ value, onChange, suggest, here }) {
   const [filled, setFilled] = useState(0)   // the boxes start again from what was filled in
-  const fill = () => { onChange(value.map((n, d) => suggest.week[d] ?? n)); setFilled(x => x + 1) }
-  const differs = suggest && !suggest.why && suggest.week.some((n, d) => n != null && n !== value[d])
+  const week = suggest?.week?.map((n, d) => (n == null ? value[d] : Math.min(n, AMOUNT_MAX)))   // a weekday nothing is known of stays as typed
+  const fill = () => { onChange(week); setFilled(x => x + 1) }
+  const differs = week?.some((n, d) => n !== value[d])
   return (
     <div className="space-y-3">
       <Week key={filled} value={value} onChange={onChange} />
@@ -153,7 +154,7 @@ export function PrepLevelsSettings({ venueId, venue, many, canManage }) {
   const gone = useMutation({ mutationFn: id => api.delete('/stock/prep-levels/' + id), onSuccess: again })
   const here = venue || 'this venue'
   const suggested = useSuggested(venueId, !!data?.levels.length)
-  const suggestFor = l => suggested?.find(s => s.level_id === l.id) || null
+  const suggestFor = l => suggestionFor(suggested, l)
   return (
     <>
       <Section title="How much to have ready" hint={(many ? 'For every venue, unless one has its own. ' : '') + 'The Prep tab works out from it what to do today.'} bodyClass="p-0 space-y-0" testid="stock-levels"

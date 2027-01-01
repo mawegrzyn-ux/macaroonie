@@ -229,4 +229,4 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - **All of an item, whatever it was done to**: thighs that are half thawed and half cooked from frozen are suggested as if all were thawed.
 - **No margin is added** beyond whole containers (a tenth of one over doesn't open another): the order's buffer isn't in it, nor is waste.
 - **For a group with more than one venue** it fills in a venue's own numbers only, not the group's: one venue's sales aren't every venue's.
-- **Two weeks ahead at most, and nothing on a phone or from Pepper.**
+- **To the end of next week at most** (the weeks the nightly forecast keeps), **and nothing on a phone or from Pepper.**

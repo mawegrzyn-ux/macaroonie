@@ -223,17 +223,17 @@ test('too late to be ready before the day ends: it says so, and asks for nothing
 })
 
 test('what sales suggest: whole containers, the usual for a standing week and each day as it will be', () => {
-  const day = (d, usual, qty = usual, from = 'sales') => ({ day: d, weekday: 0, usual, qty, from })
+  const day = (d, usual, qty = usual, from = 'sales', how = 'weekday') => ({ day: d, weekday: 0, usual, qty, from, how })
   const days = [
     day('2027-01-08', 7400, 9000), day('2027-01-09', 7800), day('2027-01-10', 0, 0), day('2027-01-11', 5000, 0, 'closed'), day('2027-01-12', 60),
-    day('2027-01-15', 99999), day('2027-01-18', 5000),
+    day('2027-01-13', 6000, 7000, 'sales', 'average_day'), day('2027-01-14', 6000, 0, 'closed', 'average_day'), day('2027-01-15', 99999), day('2027-01-18', 7500),
   ]
   const { week, days: by } = suggestAmounts(days, 2500)
-  assert.deepEqual(week, [0, 2, 1, null, null, 3, 4], 'Sunday none, Monday from the week after, Wednesday and Thursday never open')
-  assert.deepEqual(by, { '2027-01-08': 4, '2027-01-09': 4, '2027-01-10': 0, '2027-01-12': 1, '2027-01-15': 40, '2027-01-18': 2 })
+  assert.deepEqual(week, [0, 2, 1, null, null, 3, 4], 'Sunday none, Monday though it is closed once, Wednesday with no Wednesday behind it and Thursday never open left out')
+  assert.deepEqual(by, { '2027-01-08': 4, '2027-01-09': 4, '2027-01-10': 0, '2027-01-12': 1, '2027-01-13': 3, '2027-01-15': 40, '2027-01-18': 3 })
   assert.equal(suggestAmounts([day('2027-01-08', 2700)], 2500).week[5], 1, 'a tenth of one over doesn\'t open another')
   assert.equal(suggestAmounts([day('2027-01-08', 2800)], 2500).week[5], 2)
-  assert.equal(suggestAmounts([day('2027-01-08', 1e9)], 1).week[5], 99)
+  assert.equal(suggestAmounts([day('2027-01-08', 300)], 1).week[5], 300, 'said as it is: the boxes stop at 99')
 })
 
 test('what a container holds, in the unit the stock counts', () => {
@@ -241,6 +241,16 @@ test('what a container holds, in the unit the stock counts', () => {
   assert.equal(containerBase({ each_qty: 2, each_unit: 'l' }, 'ml'), 2000)
   assert.equal(containerBase({ each_qty: 12, each_unit: 'each' }, 'each'), 12)
   assert.equal(containerBase({ each_qty: 6, each_unit: 'portion' }, 'each'), 6, 'a prep recipe\'s own unit is counted one by one')
+  const prep = yield_unit => ({ kind: 'prep', yield_unit })
+  assert.equal(containerBase({ each_qty: 2, each_unit: 'l' }, 'ml', prep('l')), 2000)
+  assert.equal(containerBase({ each_qty: 500, each_unit: 'g' }, 'g', prep('kg')), 500)
+  assert.equal(containerBase({ each_qty: 6, each_unit: 'portion' }, 'each', prep('portion')), 6)
+  assert.equal(containerBase({ each_qty: 1, each_unit: 'each' }, 'each', prep('portion')), null, 'typed before the recipe changed what it makes')
   assert.equal(containerBase({ each_qty: null, each_unit: null }, 'g'), null)
   assert.equal(containerBase({ each_qty: 2, each_unit: 'l' }, 'g'), null)
+})
+
+test('a week in words leaves out the days that aren\'t known', () => {
+  assert.equal(weekText([null, null, null, 8, 8, null, null]), 'Wed and Thu 8')
+  assert.equal(weekText([0, null, 3, 3, 3, 3, 3]), 'Tue to Sat 3, Sun none')
 })

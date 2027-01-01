@@ -253,16 +253,19 @@ export function prepThere(l, clock) {
 export const prepCheck = (l, clock) => (l.too_late ? 'Too late: what you start now won\'t be ready before the day ends.'
   : l.wait_unknown ? 'How long it takes to thaw isn\'t known, so this can\'t say when to take it out. Check it is thawed before you use it.'
   : l.ready_late ? 'Some of it is only ready after ' + clock(l.need_at) + '.' : '')
-/** What sales suggest beside what is wanted on a line's day, or '' where that is the same or not known. suggested: GET .../prep-levels/suggested's levels. */
+/** What sales suggest for a level as it stands now (suggested: GET .../prep-levels/suggested's levels), or null: one worked out for another size of tub is wrong. */
+export const suggestionFor = (suggested, { id, each_qty, each_unit }) => suggested?.find(s => s.level_id === id && s.each_qty === each_qty && s.each_unit === each_unit) || null
+/** The same beside what is wanted on a line's day, or '' where that is the same or not known. */
 export function prepSuggest(l, suggested) {
-  const n = suggested?.find(s => s.level_id === l.level_id)?.days[l.day]
+  const n = suggestionFor(suggested, { ...l, id: l.level_id })?.days[l.day]
   return n == null || n === l.wanted ? '' : 'Sales suggest ' + n + '.'
 }
-/** The same for a level's week, or what has to be known first (told to whoever can say it). */
+/** For a level's week, a weekday nothing is known of left out, or what has to be known first (told to whoever can say it). */
 export function levelSuggest(s, amounts, here, canManage) {
-  if (!s) return ''
-  if (!s.why) return s.week.every((n, d) => n == null || n === amounts[d]) ? 'Sales at ' + here + ' suggest the same.' : 'Sales at ' + here + ' suggest ' + weekText(s.week.map(n => n || 0)) + '.'
+  if (!s || s.week?.every(n => n == null)) return ''
+  if (!s.why) return s.week.every((n, d) => n == null || n === amounts[d]) ? 'Sales at ' + here + ' suggest the same.' : 'Sales at ' + here + ' suggest ' + weekText(s.week) + '.'
   if (s.why === 'no_sales') return 'Sales at ' + here + ' used none of it in the last ' + FORECAST_WEEKS + ' weeks.'
+  if (s.why === 'kept_lately') return 'Kept as stock only lately: sales have used none of it since, so they suggest nothing yet.'
   return !canManage ? '' : s.why === 'size' ? 'Say what each holds to see what sales suggest.' : 'Keep it as stock on the Prep tab to see what sales suggest.'
 }
 /** Lines by station, in the order they come; the ones with no station last, under null. */

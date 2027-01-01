@@ -465,7 +465,8 @@ export function Section() {
       </P>
       <P>
         For this it needs to know what each tub or tray holds, and the dishes that use it need recipes. A prep recipe has
-        to be one you keep as stock.
+        to be one you keep as stock, and only the days since you started count: a weekday it hasn&apos;t sold on yet is left
+        out, and <strong>Fill these in</strong> leaves that day as you typed it.
       </P>
       <P>
         <strong>To do today</strong>, at the top of the Prep tab, is the list, station by station: how many are wanted, how

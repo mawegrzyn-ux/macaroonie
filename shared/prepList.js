@@ -23,7 +23,7 @@
 import { zonedInstant } from './localInfo.js'
 import { datesOf, goodUntil, tradingDay, tradingDayEnd } from './foodKeeps.js'
 import { UNITS } from './procurement.js'
-import { inRecipeUnit, recipeMakes } from './costing.js'
+import { inRecipeUnit, recipeMakes, recipeUnit } from './costing.js'
 
 export const DO = { made: 'Make', thawed: 'Take out', opened: 'Open', cut: 'Cut', portioned: 'Portion', out: 'Put out' }
 export const LEVEL_STATES = Object.keys(DO)
@@ -190,34 +190,38 @@ export function startWords(need_at, wait_mins, days_before = 0) {
 const dayBefore = n => (n === 0 ? 'the same day' : n === 1 ? 'the day before' : n + ' days before')
 
 /** How much one of the level's containers holds, in the unit the stock counts it in, or null where that isn't said. */
-export function containerBase({ each_qty, each_unit }, base_unit) {
+export function containerBase({ each_qty, each_unit }, base_unit, recipe = null) {
   if (!(each_qty > 0) || !base_unit) return null
+  if (recipe) {
+    // In the recipe's own unit first, as its batches are: one typed before the recipe changed what it makes fits none.
+    const own = inRecipeUnit(each_qty, each_unit, recipe)
+    return own.problem ? null : containerBase({ each_qty: own.qty, each_unit: recipeUnit(recipe) }, base_unit)
+  }
   const [a, b] = [UNITS[each_unit] || UNITS.each, UNITS[base_unit] || UNITS.each]
   return a.kind === b.kind ? (each_qty * a.factor) / b.factor : null
 }
 
 /** Containers an amount fills: a tenth of one over doesn't open another, and what is used at all needs one. */
-const fills = (qty, size) => (qty > 0 ? Math.min(AMOUNT_MAX, Math.max(1, ceilish(qty / size - SHORT))) : 0)
+const fills = (qty, size) => (qty > 0 ? Math.max(1, ceilish(qty / size - SHORT)) : 0)
 
 /**
  * What sales say to have ready, in containers of `size`. days: forecastDay()'s
- * (shared/forecast.js) for the days ahead, two weeks of them, so that a weekday
- * closed once has another.
- *   week      for a standing amount: what each weekday usually uses; null where none of them is open
- *   days      { day: n }: what that day will use, bookings, holidays and the weather in it
+ * (shared/forecast.js) for the days ahead, a week of them at least.
+ *   week      for a standing amount: what each weekday usually uses, closed on its next date or not;
+ *             null for a weekday with none behind it (never open, or kept as stock since the last one)
+ *   days      { day: n }: what that day will use, bookings, holidays and the weather in it; none where it is closed
  */
 export function suggestAmounts(days, size) {
   const week = Array(7).fill(null), by = {}
   for (const d of days) {
-    if (d.from === 'closed') continue
-    week[weekdayOf(d.day)] ??= fills(d.usual, size)
-    by[d.day] = fills(d.qty, size)
+    if (d.how === 'weekday') week[weekdayOf(d.day)] ??= fills(d.usual, size)
+    if (d.from !== 'closed') by[d.day] = fills(d.qty, size)
   }
   return { week, days: by }
 }
 
 const SHORT_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
-/** A week's amounts as a person says them, Monday first: "3 every day", "Mon to Thu 3, Fri and Sat 5, Sun none". */
+/** A week's amounts as a person says them, Monday first: "3 every day", "Mon to Thu 3, Fri and Sat 5, Sun none". A day that isn't known (null) is left out. */
 export function weekText(amounts) {
   const order = [1, 2, 3, 4, 5, 6, 0]
   if (amounts.every(n => n === amounts[0])) return amounts[0] ? amounts[0] + ' every day' : 'None'
@@ -227,5 +231,5 @@ export function weekText(amounts) {
     if (last && last.n === amounts[d]) last.days.push(d)
     else runs.push({ n: amounts[d], days: [d] })
   }
-  return runs.map(({ n, days }) => SHORT_DAYS[days[0]] + (days.length === 1 ? '' : (days.length === 2 ? ' and ' : ' to ') + SHORT_DAYS[days[days.length - 1]]) + ' ' + (n || 'none')).join(', ')
+  return runs.filter(r => r.n != null).map(({ n, days }) => SHORT_DAYS[days[0]] + (days.length === 1 ? '' : (days.length === 2 ? ' and ' : ' to ') + SHORT_DAYS[days[days.length - 1]]) + ' ' + (n || 'none')).join(', ')
 }
