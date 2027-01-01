@@ -490,6 +490,17 @@ export function productsIn(itemId, venueId, ctx = {}) {
 }
 
 /**
+ * An inventory item's allergens as it is in the kitchen at a venue: the product
+ * it orders there and what came instead lately, by the check's own roll-up.
+ * { levels, gaps } (gaps: what leaves them not known). For a label on a tray of
+ * it (shared/foodLabels.js readyLabel()).
+ */
+export function itemHolds(itemId, venueId = null, ctx = {}) {
+  const r = rollUp([{ item_id: itemId, via: [], option: null }], venueId, ctx, venueId ? ctx.names?.venues?.[venueId] || null : null)
+  return { levels: r.levels, gaps: r.gaps }
+}
+
+/**
  * What one thing made holds (inventory.labels: a food label is of one made
  * thing, where a check is of everything a dish can be): a dish at a scope with
  * the options picked, or `qty` of a recipe, on the cost engine's walk, and its

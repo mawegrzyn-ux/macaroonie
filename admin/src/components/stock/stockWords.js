@@ -6,6 +6,7 @@
 import { formatBase } from '../../../../shared/procurement.js'
 import { pounds } from '../../../../shared/costing.js'
 import { notCounted } from '../../../../shared/stock.js'
+import { STATES, goodUntil } from '../../../../shared/foodKeeps.js'
 
 const list = a => (a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1])
 export const count = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : many)
@@ -193,6 +194,36 @@ export function reviewSays(c) {
 /** How much of what: "2.5 kg", "1 tray (2.5 kg) of the batch", "2". */
 /** A batch as it was logged: "2 batches (4 kg)" or "3.5 kg". */
 export const batchAmount = b => (b.unit === 'batch' ? count(b.qty, 'batch', 'batches') + ' (' + formatBase(b.qty_base, b.base_unit) + ')' : b.qty + ' ' + b.unit)
+
+/** A container's name on the list: what it is and what was done to it ("Chicken thighs, thawed"). */
+export const readyName = r => (r.state === 'made' ? r.name : r.name + ', ' + STATES[r.state].past)
+
+/** Containers logged together and still alike (the same dates, gone the same way) as one row: [{ key, row, ids }], in their order. */
+export function readyGroups(rows = []) {
+  const by = new Map()
+  for (const r of rows) {
+    const key = [r.log_id, r.use_by, r.ended_how].join('|')
+    if (!by.has(key)) by.set(key, { key, row: r, ids: [] })
+    by.get(key).ids.push(r.id)
+  }
+  return [...by.values()]
+}
+
+/** Still good to use: not past its use-by, nor past the date of its pack or of what it was made from. */
+export const stillGood = (r, now = Date.now()) => !goodUntil(r) || new Date(goodUntil(r)).getTime() > now
+
+/** The containers of a batch that are on the list and still good, as one: { row, ids }, or null when none is left. Its label is the soonest one's. */
+export function batchTubs(data, productionId, now = Date.now()) {
+  const rows = (data?.ready || []).filter(r => r.production_id === productionId && stillGood(r, now))
+  return rows.length ? { row: rows[0], ids: rows.map(r => r.id) } : null
+}
+
+/** data: GET /stock/venues/:id/ready. What the list says in a sentence, empty when there is nothing on it. */
+export function readySays(data, now = Date.now()) {
+  if (!data?.ready.length) return ''
+  const past = data.ready.filter(r => !stillGood(r, now)).length
+  return ' ' + count(data.ready.length, 'container') + ' on the kitchen\'s list' + (past ? ', ' + past + ' past ' + (past === 1 ? 'its' : 'their') + ' use-by: throw ' + (past === 1 ? 'it' : 'them') + ' away.' : '.')
+}
 
 /** data: GET /stock/venues/:id/production. */
 export function prepSays(data) {

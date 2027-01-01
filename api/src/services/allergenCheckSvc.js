@@ -100,8 +100,8 @@ export async function loadSubstitutes(tx, tenantId) {
   return out
 }
 
-/** What the check reads, once per request. */
-export async function loadAllergenCtx(tx, tenantId) {
+/** What the check reads, once per request. itemIds: items to read whether or not a recipe or dish uses them (a label on a tray of one). */
+export async function loadAllergenCtx(tx, tenantId, { itemIds = [] } = {}) {
   const [draft, live, tags, venues, substitutes] = await Promise.all([
     menusFor(tx, tenantId, 'draft'),
     menusFor(tx, tenantId, 'live'),
@@ -113,7 +113,7 @@ export async function loadAllergenCtx(tx, tenantId) {
   const barcodes = [...new Set(draft.flatMap(m => (m.sections || []).flatMap(s => (s.items || []).map(i => i.barcode))).filter(Boolean))]
   const sold = barcodes.length
     ? await tx`SELECT id FROM inv_items WHERE tenant_id = ${tenantId} AND is_active AND barcode = ANY(${barcodes}::text[])` : []
-  const ctx = await loadDishCosting(tx, tenantId, null, { menus: draft, itemIds: sold.map(r => r.id), only: true })
+  const ctx = await loadDishCosting(tx, tenantId, null, { menus: draft, itemIds: [...sold.map(r => r.id), ...itemIds], only: true })
   return { ctx: { ...ctx, substitutes }, draft, live: dishMap(live), tags, venues }
 }
 

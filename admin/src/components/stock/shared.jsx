@@ -99,6 +99,7 @@ export function useWasteDay(venueId, day) {
 // ── Words ────────────────────────────────────────────────────
 
 export const when = at => (at ? new Date(at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '')
+export const whenDay = at => (at ? new Date(at).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '')
 export const dayWords = at => (at ? new Date(at).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) : '')
 export const qty = (n, unit) => (n == null ? 'not known' : n < 0 ? '-' + formatBase(-n, unit) : formatBase(n, unit))
 

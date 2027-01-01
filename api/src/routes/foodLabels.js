@@ -1,13 +1,13 @@
 // src/routes/foodLabels.js
 //
-// Food labels (inventory.labels, migration 415; docs/INVENTORY.md 8.3): a
-// guest's label for a dish packed before it is ordered, and a kitchen label for
-// a prep batch. What a label says, and whether it may print, is
-// shared/foodLabels.js's; the preview is the very lines that print. A guest's
-// label with anything missing never prints, whoever asks.
+// A guest's food label (inventory.labels, migration 415; docs/INVENTORY.md 8.3),
+// for a dish packed before it is ordered. What a label says, and whether it may
+// print, is shared/foodLabels.js's; the preview is the very lines that print.
+// With anything missing it never prints, whoever asks. A kitchen label, a prep
+// batch's too, is a container's: routes/stockReady.js.
 //
-//   GET    /venues/:venueId/labels/pickers   what a label can be for (dishes on a live menu here, prep
-//                                            recipes), and the venue's printers, each with why it can't
+//   GET    /venues/:venueId/labels/pickers   what a label can be for (dishes on a live menu here), and
+//                                            the venue's printers, each with why it can't
 //   POST   /venues/:venueId/labels/preview   LabelBody: { label (what is missing, may it print), ops }   View
 //   POST   /venues/:venueId/labels/print     LabelBody + { printer_id, copies }: a print job (kind        Use
 //                                            'label') the venue hub, or the device it is plugged into, collects
@@ -20,7 +20,7 @@ import { httpError } from '../middleware/error.js'
 import { requireOwnVenue } from '../middleware/venue.js'
 import { loadAllergenCtx } from '../services/allergenCheckSvc.js'
 import { declaredOf, dishResults, checksDish, ALLERGEN_KEYS } from '../../../shared/allergenCheck.js'
-import { dishLabel, prepLabel, labelOps, LABEL_COPIES_MAX } from '../../../shared/foodLabels.js'
+import { dishLabel, labelOps, LABEL_COPIES_MAX } from '../../../shared/foodLabels.js'
 import { itemChoices } from '../../../shared/orderPricing.js'
 import { isCombo } from '../../../shared/combos.js'
 import { scopeText } from '../../../shared/costing.js'
@@ -33,9 +33,7 @@ const Id = z.string().uuid()
 const When = z.string().datetime({ offset: true })
 
 const LabelBody = z.object({
-  what: z.enum(['dish', 'recipe']),
-  dish_id: Id.optional(),
-  recipe_id: Id.optional(),
+  dish_id: Id,
   // The options that went into these, and how they are sold when that decides the recipe
   // (one of the pickers' ways; way: 'usual' for the dish's own recipe).
   options: z.array(z.object({ option_id: z.string().trim().min(1).max(200), qty: z.number().int().min(1).max(20).optional() }).strict()).max(30).optional(),
@@ -88,14 +86,6 @@ async function makeLabel(tx, tenantId, venueId, b) {
   let { ctx } = bundle
   const made_at = b.made_at ? new Date(b.made_at) : new Date()
   if (made_at.getTime() > Date.now() + 5 * 60_000) throw httpError(422, 'It can\'t have been made in the future', { code: 'made_at' })
-  if (b.what === 'recipe') {
-    if (!b.recipe_id) throw httpError(422, 'Say which prep recipe the label is for', { code: 'recipe' })
-    const recipe = ctx.recipes.get(b.recipe_id)
-    if (!recipe) throw httpError(404, 'Recipe not found')
-    if (recipe.kind !== 'prep') throw httpError(422, recipe.name + ' is a dish recipe: print the dish\'s label', { code: 'not_prep' })
-    return { label: prepLabel({ recipe, made_at, use_by: b.use_by || null }, venueId, ctx), zone: venue?.timezone }
-  }
-  if (!b.dish_id) throw httpError(422, 'Say which dish the label is for', { code: 'dish' })
   const hit = labelDishes(bundle, venueId).find(d => d.dish.id === b.dish_id)
   if (!hit) {
     const dish = ctx.dishes.get(b.dish_id)
@@ -125,12 +115,21 @@ async function makeLabel(tx, tenantId, venueId, b) {
 }
 
 /** The venue's printers with why each can't print a label (null: it can). */
-async function labelPrinters(tx, tenantId, venueId) {
+export async function labelPrinters(tx, tenantId, venueId) {
   const [printers, devices] = await Promise.all([
     tx`SELECT id, name, connection, device_id, columns, impact FROM pos_printers WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND is_active ORDER BY sort_order, name`,
     tx`SELECT id, kind FROM pos_devices WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND revoked_at IS NULL AND secret_hash IS NOT NULL`,
   ])
   return printers.map(p => ({ id: p.id, name: p.name, columns: p.columns, problem: jobPrinterProblem(p, devices) }))
+}
+
+/** A label on its way to a printer, `copies` times: a print job the venue hub, or the device it is plugged into, collects. */
+export async function queueLabel(tx, tenantId, venueId, printer, label, zone, copies) {
+  const [row] = await tx`
+    INSERT INTO pos_print_jobs (tenant_id, venue_id, printer_id, kind, title, ops, created_at)
+    SELECT ${tenantId}, ${venueId}, ${printer.id}, 'label', ${('Label: ' + label.title).slice(0, 200)}, ${tx.json(labelOps(label, { zone, copies }))}, clock_timestamp()
+    RETURNING id, status, created_at`
+  return { ...row, copies, printer: { id: printer.id, name: printer.name }, title: label.title }
 }
 
 export default async function foodLabelRoutes(app) {
@@ -149,8 +148,6 @@ export default async function foodLabelRoutes(app) {
           choices: itemChoices(dish, {}).map(c => ({ key: c.key, name: c.name, min: c.min, max: c.max, options: c.options.map(o => ({ id: String(o.id), label: o.label })) })),
           ways: waysOf(dishResults(dish, asLive(bundle.ctx, dish), [venueId]).results, bundle.ctx.names).map(({ scope, ...w }) => w),
         })).sort((a, b) => a.name.localeCompare(b.name)),
-        recipes: [...bundle.ctx.recipes.values()].filter(r => r.kind === 'prep' && r.is_active !== false)
-          .map(r => ({ id: r.id, name: r.name, shelf_life_hours: r.shelf_life_hours ?? null })).sort((a, b) => a.name.localeCompare(b.name)),
         printers, copies_max: LABEL_COPIES_MAX, can_print: access.can_count && !problem, venue_problem: problem,
       }
     })
@@ -175,11 +172,7 @@ export default async function foodLabelRoutes(app) {
       if (printer.problem) throw httpError(422, printer.problem, { code: 'printer' })
       const { label, zone } = await makeLabel(tx, req.tenantId, venueId, b)
       if (!label.can_print) throw httpError(422, 'This label isn\'t complete, so it doesn\'t print. ' + label.missing[0].text + '. ' + (label.missing[0].fix || ''), { code: 'label_incomplete', missing: label.missing })
-      const [row] = await tx`
-        INSERT INTO pos_print_jobs (tenant_id, venue_id, printer_id, kind, title, ops, created_at)
-        SELECT ${req.tenantId}, ${venueId}, ${printer.id}, 'label', ${('Label: ' + label.title).slice(0, 200)}, ${tx.json(labelOps(label, { zone, copies }))}, clock_timestamp()
-        RETURNING id, status, created_at`
-      return { ...row, copies, printer: { id: printer.id, name: printer.name }, title: label.title }
+      return queueLabel(tx, req.tenantId, venueId, printer, label, zone, copies)
     })
     broadcast('pos:' + venueId, { type: 'pos.print' })
     return reply.code(201).send(job)

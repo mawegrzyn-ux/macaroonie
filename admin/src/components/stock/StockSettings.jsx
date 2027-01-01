@@ -10,6 +10,7 @@
 //                    tills (the group's)
 //   Waste reasons    the group's, in WRAP's three kinds (drag to order,
 //                    switched off once used)
+//   How long food keeps   the group's, once thawed, opened or cut (Keeps.jsx; ?part=keeps)
 //   Limits and orders   the variance band (phase 6a), how order lists read
 //                    pars (phase 5) and the suggested order's buffer (phase 9a)
 //   Central kitchen  whether this venue supplies the others (KitchenSetup.jsx; ?part=kitchen)
@@ -34,6 +35,7 @@ import { ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import { ItemFinder, KindBadge, Spinner, StockHead, useEdits, useStockList } from '@/components/stock/shared'
 import { count } from '@/components/stock/stockWords'
 import { KitchenSetup } from '@/components/stock/KitchenSetup'
+import { KeepsSettings } from '@/components/stock/Keeps'
 import { WEEKDAYS, WASTE_KINDS, WASTE_KIND_KEYS } from '@shared/stock.js'
 import { bufferProblem } from '@shared/forecast.js'
 
@@ -43,6 +45,7 @@ const PARTS = [
   { value: 'days', label: 'Count days' },
   { value: 'rules', label: 'Counting rules' },
   { value: 'reasons', label: 'Waste reasons' },
+  { value: 'keeps', label: 'How long food keeps' },
   { value: 'limits', label: 'Limits and orders' },
   { value: 'kitchen', label: 'Central kitchen' },
 ]
@@ -449,6 +452,7 @@ export default function StockSettings({ venueId, canManage }) {
       {part === 'days' && <CountDays venueId={venueId} canManage={canManage} />}
       {part === 'rules' && <CountingRules canManage={canManage} />}
       {part === 'reasons' && <WasteReasons canManage={canManage} />}
+      {part === 'keeps' && <KeepsSettings venueId={venueId} canManage={canManage} />}
       {part === 'limits' && <><VarianceBand canManage={canManage} /><Pars venueId={venueId} canManage={canManage} /><Buffer canManage={canManage} /></>}
       {part === 'kitchen' && <KitchenSetup venueId={venueId} venue={venue} canManage={canManage} />}
     </div>

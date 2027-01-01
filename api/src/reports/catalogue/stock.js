@@ -33,6 +33,7 @@ import { STOCK_TABLES, MOVE_TABLES, COUNT_LINE_TABLES, ADJUSTMENT_TABLES, WASTE_
 import { WASTE_KINDS, WASTE_WHAT, TRANSFER_STATUSES, MOVE_KINDS } from '../../../../shared/stock.js'
 import { SALE_KINDS } from '../../../../shared/drinks.js'
 import { USAGE_CHANNELS } from '../../../../shared/costing.js'
+import { ENDED, STATES } from '../../../../shared/foodKeeps.js'
 
 const COSTING = 'costing'
 const PRICES = 'purchasing_setup'
@@ -139,6 +140,8 @@ export const decisions = {
     'stock_count_rota',
     // Migration 414: which prep recipes are kept as stock, and since when.
     'stock_batches',
+    // Migration 450: how long each thing keeps once thawed, opened or cut; the dates it gave are on each container.
+    'food_keeps',
     // Migration 420: which venues are central kitchens, what they supply and to whom.
     'central_kitchens', 'central_kitchen_items', 'central_kitchen_venues',
     // (waste_reasons is read by Waste: a till void counts under the group's reason of its name.)
@@ -454,6 +457,41 @@ export const subjects = [
     list: ['date', 'name', 'qty_base', 'base_unit', 'by', 'use_by', 'cost'],
     sort: [{ by: 'at', dir: 'desc' }],
     skip: ['recipe_id', 'unpriced', 'gaps', 'undone_by', 'save_key', 'save_hash', 'created_at', 'cost_per_base', 'qty', 'unit'],
+  }),
+
+  // How we work, step 7 (migration 450): the containers of food labelled in the kitchen.
+  subject({
+    key: 'stock.ready',
+    label: 'Food labelled in the kitchen',
+    one: 'container',
+    area: 'stock',
+    module: 'stock',
+    about: 'Each tray, tub or box of food logged in a venue\'s kitchen as thawed, opened, cut, portioned, delivered, put out or made, with its dates and how it went: used, thrown away, its batch undone, or still on the list. Not stock: what was thrown away is only waste once that is logged (Waste).',
+    from: 'work_ready',
+    venue: 'venue_id',
+    date: { sql: '{t}.day', label: 'Trading day' },
+    name: 'name',
+    fields: {
+      name: text('name', { label: 'What it is', synonyms: ['food', 'product', 'item'] }),
+      state: choice('state', Object.fromEntries(Object.entries(STATES).map(([k, s]) => [k, s.label])), { label: 'What was done', synonyms: ['thawed', 'opened', 'state'] }),
+      started: moment('started_at', { label: 'Done at' }),
+      ready_at: moment('ready_at', { label: 'Ready at', about: 'Empty when it was ready at once.' }),
+      use_by: moment('use_by', { label: 'Use by', about: 'Empty when nobody has said how long it keeps.' }),
+      ended_how: choice('ended_how', ENDED, { label: 'How it went', about: 'Empty while it is on the list.' }),
+      ended: moment('ended_at', { label: 'Went at' }),
+      by: text('made_by', { label: 'Logged by', synonyms: ['who', 'person'] }),
+      ended_by: text('ended_by', { label: 'Taken off by' }),
+      holds: number('holds_qty', { label: 'Holds', about: 'In its own unit (Held in); empty when nobody said.' }),
+      holds_unit: text('holds_unit', { label: 'Held in' }),
+      late: yesno({ sql: '({t}.use_by IS NOT NULL AND {t}.use_by < COALESCE({t}.ended_at, now()))' }, { label: 'Went past its use-by' }),
+    },
+    measures: {
+      containers: count({ label: 'Containers', synonyms: ['trays', 'tubs', 'labels'], examples: ['how much did we thaw this week'] }),
+    },
+    links: { item: one('purchasing.items', 'item_id', { label: 'Item' }) },
+    list: ['date', 'name', 'state', 'started', 'use_by', 'ended_how', 'by'],
+    sort: [{ by: 'started', dir: 'desc' }],
+    skip: ['log_id', 'recipe_id', 'production_id', 'from_id', 'use_by_from', 'not_after', 'contains', 'may_contain', 'allergens_known', 'top_up', 'save_key', 'save_hash', 'created_at'],
   }),
 
   subject({

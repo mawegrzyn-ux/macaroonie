@@ -26,6 +26,8 @@ import { venueDay, wasteCtx, loadStockOnHand, itemCostsAt, saveMark, savedBefore
 import { pricesAt } from '../services/stockVarianceSvc.js'
 import { keepBatch, stopBatch, keepProblem, perUnit } from '../services/stockBatchSvc.js'
 import { kitchenHolds } from '../services/stockKitchenSvc.js'
+import { batchContainers, endBatch } from '../services/stockReadySvc.js'
+import { CONTAINERS_MAX } from '../../../shared/foodKeeps.js'
 import { stockAccess, stockPerson, venueProblem } from './stock.js'
 
 const canView = requirePermission('stock', 'view')
@@ -44,6 +46,8 @@ export const ProductionBody = z.object({
   batches: z.number().positive().max(10000).optional(),
   made_at: z.string().datetime({ offset: true }).optional(),
   note: z.string().trim().max(500).optional(),
+  // The tubs or trays it went into, each on the list of what is ready until its use-by (routes/stockReady.js).
+  containers: z.number().int().min(1).max(CONTAINERS_MAX).default(1),
   save_key: Id.optional(),
 }).strict()
 
@@ -215,6 +219,7 @@ export default async function stockProductionRoutes(app) {
       await tx`INSERT INTO stock_production_items ${tx(p.items.map(i => ({
         tenant_id: req.tenantId, production_id: w.id, item_id: i.item_id, qty_base: i.qty_base, cost_per_base: i.cost_per_base,
       })), 'tenant_id', 'production_id', 'item_id', 'qty_base', 'cost_per_base')}`
+      await batchContainers(tx, req.tenantId, { id: w.id, venue_id: venueId, recipe_id: p.recipe.id, name: p.recipe.name, made_at: at, day, use_by: p.use_by, qty_base: p.qty_base, base_unit: p.base_unit, made_by: person.by }, b.containers)
       return (await loadBatches(tx, req.tenantId, venueId, { id: w.id, access, person }))[0]
     })
     return reply.code(row.again ? 200 : 201).send(row)
@@ -231,6 +236,7 @@ export default async function stockProductionRoutes(app) {
       const why = productionUndoProblem(e, { today, me: person.ids, canUse: access.can_count, canManage: access.can_manage })
       if (why) throw httpError(e.undone_at ? 409 : 403, why, { code: 'undo' })
       await tx`UPDATE stock_production SET undone_at = now(), undone_by = ${person.by}, save_key = NULL WHERE id = ${e.id} AND tenant_id = ${req.tenantId}`
+      await endBatch(tx, req.tenantId, e.id, person.by)
       return (await loadBatches(tx, req.tenantId, e.venue_id, { id: e.id, access, person }))[0]
     })
   })

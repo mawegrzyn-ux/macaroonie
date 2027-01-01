@@ -109,7 +109,7 @@ async function hiddenFrom(limit) {
   // Not another venue's: what the platform's own lists and the group's supplier
   // packs say, which a hidden row happens to repeat.
   const known = new Set(['Subtotal', 'Period', 'Handed to the driver', 'Bookings by source',
-    ' KITCHEN USE ONLY ', 'ALLERGENS NOT ALL KNOWN. Ask before you use it for a guest with an allergy.'])
+    ' KITCHEN USE ONLY ', 'ALLERGENS NOT ALL KNOWN. Ask before you use it for a guest with an allergy.', 'THAWED', 'Never top it up'])
   const everyones = s => known.has(s) || /^((Bag|Tin) · |(Made|USE BY) \w{3} \d)/.test(s) || s.startsWith('Where bookings came from')
   const ids = new Map(), words = new Map()
   for (const [t, rows] of Object.entries(hidden)) for (const r of rows) {
