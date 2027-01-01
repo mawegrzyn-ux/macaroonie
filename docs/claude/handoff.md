@@ -97,6 +97,10 @@ check green on the merged head:
   paying (#837, migration 446). `docs/TEXT_MESSAGES.md`, all four steps. None of it has met the real Twilio: see Questions waiting.
 - 1 Jan: **Ask Pepper** and **Capture** on the phone's home screen, two widgets in the Office app (`office-app/widgets/`, no
   migration, outstanding shell 900). Needs a new build of the app by the owner; not seen on a phone.
+- 1 Jan: the owner's five notes from a staff login on an iPad: weekly and monthly checklists have a day they are to be done by
+  (migration 447, `shared/checklistDue.js`, outstanding hs 901), the wages list fits a tablet held upright, a page already open
+  picks up a new version by itself (`admin/src/lib/newVersion.js`), Pepper's day summary has the weather again, and moving only
+  the day a supplier's price is back keeps the note. Tried in a browser at an iPad's size, not on an iPad.
 
 WhatsApp for guests, steps 1a and 1b, is on `main` (migration 434, the Guest chats page, `docs/WHATSAPP.md`): the owner
 accepted the plan's eight recommendations on 28 Dec and said yes to the merge on 29 Dec. It answers nobody until a number is
