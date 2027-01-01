@@ -7,6 +7,7 @@ import { formatBase } from '../../../../shared/procurement.js'
 import { pounds } from '../../../../shared/costing.js'
 import { notCounted } from '../../../../shared/stock.js'
 import { STATES, goodUntil } from '../../../../shared/foodKeeps.js'
+import { DO, listSays } from '../../../../shared/prepList.js'
 
 const list = a => (a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1])
 export const count = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : many)
@@ -223,6 +224,47 @@ export function readySays(data, now = Date.now()) {
   if (!data?.ready.length) return ''
   const past = data.ready.filter(r => !stillGood(r, now)).length
   return ' ' + count(data.ready.length, 'container') + ' on the kitchen\'s list' + (past ? ', ' + past + ' past ' + (past === 1 ? 'its' : 'their') + ' use-by: throw ' + (past === 1 ? 'it' : 'them') + ' away.' : '.')
+}
+
+// ── Today's prep and thaw list ───────────────────────────────
+// (shared/prepList.js works the lines out; times are written by the caller's clock, as "11:00")
+
+/** The day a line is for: "today", "tomorrow", "Sunday". */
+export const prepDay = l => (l.ahead === 0 ? 'today' : l.ahead === 1 ? 'tomorrow' : new Date(l.day + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' }))
+/** A line's button: "Make 4", "Take out 4". */
+export const prepDo = l => DO[l.state] + ' ' + l.make
+/** What is left of it: "By 11:00. 2 batches, for tomorrow at 11:00." */
+export function prepDue(l, clock) {
+  const need = 'for ' + prepDay(l) + ' at ' + clock(l.need_at)
+  const when = !l.ahead && !l.wait_mins ? 'Ready by ' + clock(l.need_at) : l.start_by ? 'By ' + clock(l.start_by) + ', ' + need : 'Any time today, ' + need
+  return when + (l.make_batches ? ', ' + count(l.make_batches, 'batch', 'batches') : '') + '.'
+}
+/** How many are really there: the ones used since it had to be ready did their job, and are gone. */
+export const prepHere = l => Math.round((l.there - (l.used || 0)) * 100) / 100
+/** What was wanted and what is there, and how that is known. */
+export function prepThere(l, clock) {
+  const here = prepHere(l)
+  const there = (here || 'none') + ' there' + (l.ahead ? ' for ' + prepDay(l) : '')
+    + (l.from === 'count' ? ', counted' + (l.counted_by ? ' by ' + l.counted_by : '') + ' at ' + clock(l.counted_at) : l.ahead && l.here_now > l.there ? ' (' + l.here_now + ' here now, for before then)' : '')
+  return l.wanted + ' wanted, ' + there + (l.used ? ', ' + l.used + ' used since ' + clock(l.need_at) : '') + '.'
+}
+/** What to look at before it can be relied on, or ''. */
+export const prepCheck = (l, clock) => (l.too_late ? 'Too late: what you start now won\'t be ready before the day ends.'
+  : l.wait_unknown ? 'How long it takes to thaw isn\'t known, so this can\'t say when to take it out. Check it is thawed before you use it.'
+  : l.ready_late ? 'Some of it is only ready after ' + clock(l.need_at) + '.' : '')
+/** Lines by station, in the order they come; the ones with no station last, under null. */
+export function prepStations(lines) {
+  const by = new Map()
+  for (const l of lines) by.set(l.station_id, [...(by.get(l.station_id) || []), l])
+  return [...by.values()].map(ls => ({ id: ls[0].station_id, name: ls[0].station, lines: ls }))
+}
+/** data: GET /stock/venues/:id/prep-list. */
+export function prepListSays(data, clock) {
+  const s = listSays(data.lines)
+  if (!data.lines.length) return 'Nothing is wanted today.'
+  const look = s.check ? ' ' + count(s.check, 'thing') + ' to check.' : ''
+  if (!s.todo) return s.check ? 'Nothing left to do.' + look : 'All done.'
+  return count(s.todo, 'thing') + ' left' + (s.late ? ', ' + s.late + ' late' : s.by ? ', the first by ' + clock(s.by) : '') + '.' + look
 }
 
 /** data: GET /stock/venues/:id/production. */

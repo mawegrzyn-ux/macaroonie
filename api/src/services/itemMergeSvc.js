@@ -212,6 +212,7 @@ export async function mergeItems(tx, req, { keepId, fromId, sees_stock = false }
   await places('stock_key_list_items', 'list_id')
   // How long it keeps thawed, opened, cut (migration 450): the kept item's own figure stands. Containers in the kitchen stay what they are.
   await places('food_keeps', 'state')
+  await places('work_levels', 'state')
   await tx`UPDATE work_ready SET item_id = ${keep.id} WHERE item_id = ${from.id} AND tenant_id = ${tenantId}`
 
   // What can be ordered instead, both ways round, never itself.
