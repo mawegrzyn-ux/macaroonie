@@ -28,5 +28,6 @@ import * as testing from './testing.js'
 import * as till from './till.js'
 import * as vouchers from './vouchers.js'
 import * as website from './website.js'
+import * as work from './work.js'
 
-export const files = [bookings, cash, core, dashboards, display, emails, forecast, hs, hub, kiosk, kitchen, localInfo, loyalty, menus, ordering, pepper, purchasing, recipes, reports, rota, scene, screens, shell, stock, testing, till, vouchers, website]
+export const files = [bookings, cash, core, dashboards, display, emails, forecast, hs, hub, kiosk, kitchen, localInfo, loyalty, menus, ordering, pepper, purchasing, recipes, reports, rota, scene, screens, shell, stock, testing, till, vouchers, website, work]

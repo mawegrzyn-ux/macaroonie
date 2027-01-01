@@ -1,25 +1,29 @@
 # Process flows: how the restaurant works, from the supplier's van to the guest going home (a plan)
 
-Written 31 Dec 2026. **A plan only: nothing of it is built, and nothing starts without the owner's word.**
+Written 31 Dec 2026. **Step 1 is built (1 Jan 2027, 12.1). The rest is a plan, and no step starts without the owner's word.**
 It was made from ten readings of the code by area, five pieces of research and three hard reviews, and then
 changed after a real kitchen's documents were put on it, outside this repository; section 15 says how far to trust it. The pictures and mock-ups are in `docs/mockups/process-flows/` and on a private page
 of the owner's, "Process flows plan". The research is in `docs/process-flows-research/`.
 
 Examples are of a made-up restaurant, Lantern Street. Its figures are made up too: never use them as food safety advice.
 
-## 0. Open decisions
+## 0. Decisions
 
-| # | Question | Recommended | Answer |
+On 1 Jan 2027 the owner asked for step 1: "Build step 1, but i want this processes and flows to be configurable by users, UI or pepper". Taken as yes to the seven
+recommendations, with one thing added that holds for every later step too: **whatever a process holds can be made and changed by people on the page and by asking Pepper.**
+The owner has not gone through the seven one by one, so the one a step leans on is asked again before that step.
+
+| # | Question | Recommended | Answer, 1 Jan 2027 |
 |---|---|---|---|
-| 1 | What is it for: a map that drives the kitchen, or the process book staff read and train by? | Both, from one description. The book first, the prep list soon after | |
-| 2 | Over the kitchen flow, making the kitchen flow, or steps in recipes only (section 5)? | Over it | |
-| 3 | Who may change what? | Head office writes the standard. Safety limits, cooking times, how long things keep and allergy steps are locked. A venue sets its own amounts and equipment and asks for the rest | |
-| 4 | Opening and closing: processes, or the checklists there are? | Processes replace checklists at step 12, and today's lists are moved over. Until then a process only points at a checklist. Many lines of such lists are another job ("filter the fryers"), and that job can then tick them | |
-| 5 | May a printed label count as a record of one tray or tub with a date? | Yes. Stock on hand stays per venue (decision D4 in `docs/INVENTORY.md`). Without it the prep list (step 8) only knows what someone counts by hand | |
-| 6 | May the pages and pictures of a brand's own manual be put into Macaroonie? | Own words and figures first. Ask the brand before its pages go in. Nobody here can judge the agreement | |
-| 7 | What is it called? | "How we work" in the menu, "process" for one of them. "Flow" already means kitchen flows and order flows | |
+| 1 | What is it for: a map that drives the kitchen, or the process book staff read and train by? | Both, from one description. The book first, the prep list soon after | As recommended |
+| 2 | Over the kitchen flow, making the kitchen flow, or steps in recipes only (section 5)? | Over it | As recommended |
+| 3 | Who may change what? | Head office writes the standard. Safety limits, cooking times, how long things keep and allergy steps are locked. A venue sets its own amounts and equipment and asks for the rest | As recommended; ask again at step 5 |
+| 4 | Opening and closing: processes, or the checklists there are? | Processes replace checklists at step 12, and today's lists are moved over. Until then a process only points at a checklist. Many lines of such lists are another job ("filter the fryers"), and that job can then tick them | As recommended; ask again at step 12 |
+| 5 | May a printed label count as a record of one tray or tub with a date? | Yes. Stock on hand stays per venue (decision D4 in `docs/INVENTORY.md`). Without it the prep list (step 8) only knows what someone counts by hand | As recommended; ask again at step 7 |
+| 6 | May the pages and pictures of a brand's own manual be put into Macaroonie? | Own words and figures first. Ask the brand before its pages go in. Nobody here can judge the agreement | As recommended |
+| 7 | What is it called? | "How we work" in the menu, "process" for one of them. "Flow" already means kitchen flows and order flows | As recommended |
 
-Two facts to ask before step 1: do the group's recipes have ingredients and typed methods in Macaroonie yet, and
+Two facts still to ask: do the group's recipes have ingredients and typed methods in Macaroonie yet, and
 which venue would try it first?
 
 ## 1. The owner's words
@@ -622,9 +626,9 @@ Sizes are minutes of building with tests, browser check and notes, on the scale 
 |---|---|---|---|---|---|
 | **0** | **When guests arrived, sat down and left** | Real table times, kept from the day it ships. Every month without them is lost | 20 to 35 | bookings | nothing |
 | | *The book* | | | | |
-| **1** | **The steps of a recipe** | The group's stations, and each recipe's steps with hands and clock, on one page | 60 to 85 | work (new) | recipes |
+| **1** | **The steps of a recipe** (built 1 Jan 2027) | The group's stations, and each recipe's steps with hands and clock, on one page; processes of the group's own; Pepper reads, writes and changes them | 60 to 85; 90 to 130 with Pepper | work (new), pepper | recipes |
 | **2** | **On the phone and on paper, with pictures** | Staff open their station's page and read the steps; a stopwatch fills in times nobody knows; a card to print | 40 to 75 | work, shell | 1 |
-| **3** | **Pepper's first draft** | A typed method becomes steps to check | 20 to 35 | work, pepper | 1 |
+| **3** | **Pepper's first draft** (its typed-method part came with step 1) | What is left: a button that drafts many recipes in one go | 10 to 20 | work, pepper | 1 |
 | **4** | **Charts: one way for many products** | First: "fried from frozen" once, then a grid of figures, with products, choices or sizes as rows; a part made ahead and its long way. Then: steps get equipment, things to do during a cook, checks by figure or picture, how long a result may wait, and what to do when it goes wrong | 120 to 200, as three | work (a module of its own), core, recipes, menus | 1 |
 | **5** | **Publish, a venue's differences, read and signed** | Changes wait until published; staff see and sign what changed | 70 to 120, as two | work | 1, 4 |
 | **6** | **A manual's pages, read in** | A few pages at a time, the page beside the draft, every figure confirmed; pages that disagree side by side | 50 to 85 | work, pepper, scene (the page reader made public) | 3, 4 |
@@ -658,17 +662,28 @@ merge one at a time.
 **Small pull requests that go first**: step 6, the store designer's page reader made public (scene); step 8, a source in `SOURCES` with its area (`api/src/services/opsToday.js`, shell); step 10, more kinds of unit in `fs_equipment` and the mark that says whether one is asked for readings, in health and safety status, Today, the readings screen, Pepper and reports (hs); step 13, a cards route in `posApi.js` (till) and an option's id kept on a kitchen order (`kitchenMods()`, `onlineMods()` and `kitchenSvc.js`; kitchen);
 step 19, `shared/scene/things.js` public and a `station` on a plan item (scene). A picture scope for steps isn't needed while the module is `recipes`. Nothing goes before steps 0, 1 and 7.
 
-### 12.1 Step 1, described well enough to start
+### 12.1 Step 1, as built
+
+Built on 1 Jan 2027 (migration 444). What changed against the description below:
+
+- **Processes of the group's own** (a name and no recipe) came in: `work_processes.recipe_id` may be empty, one of the two is always there. Routes `/api/work/own`.
+- **Pepper** came in (`api/src/ai/tools/work.js`): find, read, write, change, stations, delete, each change on a card with Undo. Always a draft, and a time nobody said stays empty.
+- **No `is_active` on stations.** A station that steps use can't be taken away; one that nothing uses can.
+- **Fourteen kinds of work**: "Clean" and "Something else" were missing.
+- **Steps are numbered through all parts**, so that the page, the clock and Pepper mean the same step.
+- `normaliseDoc()` became `docShape()` (what makes it no process) and the API's body, which refuses what it doesn't know.
+
+The description it was built from:
 
 **What the owner gets.** A page beside Recipes. They name their stations once. They pick a recipe and write its steps in parts, each with a station, a time for hands and a time for waiting. The page says how long it takes, how much of
 that is work, what each station does, and which ingredients no step uses yet. View reads; Manage changes.
 
-**Not in it**: charts, ingredients' and guests' processes, publish, a venue's map, kitchen screens, checks, waits, labels, pictures, the phone, print, Pepper, reports.
+**Not in it**: charts, ingredients' and guests' processes, publish, a venue's map, kitchen screens, checks, waits, labels, pictures, the phone, print, reports.
 
 | Part | What |
 |---|---|
 | Migration | `NNN_work_recipe_steps.sql`, one more than the highest on `main` that day. The menu link in the shape of `migrations/440_display_customer_displays.sql` |
-| `work_stations` | `id, tenant_id, name (1 to 60, one of each name), type (door, store, work, hold, pass, service), colour, sort_order, is_active, updated_at, updated_by`. RLS enabled and forced, `venue_policy('work_stations', 'shared')` |
+| `work_stations` | `id, tenant_id, name (1 to 60, one of each name), type (door, store, work, hold, pass, service), colour, sort_order, updated_at, updated_by`. RLS enabled and forced, `venue_policy('work_stations', 'shared')` |
 | `work_processes` | `id, tenant_id, recipe_id (cascade, one a recipe), doc jsonb, status draft or live, version uuid, created and updated stamps`. The same policy. Another kind of process later drops the NOT NULL. Neither table has a `venue_id`, so no `practice_policy()` |
 | Module | `recipes`; no new one |
 | Routes, `/api/work` | `api/src/routes/work.js`, registered in `api/src/areas/work.js`. `GET /stations` View. `PUT /stations` Manage: the whole list with ids; 409 naming the recipes when one in use is left out. `GET /` View: every recipe with its parts, hands and clock. `GET /recipes/:recipeId` View: its lines, steps, the stations, the typed method. `PUT /recipes/:recipeId` Manage: `{ doc, status, version }`, 409 when stale. `DELETE /recipes/:recipeId` Manage |
@@ -677,7 +692,7 @@ that is work, what each station does, and which ingredients no step uses yet. Vi
 | Venue access | The reads `open`; the changes `group` (`api/src/venueAccess/work.js`, and its line in `files.js`) |
 | Ids checked | `recipeId`, every `station_id`, every `takes` key, all the tenant's. The sweep doesn't look inside JSON, so a test of its own |
 | Service | `api/src/services/workSvc.js`: `loadWork()`, `loadWorks()`, `saveWork()`. **Every reader goes through these from the first day**, so releases can go in behind them at step 5 |
-| Shared rules | `shared/work/steps.js`: `STEP_KINDS`, `normaliseDoc()`, `docProblems()`, `timesOf()`, `clockOf()`, `moveStep()`, `movePart()`, `linesLeftOut()`. Up to 4 hours, times are typed and shown with `parsePrepTime()` and `prepTimeText()` (`shared/pos/kitchen.js`; a bare number is minutes, ten seconds is 0:10). A longer wait has a number and a unit, hours or days. At most 12 parts, 60 steps, a wait of 7 days. No name `process` for a variable |
+| Shared rules | `shared/work/steps.js`: `STEP_KINDS`, `docShape()`, `docProblems()`, `timesOf()`, `clockOf()`, `moveStep()`, `movePart()`, `linesLeftOut()`. Up to 4 hours, times are typed and shown with `parsePrepTime()` and `prepTimeText()` (`shared/pos/kitchen.js`; a bare number is minutes, ten seconds is 0:10). A longer wait has a number and a unit, hours or days. At most 12 parts, 60 steps, a wait of 7 days. No name `process` for a variable |
 | Page | `admin/src/pages/HowWeWork.jsx`, `admin/src/components/work/` (Steps, StepPanel, Clock, Stations); `admin/src/routes/work.jsx`, lazy; `shared/nav/work.js` with its line in `shared/nav/index.js`; section Stock, order 22, `/how-we-work`. The new link is also added by hand in `api/test/nav-default.test.mjs`, which builds the menu again from every migration and fails without it |
 | At 1015 px | The list about 390 px, the panel the rest; under 820 px the panel is a `Drawer`. Fold the parts. Up, Down and the Station list do what a drag does. A part cuts off what is dragged out of it, so a `DragOverlay`. The grip is `touch-none` with `kit-ok: a grip` |
 | Tests | `shared/test/work-steps.test.mjs` on the example in section 11, held as data in `shared/test/data/lantern-street.mjs` with its answers. `api/test/work-recipe-steps.test.mjs`: a save, a time left empty, a stale version, a station in use, a recipe saved again (its lines have new ids and the steps still hold), View refused a change |

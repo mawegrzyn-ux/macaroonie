@@ -2715,6 +2715,34 @@
     "admin/src/components/website-builder/blockTree.js",
     "admin/src/components/website-builder/leaveGuard.jsx"
    ]
+  },
+  "work": {
+   "paths": [
+    "admin/src/components/work/**",
+    "admin/src/pages/HowWeWork.jsx",
+    "admin/src/pages/docs/how-we-work.jsx",
+    "admin/src/pages/help/how-we-work.jsx",
+    "api/src/ai/tools/work.js",
+    "api/src/reports/catalogue/work.js",
+    "api/src/routes/work.js",
+    "api/src/services/workSvc.js",
+    "api/test/work-page-words.test.mjs",
+    "api/test/work-pepper.test.mjs",
+    "api/test/work-recipe-steps.test.mjs",
+    "docs/PROCESS_FLOWS.md",
+    "docs/mockups/process-flows/**",
+    "docs/process-flows-research/**",
+    "shared/test/data/lantern-street.mjs",
+    "shared/test/work-steps.test.mjs",
+    "shared/work/**"
+   ],
+   "public": [
+    "api/src/ai/tools/work.js",
+    "api/src/reports/catalogue/work.js",
+    "api/src/services/workSvc.js",
+    "shared/nav/work.js",
+    "shared/work/steps.js"
+   ]
   }
  }
 }

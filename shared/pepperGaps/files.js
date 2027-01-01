@@ -30,6 +30,7 @@ import * as testing from './testing.js'
 import * as till from './till.js'
 import * as vouchers from './vouchers.js'
 import * as website from './website.js'
+import * as work from './work.js'
 
 export const FILES = [
   ['bookings', bookings],
@@ -60,4 +61,5 @@ export const FILES = [
   ['till', till],
   ['vouchers', vouchers],
   ['website', website],
+  ['work', work],
 ]

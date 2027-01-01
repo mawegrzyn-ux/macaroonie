@@ -34,6 +34,7 @@ import * as today from './today.js'
 import * as usage from './usage.js'
 import * as vouchers from './vouchers.js'
 import * as website from './website.js'
+import * as work from './work.js'
 
 export const FILES = [
   ['bookings.js', bookings],
@@ -62,4 +63,5 @@ export const FILES = [
   ['usage.js', usage],
   ['vouchers.js', vouchers],
   ['website.js', website],
+  ['work.js', work],
 ]

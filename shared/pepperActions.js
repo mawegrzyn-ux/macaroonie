@@ -110,6 +110,9 @@ export const ACTION_LABELS = {
   save_scenario: 'Saved a cost scenario', push_scenario_prices: 'Put a scenario\'s prices in a menu\'s draft',
   mark_cost_alerts_seen: 'Marked cost alerts seen', accept_allergen_check: 'Changed what a dish declares, from its allergen check',
   read_product_allergens: 'Saved a product\'s allergens from its spec sheet',
+  // How we work (migration 444).
+  write_process: 'Wrote the steps of a process', change_process: 'Changed the steps of a process',
+  change_stations: 'Changed the stations', delete_process: 'Deleted the steps of a process',
   write_role_description: 'Wrote a role\'s description', suggest_pages_to_role: 'Suggested pages to a role',
   // The sales forecast's (forecast area): its words come ahead of the tool, which arrives with Pepper's words (F5).
   set_sales_forecast: 'Set a sales forecast',
