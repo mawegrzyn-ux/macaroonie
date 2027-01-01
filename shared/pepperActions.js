@@ -113,6 +113,9 @@ export const ACTION_LABELS = {
   // How we work (migration 444).
   write_process: 'Wrote the steps of a process', change_process: 'Changed the steps of a process',
   change_stations: 'Changed the stations', delete_process: 'Deleted the steps of a process',
+  // Kitchen flows.
+  switch_kitchen_flow: 'Switched the kitchen flow', make_kitchen_flow: 'Made a kitchen flow',
+  change_kitchen_flow: 'Changed a kitchen flow', delete_kitchen_flow: 'Deleted a kitchen flow',
   write_role_description: 'Wrote a role\'s description', suggest_pages_to_role: 'Suggested pages to a role',
   // The sales forecast's (forecast area): its words come ahead of the tool, which arrives with Pepper's words (F5).
   set_sales_forecast: 'Set a sales forecast',

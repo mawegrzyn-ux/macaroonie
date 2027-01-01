@@ -435,7 +435,7 @@ export function StationModal({ venueId, setup, station, kind: newKind, onClose }
         <ColourPick value={form.colour} onChange={v => set({ colour: v })} />
       </Fold>
       {station && (
-        <Check label="In use" hint="Switch it off when the station is closed: dishes pass straight through it." checked={form.is_active} onChange={v => set({ is_active: v })} testid="station-active" />
+        <Check label="In use" hint="Switch it off when the station is closed. No new dish is sent to it, or on from it to the next station, so put a kitchen flow without it in use first." checked={form.is_active} onChange={v => set({ is_active: v })} testid="station-active" />
       )}
       {station && (asking
         ? (

@@ -24,5 +24,14 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - While a station has many very short steps, the clock draws them in two rows so that their numbers can be read: that isn't two at once.
 - Nobody sees a process on the phone or on paper yet (step 2), and no report reads them.
 
-**883. Kitchen flows are not changed by Pepper** *(1 Jan 2027)*
-- The owner asked for "processes and flows" to be changed on the page or by Pepper. Processes are. The kitchen flow (which ticket goes to which screen) is changed on its own page only, as before: a wrong change there stops a kitchen. Ask the owner whether Pepper should change it too.
+**883. Pepper and the kitchen flow: what it leaves to the page** *(1 Jan 2027; built on the owner's yes, `docs/claude/areas/kitchen.md`)*
+- A station that isn't there yet, what a kitchen screen shows, a flow's timers, the order of the flows, and where a box stands in the picture.
+- It can't try a change in the test kitchen: the card says what will happen, a person tries it there.
+- No clock: "switch to Quiet at nine" isn't kept (Pepper has no reminders or schedules for a change).
+- A flow that tells more than 200 mixes of type, stream and till apart is looked at one of those at a time, and the card says so.
+- A new shared flow is at once in use at a venue that has no flow of its own (one whose Kitchen screens were never opened); its card doesn't say so.
+
+**884. A station switched off stops new dishes, where the pages promised they pass through** *(found 1 Jan 2027; the words are corrected, the behaviour is as it was)*
+- With Grill, then Cold, then Pass and Cold's In use off, a new dish goes to Grill and never reaches the Pass. With the first station off it reaches none. Only dishes already on their way pass the closed station.
+- The owner's to decide: leave it (a closed station needs a flow without it), or have the kitchen join the links round a station that is off (`flowsWithLinks()` in `kitchenSvc.js`, the same for the venue hub and the designer).
+- The designer's Check a dish reads the menu's draft, while the tills send a dish with its published section.

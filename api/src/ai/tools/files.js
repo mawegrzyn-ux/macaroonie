@@ -18,6 +18,7 @@ import * as forecast_ from './forecast.js'
 import * as forms_ from './forms.js'
 import * as general_ from './general.js'
 import * as hs_ from './hs.js'
+import * as kitchen_ from './kitchen.js'
 import * as localInfo_ from './localInfo.js'
 import * as locations_ from './locations.js'
 import * as menus_ from './menus.js'
@@ -51,6 +52,7 @@ export const FILES = [
   ['forms.js', forms_],
   ['general.js', general_],
   ['hs.js', hs_],
+  ['kitchen.js', kitchen_],
   ['localInfo.js', localInfo_],
   ['locations.js', locations_],
   ['menus.js', menus_],
