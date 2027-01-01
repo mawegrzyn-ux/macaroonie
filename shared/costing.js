@@ -1873,7 +1873,7 @@ export function marginSteps(row) {
 // another till's line with no dish is not costed, to be mapped to one.
 
 export const COVERAGE_DAYS = 30
-export const SALE_CHANNELS = { till: 'Till', kiosk: 'Kiosk', online: 'Online orders', imported: 'Other tills', gloriafood: 'GloriaFood' }
+export const SALE_CHANNELS = { till: 'Till', kiosk: 'Kiosk', online: 'Online orders', imported: 'Other tills', gloriafood: 'GloriaFood', delivery: 'Delivery apps' }
 // What usage from sales reads: the same, and what the kitchen made again (used, never sold: inventory.remakes-usage).
 export const USAGE_CHANNELS = { ...SALE_CHANNELS, remake: 'Remakes' }
 export const SOLD_STATES = { costed: 'Costed', uncosted: 'Not costed', left_out: 'Left out' }
@@ -1931,6 +1931,11 @@ export function soldState(sold, ctx = {}) {
       const text = sold.mapping === 'ask' ? 'Say on the Item mapping page, GloriaFood, whether this venue rings its GloriaFood orders up on its other till too.'
         : (sold.mapping === 'kept' ? 'It is kept as sold: map it' : 'Map it') + ' to a menu dish on the Item mapping page, GloriaFood, then link the dish to its recipe.'
       return { state: 'uncosted', reason: 'map', why: null, recipe: null, fixes: [{ kind: 'map', source: 'gloriafood', text }] }
+    }
+    if (sold?.channel === 'delivery') {
+      const text = sold.mapping === 'ask' ? 'Say in Cash-up settings, Deliveroo and Just Eat, whether this venue rings these orders up on a till too.'
+        : (sold.mapping === 'kept' ? 'It is kept as sold: map it' : 'Map it') + ' to a menu dish on the Item mapping page, Deliveroo and Just Eat, then link the dish to its recipe.'
+      return { state: 'uncosted', reason: 'map', why: null, recipe: null, fixes: [{ kind: 'map', source: 'delivery_apps', text }] }
     }
     // Only another till's line is mapped to a dish (the Item mapping page maps nothing else).
     if (sold?.channel !== 'imported') return { state: 'left_out', reason: 'open', why: null, recipe: null, fixes: [] }
@@ -2020,7 +2025,7 @@ export function salesCoverage(rows, ctxFor, { judged = null } = {}) {
     const pence = Math.round(num(r.sales_pence))
     const qty = num(r.qty)
     // A line with no dish by its name: another till's (to map) apart from our own open items (left out).
-    const dishKey = r.dish_id || (r.channel === 'imported' ? 'name:' : r.channel === 'gloriafood' ? 'gloriafood:' : 'open:') + lower(r.name)
+    const dishKey = r.dish_id || (r.channel === 'imported' ? 'name:' : ['gloriafood', 'delivery'].includes(r.channel) ? r.channel + ':' : 'open:') + lower(r.name)
     const key = [dishKey, r.venue_id, r.revenue_stream_id, r.order_type_id, r.dish_id ? '' : r.mapping, pickedKey(r)].join('|')
     let st = seen.get(key)
     if (!st) {

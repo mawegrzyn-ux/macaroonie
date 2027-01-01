@@ -32,6 +32,7 @@ import { useStepGuard } from '@/hooks/useStepGuard'
 import { cn } from '@/lib/utils'
 import { useFormFill, PepperMark, FILLED_CLASS } from '@/components/forms/fill'
 import { Ask, Btn, Chip, EmptyPage, ErrorNote, Field, IconBtn, Modal, Note, Segmented, errorText, inputCls } from '@/components/kit'
+import { APPS } from '@shared/deliveryApps.js'
 import { formatPence } from '@shared/orderPricing.js'
 import { countParts } from '@shared/combos.js'
 import { addressLine } from '@shared/delivery.js'
@@ -53,8 +54,12 @@ export const COLUMNS = [
 const TALL = 'min-h-[48px]'
 
 export const money = (p, cur = 'GBP') => formatPence(p, cur)
+/** An amount an app may not have sent: not known, never nought. */
+export const amount = (p, cur) => (p == null ? 'Not shown' : money(p, cur))
 
 export const isGloriaFood = o => o?.source === 'gloriafood'
+// Deliveroo and Just Eat (migration 448): on past days, to look at only.
+export const isApp = o => Object.hasOwn(APPS, o?.source ?? '')
 
 export function GloriaFoodBadge({ className }) {
   return <Chip className={cn('font-semibold bg-orange-100 text-orange-800', className)}>GloriaFood</Chip>
@@ -249,7 +254,7 @@ const dishes = items => items.map(i => i.qty + ' x ' + i.name).join(', ')
 function OrderCard({ o, tz, nowMs, today, onOpen, step, error }) {
   const fresh = o.status === 'placed'
   const due = today ? dueWords(o, nowMs) : null
-  const take = isGloriaFood(o) ? 0 : stillDue(o)
+  const take = isGloriaFood(o) || isApp(o) ? 0 : stillDue(o)
   const here = o.fulfilment === 'delivery'   // our own delivery (GloriaFood's says its type itself)
   // New and Ready are their column's name: a card says its status where its column holds several.
   const several = !['placed', 'ready'].includes(o.status)
@@ -269,7 +274,7 @@ function OrderCard({ o, tz, nowMs, today, onOpen, step, error }) {
           </span>
         </span>
         <span className="text-sm line-clamp-3">
-          {o.imported ? 'From GloriaFood\'s order export: no dishes' : dishes(o.items)}
+          {o.imported && !isApp(o) ? 'From GloriaFood\'s order export: no dishes' : dishes(o.items)}
         </span>
         {o.allergy_note && (
           <span className="flex items-start gap-2 rounded-lg bg-red-100 text-red-800 px-3 py-2 text-sm font-semibold">
@@ -277,13 +282,14 @@ function OrderCard({ o, tz, nowMs, today, onOpen, step, error }) {
           </span>
         )}
         <span className="flex flex-wrap items-center gap-1.5">
-          <span className={cn('text-sm font-semibold tabular-nums mr-1', o.status === 'cancelled' && 'line-through text-muted-foreground')}>{money(o.total_pence, o.currency)}</span>
-          {several && <Chip tone={statusOf(o)?.tone}>{statusOf(o)?.label}</Chip>}
+          <span className={cn('text-sm font-semibold tabular-nums mr-1', o.status === 'cancelled' && 'line-through text-muted-foreground')}>{amount(o.total_pence, o.currency)}</span>
+          {several && !isApp(o) && <Chip tone={statusOf(o)?.tone}>{statusOf(o)?.label}</Chip>}
+          {isApp(o) && <><Chip tone="info">{o.source_label}</Chip><AppStatus o={o} /></>}
           {o.channel === 'phone' && <Chip tone="info" testid="order-phone">{o.guest_change ? 'By phone, changed by the guest' : 'By phone'}</Chip>}
           {here && <Chip tone="info" testid="order-delivery" className="gap-1"><Bike className="w-3.5 h-3.5" /> Delivery{o.delivery?.postcode ? ', ' + o.delivery.postcode : ''}</Chip>}
           {isGloriaFood(o) && <GloriaFoodBadge />}
-          {o.imported && <ImportedBadge />}
-          {isGloriaFood(o) ? (
+          {o.imported && !isApp(o) && <ImportedBadge />}
+          {isApp(o) ? <Chip>{o.type_label}</Chip> : isGloriaFood(o) ? (
             <>
               <Chip>{o.type_label}</Chip>
               <Chip tone={o.paid_online ? 'done' : 'plain'}>{o.payment_label}</Chip>
@@ -496,6 +502,7 @@ export function OrderBoard({ venueId, date, compact = false, showUnpaid = false,
 
       {open && (isGloriaFood(open)
         ? <GloriaFoodOrderModal order={open} venue={venue} venueId={venueId} onClose={() => setOpenId(null)} />
+        : isApp(open) ? <AppOrderModal order={open} venue={venue} onClose={() => setOpenId(null)} />
         : <OrderDetailModal order={open} venue={venue} venueId={venueId} onClose={() => setOpenId(null)} />)}
     </div>
   )
@@ -518,7 +525,7 @@ function OrderLines({ o }) {
         ))}
         {i.note && <div className="text-muted-foreground">Note: {i.note}</div>}
       </div>
-      <div className="shrink-0 tabular-nums">{money(i.line_total_pence, o.currency)}</div>
+      <div className="shrink-0 tabular-nums">{i.line_total_pence == null ? '' : money(i.line_total_pence, o.currency)}</div>
     </div>
   ))
 }
@@ -752,6 +759,38 @@ export function OrderDetailModal({ order: summary, venue, venueId, onClose }) {
           )}
         </div>
       )}
+    </Modal>
+  )
+}
+
+// ── A Deliveroo or Just Eat order ────────────────────────────
+// A record of a past day: another tool sent it the morning after. Nothing here
+// changes it.
+
+const AppStatus = ({ o }) => (o.needs_look
+  ? <Chip tone="due">{o.app_status || 'No status'}: needs a look</Chip>
+  : <Chip tone={o.counted ? 'plain' : 'late'}>{o.app_status}</Chip>)
+
+function AppOrderModal({ order: o, venue, onClose }) {
+  const Line = ({ label, pence, minus }) => (pence ? <div className="flex justify-between text-sm"><span>{label}</span><span>{minus ? '-' : ''}{money(pence, o.currency)}</span></div> : null)
+  return (
+    <Modal onClose={onClose} dirty={false} testid="app-order"
+      title={<span className="inline-flex flex-wrap items-center gap-2">#{o.order_number} <Chip tone="info">{o.source_label}</Chip> <AppStatus o={o} /></span>}
+      footer={<Btn className={TALL} onClick={onClose}>Close</Btn>}>
+      <Note tone="info">Sent here after the day, to look at only. Anything to change is done on {o.source_label}.</Note>
+      {!o.counted && <Note>Not counted as a sale.</Note>}
+      <OrderTime o={o} tz={venue?.timezone || 'Europe/London'} label={o.type_label + ', placed at'} />
+      <div>
+        <OrderLines o={o} />
+        <div className="pt-2 space-y-0.5">
+          {o.source !== 'deliveroo' && <Line label="Food subtotal" pence={o.subtotal_pence} />}
+          <Line label="Discounts" pence={o.discount_pence} minus />
+          <Line label="Delivery" pence={o.delivery_fee_pence} />
+          <Line label="Service fees" pence={o.service_fee_pence} />
+          <div className="flex justify-between font-bold"><span>{o.source === 'deliveroo' ? 'Subtotal, the one amount Deliveroo shows' : 'Total'}</span><span>{amount(o.total_pence, o.currency)}</span></div>
+          <Line label="Refunded" pence={o.refunded_pence} minus />
+        </div>
+      </div>
     </Modal>
   )
 }

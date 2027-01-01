@@ -45,7 +45,7 @@ before(async () => {
   rooIncome = await ok(owner.post(`${C}/config/income-sources`, { name: 'Deliveroo', type: 'delivery' }))
   chan = await ok(owner.post(`${C}/config/payment-channels`, { name: 'Both apps' }))
   K = {
-    is_on: true, day_starts_at: '04:00', mappings: {
+    is_on: true, rung_up_on_till: null, day_starts_at: '04:00', mappings: {
       income: { [income.id]: [{ sign: 1, kind: 'orders', ref: 'just_eat' }], [rooIncome.id]: [{ sign: 1, kind: 'orders', ref: 'deliveroo' }, { sign: -1, kind: 'refunds', ref: 'deliveroo' }] },
       takings: { [chan.id]: [{ sign: 1, kind: 'net', ref: 'deliveroo' }, { sign: 1, kind: 'gross', ref: 'just_eat' }] }, sc: {},
     },
@@ -109,7 +109,7 @@ test('a push: orders on the trading day they were placed on, pence, one bad orde
   const two = await dayOf(D2)
   assert.deepEqual(two.orders.map(o => o.order_number), ['503', '9000000001'])
   assert.equal(appOf(two, 'deliveroo').figures.orders, 20)
-  assert.equal(appOf(two, 'deliveroo').figures.gross, 70.1)
+  assert.equal(appOf(two, 'deliveroo').figures.gross, null, 'the report holds an order of the day before: its totals are of both')
   assert.equal(appOf(two, 'just_eat').figures.orders, null, 'two of its orders could not be read: not known')
   assert.equal(appOf(two, 'just_eat').unread, 2)
   assert.equal((await ok(owner.get(`${D}/link`))).link.sent_as, 'Somewhere else entirely')

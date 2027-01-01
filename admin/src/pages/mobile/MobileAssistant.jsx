@@ -9,10 +9,12 @@
 // ready to type or the microphone on (useStartState(), lib/officeApp.jsx).
 //
 // Every message says which venue the phone is at (pageNote() in the API's
-// ai/chat.js), so "the walk-in is reading 3" needs no venue said: the one picked
-// here or on Today (one choice, maca_today_venue), else the venue a shared device
-// belongs to, else the only one there is. With none of those nothing is sent and
-// Pepper asks.
+// ai/chat.js), so "the walk-in is reading 3" needs no venue said. On a person's own
+// phone: the one picked here or on Today (one choice, maca_today_venue), else the
+// only one there is. On a shared device: the venue it belongs to, or one picked
+// here for now, which isn't kept for the next person. With none of those nothing
+// is sent and Pepper asks. A question handed over from the phone's home waits for
+// the venues to have come, or it would go without one.
 import { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
@@ -27,22 +29,22 @@ import { ConversationList, useRememberedConversation } from '@/components/ai/Ass
 import { cn } from '@/lib/utils'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 
-/** The venue this phone is at, for Pepper: [id ('' when it isn't known), pick, the venues to pick from]. */
+/** The venue this phone is at, for Pepper: { id ('' when it isn't known), pick, venues (to pick from), ready (they have come, or can't) }. */
 function useVenueHere() {
   const api = useApi()
   const { device } = useSharedDevice()
-  const [picked, setPicked] = useState(readVenue)
-  const { data: venues = [] } = useQuery({ queryKey: ['venues'], queryFn: () => api.get('/venues') })
+  const [picked, setPicked] = useState('')
+  const { data: venues = [], isFetched } = useQuery({ queryKey: ['venues'], queryFn: () => api.get('/venues') })
   const known = id => !!id && venues.some(v => v.id === id)
-  const here = [picked, device?.venue_id, venues.length === 1 ? venues[0].id : ''].find(known) ?? ''
-  return [here, id => { keepVenue(id); setPicked(id) }, venues]
+  const id = [picked, device ? device.venue_id : readVenue(), venues.length === 1 ? venues[0].id : ''].find(known) ?? ''
+  return { id, pick: v => { if (!device) keepVenue(v); setPicked(v) }, venues, ready: isFetched }
 }
 
 export default function MobileAssistant() {
   const { data: status } = useAiStatus()
   const [conversationId, setConversationId, chatKey] = useRememberedConversation()
   const [showList, setShowList] = useState(false)
-  const [venueId, setVenueId, venues] = useVenueHere()
+  const { id: venueId, pick: setVenueId, venues, ready } = useVenueHere()
   const location = useLocation()
   const navigate = useNavigate()
   const [ask, setAsk] = useState(() => location.state?.ask || null)
@@ -54,7 +56,7 @@ export default function MobileAssistant() {
   }, [])   // eslint-disable-line react-hooks/exhaustive-deps
   const [start, startDone] = useStartState('open')
   useEffect(() => { if (start) setShowList(false) }, [start])
-  const askHere = ask?.fresh && conversationId ? null : ask
+  const askHere = !ready || (ask?.fresh && conversationId) ? null : ask
 
   if (status && !status.can_chat) {
     return (

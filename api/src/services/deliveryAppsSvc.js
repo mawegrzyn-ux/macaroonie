@@ -26,7 +26,7 @@ import { reconFields } from './reconFill.js'
 import { mappedFields, currentValues } from './reconMapping.js'
 import {
   APP_KEYS, appLabel, isValidTerm, sumTerms, statusKind, countsAsSale, KIND_WORDS, orderAmount, refundCounts,
-  orderFromPush, refundFromPush, dayFromPush, summariseDay, withoutPeople, momentOf,
+  orderFromPush, refundFromPush, dayFromPush, summariseDay, withoutPeople, momentOf, otherDays, salesPence, appTakes,
 } from '../../../shared/deliveryApps.js'
 
 export const NAMES_DAYS = 30     // as GloriaFood's guest details (PERSONAL_DAYS)
@@ -145,20 +145,27 @@ async function readPush(tx, { link, body, reportDate, now }) {
 
     // An older copy arriving late never puts a day, an order or a refund back.
     const d = dayFromPush(source, block)
+    // A week sent as one report: its totals are the week's, never this day's.
+    const sentOrders = (Array.isArray(block.orders) ? block.orders : []).map(o => orderFromPush(o, { timezone, now }).order).filter(Boolean)
+    d.several_days = otherDays(sentOrders, reportDate, timezone)
+    if (d.several_days) {
+      Object.assign(d, { gross_pence: null, net_pence: null, app_orders: null, app_cancelled: null })
+      out.warnings.push(`${appLabel(source)}: this report holds orders of other days too. Each order is on its own day, but the other days still need a report of their own, and this one's totals were not used. Send one report for each day.`)
+    }
     const [before] = await tx`SELECT * FROM delivery_app_days WHERE tenant_id = ${tenantId} AND venue_id = ${venueId} AND source = ${source} AND report_date = ${reportDate}::date`
     const older = !!(before?.generated_at && generated && new Date(before.generated_at) > new Date(generated))
     if (!older) newer++
     // Nor does "signed out" wipe a day that was read before.
     if (!older && !(before?.status === 'ok' && d.status !== 'ok')) {
       const figures = ['gross_pence', 'net_pence', 'app_orders', 'app_cancelled']
-      const n = Object.fromEntries(figures.map(k => [k, d[k] ?? before?.[k] ?? null]))
+      const n = Object.fromEntries(figures.map(k => [k, d[k] ?? (before?.several_days ? null : before?.[k]) ?? null]))
       await tx`
-        INSERT INTO delivery_app_days (tenant_id, venue_id, source, report_date, status, orders_given, refunds_given, gross_pence, net_pence, app_orders, app_cancelled, generated_at)
+        INSERT INTO delivery_app_days (tenant_id, venue_id, source, report_date, status, orders_given, refunds_given, gross_pence, net_pence, app_orders, app_cancelled, several_days, generated_at)
         VALUES (${tenantId}, ${venueId}, ${source}, ${reportDate}::date, ${d.status}, ${d.orders_given || !!before?.orders_given}, ${d.refunds_given || !!before?.refunds_given},
-                ${n.gross_pence}, ${n.net_pence}, ${n.app_orders}, ${n.app_cancelled}, ${generated})
+                ${n.gross_pence}, ${n.net_pence}, ${n.app_orders}, ${n.app_cancelled}, ${d.several_days}, ${generated})
         ON CONFLICT (venue_id, source, report_date) DO UPDATE SET
           status = EXCLUDED.status, orders_given = EXCLUDED.orders_given, refunds_given = EXCLUDED.refunds_given, gross_pence = EXCLUDED.gross_pence, net_pence = EXCLUDED.net_pence,
-          app_orders = EXCLUDED.app_orders, app_cancelled = EXCLUDED.app_cancelled,
+          several_days = EXCLUDED.several_days, app_orders = EXCLUDED.app_orders, app_cancelled = EXCLUDED.app_cancelled,
           generated_at = COALESCE(EXCLUDED.generated_at, delivery_app_days.generated_at), received_at = now()
         WHERE delivery_app_days.tenant_id = ${tenantId}`
       if (figures.some(k => (before?.[k] ?? null) !== n[k])) touched.add(reportDate)
@@ -189,7 +196,7 @@ async function readPush(tx, { link, body, reportDate, now }) {
         await tx`
           INSERT INTO delivery_app_orders ${tx({
             tenant_id: tenantId, venue_id: venueId, source, order_number: o.order_number, placed_on: o.placed_on, placed_at: o.placed_at,
-            ...next, items: tx.json(items), report_date: reportDate, generated_at: generated,
+            ...next, kind: statusKind(next.status), items: tx.json(items), report_date: reportDate, generated_at: generated,
             missing_since: older ? now : null, // the newer copy didn't have it
           })}`
         out.added++
@@ -198,7 +205,7 @@ async function readPush(tx, { link, body, reportDate, now }) {
       }
       await tx`
         UPDATE delivery_app_orders
-           SET ${tx({ ...next, items: tx.json(items), placed_at: o.placed_at, report_date: reportDate, generated_at: generated ?? old.generated_at })},
+           SET ${tx({ ...next, kind: statusKind(next.status), items: tx.json(items), placed_at: o.placed_at, report_date: reportDate, generated_at: generated ?? old.generated_at })},
                missing_since = NULL, updated_at = now()
          WHERE id = ${old.id} AND tenant_id = ${tenantId}`
       const moved = new Date(old.placed_at).getTime() !== new Date(o.placed_at).getTime()
@@ -241,9 +248,10 @@ async function readPush(tx, { link, body, reportDate, now }) {
       const was = free.find(x => new Date(x.refunded_at).getTime() === new Date(f.refunded_at).getTime()) || free.find(x => x.report_date === reportDate)
       const seq = was?.seq ?? Math.max(0, ...had.map(x => x.seq)) + 1
       const [kept] = await tx`
-        INSERT INTO delivery_app_refunds ${tx({ tenant_id: tenantId, venue_id: venueId, source, seq, ...f, report_date: reportDate, generated_at: generated })}
+        INSERT INTO delivery_app_refunds ${tx({ tenant_id: tenantId, venue_id: venueId, source, seq, ...f, counts: refundCounts(f), report_date: reportDate, generated_at: generated })}
         ON CONFLICT (venue_id, source, order_number, refunded_on, seq) DO UPDATE SET
-          refunded_at = EXCLUDED.refunded_at, status = COALESCE(EXCLUDED.status, delivery_app_refunds.status),
+          refunded_at = EXCLUDED.refunded_at, day_only = EXCLUDED.day_only, status = COALESCE(EXCLUDED.status, delivery_app_refunds.status),
+          counts = CASE WHEN EXCLUDED.status IS NULL THEN delivery_app_refunds.counts ELSE EXCLUDED.counts END,
           order_total_pence = COALESCE(EXCLUDED.order_total_pence, delivery_app_refunds.order_total_pence),
           refund_pence = COALESCE(EXCLUDED.refund_pence, delivery_app_refunds.refund_pence),
           reason = COALESCE(EXCLUDED.reason, delivery_app_refunds.reason), report_date = EXCLUDED.report_date,
@@ -263,6 +271,9 @@ async function readPush(tx, { link, body, reportDate, now }) {
   const kept = out.added + out.updated + out.unchanged + out.older + out.refunds
   if (!Object.keys(out.sources).length) out.nothing = 'sources holds neither deliveroo nor just_eat.'
   else if (out.refused_count && !kept) out.nothing = 'None of it could be read.'
+  // Stock takes their dishes off: the days they are on are worked out again.
+  // (Loaded here: stock's readers read these orders in turn.)
+  if (touched.size) await (await import('./stockUsageSvc.js')).markUsageDirty(tx, tenantId, { venueIds: [venueId], from: [...touched].sort()[0] })
   // A day already sent in never changes by itself: say so to whoever sent it.
   if (touched.size) {
     for (const d of await sentInDifferent(tx, { tenantId, venueId, dates: [...touched].sort() })) {
@@ -277,7 +288,8 @@ async function readPush(tx, { link, body, reportDate, now }) {
 export async function loadLink(tx, tenantId, venueId) {
   const [link] = await tx`
     SELECT l.*, v.timezone, v.currency,
-           (SELECT min(p.report_date)::text FROM delivery_app_pushes p WHERE p.tenant_id = l.tenant_id AND p.venue_id = l.venue_id) AS first_report
+           (SELECT LEAST((SELECT min(d.report_date) FROM delivery_app_days d WHERE d.tenant_id = l.tenant_id AND d.venue_id = l.venue_id),
+                          (SELECT min(o.placed_on) FROM delivery_app_orders o WHERE o.tenant_id = l.tenant_id AND o.venue_id = l.venue_id)))::text AS first_report
       FROM delivery_app_links l JOIN venues v ON v.id = l.venue_id AND v.tenant_id = l.tenant_id
      WHERE l.tenant_id = ${tenantId} AND l.venue_id = ${venueId}`
   return link ? { ...link, timezone: link.timezone || 'Europe/London', currency: link.currency || 'GBP' } : null
@@ -290,7 +302,7 @@ const refundRows = (tx, { tenantId, venueId, first, last }) => tx`
     LEFT JOIN LATERAL (
       SELECT o.id, o.status FROM delivery_app_orders o
        WHERE o.tenant_id = r.tenant_id AND o.venue_id = r.venue_id AND o.source = r.source AND o.order_number = r.order_number
-         AND o.placed_at < r.refunded_at + interval '1 day' AND o.placed_at > r.refunded_at - interval '60 days'
+         AND (o.placed_at <= r.refunded_at OR (r.day_only AND o.placed_on <= r.refunded_on)) AND o.placed_at > r.refunded_at - interval '60 days'
        ORDER BY o.placed_at DESC LIMIT 1) o ON true
    WHERE r.tenant_id = ${tenantId} AND r.venue_id = ${venueId} AND r.refunded_at >= ${first} AND r.refunded_at < ${last}
    ORDER BY r.refunded_at, r.source, r.order_number, r.seq`
@@ -368,6 +380,115 @@ export async function sentInDifferent(tx, { tenantId, venueId, dates }) {
     if (lines.length) out.push({ date, lines })
   }
   return out
+}
+
+// ── For the readers of sales ─────────────────────────────────
+
+/**
+ * What was refunded on an order, in SQL (o: its alias): the refunds that name
+ * its number after it was placed and before the number came round again, the
+ * rule refundRows() reads the other way round.
+ */
+export const refundedOn = o => `COALESCE((
+  SELECT sum(r.refund_pence)::int FROM delivery_app_refunds r
+   WHERE r.tenant_id = ${o}.tenant_id AND r.venue_id = ${o}.venue_id AND r.source = ${o}.source AND r.order_number = ${o}.order_number AND r.counts
+     AND (r.refunded_at >= ${o}.placed_at OR (r.day_only AND r.refunded_on >= ${o}.placed_on)) AND r.refunded_at < ${o}.placed_at + interval '60 days'
+     AND NOT EXISTS (SELECT 1 FROM delivery_app_orders n
+                      WHERE n.tenant_id = r.tenant_id AND n.venue_id = r.venue_id AND n.source = r.source AND n.order_number = r.order_number
+                        AND n.placed_at > ${o}.placed_at AND (n.placed_at <= r.refunded_at OR (r.day_only AND n.placed_on <= r.refunded_on)))), 0)`
+
+/** An order's trading day, in SQL (o the order, l its venue's link, v its venue). */
+export const orderDay = (o, l, v) => `((${o}.placed_at AT TIME ZONE COALESCE(${v}.timezone, 'Europe/London')) - COALESCE(${l}.day_starts_at, '00:00')::interval)::date`
+
+/**
+ * The orders that count as sales at some venues on trading days from..to, for
+ * sales by channel and stock: [{ id, venue_id, source, day, at, service,
+ * sales_pence (null: not shown), items, updated_at }]. Every venue's, whatever
+ * it said about its till: the caller asks appTakes().
+ */
+export async function appSales(tx, tenantId, venueIds, from, to, { items = false } = {}) {
+  const rows = await tx`
+    SELECT x.* FROM (
+      SELECT o.id, o.venue_id, o.source, o.placed_at AS at, o.service, o.subtotal_pence, o.discount_pence, o.total_pence, o.updated_at,
+             ${items ? tx`o.items,` : tx``} ${tx.unsafe(orderDay('o', 'l', 'v'))} AS d
+        FROM delivery_app_orders o
+        JOIN venues v ON v.id = o.venue_id AND v.tenant_id = o.tenant_id
+        LEFT JOIN delivery_app_links l ON l.venue_id = o.venue_id AND l.tenant_id = o.tenant_id
+       WHERE o.tenant_id = ${tenantId} AND o.venue_id = ANY(${venueIds}::uuid[]) AND o.kind = 'sale'
+         AND o.placed_on BETWEEN ${from}::date AND ${to}::date + 1
+    ) x WHERE x.d BETWEEN ${from}::date AND ${to}::date ORDER BY x.at, x.id`
+  return rows.map(({ d, ...r }) => ({ ...r, day: d instanceof Date ? d.toISOString().slice(0, 10) : String(d), sales_pence: salesPence(r.source, r) }))
+}
+
+/** Each venue's answer about its till, and whether it has any of these orders or reports: Map venue_id -> { takes, is_on }. */
+export async function appVenues(tx, tenantId, venueIds = null) {
+  const rows = await tx`
+    SELECT l.venue_id, l.rung_up_on_till, l.is_on FROM delivery_app_links l
+     WHERE l.tenant_id = ${tenantId} ${venueIds ? tx`AND l.venue_id = ANY(${venueIds}::uuid[])` : tx``}
+       AND EXISTS (SELECT 1 FROM delivery_app_days d WHERE d.tenant_id = l.tenant_id AND d.venue_id = l.venue_id)`
+  return new Map(rows.map(r => [r.venue_id, { takes: appTakes(r), is_on: r.is_on }]))
+}
+
+/**
+ * Why a day's sales on the apps are not all in, or true: (venueId, day) ->
+ * true | reason | null (the apps weren't read then: no mark). A day whose
+ * report never came stays open: what it sold is not known, never nought. An
+ * app that has never once been read (a venue that isn't on it) keeps nothing open.
+ */
+export async function appFinal(tx, tenantId, venueIds, from, to) {
+  const [reads, firsts, holes, on] = await Promise.all([
+    tx`SELECT venue_id, source, report_date::text AS day, status, orders_given, app_orders, cardinality(unread_orders) AS unread
+         FROM delivery_app_days WHERE tenant_id = ${tenantId} AND venue_id = ANY(${venueIds}::uuid[]) AND report_date BETWEEN ${from}::date AND ${to}::date`,
+    tx`SELECT venue_id, source, min(report_date) FILTER (WHERE status = 'ok')::text AS first, max(report_date)::text AS last
+         FROM delivery_app_days WHERE tenant_id = ${tenantId} AND venue_id = ANY(${venueIds}::uuid[]) GROUP BY venue_id, source`,
+    tx`SELECT o.venue_id, o.source, ${tx.unsafe(orderDay('o', 'l', 'v'))}::text AS day, count(*)::int AS listed,
+              count(*) FILTER (WHERE o.kind = 'sale' AND o.subtotal_pence IS NULL AND (o.source = 'just_eat' OR o.total_pence IS NULL))::int AS no_amount
+         FROM delivery_app_orders o JOIN venues v ON v.id = o.venue_id AND v.tenant_id = o.tenant_id
+         LEFT JOIN delivery_app_links l ON l.venue_id = o.venue_id AND l.tenant_id = o.tenant_id
+        WHERE o.tenant_id = ${tenantId} AND o.venue_id = ANY(${venueIds}::uuid[]) AND o.placed_on BETWEEN ${from}::date AND ${to}::date + 1
+        GROUP BY 1, 2, 3`,
+    appVenues(tx, tenantId, venueIds),
+  ])
+  const k = (...a) => a.join('|')
+  const read = new Map(reads.map(r => [k(r.venue_id, r.source, r.day), r]))
+  const held = new Map(holes.map(r => [k(r.venue_id, r.source, r.day), r]))
+  return (venueId, day) => {
+    let any = null
+    for (const f of firsts.filter(x => x.venue_id === venueId)) {
+      const has = held.get(k(venueId, f.source, day))
+      const name = appLabel(f.source)
+      if (!f.first || day < f.first || (day > f.last && !on.get(venueId)?.is_on)) {
+        if (has?.listed) return `Only part of ${name}'s orders came in`
+        continue
+      }
+      const r = read.get(k(venueId, f.source, day))
+      if (!r || r.status !== 'ok' || !r.orders_given || (r.app_orders > 0 && !has?.listed)) return `${name}'s orders have not come in`
+      if (r.unread > 0) return `An order on ${name} could not be read`
+      if (has?.no_amount) return `An order on ${name} has no amount`
+      any = true
+    }
+    return any
+  }
+}
+
+const BOARD = { sale: 'completed', cancelled: 'cancelled', refunded: 'cancelled', rejected: 'rejected', unknown: 'completed' }
+
+/** The orders of a past calendar day for the Online orders page: to look at only. */
+export async function boardAppOrders(tx, { tenantId, venueId, date, timezone, currency }) {
+  const rows = await tx`
+    SELECT *, ${tx.unsafe(refundedOn('o'))} AS refunded FROM delivery_app_orders o
+     WHERE o.tenant_id = ${tenantId} AND o.venue_id = ${venueId} AND o.placed_on = ${date}::date ORDER BY o.placed_at, o.id`
+  return rows.map(r => ({
+    id: r.id, source: r.source, source_label: appLabel(r.source), order_number: r.order_number,
+    status: BOARD[r.kind], counted: r.kind === 'sale', app_status: r.status, needs_look: r.kind === 'unknown',
+    imported: true, guest_name: null, notes: null, allergy_note: null, is_asap: false,
+    order_type: r.service && /collect|pick/i.test(r.service) ? 'pickup' : 'delivery', type_label: r.service || 'Delivery',
+    promised_at: r.placed_at, accepted_at: r.placed_at, currency: currency || 'GBP',
+    payment: r.payment, payment_label: r.payment || 'Paid on ' + appLabel(r.source), paid_online: true,
+    items: (r.items || []).map((d, i) => ({ id: String(i), qty: d.qty, name: d.name, options: [], note: null, line_total_pence: d.total_pence ?? null })),
+    subtotal_pence: r.subtotal_pence, discount_pence: Math.abs(r.discount_pence || 0), delivery_fee_pence: r.delivery_fee_pence || 0,
+    service_fee_pence: r.service_fee_pence || 0, tip_pence: 0, tax_pence: 0, total_pence: orderAmount(r.source, r), refunded_pence: r.refunded,
+  }))
 }
 
 /** The job: people's names out of pushes older than NAMES_DAYS, pushes older than PUSH_DAYS deleted. */

@@ -99,6 +99,12 @@ export function Section() {
         as the ticket&apos;s line had: two burgers on one line are two made again. Remakes from before this was added
         stay out.
       </P>
+      <H3>Deliveroo and Just Eat orders</H3>
+      <P>
+        These name their dishes only too. Say once what each is on your menus, on <strong>Item mapping</strong> under Deliveroo
+        and Just Eat, and the orders take the recipe off stock. First say in Cash-up settings, Deliveroo and Just Eat, whether
+        you ring these orders up on a till as well: until someone does, they take nothing off.
+      </P>
       <H3>GloriaFood orders</H3>
       <P>
         GloriaFood sends the names of its dishes only. Say once what each is on your menus, on <strong>Item

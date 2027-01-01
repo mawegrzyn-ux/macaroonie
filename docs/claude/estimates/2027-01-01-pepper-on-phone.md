@@ -4,7 +4,8 @@ started: 2027-01-01T21:11Z
 built: 2027-01-01T21:20Z
 model: claude-opus-5-6
 effort: high
-review rounds: 0
+review rounds: 1
+findings: 3
 ---
 # Pepper on the phone: its venue and its links
 

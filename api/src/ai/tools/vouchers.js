@@ -55,7 +55,8 @@ function voucherLine(v) {
   // never sold has none either.
   const itemLeft = () => (Number(v.uses_left) > 0 ? 'not used yet' : v.last_used_at || (v.state || v.status) === 'used' ? 'used' : wasSold(v) ? 'never used' : 'not sold')
   // The page's own way to say it: one still being sold, one never sold, one topped up past what it sold for.
-  const left = neverSold(v) ? 'nothing: it was never sold' : v.status === 'pending' ? (v.face_value_pence ? pounds(v.face_value_pence) + ' once it is paid for' : 'not paid for yet')
+  // A printed card still in its box has its value from the sale.
+  const left = v.status === 'inactive' ? (v.kind !== 'item' && v.face_value_pence ? pounds(v.face_value_pence) + ' when it is sold' : 'not sold yet') : neverSold(v) ? 'nothing: it was never sold' : v.status === 'pending' ? (v.face_value_pence ? pounds(v.face_value_pence) + ' once it is paid for' : 'not paid for yet')
     : v.kind === 'item' ? itemLeft() : pounds(v.balance_pence) + ' left' + (v.balance_pence > v.face_value_pence ? ' (sold for ' + pounds(v.face_value_pence) + ')' : ' of ' + pounds(v.face_value_pence))
   return {
     voucher: v.voucher_no,

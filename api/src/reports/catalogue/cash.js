@@ -108,9 +108,6 @@ export const decisions = {
     // What the other till's items are on our menus (migration 292): the
     // mapping's rules; what they decide is on ext_check_lines and ext_line_parts.
     'ext_map_rules',
-    // Deliveroo and Just Eat from another tool (migration 448): the key's
-    // hash and the cash-up mapping.
-    'delivery_app_links',
   ],
   out: {
     // pos_connections is read by the "Sales, every till" subjects
@@ -131,9 +128,9 @@ export const decisions = {
   // discounts and taxes one by one, and the other till's catalogue, later.
   planned: {
     cash: {
-      // Deliveroo and Just Eat orders (migration 448): with sales by channel,
-      // once a venue has said whether its till rings them up too (outstanding 906).
-      happen: ['ext_check_discounts', 'ext_check_taxes', 'delivery_app_orders', 'delivery_app_refunds', 'delivery_app_days'],
+      // delivery_app_days: what Deliveroo and Just Eat say of a day as a whole;
+      // their orders are in online.sales (catalogue/online.js).
+      happen: ['ext_check_discounts', 'ext_check_taxes', 'delivery_app_days'],
       group: ['ext_catalog'],
     },
   },

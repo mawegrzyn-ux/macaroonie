@@ -21,9 +21,11 @@
 //   channel  till | kiosk | online | gloriafood | imported | delivery
 //            (CHANNELS in shared/channelSales.js); imported carries its
 //            system (loyverse, square, simphony); delivery is the Delivery
-//            apps typed into Cash Recon, read only at a venue whose forecast
-//            settings switch it on (decision D3; F2), a whole day with no
-//            slot and no order count
+//            apps: typed into Cash Recon at a venue whose forecast settings
+//            switch that on (decision D3; F2), a whole day with no slot and no
+//            order count; else the Deliveroo and Just Eat orders themselves
+//            (migration 449), at a venue that has said no till rings them up.
+//            One or the other, never both
 //   slot     with by 'slot': the half hour (0 to 47) of the local clock the
 //            sale happened in (till: opened; online: wanted; GloriaFood: its
 //            day basis; other till: closed); the day is still the source's
@@ -51,7 +53,9 @@
 //     when the day is over.
 //   - the other till: dayCovered() (shared/externalSales.js) on the link's
 //     sync and history import; rows with no link: when the day is over.
-//   - Delivery apps: once the day's Cash Recon report has an entry for a
+//   - Delivery apps from their orders: once every app's report for the day
+//     was read whole (appFinal()); one that never came stays open.
+//   - Delivery apps from Cash Recon: once the day's Cash Recon report has an entry for a
 //     delivery source that counts, or is submitted; else DELIVERY_WAIT_DAYS
 //     after the day.
 //
@@ -66,6 +70,7 @@
 
 import { SOLD_FROM, gloriaDayRows } from './recipeCoverageSvc.js'
 import { venueTradingDay } from './stockSvc.js'
+import { appSales, appVenues, appFinal } from './deliveryAppsSvc.js'
 import { tradingDay } from './loyverseSvc.js'
 import { dayCovered, SYSTEMS } from '../../../shared/externalSales.js'
 import { vatIncluded } from '../../../shared/orderPricing.js'
@@ -198,10 +203,11 @@ export async function salesByChannel(tx, tenantId, {
       LEFT JOIN pos_settings ps ON ps.venue_id = v.id AND ps.tenant_id = v.tenant_id
       LEFT JOIN forecast_venue_settings fs ON fs.venue_id = v.id AND fs.tenant_id = v.tenant_id
      WHERE v.tenant_id = ${tenantId} ${venueIds ? tx`AND v.id = ANY(${venueIds}::uuid[])` : tx``}`
+  const apps = await appVenues(tx, tenantId, venueList.map(v => v.id))
   const venues = {}
   for (const v of venueList) {
     venues[v.id] = {
-      today: venueTradingDay(v, now), timezone: v.timezone || 'Europe/London', currency: v.currency || 'GBP', delivery: v.delivery === true,
+      today: venueTradingDay(v, now), timezone: v.timezone || 'Europe/London', currency: v.currency || 'GBP', delivery: v.delivery === true || apps.get(v.id)?.takes === 'yes', from_recon: v.delivery === true,
       day_starts_at: v.day_starts_at || null, active: v.is_active !== false, level: v.level || null,
     }
   }
@@ -210,6 +216,7 @@ export async function salesByChannel(tx, tenantId, {
 
   const tillWanted = want.has('till') || want.has('kiosk')
   const deliveryVenues = want.has('delivery') ? ids.filter(id => venues[id].delivery) : []
+  const reconVenues = deliveryVenues.filter(id => venues[id].from_recon), appIds = deliveryVenues.filter(id => !venues[id].from_recon)
   const zones = Object.fromEntries(ids.map(id => [id, venues[id].timezone]))
   const todays = ids.map(id => venues[id].today).sort()
   const tradedFrom = addDays(todays[0], -TILL_TRADED_DAYS)
@@ -251,7 +258,7 @@ export async function salesByChannel(tx, tenantId, {
             WHERE l.tenant_id = ${tenantId} AND l.venue_id = ANY(${ids}::uuid[])`
       : [],
     want.has('imported') ? tx`SELECT id, system FROM pos_connections WHERE tenant_id = ${tenantId}` : [],
-    deliveryVenues.length ? deliveryRows(tx, tenantId, deliveryVenues, from, to) : { rows: [], entered: new Set() },
+    reconVenues.length ? deliveryRows(tx, tenantId, reconVenues, from, to) : { rows: [], entered: new Set() },
   ])
 
   // GloriaFood: the venues with a link, or with orders even so.
@@ -319,7 +326,21 @@ export async function salesByChannel(tx, tenantId, {
     importedAt.set(key, a)
   }
   rows.push(...importedAt.values())
-  // Delivery apps: a whole day, so in the Rest of the day when split.
+  // Deliveroo and Just Eat orders, where they aren't read from Cash-up.
+  const appWords = appIds.length ? await appFinal(tx, tenantId, appIds, from, to) : () => null
+  if (appIds.length) {
+    const at = new Map()
+    for (const o of await appSales(tx, tenantId, appIds, from, to)) {
+      const slot = bySlot ? slotOf(o.at, venues[o.venue_id].timezone) : null
+      const key = o.venue_id + '|' + o.day + '|' + slot
+      const a = at.get(key) || { venue_id: o.venue_id, day: o.day, ...(bySlot ? { slot } : {}), channel: 'delivery', orders: 0, sales_pence: 0, ex_vat_pence: null }
+      a.orders += 1
+      a.sales_pence += n(o.sales_pence)
+      at.set(key, a)
+    }
+    rows.push(...at.values())
+  }
+  // Delivery apps from Cash-up: a whole day, so in the Rest of the day when split.
   for (const r of delivery.rows) rows.push(bySlot ? { ...r, slot: null } : r)
 
   // When each day is final.
@@ -395,11 +416,15 @@ export async function salesByChannel(tx, tenantId, {
     if (want.has('online')) list.push(['online', () => true])
     if (want.has('gloriafood') && hasGloria.has(venueId)) list.push(['gloriafood', gloriaFinal])
     if (want.has('imported') && hasImported.has(venueId)) list.push(['imported', importedFinal])
-    if (deliveryVenues.includes(venueId)) list.push(['delivery', deliveryFinal])
+    if (reconVenues.includes(venueId)) list.push(['delivery', deliveryFinal])
+    if (appIds.includes(venueId)) list.push(['delivery', appWords])
     final[venueId] = {}
     for (const day of days) {
       const marks = {}
-      for (const [ch, rule] of list) marks[ch] = day > v.today ? 'not yet' : day === v.today ? 'so far' : rule(venueId, day)
+      for (const [ch, rule] of list) {
+        const mark = day > v.today ? 'not yet' : day === v.today ? 'so far' : rule(venueId, day)
+        if (mark != null) marks[ch] = mark // null: the channel wasn't read that day
+      }
       final[venueId][day] = marks
     }
   }

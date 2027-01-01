@@ -17,6 +17,7 @@
 import { subject, text, number, money, percent, yesno, choice, moment, duration, sum, avg, count, countDistinct, ratio, one, many } from './define.js'
 import { TENDERS, SOURCES, OWN_STATUS, OWN_COUNTED, OWN_FULFILMENT, ownTenderKey } from '../../services/onlineSalesSvc.js'
 import { listGateways, gatewayLabels } from '../../services/paymentGateways/index.js'
+import { orderDay, refundedOn } from '../../services/deliveryAppsSvc.js'
 import { TYPE_LABELS } from '../../../../shared/gloriafood.js'
 
 // Lists from code become SQL only as plain words (letters, digits, _ : and spaces).
@@ -56,7 +57,7 @@ const TENDER_LABELS = { ...TENDERS, unknown: 'Unknown' }
 // What a guest can pick at checkout, as the Ordering setup page names it,
 // and Gift voucher for an order gift vouchers paid in full (O1).
 const PAY_LABELS = gatewayLabels()
-const STATUS_LABELS = { ...OWN_STATUS, missed: 'Missed', pending: 'Pending' }
+const STATUS_LABELS = { ...OWN_STATUS, missed: 'Missed', pending: 'Pending', refunded: 'Refunded', unknown: 'Not a status we know' }
 const TYPE_ALL = { ...OWN_FULFILMENT, ...TYPE_LABELS }
 
 // A GloriaFood order's day: the venue's link says whether it goes by the
@@ -83,6 +84,18 @@ const ALL_SALES = `(
     FROM gloriafood_orders g
     JOIN venues v ON v.id = g.venue_id AND v.tenant_id = g.tenant_id
     LEFT JOIN gloriafood_venue_links l ON l.venue_id = g.venue_id AND l.tenant_id = g.tenant_id
+  UNION ALL
+  SELECT d.id, d.tenant_id, d.venue_id, d.source, ${orderDay('d', 'l', 'v')} AS day,
+         d.placed_at AS at, NULL::timestamptz AS ready_at, d.order_number AS number,
+         (CASE WHEN d.service ~* 'collect|pick ?up|take ?away' THEN 'pickup' ELSE 'delivery' END) AS type,
+         (CASE d.kind WHEN 'sale' THEN 'completed' ELSE d.kind END) AS status, (d.kind = 'sale') AS counted,
+         (CASE WHEN d.payment ~* 'cash' THEN 'cash' ELSE 'online' END) AS tender,
+         (CASE WHEN d.source = 'deliveroo' THEN COALESCE(d.subtotal_pence, d.total_pence) ELSE d.total_pence END) AS total_pence,
+         0 AS tip_pence, abs(COALESCE(d.discount_pence, 0)) AS discount_pence,
+         (COALESCE(d.delivery_fee_pence, 0) + COALESCE(d.service_fee_pence, 0)) AS fees_pence, 0 AS tax_pence, ${refundedOn('d')} AS refunded_pence
+    FROM delivery_app_orders d
+    JOIN venues v ON v.id = d.venue_id AND v.tenant_id = d.tenant_id
+    LEFT JOIN delivery_app_links l ON l.venue_id = d.venue_id AND l.tenant_id = d.tenant_id
 )`
 
 /** Where these subjects come in the catalogue (index.js gathers this folder by it, then by file name). */
@@ -380,8 +393,8 @@ export const subjects = [
     one: 'online sale',
     area: 'online',
     module: 'web_orders',
-    about: 'Every online order whatever it came through: your own online ordering and GloriaFood, each with how it was paid. GloriaFood orders sit on the trading day their link to the cash-up puts them on. The same list as Online orders, Transactions.',
-    from: { sql: ALL_SALES, tables: ['orders', 'order_payments', 'gloriafood_orders', 'gloriafood_venue_links'] },
+    about: 'Every online order whatever it came through: your own online ordering, GloriaFood, Deliveroo and Just Eat, each with how it was paid. Deliveroo and Just Eat orders sit on the trading day they were placed; neither sends VAT, and Deliveroo\'s total is its subtotal, without fees. GloriaFood orders sit on the trading day their link to the cash-up puts them on. The same list as Online orders, Transactions.',
+    from: { sql: ALL_SALES, tables: ['orders', 'order_payments', 'gloriafood_orders', 'gloriafood_venue_links', 'delivery_app_orders', 'delivery_app_refunds', 'delivery_app_links'] },
     name: 'number',
     venue: 'venue_id',
     open: { page: '/orders?order=:id', module: 'web_orders', id: { sql: "(CASE WHEN {t}.source = 'web' THEN {t}.id END)" }, label: 'Open the order' },
@@ -404,7 +417,7 @@ export const subjects = [
       net: money({ sql: '(CASE WHEN {t}.counted THEN {t}.total_pence - {t}.refunded_pence ELSE 0 END)' }, { label: 'Net' }),
     },
     measures: {
-      orders: count({ label: 'Orders', where: '{t}.counted', about: 'Orders that count as sales: your own orders placed and not rejected or cancelled, and GloriaFood orders accepted (test orders left out).' }),
+      orders: count({ label: 'Orders', where: '{t}.counted', about: 'Orders that count as sales: your own orders placed and not rejected or cancelled, GloriaFood orders accepted (test orders left out), and Deliveroo and Just Eat orders not cancelled, rejected or refunded.' }),
       sales: sum('total_pence', { type: 'money', label: 'Sales', where: '{t}.counted', about: 'Order totals, tips included, on orders that count as sales.' }),
       refunded_total: sum('refunded_pence', { type: 'money', label: 'Refunded', where: '{t}.counted', about: 'Money refunded on orders that count as sales.' }),
       net_sales: sum({ sql: '({t}.total_pence - {t}.refunded_pence)' }, { type: 'money', label: 'Net sales', where: '{t}.counted', about: 'Sales less refunds.' }),
@@ -412,7 +425,7 @@ export const subjects = [
       discounts: sum('discount_pence', { type: 'money', label: 'Discounts', where: '{t}.counted', about: 'Discounts on orders that count as sales.' }),
       fees_total: sum('fees_pence', { type: 'money', label: 'Delivery and fees', where: '{t}.counted', about: 'Delivery and other fees on orders that count as sales.' }),
       tax_total: sum('tax_pence', { type: 'money', label: 'VAT or tax', where: '{t}.counted', about: 'The VAT or tax in orders that count as sales.' }),
-      average_order: ratio('sales', 'orders', { type: 'money', label: 'Average order', about: 'Sales divided by the orders that count as sales (your own and GloriaFood).' }),
+      average_order: avg('total_pence', { type: 'money', label: 'Average order', where: '{t}.counted', about: 'The average total of the orders that count as sales (every source). A Just Eat or Deliveroo order sent with no amount is left out.' }),
       not_counted: count({ label: 'Not counted', where: 'NOT {t}.counted', about: 'Orders that don\'t count as sales: your own rejected or cancelled orders, and GloriaFood orders not accepted or sent as tests.' }),
     },
     list: ['date', 'at', 'source', 'number', 'type', 'status', 'tender', 'total', 'refunded', 'net'],
