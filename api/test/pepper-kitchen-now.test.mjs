@@ -62,7 +62,10 @@ test('kitchen_now: each station\'s tickets, what is late, what is on order, what
   assert.deepEqual([grill.tickets, grill.late, grill.longest_wait, grill.on_order], [2, 1, '12 minutes', ['4 x Ribs']])
   assert.match(out.late_tickets[0].order, /^#101, Sam, online$/)
   assert.deepEqual([out.late_tickets[0].at, out.late_tickets[0].allergy, out.late_tickets[0].dishes], ['Grill', 'Nuts', ['2 x Ribs, "well done"']])
-  assert.equal(out.for_later.length, 1); assert.match(out.for_later[0], /^#103, Sam, online, starts at \d\d:\d\d$/)
+  assert.equal(out.for_later.length, 1); assert.match(out.for_later[0], /^#103, Sam, online, starts (.+ )?at \d\d:\d\d$/)
+  // One for another day says which.
+  await order(104, 'Wings', { more: { promised_at: new Date(Date.now() + 47 * 3600_000).toISOString(), fire_at: new Date(Date.now() + 46 * 3600_000).toISOString() } })
+  assert.match((await run('kitchen_now', { venue: V.id })).for_later.at(-1), /^#104, Sam, online, starts .*\d.* at \d\d:\d\d$/)
   const one = await run('kitchen_now', { venue: V.id, station: 'grill' })
   assert.deepEqual(one.tickets.map(t => [t.order, !!t.late]), [['#101, Sam, online', true], ['#102, Sam, online', false]])
   await assert.rejects(run('kitchen_now', { venue: V.id }, A.viewer))
@@ -85,6 +88,17 @@ test('a station closed: where its dishes go, what is on its screen, every other 
   // The Pass is the last one: with it closed too nothing would come in.
   await assert.rejects(card('switch_station', { venue: V.id, station: 'pass', in_use: false }), /no dish would reach any station/)
   assert.equal((await undo('switch_station', out)).message, 'Grill at Zql First is open again.')
+  // Two cards made while both were open: the second doesn't close the last one.
+  const grill = await card('switch_station', { venue: V.id, station: 'grill', in_use: false }), pass2 = await card('switch_station', { venue: V.id, station: 'pass', in_use: false })
+  const closedGrill = await run('switch_station', { ...grill.pin, station: 'grill', in_use: false })
+  await assert.rejects(run('switch_station', { ...pass2.pin, station: 'pass', in_use: false }), /no dish would reach any station/)
+  // Nor does an Undo, once the other has been closed since.
+  const opened = await run('switch_station', { venue: V.id, station: 'grill', in_use: true })
+  await run('switch_station', { venue: V.id, station: 'pass', in_use: false })
+  await assert.rejects(undo('switch_station', opened), /no dish would reach any station/)
+  await run('switch_station', { venue: V.id, station: 'pass', in_use: true })
+  assert.ok(closedGrill && c.lines.at(-1) === 'It counts for the next dish sent.')
+  assert.match((await card('switch_station', { venue: V.id, station: 'cold', in_use: false })).lines.join(' '), /No dish goes another way/)
   assert.equal((await stations()).Grill.is_active, true)
   await assert.rejects(card('switch_station', { venue: V.id, station: 'grill', in_use: false }, A.operator))
 })
@@ -97,6 +111,9 @@ test('tickets that didn\'t print are printed again: all, one printer\'s, or one'
   const a = await job('Order 101', 'failed', 40, 'Out of paper'), b = await job('Order 102', 'failed', 3, 'Out of paper')
   await sql`INSERT INTO pos_print_jobs (tenant_id, venue_id, printer_id, kind, title, ops, status) VALUES (${ids.a}, ${V.id}, ${bar.id}, 'drawer', 'Open drawer', '[]', 'failed')`
   await job('Order 99', 'printed', 50); await job('Order 50', 'failed', 60 * 30)
+  await sql`INSERT INTO pos_print_jobs (tenant_id, venue_id, printer_id, kind, title, ops, status) VALUES (${ids.a}, ${V.id}, ${bar.id}, 'test', 'Test', '[]', 'failed')`
+  // A busy night: 200 tickets since, and the lost ones are still found.
+  await sql`INSERT INTO pos_print_jobs (tenant_id, venue_id, printer_id, kind, title, ops, status) SELECT ${ids.a}, ${V.id}, ${bar.id}, 'kitchen', 'Order ' || n, '[]', 'printed' FROM generate_series(300, 510) n`
   const c = await card('print_ticket_again', { venue: V.id, printer: 'bar' })
   assert.equal(c.title, 'Print these 2 tickets again at Zql First?'); assert.deepEqual([...c.pin.ids].sort(), [a, b].sort())
   assert.match(c.warnings[0], /^One kitchen ticket is more than 15 minutes old/)

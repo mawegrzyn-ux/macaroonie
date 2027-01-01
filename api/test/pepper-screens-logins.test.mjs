@@ -54,7 +54,7 @@ test('show_screen_message: the words, where, how long, who won\'t get it; on at 
   assert.equal(counter.warnings, undefined)
   await assert.rejects(card('show_screen_message', { message: 'x', venue: V.id, places: ['Roof'] }), /No place called "Roof".*Bar, Counter/)
   await assert.rejects(card('show_screen_message', { message: 'x', every_venue: true, places: ['Bar'] }), /At every venue/)
-  assert.match((await card('show_screen_message', { message: 'x', every_venue: true })).lines[1], /^On every screen at all \d venues \(4 screens\)$/)
+  assert.match((await card('show_screen_message', { message: 'x', every_venue: true })).lines[1], /^On every screen at both venues \(4 screens\)$/)
   assert.throws(() => parseInput(tool('show_screen_message'), { message: 'x'.repeat(201), venue: V.id }))
   await sql`UPDATE screens SET secret_hash = NULL WHERE venue_id = ${V2.id}`
   await assert.rejects(card('show_screen_message', { message: 'x', venue: V2.id }), /No signage screen at Zql Second is linked yet/)
@@ -102,6 +102,11 @@ test('change_screen_shows: a board, a picture or a playlist by name, on a screen
   await assert.rejects(card('change_screen_shows', { venue: V.id, screens: ['Counter right'], show: 'Lunch board' }), /more than one "Lunch board": a board, a playlist/)
   assert.match((await card('change_screen_shows', { venue: V.id, screens: ['Counter right'], show: 'Lunch board', kind: 'playlist' })).lines[1], /A playlist/)
   await confirm('change_screen_shows', { venue: V.id, screens: ['Over the bar'], nothing: true })
+  // Another board of a nearer name made after the card: Confirm does nothing, and asks for a new look.
+  const held = await card('change_screen_shows', { venue: V.id, screens: ['Over the bar'], show: 'steak' })
+  await ok(owner.post('/api/screens/designs', { name: 'Steak' }))
+  await assert.rejects(run('change_screen_shows', { venue: V.id, screens: ['Over the bar'], show: 'steak', ...held.pin }), /changed since this card was made/)
+  assert.equal((await screenOf(bar.id)).design_id, null)
   assert.equal((await screenOf(bar.id)).design_id, null)
   // A screen in a wall shows what the wall does.
   const wall = await ok(owner.post('/api/screens/walls', { venue_id: V.id, name: 'Zql wall', cols: 2, rows: 1 }))
@@ -134,10 +139,20 @@ test('set_login: the owner stops a login with a typed word, and lets them back i
   assert.match(back.title, /sign in again\?/); assert.ok(back.lines.some(l => /Operator role can do/.test(l)), back.lines.join(' | '))
   await run('set_login', { person: 'Olly', can_sign_in: true })
   assert.equal(await active(), true)
+  // The card is for the login it showed: that one gone and another Olly there now, Confirm stops nobody.
+  const held = await card('set_login', { person: 'Olly', can_sign_in: false })
+  await sql`UPDATE users SET full_name = 'Somebody Else' WHERE tenant_id = ${ids.a} AND auth0_user_id = ${A.operator}`
+  await sql`INSERT INTO users (tenant_id, email, role, auth0_user_id, full_name) VALUES (${ids.a}, 'olly2@test.local', 'viewer', 'a-olly2', 'Olly Other')`
+  const stopped = await run('set_login', { person: 'Olly', can_sign_in: false, ...held.pin })
+  assert.equal(stopped.person, 'Somebody Else', 'the login the card was made for')
+  assert.equal((await sql`SELECT is_active FROM users WHERE auth0_user_id = 'a-olly2'`)[0].is_active, true)
+  await assert.rejects(run('set_login', { person: 'Olly', can_sign_in: false, id: crypto.randomUUID() }), /isn't there any more/)
+  await sql`UPDATE users SET full_name = 'Olly Operator', is_active = true WHERE tenant_id = ${ids.a} AND auth0_user_id = ${A.operator}`
+  await sql`DELETE FROM users WHERE auth0_user_id = 'a-olly2'`
   const [me] = await sql`SELECT email FROM users WHERE tenant_id = ${ids.a} AND auth0_user_id = ${A.owner}`
   await assert.rejects(card('set_login', { person: me.email, can_sign_in: false }), /your own login/)
   await assert.rejects(run('set_login', { person: 'Olly', can_sign_in: false }, A.admin), /Only the group's owner/)
   await assert.rejects(run('set_login', { person: 'Olly', can_sign_in: false }, A.owner, { channel: 'staff_mcp' }), /in Macaroonie itself/)
   assert.equal(await active(), true)
-  assert.equal((await sql`SELECT count(*)::int AS n FROM ai_actions WHERE tool = 'set_login' AND ok`)[0].n, 2)
+  assert.equal((await sql`SELECT count(*)::int AS n FROM ai_actions WHERE tool = 'set_login' AND ok`)[0].n, 3)
 })

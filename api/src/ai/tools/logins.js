@@ -10,7 +10,7 @@
 
 import { z } from 'zod'
 import { ToolError, callApi } from '../context.js'
-import { audited, localParts, longDate, pickByName, surnameOf } from './util.js'
+import { PinnedId, audited, localParts, longDate, pickByName, surnameOf } from './util.js'
 import { ownerFirst } from './roles.js'
 import { deactivateAsk } from '../../../../shared/loginAsks.js'
 
@@ -19,13 +19,15 @@ const ROLES = { owner: 'Owner', admin: 'Admin', operator: 'Operator', viewer: 'V
 const nameOf = u => u.full_name || u.email
 
 /** The login a person names (name or email), and that it isn't their own or as asked already. */
-async function loginPlan(ctx, { person, can_sign_in }) {
+async function loginPlan(ctx, { person, id, can_sign_in }) {
   // A connected AI app shows no card, so nothing would ask for the typed word.
   if (ctx.channel === 'staff_mcp') throw new ToolError('Who can sign in is changed in Macaroonie itself: ask Pepper there, or open Settings, Logins.', 403)
   await ownerFirst(ctx, OWNER_ONLY)
   const team = await callApi(ctx, 'GET', '/api/team')
   const said = person.trim().toLowerCase()
-  const u = team.find(x => (x.email || '').toLowerCase() === said) ?? pickByName(team, person, x => (x.full_name ? x.full_name + ' ' : '') + '(' + x.email + ')', 'login')
+  // A card waits days and its typed word is a surname: Confirm finds the very login it showed.
+  const u = id ? team.find(x => x.id === id) : team.find(x => (x.email || '').toLowerCase() === said) ?? pickByName(team, person, x => (x.full_name ? x.full_name + ' ' : '') + '(' + x.email + ')', 'login')
+  if (!u) throw new ToolError('That login isn\'t there any more, so nothing was done.', 409)
   const mine = ctx.principal?.acting?.sub || ctx.principal?.sub
   if (u.auth0_user_id && u.auth0_user_id === mine) throw new ToolError('That is your own login: another owner has to change it.', 422)
   if (!!u.is_active === can_sign_in) throw new ToolError(nameOf(u) + (can_sign_in ? ' can sign in already.' : ' can\'t sign in already.'), 422)
@@ -57,6 +59,7 @@ export const tools = [
     input: z.object({
       person:      z.string().trim().min(1).max(200).describe('Their name or email'),
       can_sign_in: z.boolean(),
+      id:          PinnedId,
     }),
     confirm: true,
     async describe(ctx, input) {
@@ -71,7 +74,7 @@ export const tools = [
           : stop.detail, ...(input.can_sign_in ? [] : ['Their shifts and till PIN stay: give them a last working day too.'])],
         before: [input.can_sign_in ? 'Can\'t sign in' : 'Can sign in'], after: [input.can_sign_in ? 'Can sign in' : 'Can\'t sign in'],
         confirmLabel: input.can_sign_in ? 'Let them back in' : 'Stop them',
-        confirm_word: surnameOf(nameOf(u)),
+        confirm_word: surnameOf(nameOf(u)), pin: { id: u.id },
       }
     },
     async run(ctx, input) {

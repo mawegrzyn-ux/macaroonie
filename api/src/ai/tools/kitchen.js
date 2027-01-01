@@ -206,7 +206,7 @@ function misfits(flow, setup, only = null) {
   return out
 }
 
-export const NOW = 'It counts for the next dish sent. Dishes already on the screens stay where they are.'
+const NOW = 'It counts for the next dish sent. Dishes already on the screens stay where they are.'
 /** The one mistake that stops a kitchen: refused, not only said. */
 function refuseStop(stops, flow, then) {
   if (stops.length) throw new ToolError('No dish would reach any station at ' + listWords(stops) + ', and ' + flow.name + ' is in use there. ' + then, 422)

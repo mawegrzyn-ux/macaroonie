@@ -2726,8 +2726,11 @@ export default async function posSetupRoutes(app) {
 
   // The latest tickets, without what they print (ops): the Printers tab polls
   // this every 5 s and shows only title, state and time.
+  // ?lost=true: only the ones of the last day that didn't print (a busy venue
+  // sends 200 in a few hours, so a lost one is soon past the newest).
   app.get('/venues/:venueId/print-jobs', { preHandler: canReports }, async req => {
     const venueId = UUID.parse(req.params.venueId)
+    const lost = req.query?.lost === 'true'
     return withTenant(req.tenantId, async tx => {
       await ownVenue(tx, req.tenantId, venueId)
       return tx`
@@ -2735,6 +2738,7 @@ export default async function posSetupRoutes(app) {
           FROM pos_print_jobs j
           LEFT JOIN pos_printers p ON p.id = j.printer_id AND p.tenant_id = j.tenant_id
          WHERE j.tenant_id = ${req.tenantId} AND j.venue_id = ${venueId}
+           AND (${!lost} OR (j.status IN ('failed', 'cancelled') AND j.created_at > now() - interval '24 hours'))
          ORDER BY j.created_at DESC
          LIMIT 200`
     })

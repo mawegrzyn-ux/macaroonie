@@ -182,7 +182,7 @@ export function Section() {
         <strong>Not a member yet?</strong>. Type their name and email (phone optional), read the
         words on screen to the guest, tick <strong>The guest agrees</strong> and tap{' '}
         <strong>Join and add to the check</strong>. Tick the newsletter only if they ask for it.
-        They get an email with their card. In the office, <strong>Add a member</strong> on the Members
+        Nothing is emailed to them: they see their card on your loyalty page by signing in with that email. In the office, <strong>Add a member</strong> on the Members
         tab does the same for a guest who asks in person: the words to read out are in the window, above{' '}
         <strong>The guest agreed to join</strong>.
       </P>

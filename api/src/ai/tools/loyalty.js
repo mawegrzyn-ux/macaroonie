@@ -20,12 +20,13 @@
 // Everything goes through the office routes (callApi), as the person. The words
 // are the page's own (shared/loyaltyWords.js, shared/loyalty.js signupWords()).
 // A change names one member: two who match are listed, to ask which. Cards pin
-// the member by number. Erasing, closing a membership and setting the programme
+// the member by number, and every result says it: it is how a member's erasure
+// finds what is kept about them here (eraseMember()). Erasing, closing a membership and setting the programme
 // up are on the page.
 
 import { z } from 'zod'
 import { ToolError, callApi, requireStaffPermission } from '../context.js'
-import { VenueText, audited, pickByName, plural, surnameOf, tenantVenueList, venueFor } from './util.js'
+import { SeenPin, VenueText, audited, cardStamp, pickByName, plural, sameAsCard, surnameOf, tenantVenueList, venueFor } from './util.js'
 import { CHANNEL_LABELS, FEATURES, LOYALTY_CHANNELS, earnText, formatMemberNo, signupWords } from '../../../../shared/loyalty.js'
 import {
   JOINED_WORDS, balanceLine, dayWords, heldLine, ledgerLine, loyaltySentence, memberState, pounds, rewardLine, stampCardLine,
@@ -60,7 +61,8 @@ async function pointsWord(ctx) {
 async function findMembers(ctx, text) {
   const found = await callApi(ctx, 'GET', '/api/loyalty/members?status=all&limit=11&q=' + encodeURIComponent(text))
   const rows = found.members || [], digits = text.replace(/\D/g, '')
-  const exact = rows.filter(m => m.member_no === digits || sameText(m.email, text) || sameText(m.name, text))
+  // With more members than were read, another of the same name may be among the rest: only an email or a number says who.
+  const exact = rows.filter(m => m.member_no === digits || sameText(m.email, text) || (found.total <= rows.length && sameText(m.name, text)))
   return { rows, total: found.total, one: rows.length === 1 ? rows[0] : exact.length === 1 ? exact[0] : null }
 }
 
@@ -130,7 +132,13 @@ async function addPlan(ctx, input) {
   const was = (found.members || []).find(m => sameText(m.email, input.email))
   if (was?.in_programme && was.status === 'active') throw new ToolError(input.email + ' is a member already: ' + was.name + ', ' + formatMemberNo(was.member_no) + '.', 409)
   const venue = input.venue ? await venueFor(ctx, input.venue) : null
-  return { words, venue, account: !!was, closed: was?.status === 'closed' }
+  // An account or a closed membership that comes back is changed by the join: what it had is said, and a phone not given stays.
+  const before = [], after = [], differs = (label, a, b) => { if (was && (a || null) !== (b || null)) { before.push(label + ': ' + (a || 'none')); after.push(label + ': ' + (b || 'none')) } }
+  const closed = was?.status === 'closed', phone = input.phone || was?.phone || null
+  differs('Name', was?.name, input.name); differs('Phone', was?.phone, phone)
+  // An account keeps a newsletter yes it has; a closed membership starts from what is said now.
+  if (was && !!was.marketing_opt_in !== !!(input.newsletter || (!closed && was.marketing_opt_in))) differs('Newsletter', was.marketing_opt_in ? 'yes' : 'no', input.newsletter ? 'yes' : 'no')
+  return { words, venue, account: !!was, closed, phone, before, after, link: p.web_app_url || p.hub_url || null, seen: cardStamp([was?.id ?? null, before, after]) }
 }
 
 export const tools = [
@@ -264,7 +272,7 @@ export const tools = [
         const { member: m } = await memberFor(ctx, input.member)
         const label = await pointsWord(ctx), points = input.way === 'add' ? input.points : -input.points
         const out = await callApi(ctx, 'POST', '/api/loyalty/members/' + m.id + '/adjust', { body: { points, note: input.reason } })
-        return { member: m.name, points: out.points, message: m.name + ' has ' + num(out.points) + ' ' + label + ' now.', _undo: { member_id: m.id, name: m.name, points, reason: input.reason, label } }
+        return { member: m.name, member_number: formatMemberNo(m.member_no), points: out.points, message: m.name + ' has ' + num(out.points) + ' ' + label + ' now.', _undo: { member_id: m.id, name: m.name, points, reason: input.reason, label } }
       })
     },
   },
@@ -305,7 +313,7 @@ export const tools = [
       return audited(ctx, 'give_reward', input, async () => {
         const { m, r } = await rewardPlan(ctx, input)
         const made = await callApi(ctx, 'POST', '/api/loyalty/members/' + m.id + '/rewards', { body: { reward_id: r.id, note: input.reason || null, ...(input.valid_days ? { valid_days: input.valid_days } : {}) } })
-        return { member: m.name, reward: r.name, message: '"' + r.name + '" is on ' + m.name + '\'s card.', _undo: { member_id: m.id, reward_id: made.id, name: m.name } }
+        return { member: m.name, member_number: formatMemberNo(m.member_no), reward: r.name, message: '"' + r.name + '" is on ' + m.name + '\'s card.', _undo: { member_id: m.id, reward_id: made.id, name: m.name } }
       })
     },
   },
@@ -333,7 +341,7 @@ export const tools = [
       return audited(ctx, 'take_back_reward', input, async () => {
         const { m, r } = await heldPlan(ctx, input)
         await callApi(ctx, 'DELETE', '/api/loyalty/members/' + m.id + '/rewards/' + r.id)
-        return { member: m.name, reward: r.name, message: '"' + r.name + '" is off ' + m.name + '\'s card.' }
+        return { member: m.name, member_number: formatMemberNo(m.member_no), reward: r.name, message: '"' + r.name + '" is off ' + m.name + '\'s card.' }
       })
     },
   },
@@ -345,11 +353,11 @@ export const tools = [
     activity: 'Looked at the members',
     description:
       'Adds a guest to the loyalty programme who asked to join in person, or joins one who has an account only. agreed is true only when the ' +
-      'person says the guest agreed: until then it answers with the words to read out. newsletter only if the guest asked for it. They get an email with their card.',
+      'person says the guest agreed: until then it answers with the words to read out. newsletter only if the guest asked for it. Nothing is emailed to them: they see their card by signing in with that email.',
     input: z.object({
       name: z.string().trim().min(1).max(120), email: z.string().trim().email().max(200), phone: z.string().trim().max(30).optional(),
       agreed: z.boolean().describe('The guest agreed to the joining words, in person'),
-      newsletter: z.boolean().default(false), venue: VenueText.describe('Where they joined'),
+      newsletter: z.boolean().default(false), venue: VenueText.describe('Where they joined'), seen: SeenPin,
     }),
     confirm: true,
     async describe(ctx, input) {
@@ -357,16 +365,18 @@ export const tools = [
       const p = await addPlan(ctx, input)
       return {
         title: (p.account ? 'Join ' : 'Add ') + input.name + (p.account ? ' to the programme?' : ' as a member?'),
-        lines: [[input.email, input.phone].filter(Boolean).join(', '), ...(p.venue ? ['Joined at ' + p.venue.name] : []), 'Newsletter: ' + (input.newsletter ? 'yes, they asked for it' : 'no'), 'They agreed to: "' + p.words.terms_text + '"', 'They get an email with their card', ...(p.closed ? ['Their closed membership opens again, with what it had'] : [])],
+        lines: [[input.email, input.phone].filter(Boolean).join(', '), ...(p.venue ? ['Joined at ' + p.venue.name] : []), 'Newsletter: ' + (input.newsletter ? 'yes, they asked for it' : 'no'), 'They agreed to: "' + p.words.terms_text + '"', ...(p.link ? ['They see their card at ' + p.link + ', signed in with that email'] : []), ...(p.closed ? ['Their closed membership opens again, with what it had'] : [])],
+        ...(p.before.length ? { before: p.before, after: p.after } : {}),
         ...(input.newsletter ? { warningTitle: 'Check', warnings: ['The newsletter is only for a guest who asked for it: "' + p.words.marketing_text + '"'] } : {}),
-        confirmLabel: p.account ? 'Join them' : 'Add them', ...(p.venue ? { pin: { venue: p.venue.id } } : {}),
+        confirmLabel: p.account ? 'Join them' : 'Add them', pin: { ...(p.venue ? { venue: p.venue.id } : {}), seen: p.seen },
       }
     },
     async run(ctx, input) {
       await requireStaffPermission(ctx, 'loyalty_members', 'manage')
       return audited(ctx, 'add_loyalty_member', input, async () => {
         const p = await addPlan(ctx, input)
-        const m = await callApi(ctx, 'POST', '/api/loyalty/members', { body: { name: input.name, email: input.email, phone: input.phone || null, marketing: input.newsletter, agreed: true, venue_id: p.venue?.id ?? null } })
+        sameAsCard(input, p.seen, 'This guest\'s account')
+        const m = await callApi(ctx, 'POST', '/api/loyalty/members', { body: { name: input.name, email: input.email, phone: p.phone, marketing: input.newsletter, agreed: true, venue_id: p.venue?.id ?? null } })
         return { member: m.name, member_number: formatMemberNo(m.member_no), message: m.name + ' is in the programme, member ' + formatMemberNo(m.member_no) + '.' }
       })
     },
@@ -385,7 +395,7 @@ export const tools = [
       name: z.string().trim().min(1).max(120).optional(), email: z.string().trim().email().max(200).optional(),
       phone: z.string().trim().max(30).nullable().optional(), notes: z.string().trim().max(2000).nullable().optional(),
       add_tags: z.array(z.string().trim().min(1).max(30)).max(20).optional(), remove_tags: z.array(z.string().trim().min(1).max(30)).max(20).optional(),
-      newsletter: z.literal(false).optional(),
+      newsletter: z.literal(false).optional(), seen: SeenPin,
     }),
     confirm: true,
     async describe(ctx, input) {
@@ -398,15 +408,17 @@ export const tools = [
       return {
         title: 'Change ' + (m.name || 'this member') + '\'s details?', lines: [whoLine(m)], before, after,
         ...(warnings.length ? { warningTitle: 'Check', warnings } : {}),
-        confirmLabel: 'Save', confirm_word: surnameOf(m.name), pin: { member: m.member_no },
+        confirmLabel: 'Save', confirm_word: surnameOf(m.name), pin: { member: m.member_no, seen: cardStamp(before) },
       }
     },
     async run(ctx, input) {
       await requireStaffPermission(ctx, 'loyalty_members', 'manage')
       return audited(ctx, 'update_loyalty_member', input, async () => {
-        const { m, body } = await editPlan(ctx, input)
+        const { m, body, before } = await editPlan(ctx, input)
+        // A colleague's note or a new phone saved since isn't written over.
+        sameAsCard(input, cardStamp(before), (m.name || 'This member') + '\'s details')
         const row = await callApi(ctx, 'PATCH', '/api/loyalty/members/' + m.id, { body })
-        return { member: row.name, message: 'Saved.' }
+        return { member: row.name, member_number: formatMemberNo(m.member_no), message: 'Saved.' }
       })
     },
   },

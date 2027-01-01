@@ -88,6 +88,13 @@ test('a guest is added only once they agreed, with the words on the card', async
   assert.equal(join.title, 'Join Jo Bell to the programme?')
   await run('add_loyalty_member', { ...ask, agreed: true })
   assert.equal((await member(m.id)).member.in_programme, true)
+  // A closed membership comes back: a phone not given stays, and what the join changes is on the card.
+  await ok(owner.patch('/api/loyalty/members/' + m.id, { phone: '07700900222', status: 'closed' }))
+  const again = await card('add_loyalty_member', { ...ask, name: 'Joanna Bell', agreed: true })
+  assert.deepEqual([again.before, again.after], [['Name: Jo Bell'], ['Name: Joanna Bell']]); assert.ok(again.lines.some(l => /opens again/.test(l)))
+  await run('add_loyalty_member', { ...ask, name: 'Joanna Bell', agreed: true, ...again.pin })
+  const back = (await member(m.id)).member
+  assert.deepEqual([back.status, back.name, back.phone], ['active', 'Joanna Bell', '07700900222'])
 })
 
 test('details changed with a typed surname: the old and the new, tags added and not lost', async () => {
@@ -98,16 +105,29 @@ test('details changed with a typed surname: the old and the new, tags added and 
   assert.deepEqual(c.before, ['Email: sam.patel@example.test', 'Tags: regular', 'Newsletter: yes'])
   assert.deepEqual(c.after, ['Email: sam@example.test', 'Tags: regular, vip', 'Newsletter: no'])
   assert.equal(c.warnings.length, 2)
-  await run('update_loyalty_member', input)
+  await run('update_loyalty_member', { ...input, ...c.pin })
+  // A colleague's note saved after the card was made isn't written over.
+  const note = { member: 'sam patel', notes: 'Window seat. Likes it spicy' }, held = await card('update_loyalty_member', note)
+  await ok(owner.patch('/api/loyalty/members/' + sam.id, { notes: 'Window seat. NUT ALLERGY' }))
+  await assert.rejects(run('update_loyalty_member', { ...note, ...held.pin }), /changed since this card was made/)
+  assert.equal((await member(sam.id)).member.notes, 'Window seat. NUT ALLERGY')
+  await ok(owner.patch('/api/loyalty/members/' + sam.id, { notes: 'Window seat' }))
   const { member: m } = await member(sam.id)
   assert.deepEqual([m.email, m.tags, m.marketing_opt_in, m.notes, m.phone], ['sam@example.test', ['regular', 'vip'], false, 'Window seat', '07700900111'])
   await assert.rejects(card('update_loyalty_member', { member: 'sam patel', name: 'Sam Patel' }), /nothing to change/)
   await assert.rejects(run('update_loyalty_member', { member: 'sam patel', email: 'okafor@example.test' }), /belongs to member/)
 })
 
+test('one of two members with the same name is never picked for them, however many others match', async () => {
+  for (let i = 0; i < 12; i++) await ok(owner.post('/api/loyalty/members', { name: 'Alan ' + i, email: `alan${i}@example.test`, agreed: true }))
+  for (const e of ['al1', 'al2']) await ok(owner.post('/api/loyalty/members', { name: 'Al', email: e + '@example.test', agreed: true }))
+  await assert.rejects(card('change_points', { member: 'al', points: 5, reason: 'x' }), /14 members match "al"/)
+  assert.match((await card('change_points', { member: 'al2@example.test', points: 5, reason: 'x' })).lines[0], /al2@example\.test/)
+})
+
 test('loyalty_programme: the rules, the rewards and what needs sorting out', async () => {
   const p = await run('loyalty_programme')
-  assert.equal(p.name, 'Zql Club'); assert.match(p.now, /^3 members/)
+  assert.equal(p.name, 'Zql Club'); assert.match(p.now, /^17 members/)
   assert.equal(p.earning, 'Earn 2 points for every £1 you spend.'); assert.match(p.points_run_out, /^after 12 months/)
   assert.deepEqual(p.rewards.map(r => [r.name, r.gives, r.lasts, r.switched_off]), [['Five off', '£5 off, for 100 points', '30 days', undefined], ['Ten percent', '10% off, from a stamp card or staff only', undefined, true]])
   assert.equal(p.use_rewards_at, 'everywhere'); assert.equal(p.venues, 'every venue'); assert.match(p.joining_words, /^I agree to join/); assert.equal(p.needs_sorting_out, 'nothing')
@@ -121,12 +141,19 @@ test('erasing a member clears them from Pepper\'s chats and its record; a chat o
     await sql`INSERT INTO ai_messages (tenant_id, conversation_id, seq, role, content) VALUES (${ids.a}, ${c.id}, 1, 'user', ${sql.json([{ type: 'text', text: words }])})`
     return c.id
   }
-  const about = await conv('Points for Sam Patel please'), other = await conv('Is Sam on the rota?')
+  // Staff notes go whole: they are words about the person, in the record too.
+  await run('update_loyalty_member', { member: sam.member_no, notes: 'Wheelchair, severe nut allergy' })
+  const about = await conv('Points for Sam Patel, sam@example.test please'), other = await conv('Is Sam on the rota? Sam Patel the chef, I mean')
+  // A guest types their own name and phone, and presses this button themselves: those alone find nothing.
+  await ok(owner.patch('/api/loyalty/members/' + sam.id, { phone: 'the' }))
+  const price = await conv('What is the price of the soup?')
   const before = await sql`SELECT count(*)::int AS n FROM ai_actions WHERE tenant_id = ${ids.a} AND (input::text ILIKE '%sam patel%' OR result::text ILIKE '%sam patel%')`
   assert.ok(before[0].n > 0, 'the record names them')
   await ok(owner.post('/api/loyalty/members/' + sam.id + '/erase', { confirm: 'ERASE' }))
-  const [{ n }] = await sql`SELECT count(*)::int AS n FROM ai_actions WHERE tenant_id = ${ids.a} AND (input::text ILIKE '%sam patel%' OR result::text ILIKE '%sam patel%' OR input::text ILIKE '%sam@example.test%')`
+  const [{ n }] = await sql`SELECT count(*)::int AS n FROM ai_actions WHERE tenant_id = ${ids.a} AND ok AND (input::text ILIKE '%sam patel%' OR result::text ILIKE '%sam patel%' OR input::text ILIKE '%sam@example.test%' OR input::text ILIKE '%nut allergy%')`
   assert.equal(n, 0)
   const said = async id => (await sql`SELECT content::text AS t FROM ai_messages WHERE conversation_id = ${id}`)[0].t
-  assert.match(await said(about), /Points for \[removed\] please/); assert.match(await said(other), /Is Sam on the rota/)
+  assert.match(await said(about), /Points for \[removed\], \[removed\] please/); assert.match(await said(other), /Sam Patel the chef/)
+  assert.match(await said(price), /the price of the soup/)
+  assert.deepEqual((await sql`SELECT id FROM ai_conversations WHERE tenant_id = ${ids.a} AND closed_reason = 'erased'`).map(r => r.id), [about])
 })

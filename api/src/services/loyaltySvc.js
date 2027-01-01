@@ -41,7 +41,7 @@ import { env } from '../config/env.js'
 import { httpError } from '../middleware/error.js'
 import {
   normaliseProgramme, normaliseReward, normaliseStampCard, pointsFor, stampsFor, stampProgress,
-  memberNo, parseCardCode, cardCode, channelOn, rewardSummary, earnText, LOYALTY_CHANNELS, cardTheme,
+  memberNo, formatMemberNo, parseCardCode, cardCode, channelOn, rewardSummary, earnText, LOYALTY_CHANNELS, cardTheme,
   accountsOpen, inProgramme, signupWords,
 } from '../../../shared/loyalty.js'
 import { loadBusinessNames } from './businessNamesSvc.js'
@@ -1067,10 +1067,12 @@ export async function eraseMember(tx, tenantId, memberId) {
     await forgetVoucherPerson(tx, tenantId, { role, email_hash: m.email_hash || null, account_id: m.id })
   }
   // Pepper's chats and its record of what it did, where staff looked them up or changed their
-  // points. A first name alone is left: it is in every other Sam's chat too. Their WhatsApp chats
-  // are about bookings and orders, and go with the customer (routes/customers.js).
+  // points: the ones with the email they proved or their member number. Guests press this
+  // themselves and can type any name or phone, so those never find a chat, and come out of these
+  // only. Their WhatsApp chats are about bookings and orders, and go with the customer
+  // (routes/customers.js).
   const { eraseFromAi } = await import('../ai/erase.js')
-  await eraseFromAi(tx, tenantId, [m.email, m.phone, /\S\s+\S/.test(m.name || '') ? m.name : null], { whatsapp: false })
+  await eraseFromAi(tx, tenantId, [m.email, m.member_no, formatMemberNo(m.member_no)], { whatsapp: false, also: [m.name, m.phone, m.notes], empty: ['update_loyalty_member'] })
   for (const r of await tx`SELECT * FROM loyalty_redemptions WHERE tenant_id = ${tenantId} AND member_id = ${m.id} AND status = 'reserved'`) {
     await releaseRedemption(tx, r, 'Member erased')
   }

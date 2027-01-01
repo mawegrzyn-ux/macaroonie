@@ -15,7 +15,10 @@
 // first name on its own, or a phone written another way, isn't matched.
 // Their WhatsApp chats (migration 434) are deleted whole instead, found by
 // phone in any spelling and by the bookings made in them. Erasing a loyalty
-// member (services/loyaltySvc.js eraseMember()) leaves WhatsApp alone (whatsapp: false).
+// member (services/loyaltySvc.js eraseMember()) leaves WhatsApp alone (whatsapp: false),
+// and is a guest's own button: a row is theirs by what they can't type at will (the
+// email they proved, the member number). Their name and phone (also) come out of those
+// rows only, and a tool whose input is notes about them (empty) is emptied in them.
 //
 // cleanUpAi(log): the hourly clean-up (jobs/ai-cleanup.js). Chats idle longer
 // than the tenant's chat_retention_days are deleted with their messages,
@@ -87,13 +90,15 @@ export const phoneKeysOf = values => [...new Set(values.filter(v => /^[\d\s()+.-
 
 export const emailsOf = values => [...new Set(values.map(v => String(v ?? '').trim()).filter(v => /^\S+@\S+\.\S+$/.test(v)))]
 
-export async function eraseFromAi(tx, tenantId, values, { bookingIds = [], whatsapp = true } = {}) {
+export async function eraseFromAi(tx, tenantId, values, { bookingIds = [], whatsapp = true, also = [], empty = [] } = {}) {
   // Their WhatsApp chats go whole (migration 434): WhatsApp writes a number
   // its own way, so the words below would miss it.
   if (whatsapp) await eraseWhatsAppChats(tx, tenantId, { phoneKeys: phoneKeysOf(values), emails: emailsOf(values), bookingIds })
   const identifiers = cleanIdentifiers(values)
   if (!identifiers.length) return { chats: 0, actions: 0 }
-  const re = matcher(identifiers)
+  // found: what a row must hold to be this person's. re: what is taken out of such a row.
+  const found = matcher(identifiers)
+  const re = matcher([...identifiers, ...cleanIdentifiers(also)])
   const likes = likesOf(identifiers)
 
   const convs = await tx`
@@ -110,14 +115,17 @@ export async function eraseFromAi(tx, tenantId, values, { bookingIds = [], whats
   `
   // The search above matches text anywhere; a chat is only redacted and
   // closed when something in it matches as a whole word.
-  const hit = v => v != null && JSON.stringify(scrub(v, re)) !== JSON.stringify(v)
+  const hit = v => v != null && JSON.stringify(scrub(v, found)) !== JSON.stringify(v)
+  // A tool whose input is words about the person (staff notes): nothing of it is kept.
+  const emptied = card => ({ ...card, lines: [], before: [], after: [] })
+  const block = b => (b?.type === 'tool_use' && empty.includes(b.name) ? { ...b, input: {} } : b)
   let chats = 0
   for (const { id } of convs) {
     const rows = await tx`
       SELECT seq, content FROM ai_messages WHERE conversation_id = ${id} AND tenant_id = ${tenantId} ORDER BY seq
     `
     const cards = await tx`
-      SELECT id, input, card, result, status, decided_at FROM ai_pending_actions
+      SELECT id, tool, input, card, result, status, decided_at FROM ai_pending_actions
        WHERE conversation_id = ${id} AND tenant_id = ${tenantId}
     `
     const [c] = await tx`SELECT title FROM ai_conversations WHERE id = ${id} AND tenant_id = ${tenantId}`
@@ -125,7 +133,7 @@ export async function eraseFromAi(tx, tenantId, values, { bookingIds = [], whats
     chats++
     for (const r of rows) {
       await tx`
-        UPDATE ai_messages SET content = ${tx.json(scrubMessage(r.content, re))}
+        UPDATE ai_messages SET content = ${tx.json(scrubMessage(r.content, re).map(block))}
          WHERE conversation_id = ${id} AND seq = ${r.seq} AND tenant_id = ${tenantId}
       `
     }
@@ -133,8 +141,8 @@ export async function eraseFromAi(tx, tenantId, values, { bookingIds = [], whats
       const open = a.status === 'pending' && !a.decided_at
       await tx`
         UPDATE ai_pending_actions
-           SET input  = ${tx.json(scrub(a.input, re))},
-               card   = ${tx.json(scrub(a.card, re))},
+           SET input  = ${tx.json(empty.includes(a.tool) ? {} : scrub(a.input, re))},
+               card   = ${tx.json(scrub(empty.includes(a.tool) ? emptied(a.card) : a.card, re))},
                result = ${open ? tx.json({ error: 'erased' }) : (a.result == null ? null : tx.json(scrub(a.result, re)))},
                status = ${open ? 'cancelled' : a.status},
                decided_at = ${open ? new Date() : a.decided_at}
@@ -162,7 +170,7 @@ export async function eraseFromAi(tx, tenantId, values, { bookingIds = [], whats
   for (const c of named.filter(c => hit(c.profile_name))) await tx`UPDATE whatsapp_chats SET profile_name = NULL WHERE id = ${c.id} AND tenant_id = ${tenantId}`
 
   const candidates = await tx`
-    SELECT id, input, result FROM ai_actions
+    SELECT id, tool, input, result FROM ai_actions
      WHERE tenant_id = ${tenantId}
        AND (COALESCE(input::text, '') ILIKE ANY(${likes}::text[]) OR COALESCE(result::text, '') ILIKE ANY(${likes}::text[]))
   `
@@ -170,7 +178,7 @@ export async function eraseFromAi(tx, tenantId, values, { bookingIds = [], whats
   for (const a of actions) {
     await tx`
       UPDATE ai_actions
-         SET input  = ${a.input == null ? null : tx.json(scrub(a.input, re))},
+         SET input  = ${a.input == null ? null : tx.json(empty.includes(a.tool) ? {} : scrub(a.input, re))},
              result = ${a.result == null ? null : tx.json(scrub(a.result, re))},
              redacted_at = now()
        WHERE id = ${a.id} AND tenant_id = ${tenantId}

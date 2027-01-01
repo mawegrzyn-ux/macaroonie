@@ -22,8 +22,8 @@ import { z } from 'zod'
 import { withTenant } from '../../config/db.js'
 import { kitchenConfigNow, kitchenSync } from '../../services/kitchenSvc.js'
 import { ToolError, callApi, requireStaffPermission } from '../context.js'
-import { PinnedId, VenueText, audited, localParts, pickByName, plural, venueFor } from './util.js'
-import { NOW, activeOf, liveMenus, loadSetup, soldAt } from './kitchen.js'
+import { PinnedId, VenueText, audited, localParts, pickByName, plural, shortDate, venueFor } from './util.js'
+import { activeOf, liveMenus, loadSetup, soldAt } from './kitchen.js'
 import { ageTone, isBumpKind, laterOrders, onOrderCounts, readyOrders, stationTickets } from '../../../../shared/pos/kitchen.js'
 import { changeLine, dishWords, flowChanges, flowReaches } from '../../../../shared/pos/flowChange.js'
 import { listWords, offWords, skipWords } from '../../../../shared/pos/flowWords.js'
@@ -59,17 +59,25 @@ async function stationPlan(ctx, input) {
   if ((s.is_active !== false) === input.in_use) throw new ToolError(s.name + ' is ' + (input.in_use ? 'open' : 'closed') + ' already.', 422)
   return { venue, setup, s }
 }
+/** No change here leaves a kitchen where no dish reaches a station: said on the card, and asked again at Confirm, by a connected AI app and by Undo. */
+function refuseLast({ venue, setup, s }, in_use, sold = setup) {
+  const flow = activeOf(setup), then = { ...sold, kds_stations: sold.kds_stations.map(x => (x.id === s.id ? { ...x, is_active: in_use } : x)) }
+  if (!in_use && flow && flowReaches(flow, sold) && !flowReaches(flow, then)) throw new ToolError('With ' + s.name + ' closed no dish would reach any station at ' + venue.name + '. Open another one first, or switch to another kitchen flow.', 422)
+  return { flow, then }
+}
 /** What a save of a station sends: every field, with only In use changed (left out, a setting goes back to its default). */
 const stationBody = (s, in_use) => ({ name: s.name, kind: s.kind, colour: s.colour, settings: s.settings, is_active: in_use })
 
 // ── print_ticket_again ────────────────────────────────────
 
-const DAY = 86400_000, OLD_MINS = 15, MOST = 20
+const OLD_MINS = 15, MOST = 20
+// What the kitchen cooks from: a receipt, a food label or a drawer isn't made twice.
+const COOKED_FROM = ['kitchen', 'fire', 'void', 'allergy']
 async function ticketPlan(ctx, input) {
   const venue = await venueFor(ctx, input.venue)
-  const [jobs, setup] = await Promise.all([callApi(ctx, 'GET', '/api/pos/venues/' + venue.id + '/print-jobs'), loadSetup(ctx, venue)])
-  // A cash drawer that didn't open is a job too, and is never opened from here.
-  const open = jobs.filter(j => j.kind !== 'drawer' && ['failed', 'cancelled'].includes(j.status) && Date.now() - Date.parse(j.created_at) < DAY)
+  const [jobs, setup] = await Promise.all([callApi(ctx, 'GET', '/api/pos/venues/' + venue.id + '/print-jobs?lost=true'), loadSetup(ctx, venue)])
+  // A cash drawer that didn't open is a job too, and is never opened from here; a test print is no ticket.
+  const open = jobs.filter(j => !['drawer', 'test'].includes(j.kind))
   if (input.ids) {
     const mine = open.filter(j => input.ids.includes(j.id))
     if (!mine.length) throw new ToolError('Those tickets have printed since.', 409)
@@ -124,7 +132,7 @@ export const tools = [
         })),
         ...(one ? { tickets: seen[0].tickets.slice(0, 40).map(t => ticket(t, one)) } : late.length ? { late_tickets: late.slice(0, 15) } : {}),
         ...(ready.length ? { ready_to_collect: ready.slice(0, 15).map(o => callIt(o)) } : {}),
-        ...(later.length ? { for_later: later.slice(0, 15).map(x => callIt(x.order) + ', starts at ' + localParts(x.fire_at, venue.timezone).time) } : {}),
+        ...(later.length ? { for_later: later.slice(0, 15).map(x => { const l = localParts(x.fire_at, venue.timezone); return callIt(x.order) + ', starts ' + (l.date === localParts(now, venue.timezone).date ? 'at ' : shortDate(l.date) + ' at ') + l.time }) } : {}),
         ...(Object.keys(cfg.off_names || {}).length ? { closed: Object.values(cfg.off_names) } : {}),
       }
     },
@@ -145,16 +153,15 @@ export const tools = [
     confirm: true,
     async inverse(ctx, undo) {
       await requireStaffPermission(ctx, 'pos_setup', 'manage')
-      const { venue, s } = await stationPlan(ctx, { venue: undo.venue_id, id: undo.station_id, in_use: !undo.in_use })
+      const p = await stationPlan(ctx, { venue: undo.venue_id, id: undo.station_id, in_use: !undo.in_use }), { venue, s } = p
+      refuseLast(p, !undo.in_use)
       await callApi(ctx, 'PATCH', '/api/pos/kds-stations/' + s.id, { body: stationBody(s, !undo.in_use) })
       return { message: s.name + ' at ' + venue.name + ' is ' + (undo.in_use ? 'closed' : 'open') + ' again.' }
     },
     async describe(ctx, input) {
       await requireStaffPermission(ctx, 'pos_setup', 'manage')
-      const { venue, setup, s } = await stationPlan(ctx, input)
-      const flow = activeOf(setup), sold = soldAt(setup, await liveMenus(ctx))
-      const then = { ...sold, kds_stations: sold.kds_stations.map(x => (x.id === s.id ? { ...x, is_active: input.in_use } : x)) }
-      if (!input.in_use && flow && flowReaches(flow, sold) && !flowReaches(flow, then)) throw new ToolError('With ' + s.name + ' closed no dish would reach any station at ' + venue.name + '. Open another one first, or switch to another kitchen flow.', 422)
+      const p = await stationPlan(ctx, input), { venue, setup, s } = p
+      const sold = soldAt(setup, await liveMenus(ctx)), { flow, then } = refuseLast(p, input.in_use, sold)
       const changes = flow ? flowChanges(flow, flow, sold, then) : []
       const lost = changes.filter(c => c.lost).map(c => dishWords(c.dishes, sold) + (c.when ? ' (' + c.when + ')' : ''))
       const dark = [...new Set(changes.flatMap(c => c.dark))]
@@ -170,7 +177,7 @@ export const tools = [
         lines: [
           ...(input.in_use ? [] : ['While it is closed ' + offWords(s.kind)]),
           ...(changes.length ? ['Dishes that go another way:', ...changes.slice(0, MAX_LINES).map(c => changeLine(c, sold)), ...(changes.length > MAX_LINES ? ['and ' + plural(changes.length - MAX_LINES, 'more change')] : [])] : ['No dish goes another way.']),
-          NOW,
+          'It counts for the next dish sent.' + (input.in_use ? ' Dishes on the screens that nobody has made yet come back to it.' : ''),
         ],
         before: [s.name + ': ' + (input.in_use ? 'closed' : 'open')], after: [s.name + ': ' + (input.in_use ? 'open' : 'closed')],
         ...(warnings.length ? { warningTitle: 'Check', warnings } : {}),
@@ -180,7 +187,8 @@ export const tools = [
     async run(ctx, input) {
       await requireStaffPermission(ctx, 'pos_setup', 'manage')
       return audited(ctx, 'switch_station', input, async () => {
-        const { venue, s } = await stationPlan(ctx, input)
+        const p = await stationPlan(ctx, input), { venue, s } = p
+        refuseLast(p, input.in_use)
         await callApi(ctx, 'PATCH', '/api/pos/kds-stations/' + s.id, { body: stationBody(s, input.in_use) })
         return { venue: venue.name, station: s.name, message: s.name + ' is ' + (input.in_use ? 'open.' : 'closed: ' + offWords(s.kind) + '.'), _undo: { venue_id: venue.id, station_id: s.id, in_use: input.in_use } }
       })
@@ -205,7 +213,7 @@ export const tools = [
     async describe(ctx, input) {
       await requireStaffPermission(ctx, 'pos_setup', 'manage')
       const { venue, setup, jobs, more } = await ticketPlan(ctx, input)
-      const old = jobs.filter(j => !['receipt', 'bill'].includes(j.kind) && Date.now() - Date.parse(j.created_at) > OLD_MINS * 60000)
+      const old = jobs.filter(j => COOKED_FROM.includes(j.kind) && Date.now() - Date.parse(j.created_at) > OLD_MINS * 60000)
       const stuck = [...new Set(jobs.map(j => j.printer_id))].map(id => setup.printers.find(p => p.id === id)).filter(Boolean)
         .map(p => ({ p, at: printerNow(p, setup) })).filter(x => x.at.tone === 'late' || (x.at.tone === 'due' && x.at.todo))
       const warnings = [

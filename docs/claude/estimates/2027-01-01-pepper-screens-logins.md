@@ -4,7 +4,8 @@ started: 2027-01-01T21:20Z
 built: 2027-01-01T21:27Z
 model: claude-opus-5-6
 effort: high
-review rounds: 0
+review rounds: 1
+findings: 2
 ---
 # Pepper: messages on the screens, and stopping a login
 

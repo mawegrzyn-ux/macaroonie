@@ -5,7 +5,8 @@ started: 2027-01-01T21:49Z
 built: 2027-01-01T21:55Z
 model: claude-opus-5-6
 effort: high
-review rounds: 0
+review rounds: 1
+findings: 4
 ---
 # Pepper: what it did, what waits, and when something stops in the kitchen
 

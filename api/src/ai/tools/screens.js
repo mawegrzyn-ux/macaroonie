@@ -12,7 +12,7 @@
 
 import { z } from 'zod'
 import { ToolError, callApi, requireStaffPermission } from '../context.js'
-import { VenueText, audited, pickByName, plural, tenantVenueList, venueFor } from './util.js'
+import { SeenPin, cardStamp, sameAsCard, VenueText, audited, pickByName, plural, tenantVenueList, venueFor } from './util.js'
 import { MESSAGE_MAX, MESSAGE_TIMES, samePlace } from '../../../../shared/signage.js'
 import { messageReach, messageWhere, placesUsed, screenNow } from '../../../../shared/signageWords.js'
 
@@ -100,6 +100,9 @@ async function showPlan(ctx, input) {
   return { venue, screens, walls, pick, content }
 }
 const shows = s => (s.shows?.name ? s.shows.name + (s.shows.kind === 'playlist' ? ' (playlist)' : '') : 'nothing')
+/** What a card showed, by id: a screen moved, another board of that name or a change made since, and Confirm does nothing. */
+const showStamp = p => cardStamp([p.venue.id, p.screens.map(s => [s.id, s.design_id ?? null, s.playlist_id ?? null]), p.content])
+const messageStamp = p => cardStamp([p.venues.map(v => v.id), p.places])
 const showOn = (ctx, venueId, ids, content) => callApi(ctx, 'POST', '/api/screens/screens/show', { body: { venue_id: venueId, screen_ids: ids, ...content } })
 
 export const order = 121
@@ -137,6 +140,7 @@ export const tools = [
       look:        z.enum(['strip', 'full']).default('strip'),
       urgent:      z.boolean().default(false),
       lasts:       z.enum(MESSAGE_TIMES.map(t => t.key)).default('60'),
+      seen:        SeenPin,
     }),
     confirm: true,
     editable: { message: { label: 'Message', kind: 'text' } },
@@ -154,13 +158,14 @@ export const tools = [
           'For: ' + MESSAGE_TIMES.find(t => t.key === input.lasts).label.toLowerCase(),
         ],
         ...(quiet.length ? { warningTitle: 'Not every screen gets it', warnings: [list(quiet.slice(0, 5).map(s => s.name)) + (quiet.length > 5 ? ' and ' + (quiet.length - 5) + ' more' : '') + (quiet.length === 1 ? ' is' : ' are') + ' offline and won\'t show it until back.'] } : {}),
-        confirmLabel: 'Show it now',
+        confirmLabel: 'Show it now', pin: { seen: messageStamp(p) },
       }
     },
     async run(ctx, input) {
       await requireStaffPermission(ctx, 'screens', 'use')
       return audited(ctx, 'show_screen_message', input, async () => {
         const p = await messagePlan(ctx, input)
+        sameAsCard(input, messageStamp(p), 'Where the message goes')
         const rows = await callApi(ctx, 'POST', '/api/screens/messages', {
           body: { venue_ids: p.venues.map(v => v.id), words: input.message, look: input.look, urgent: input.urgent, places: p.places, lasts: input.lasts },
         })
@@ -232,6 +237,7 @@ export const tools = [
       show:         z.string().trim().min(1).max(200).optional().describe('The board, picture or playlist by name'),
       kind:         z.enum(['board', 'picture', 'playlist']).optional().describe('Only when two share the name'),
       nothing:      z.boolean().optional(),
+      seen:         SeenPin,
     }),
     confirm: true,
     async describe(ctx, input) {
@@ -249,13 +255,14 @@ export const tools = [
             ...(p.screens.some(offline) ? [list(p.screens.filter(offline).map(s => s.name)) + (p.screens.filter(offline).length === 1 ? ' is' : ' are') + ' offline and won\'t change until back.'] : []),
           ],
         } : {}),
-        confirmLabel: 'Change ' + (p.screens.length === 1 ? 'it' : 'them'),
+        confirmLabel: 'Change ' + (p.screens.length === 1 ? 'it' : 'them'), pin: { seen: showStamp(p) },
       }
     },
     async run(ctx, input) {
       await requireStaffPermission(ctx, 'screens', 'use')
       return audited(ctx, 'change_screen_shows', input, async () => {
         const p = await showPlan(ctx, input)
+        sameAsCard(input, showStamp(p), 'The screens or what there is to show')
         const out = await showOn(ctx, p.venue.id, p.screens.map(s => s.id), p.content)
         return {
           changed: p.screens.map(s => s.name), shows: p.pick?.name ?? 'nothing', message: plural(out.changed, 'screen') + ' changed.',
