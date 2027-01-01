@@ -68,12 +68,16 @@ test('a delivery goes out with the driver: the card, the answer and what is stil
 test('an order for a day to come: read without its day, and asked about before a change', async () => {
   await order(40, { on: day(5), status: 'placed', name: 'Kim' })
   assert.equal((await run('online_order', { venue: V.id, order: '40' })).name, 'Kim')
-  await assert.rejects(card('update_online_order', { venue: V.id, order: '40', action: 'accept' }), new RegExp('No order 40 today\\. There is one for .*' + day(5) + ', Kim\\): is it that one'))
+  await assert.rejects(card('update_online_order', { venue: V.id, order: '40', action: 'accept' }), new RegExp('No order 40 today\\. There is #40 \\(Kim\\) for .*' + day(5) + '\\): is it that one'))
   await assert.rejects(run('refund_online_order', { venue: V.id, order: '40' }), /No order 40 today/)
   const c = await card('update_online_order', { venue: V.id, order: '40', action: 'accept', date: day(5) })
   assert.ok(c.lines.some(l => /^For /.test(l))); assert.equal(c.pin.date, day(5))
   await assert.rejects(card('update_online_order', { venue: V.id, order: '99', action: 'accept' }), /No order 99 on/)
   assert.match((await run('day_briefing', { venue: V.id })).online_orders.days_to_come[0], /1 order, 1 to accept/)
+  assert.equal((await run('online_orders', { venue: V.id, date: day(5) })).days_to_come, undefined, 'the day asked about is not still to come')
+  // Two of one name on a day to come: each with its day, so its number isn't taken for today's.
+  await order(3, { on: day(4), status: 'placed', name: 'Lee Smith' }); await order(5, { on: day(4), status: 'placed', name: 'Lee Smith' })
+  await assert.rejects(run('online_order', { venue: V.id, order: 'smith' }), new RegExp('#3 \\(Lee Smith\\) for .*' + day(4) + '\\), and #5 .*one of those'))
 })
 
 test('where it delivers: an area added, one widened, one dearer, one taken off; nothing else moves; Undo', async () => {
@@ -88,9 +92,30 @@ test('where it delivers: an area added, one widened, one dearer, one taken off; 
   const now = await saved()
   assert.deepEqual(now.delivery_areas.map(({ id: _id, ...a }) => a), [{ name: 'Near', postcodes: ['SG12', 'SG11'], fee_pence: 300, min_order_pence: 1500 }, { name: 'Out of town', postcodes: ['SG14', 'SG13 8'], fee_pence: 350, min_order_pence: 2000 }])
   assert.deepEqual({ ...now, delivery_areas: 0 }, { ...was, delivery_areas: 0 }, 'every other setting is as it was')
+  // What is said of SG13 7 once it is off is what guests there get then.
   assert.match((await run('ordering_setup', { venue: V.id, postcode: 'SG14 1AA' })).postcode, /^Yes, to SG14 1AA \(Out of town\): £3\.50, from £20\.00/)
   await undo('change_delivery', out)
   assert.deepEqual(await saved(), was)
+})
+
+test('a postcode moved between areas, in either order; the card says what it costs there before and after; one line an area', async () => {
+  const move = async areas => { const c = await card('change_delivery', { venue: V.id, areas }); const out = await run('change_delivery', { venue: V.id, areas }); const now = (await saved()).delivery_areas; await undo('change_delivery', out); return { c, now } }
+  for (const areas of [[{ area: 'Near', add: 'SG13 7' }, { area: 'SG13 7', remove: true }], [{ area: 'SG13 7', remove: true }, { area: 'Near', add: 'SG13 7' }]]) {
+    const { c, now } = await move(areas)
+    assert.deepEqual(now.map(a => [a.name, a.postcodes]), [['Near', ['SG12', 'SG13 7']]])
+    assert.ok(c.after.includes('SG13 7: £2.50, from £15.00, in Near'), c.after.join(' | '))
+    assert.ok(c.before.includes('Near (SG12): £2.50, from £15.00; SG13 7: free, from £10.00, in SG13 7'), c.before.join(' | '))
+  }
+  // A part of an area dearer than the rest was not without delivery before, nor is it once that goes.
+  const part = { add: 'SG12 7', charge: 4 }, c = await card('change_delivery', { venue: V.id, areas: [part] })
+  assert.deepEqual([c.before, c.after], [['SG12 7: £2.50, from £15.00, in Near'], ['SG12 7: £4.00, from £10.00']])
+  const made = await run('change_delivery', { venue: V.id, areas: [part] })
+  assert.deepEqual((await card('change_delivery', { venue: V.id, areas: [{ area: 'SG12 7', remove: true }] })).after, ['SG12 7: £2.50, from £15.00, in Near'])
+  await undo('change_delivery', made)
+  const twice = await card('change_delivery', { venue: V.id, areas: [{ area: 'Near', charge: 3 }, { area: 'near', add: 'SG11' }] })
+  assert.deepEqual([twice.before, twice.after], [['Near (SG12): £2.50, from £15.00'], ['Near (SG12, SG11): £3.00, from £15.00']])
+  const many = await card('change_delivery', { venue: V.id, areas: [{ add: Array.from({ length: 12 }, (_, i) => 'AL' + (i + 1)).join(','), charge: 3 }] })
+  assert.match(many.after[0], /AL9, AL10, AL11, AL12: £3\.00/)
 })
 
 test('what can\'t be done is said: no charge, a postcode that isn\'t one or is in two areas, the last area, a name nobody has', async () => {
@@ -102,6 +127,9 @@ test('what can\'t be done is said: no charge, a postcode that isn\'t one or is i
   await no([{ area: 'Near', take_off: 'SG14' }], /SG14 isn't in Near: it has SG12/)
   await no([{ area: 'Near', take_off: 'SG12' }], /take the area off instead/)
   await no([{ area: 'Mars', charge: 2 }], /No delivery area called "Mars"/)
+  // E1 is never E14: a postcode no area has is said, not matched to a longer one.
+  await no([{ area: 'SG1', remove: true }], /No delivery area has SG1\. There is: Near; SG13 7/)
+  await no([{ area: 'Near', add: Array.from({ length: 201 }, (_, i) => 'B' + (i % 99 + 1) + ' ' + (i % 10)).filter((x, i, all) => all.indexOf(x) === i).concat(Array.from({ length: 110 }, (_, i) => 'L' + (i % 11 + 1) + ' ' + (i % 10))).join(',') }], /an area takes 200/)
   await no([{ remove: true }], /Which area\? Near; SG13 7/)
   await no([{ area: 'Near', remove: true }, { area: 'SG13 7', remove: true }], /That is the last area/)
   await no([{ area: 'Near', charge: 2.5 }], /nothing to change/)
@@ -115,6 +143,11 @@ test('the road, the most at a time and the driver: nobody able to pay is pointed
   assert.deepEqual(c.after, ['On the road: 35 minutes', 'Deliveries for each time: up to 4', 'Message about a delivery: We ring the bell.'])
   const off = await card('change_delivery', { venue: V.id, pay_the_driver: false })
   assert.match(off.warnings[0], /can't choose Delivery yet/)
+  // Nobody could pay for a delivery already: a new area isn't said to be seen.
+  const s = await saved(); await ok(owner.put('/api/orders/settings/' + V.id, { ...s, delivery_pay_on_arrival: false }))
+  const unseen = await run('change_delivery', { venue: V.id, areas: [{ add: 'SG14', charge: 3.5 }] })
+  assert.match(unseen.message, /^Changed\. Guests can't choose Delivery yet/); assert.doesNotMatch(unseen.message, /see it now/)
+  await ok(owner.put('/api/orders/settings/' + V.id, s))
   const ways = await run('change_ordering_setup', { venue: V.id, ways: 'collection' })
   const quietly = await run('change_delivery', { venue: V.id, areas: [{ area: 'Near', charge: 2.75 }] })
   assert.match(quietly.message, /^Changed\. Zql First offers collection only, so no guest sees this until delivery is switched on\./)

@@ -156,13 +156,12 @@ export const ACROSS = [
   },
   {
     id: 'words.prompt-sentences-that-are-off', theme: 'words',
-    title: 'Six sentences in Pepper\'s instructions say something its tools don\'t do, or pull against another sentence',
-    detail: 'Read as it is built, the staff prompt has a few sentences the tools don\'t bear out. The sentence on venues says the menu and purchasing tools take a venue_id; no menu tool does and six purchasing tools take a name. The form line gives \'who\'s on Saturday\' as a cue to open a form, the same question whos_working answers. The paragraph on attached files offers \'a photo of a thermometer\' as something to read and act on, while two other paragraphs say a temperature comes only from the person\'s own words. The online orders note doesn\'t know an order can be a delivery. The vouchers line starts with a stray dash.',
+    title: 'Five sentences in Pepper\'s instructions say something its tools don\'t do, or pull against another sentence',
+    detail: 'Read as it is built, the staff prompt has a few sentences the tools don\'t bear out. The sentence on venues says the menu and purchasing tools take a venue_id; no menu tool does and six purchasing tools take a name. The form line gives \'who\'s on Saturday\' as a cue to open a form, the same question whos_working answers. The paragraph on attached files offers \'a photo of a thermometer\' as something to read and act on, while two other paragraphs say a temperature comes only from the person\'s own words. The vouchers line starts with a stray dash.',
     examples: [
       'api/src/ai/prompts.js line 126: \'The booking, H&S, purchasing and menu tools take the venue_id; the other tools take the venue by name.\' Menus: 3 tools take the venue by name, 11 take the menu. Purchasing: book_in_without_order, start_return, supplier_returns, send_return, record_credit_note and update_supplier take a name.',
       'forms.js prompt line: open_form for \'who\'s on Saturday\'; whos_working is \'Who is on the rota on a day\' and \'Who is working today?\' is a chip in the chat.',
       'prompts.js line 138 (a photo of a thermometer) against the Captures paragraph (\'every temperature come only from the person\'s own words, never from a picture or a file\') and the food safety note. The connector gets the first and not the Captures paragraph. Measured values from the person\'s own words is decided (CHAT_FIRST P4); the example works against it, and outstanding pepper line 277 keeps the question open.',
-      'orders.js prompt note: \'an order is its number that day ... Turning down or cancelling a paid order refunds the guest\', with no word on deliveries (29 Dec 2026) or which action sends one out.',
       'vouchers.js line 110: the line is written \'- Gift vouchers: ...\', so the built list reads \'- - Gift vouchers\'.',
       'prompts.js line 121, \'every part of it\', is in the item on areas with no tool; menus.js lines 618-621, allergy answers, has its own item.',
     ],
@@ -231,12 +230,11 @@ export const ACROSS = [
   },
   {
     id: 'words.tools-behind-their-routes', theme: 'words',
-    title: 'Five tools kept their old words after their page moved on in December: expenses, erasing a customer, delivery orders, deposits and the email log',
+    title: 'Four tools kept their old words after their page moved on in December: expenses, erasing a customer, deposits and the email log',
     detail: 'Where a route gained something in December, the tool that calls it was not always brought along. The route does the new thing, or the page does, and the tool\'s description and card still describe the old one. The history here starts on 26 Dec 2026, so for 26 to 31 Dec this is read from the commits; before that from the changelog and by comparing tool inputs with the route\'s fields. The purchasing, stock, recipes and forecast tools were changed in the same commits as their routes and match.',
     examples: [
       'add_expense: the expense route takes items since 26 Dec (commit 61ccb8b), a receipt can be split and a card statement read (24 Dec). cash_day shows the items; add_expense can\'t set them, split or keep the photo.',
       'anonymise_customer: the route now also erases WhatsApp chats (28 Dec), an online order\'s delivery address (29 Dec) and what the guest entered on a customer display (30 Dec). The card still counts \'bookings with their details\' only (venue.js lines 319-333).',
-      'update_online_order: orders can be deliveries since 29 Dec. online_orders shows them as \'sent out\'; the action is still \'collected\', the card reads Mark collected and the words are \'a new collection time\' and \'at the counter\' (orders.js lines 118-123, 273-275).',
       'booking_rules: deposit bands, pay links and card holds (23 Dec) are not in it (create_booking says what a guest online would pay since 1 Jan 2027).',
       'email_log: the log also holds online order and code emails, and never the voucher, loyalty or kiosk receipt ones; the tool says booking emails and day_briefing\'s \'failed booking emails\' is the whole group\'s failed emails, whatever they were about (outstanding emails 382).',
     ],

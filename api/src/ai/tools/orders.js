@@ -135,40 +135,35 @@ async function dayOrders(ctx, venue, date) {
   return callApi(ctx, 'GET', `/api/orders?venue_id=${venue.id}&date=${date}`)
 }
 
-/** An order on a day's board by its number ("12", "#12", "GF 3"), its id or the guest's name, or null. */
-function orderOn(board, text) {
+/** The orders on a day's board that a person's words fit: by number ("12", "#12", "GF 3"), id or the guest's name. */
+function ordersLike(board, text) {
   const raw = String(text).trim()
   const byId = board.orders.find(o => o.id === raw)
-  if (byId) return byId
+  if (byId) return [byId]
   // Deliveroo and Just Eat by the app's name: their numbers are their own.
   const words = s => s.toLowerCase().replace(/#/g, ' ').replace(/\s+/g, ' ').trim()
   const app = board.orders.filter(o => isApp(o) && words(numberOf(o)) === words(raw))
-  if (app.length === 1) return app[0]
+  if (app.length === 1) return app
   const gf = /^gf\s*#?\s*(\d+)$/i.exec(raw)
   const n = /^#?\s*(\d+)$/.exec(raw)
-  const hits = board.orders.filter(o => gf ? (isGf(o) && String(o.order_number) === gf[1])
-    : n ? String(o.order_number) === n[1] && !isGf(o) && !isApp(o) : false)
-  if (hits.length === 1) return hits[0]
-  if (!n && !gf) {
-    const byName = board.orders.filter(o => (guestOf(o) || '').toLowerCase().includes(raw.toLowerCase()))
-    if (byName.length === 1) return byName[0]
-    if (byName.length > 1) throw new ToolError('More than one order for "' + raw + '": ' + byName.map(numberOf).join(', ') + '.', 409)
-  }
-  return null
+  if (gf || n) return board.orders.filter(o => (gf ? isGf(o) && String(o.order_number) === gf[1] : String(o.order_number) === n[1] && !isGf(o) && !isApp(o)))
+  return board.orders.filter(o => (guestOf(o) || '').toLowerCase().includes(raw.toLowerCase()))
 }
 
 /**
  * The order named: { order, date }. With no day given it is today's. One like it in for a day to
  * come (New Year's Eve, ordered for early) is given to read, and only named (ask) before a change:
- * the numbers start again each day, and "12" may be yesterday's.
+ * the numbers start again each day, and "12" may be yesterday's. Our own orders only: GloriaFood's
+ * for a day to come aren't counted on the board (board.later).
  */
 async function findOrder(ctx, venue, text, asked, { ask = false } = {}) {
-  const date = asked || venueToday(venue), board = await dayOrders(ctx, venue, date), order = orderOn(board, text)
-  if (order) return { order, date }
+  const date = asked || venueToday(venue), board = await dayOrders(ctx, venue, date), hits = ordersLike(board, text)
+  if (hits.length === 1) return { order: hits[0], date }
+  if (hits.length > 1) throw new ToolError('More than one order for "' + text + '": ' + hits.map(numberOf).join(', ') + '.', 409)
   if (!asked && board.later?.length) {
-    const days = (await Promise.all(board.later.map(async d => ({ date: d.date, order: orderOn(await dayOrders(ctx, venue, d.date), text) })))).filter(d => d.order)
+    const days = (await Promise.all(board.later.map(async d => ordersLike(await dayOrders(ctx, venue, d.date), text).map(order => ({ order, date: d.date }))))).flat()
     if (days.length === 1 && !ask) return days[0]
-    if (days.length) throw new ToolError('No order ' + text + ' today. There is one for ' + days.map(d => longDate(d.date) + ' (' + d.date + (guestOf(d.order) ? ', ' + guestOf(d.order) : '') + ')').join(', and one for ') + ': is it ' + (days.length === 1 ? 'that one' : 'one of those') + '?', 409)
+    if (days.length) throw new ToolError('No order ' + text + ' today. There is ' + days.map(d => numberOf(d.order) + (guestOf(d.order) ? ' (' + guestOf(d.order) + ')' : '') + ' for ' + longDate(d.date) + ' (date ' + d.date + ')').join(', and ') + ': is it ' + (days.length === 1 ? 'that one' : 'one of those') + '?', 409)
   }
   throw new ToolError('No order ' + text + ' on ' + longDate(date) + '. Orders that day: ' + (board.orders.map(numberOf).join(', ') || 'none') + '.', 404)
 }
@@ -227,7 +222,8 @@ async function orderPlan(ctx, input) {
     ...(date === venueToday(venue) ? [] : ['For ' + longDate(date)]),
     ...(toHome(order) ? ['A delivery' + (order.delivery ? ' to ' + (addressLine(order.delivery) || 'an address that was erased') : order.address ? ' to ' + order.address : '')] : []),
   ]
-  const warnings = []
+  // warnings are the card's; still: what is as true once it is done.
+  const warnings = [], still = []
   let call
   if (isApp(order)) throw new ToolError('This came from ' + APPS[order.source] + ' after the day: it can be looked at but not changed here.', 422)
   if (isGf(order)) {
@@ -236,7 +232,7 @@ async function orderPlan(ctx, input) {
     }
     if (order.imported) throw new ToolError('This GloriaFood order was imported from their export: it can be looked at but not moved.', 422)
     call = { path: `/api/orders/gloriafood/${order.id}/status`, body: { to: TO[input.action] } }
-    warnings.push('GloriaFood isn\'t told: this only moves it on our board.')
+    still.push('GloriaFood isn\'t told: this only moves it on our board.')
   } else if (TO[input.action]) {
     const to = TO[input.action]
     const allowed = { pending_payment: ['cancelled'], placed: ['accepted', 'rejected', 'cancelled'], accepted: ['preparing', 'ready', 'cancelled'], preparing: ['ready', 'cancelled'], ready: ['completed', 'cancelled'] }[order.status] || []
@@ -246,7 +242,7 @@ async function orderPlan(ctx, input) {
     if ((to === 'rejected' || to === 'cancelled') && paid > 0) warnings.push(pence(paid, cur) + ' paid is refunded to the guest.')
     // The page asks for the money first; here it is a step of its own.
     const owed = to === 'completed' ? stillDue(order) : 0
-    if (owed > 0) warnings.push(pence(owed, cur) + ' is still to take: ' + (toHome(order) ? 'say how the driver was paid when they are back.' : 'say how it was paid (cash or card), or it stays unpaid.'))
+    if (owed > 0) still.push(pence(owed, cur) + ' is still to take: ' + (toHome(order) ? 'say how the driver was paid when they are back.' : 'say how it was paid (cash or card), or it stays unpaid.'))
     if (to === 'accepted' && input.prep_minutes) lines.push('Ready in ' + input.prep_minutes + ' minutes')
     call = { path: `/api/orders/${order.id}/status`, body: { to, reason: input.reason ?? null, prep_minutes: input.prep_minutes ?? null } }
   } else if (input.action === 'retime') {
@@ -262,7 +258,7 @@ async function orderPlan(ctx, input) {
     call = { path: `/api/orders/${order.id}/mark-paid`, body: { method: input.action === 'paid_cash' ? 'cash' : 'card_terminal' } }
   }
   if (input.reason) lines.push('Reason: ' + input.reason)
-  return { venue, date, order, lines, warnings, call }
+  return { venue, date, order, lines, warnings: [...warnings, ...still], still, call }
 }
 
 // ── sold out ────────────────────────────────────────────────
@@ -358,7 +354,7 @@ export const orderTools = [
         open: open.map(o => orderLine(o, venue.timezone, venue.currency)),
         ...(input.only_open ? {} : { done: rest.map(o => orderLine(o, venue.timezone, venue.currency)) }),
         count: plural(list.length, 'order'),
-        ...(board.later?.length ? { days_to_come: board.later.map(d => longDate(d.date) + ': ' + plural(d.orders, 'order') + (d.fresh ? ', ' + d.fresh + ' to accept' : '')) } : {}),
+        ...(board.later?.some(d => d.date > date) ? { days_to_come: board.later.filter(d => d.date > date).map(d => longDate(d.date) + ': ' + plural(d.orders, 'order') + (d.fresh ? ', ' + d.fresh + ' to accept' : '')) } : {}),
       }
     },
   },
@@ -433,7 +429,7 @@ export const orderTools = [
           order: numberOf(p.order),
           ...(p.date === venueToday(p.venue) ? {} : { for: longDate(p.date) }),
           status: o?.status ? statusWord({ ...p.order, status: o.status }) : null,
-          ...(p.warnings.length ? { to_look_at: p.warnings } : {}),
+          ...(p.still.length ? { to_look_at: p.still } : {}),
           ...(res?.refund?.refunded_pence ? { refunded: pence(res.refund.refunded_pence, p.venue.currency) } : {}),
           ...(res?.refund?.error ? { refund_problem: res.refund.error } : {}),
           message: 'Done.',

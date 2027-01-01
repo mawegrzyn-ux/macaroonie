@@ -2,10 +2,11 @@
 estimate: 30 to 45 min
 estimated: 2027-01-01T23:31Z
 started: 2027-01-01T23:31Z
-built: 2027-01-01T23:50Z
+built: 2027-01-01T23:33Z
 model: claude-opus-5-6
 effort: high
-review rounds: 0
+review rounds: 1
+findings: 12
 ---
 # Pepper: a delivery said as one, and where a venue delivers
 

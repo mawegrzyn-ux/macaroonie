@@ -1183,6 +1183,7 @@
     "api/test/pepper-corrections.test.mjs",
     "api/test/pepper-gaps-cover.test.mjs",
     "api/test/pepper-ordering-setup.test.mjs",
+    "api/test/pepper-deliveries.test.mjs",
     "api/test/pepper-in-full.test.mjs",
     "api/test/pepper-recipe-changes.test.mjs",
     "api/test/pepper-kitchen-now.test.mjs",

@@ -32,7 +32,7 @@ import { z } from 'zod'
 import { dayWindows } from '../../services/orderSvc.js'
 import { ToolError, callApi, requireStaffPermission } from '../context.js'
 import { RealDate, SeenPin, TimeStr, VenueText, audited, cardStamp, longDate, pence, pickByName, plural, sameAsCard, shortDate, venueFor, venueToday } from './util.js'
-import { MAX_AREAS, areaFor, areaMinimum, areaName, areasProblem, checkPostcode, fullPostcode, readPostcodes } from '../../../../shared/delivery.js'
+import { MAX_AREAS, MAX_POSTCODES, areaFor, areaMinimum, areaName, areasProblem, checkPostcode, fullPostcode, readPostcodes } from '../../../../shared/delivery.js'
 import { methodWords, windowsWords } from '../../../../shared/orderWords.js'
 import { DAY_NAMES, DAY_ORDER, MOST_DATES, WAYS, deliveryUnpaid, newDay, setupProblem, setupSentence, sortDays, waysOf, whatStops, windowsOf, withDay, withWays } from '../../../../shared/orderingSetupWords.js'
 
@@ -111,40 +111,80 @@ const SOME = 8
 const postcodesOf = list => (list.length > SOME + 1 ? list.slice(0, SOME).join(', ') + ' and ' + (list.length - SOME) + ' more' : list.join(', '))
 const areaLine = (a, minimum, cur) => (a.name ? a.name + ' (' + postcodesOf(a.postcodes) + ')' : postcodesOf(a.postcodes)) + ': ' + areaCharge(a, minimum, cur)
 
-/** The areas with what was asked for changed: { areas, said: [[before, after]] }, or why not. */
+/** The area a person names: by its name, else by a postcode as it is written there, else the one a whole postcode falls in. Never a longer one: E1 is not E14. */
+function areaNamed(areas, text) {
+  const called = areas.filter(a => a.name && a.name.toLowerCase() === text.toLowerCase())
+  if (called.length === 1) return called[0]
+  if (called.length > 1) throw new ToolError('There are ' + called.length + ' areas called ' + called[0].name + ': say a postcode in the one you mean (' + called.map(a => postcodesOf(a.postcodes)).join('; ') + ').', 409)
+  const r = readPostcodes(text), code = !r.problems.length && r.postcodes.length === 1 ? r.postcodes[0] : null
+  if (!code) return pickByName(areas, text, areaName, 'delivery area', 'There are no delivery areas yet.')
+  const hit = areas.find(a => a.postcodes.includes(code)) ?? (fullPostcode(code) ? areaFor(areas, code) : null)
+  if (!hit) throw new ToolError('No delivery area has ' + code + '. ' + (areas.length ? 'There is: ' + areas.map(areaName).join('; ') + '.' : 'There are none yet.'), 404)
+  return hit
+}
+/** The area guests at an area's postcode come under, a wider one included: SG12 7 in SG12, W1D in W1 (as areaFor() has it for a whole one). */
+function coveredBy(areas, p) {
+  const [out, inn] = p.split(' ')
+  for (const w of [p, ...(inn?.length > 1 ? [out + ' ' + inn[0]] : []), ...(inn ? [out] : []), ...(/[0-9][A-Z]$/.test(out) ? [out.slice(0, -1)] : [])]) {
+    const a = areas.find(x => x.postcodes.includes(w))
+    if (a) return a
+  }
+  return null
+}
+
+/** The areas with what was asked for changed: { areas, said: [[before, after]] } with a line for each area it touches, or why not. */
 function changeAreas(areas, asked, { minimum, currency: cur }) {
   let list = areas.map(a => ({ ...a }))
-  const said = []
+  const touched = [], pounds = n => Math.round(n * 100)
   const codes = text => { const r = readPostcodes(text); if (r.problems.length) throw new ToolError(r.problems.join(' '), 422); return r.postcodes }
   for (const c of asked) {
     if (!c.area) {
-      if (c.remove || c.take_off) throw new ToolError('Which area? ' + (list.map(areaName).join('; ') || 'There are none yet') + '.', 422)
+      if (c.remove || c.take_off) throw new ToolError('Which area? ' + (areas.map(areaName).join('; ') || 'There are none yet') + '.', 422)
       if (!c.add) throw new ToolError('Which postcodes does the new area take in?', 422)
       if (c.charge === undefined) throw new ToolError('What does delivery to ' + c.add + ' cost the guest? 0 is free.', 422)
-      if (list.length >= MAX_AREAS) throw new ToolError('There are ' + MAX_AREAS + ' areas already, the most there can be: add the postcodes to one of them.', 422)
-      const made = { id: randomUUID(), name: c.name || '', postcodes: codes(c.add), fee_pence: Math.round(c.charge * 100), min_order_pence: c.smallest_order == null ? null : Math.round(c.smallest_order * 100) }
-      list.push(made); said.push(['no delivery to ' + postcodesOf(made.postcodes), areaLine(made, minimum, cur)])
+      const made = { id: randomUUID(), name: c.name || '', postcodes: codes(c.add), fee_pence: pounds(c.charge), min_order_pence: c.smallest_order == null ? null : pounds(c.smallest_order) }
+      list.push(made); touched.push(made.id)
       continue
     }
-    // By a postcode it has as it is written there, else a whole one that falls in it, else its name.
-    const r = readPostcodes(c.area), code = !r.problems.length && r.postcodes.length === 1 ? r.postcodes[0] : null
-    const was = (code && (list.find(a => a.postcodes.includes(code)) ?? (fullPostcode(code) ? areaFor(list, code) : null))) || pickByName(list, c.area, areaName, 'delivery area', 'There are no delivery areas yet.')
-    if (c.remove) { list = list.filter(a => a.id !== was.id); said.push([areaLine(was, minimum, cur), 'no delivery to ' + areaName(was)]); continue }
+    // Found among the areas as they are saved: an earlier change on this card may have put its postcode in another.
+    const { id } = areaNamed(areas, c.area), was = list.find(a => a.id === id)
+    if (!was) throw new ToolError(c.area + ' is taken off in the same change: say one or the other.', 422)
+    if (!touched.includes(id)) touched.push(id)
+    if (c.remove) { list = list.filter(a => a.id !== id); continue }
     const off = c.take_off ? codes(c.take_off) : [], strange = off.filter(p => !was.postcodes.includes(p))
     if (strange.length) throw new ToolError(strange.join(', ') + (strange.length === 1 ? ' isn\'t' : ' aren\'t') + ' in ' + areaName(was) + ': it has ' + postcodesOf(was.postcodes) + '.', 422)
     const now = {
       ...was, ...(c.name !== undefined ? { name: c.name } : {}), postcodes: [...new Set([...was.postcodes.filter(p => !off.includes(p)), ...(c.add ? codes(c.add) : [])])],
-      ...(c.charge !== undefined ? { fee_pence: Math.round(c.charge * 100) } : {}), ...(c.smallest_order !== undefined ? { min_order_pence: c.smallest_order == null ? null : Math.round(c.smallest_order * 100) } : {}),
+      ...(c.charge !== undefined ? { fee_pence: pounds(c.charge) } : {}), ...(c.smallest_order !== undefined ? { min_order_pence: c.smallest_order == null ? null : pounds(c.smallest_order) } : {}),
     }
     if (!now.postcodes.length) throw new ToolError('That is every postcode of ' + areaName(was) + ': take the area off instead.', 422)
-    if (cardStamp(now) === cardStamp(was)) continue
-    list = list.map(a => (a.id === was.id ? now : a))
-    // A long list is cut on a line, so what went in or out is named.
-    const fresh = now.postcodes.filter(p => !was.postcodes.includes(p)), long = now.postcodes.length > SOME || was.postcodes.length > SOME
-    said.push([areaLine(was, minimum, cur), areaLine(now, minimum, cur) + (long && fresh.length ? '; ' + fresh.join(', ') + ' added' : '') + (long && off.length ? '; ' + off.join(', ') + ' taken off' : '')])
+    list = list.map(a => (a.id === id ? now : a))
   }
+  if (list.length > MAX_AREAS) throw new ToolError('That makes ' + list.length + ' areas, and there can be ' + MAX_AREAS + ': add the postcodes to one there is.', 422)
+  const full = list.find(a => a.postcodes.length > MAX_POSTCODES)
+  if (full) throw new ToolError((full.name || 'One area') + ' would have ' + full.postcodes.length + ' postcodes, and an area takes ' + MAX_POSTCODES + ': put the rest in another one.', 422)
   const wrong = areasProblem(list)
   if (wrong) throw new ToolError(wrong.text, 422)
+  // What delivery to some postcodes costs in the areas given: "SG12 7: £2.50, in Near", or that there is none.
+  const costs = (postcodes, where) => {
+    const by = new Map()
+    for (const p of postcodes) { const a = coveredBy(where, p); by.set(a, [...(by.get(a) || []), p]) }
+    return [...by].map(([a, ps]) => (a ? ps.join(', ') + ': ' + areaCharge(a, minimum, cur) + ', in ' + areaName(a) : 'no delivery to ' + ps.join(', '))).join('; ')
+  }
+  const said = touched.flatMap(id => {
+    const a = areas.find(x => x.id === id), b = list.find(x => x.id === id)
+    if (!a && !b) return []
+    if (!a) return [[costs(b.postcodes, areas), (b.name ? b.name + ' (' + b.postcodes.join(', ') + ')' : b.postcodes.join(', ')) + ': ' + areaCharge(b, minimum, cur)]]
+    if (!b) return [[areaLine(a, minimum, cur), costs(a.postcodes, list)]]
+    if (cardStamp(a) === cardStamp(b)) return []
+    // A long list is cut on a line, so what went in or out is named; and what goes in may have cost something else.
+    const fresh = b.postcodes.filter(p => !a.postcodes.includes(p)), gone = a.postcodes.filter(p => !b.postcodes.includes(p))
+    const long = Math.max(a.postcodes.length, b.postcodes.length) > SOME, moved = fresh.filter(p => { const x = coveredBy(areas, p); return x && x.id !== id })
+    return [[
+      areaLine(a, minimum, cur) + (moved.length ? '; ' + costs(moved, areas) : ''),
+      areaLine(b, minimum, cur) + (long && fresh.length ? '; ' + fresh.join(', ') + ' added' : '') + (gone.length ? '; ' + costs(gone, list) : ''),
+    ]]
+  })
   return { areas: list, said }
 }
 const STAYS = 'It stays like this until somebody changes it back.'
@@ -226,10 +266,10 @@ async function setupPlan(ctx, input) {
   const had = stopsOf(was).map(x => x.key), stops = stopsOf(next).filter(x => !had.includes(x.key)).map(x => 'Guests can\'t order at all with this: ' + x.text)
   const off = !next.is_enabled ? 'Online ordering is off at ' + venue.name + ', so no guest sees this until it is switched on.'
     : next.is_paused ? 'Online orders are paused at ' + venue.name + ', so no guest can order until they are started again.'
-    : !next.delivery_enabled && [...keys].every(k => /deliver/.test(k)) ? venue.name + ' offers collection only, so no guest sees this until delivery is switched on.' : null
-  // Paying the driver taken away can leave nobody able to pay for a delivery.
-  const unpaid = s => deliveryUnpaid({ settings: s, gateways: data.gateways, stripeReady: ready })
-  if (input.pay_the_driver === false && unpaid(next) && !unpaid(was) && !stops.length) warnings.push(unpaid(next))
+    : ![...keys].every(k => /deliver/.test(k)) || stops.length ? null
+    : !next.delivery_enabled ? venue.name + ' offers collection only, so no guest sees this until delivery is switched on.'
+    // Delivery nobody can pay for isn't offered, now that paying the driver goes or since before.
+    : deliveryUnpaid({ settings: next, gateways: data.gateways, stripeReady: ready })
   return {
     venue, was, next, keys: [...keys], before, after, warnings: [...stops, ...warnings, ...(off ? [off] : [])],
     now: [...stops, off ?? (stops.length ? null : 'Guests see it now.')].filter(Boolean).join(' '), stays: [...keys].some(k => FOR_TONIGHT.includes(k)),
