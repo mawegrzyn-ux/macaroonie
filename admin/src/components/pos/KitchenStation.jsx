@@ -19,7 +19,7 @@ import { STATION_KINDS, KIND_LABELS, isBumpKind, STATUS_LOOKS, STATUS_ANIMS, RUS
 import { ColourPick, Fold } from './shared'
 import { useKitchenDesigns, printerDesignOf, printAsWords, KIND_STRIP } from './KitchenFlow'
 import { SleeperDishes, changedTimes, usePrepTimes } from './KitchenPrepTimes'
-import { KIND_DOES, KIND_MORE, count, listWords } from './kitchenWords'
+import { KIND_DOES, KIND_MORE, count, listWords, offWords } from './kitchenWords'
 import { Cards, FindOne } from './flowParts'
 import { WindowFoot } from './deviceParts'
 
@@ -435,7 +435,7 @@ export function StationModal({ venueId, setup, station, kind: newKind, onClose }
         <ColourPick value={form.colour} onChange={v => set({ colour: v })} />
       </Fold>
       {station && (
-        <Check label="In use" hint="Switch it off when the station is closed. No new dish is sent to it, or on from it to the next station, so put a kitchen flow without it in use first." checked={form.is_active} onChange={v => set({ is_active: v })} testid="station-active" />
+        <Check label="In use" hint={'Switched off, ' + offWords(form.kind) + '.' + (isBumpKind(form.kind) ? ' They go on to the next station. With none after it, and no other link that takes them, they show on no screen.' : '')} checked={form.is_active} onChange={v => set({ is_active: v })} testid="station-active" />
       )}
       {station && (asking
         ? (

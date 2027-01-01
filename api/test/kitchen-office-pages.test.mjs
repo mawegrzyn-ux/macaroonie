@@ -67,7 +67,7 @@ test('every kind of box says what it is for, and what one of it does', () => {
   assert.equal(words.boxWords(boxes[8]), 'Tells guests: Cooking')
   assert.equal(words.boxWords(boxes[7], { printer: 'Kitchen 1' }), 'Prints on Kitchen 1')
   assert.equal(words.boxWords(boxes[0], { here: false }), 'This venue has no Grill')
-  assert.equal(words.boxWords({ ...boxes[0], is_active: false }), 'Switched off: no dish is sent here, or on from here')
+  assert.equal(words.boxWords({ ...boxes[0], is_active: false }), 'Switched off: dishes skip it, and nobody is asked to make them')
 })
 
 test('where dishes go on to, the closest link first', () => {
