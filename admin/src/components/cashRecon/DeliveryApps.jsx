@@ -69,7 +69,11 @@ export function DeliveryAppsSettings({ venueId, config }) {
     qc.invalidateQueries({ queryKey: ['cash-retrieve', venueId] })
     return qc.invalidateQueries({ queryKey: ['delivery-apps-link', venueId] })
   }
-  const save = useMutation({ mutationFn: body => api.put(`/delivery-apps/venues/${venueId}/link`, body), onSuccess: refresh })
+  const save = useMutation({
+    mutationFn: body => api.put(`/delivery-apps/venues/${venueId}/link`, body),
+    // What was saved as it came back: the same terms in another key order are no change.
+    onSuccess: r => { setDraft(d => ({ ...draftOf(r.link, data?.usual_start), rung_up_on_till: d.rung_up_on_till })); return refresh() },
+  })
   const saveTill = useMutation({ mutationFn: body => api.put(`/delivery-apps/venues/${venueId}/link`, body), onSuccess: refresh })
   // The question about the till has its own Save.
   const mine = d => JSON.stringify({ ...d, rung_up_on_till: null })

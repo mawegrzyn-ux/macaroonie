@@ -54,6 +54,8 @@ export const COLUMNS = [
 const TALL = 'min-h-[48px]'
 
 export const money = (p, cur = 'GBP') => formatPence(p, cur)
+/** An amount an app may not have sent: not known, never nought. */
+export const amount = (p, cur) => (p == null ? 'Not shown' : money(p, cur))
 
 export const isGloriaFood = o => o?.source === 'gloriafood'
 // Deliveroo and Just Eat (migration 448): on past days, to look at only.
@@ -280,7 +282,7 @@ function OrderCard({ o, tz, nowMs, today, onOpen, step, error }) {
           </span>
         )}
         <span className="flex flex-wrap items-center gap-1.5">
-          <span className={cn('text-sm font-semibold tabular-nums mr-1', o.status === 'cancelled' && 'line-through text-muted-foreground')}>{money(o.total_pence, o.currency)}</span>
+          <span className={cn('text-sm font-semibold tabular-nums mr-1', o.status === 'cancelled' && 'line-through text-muted-foreground')}>{amount(o.total_pence, o.currency)}</span>
           {several && !isApp(o) && <Chip tone={statusOf(o)?.tone}>{statusOf(o)?.label}</Chip>}
           {isApp(o) && <><Chip tone="info">{o.source_label}</Chip><AppStatus o={o} /></>}
           {o.channel === 'phone' && <Chip tone="info" testid="order-phone">{o.guest_change ? 'By phone, changed by the guest' : 'By phone'}</Chip>}
@@ -523,7 +525,7 @@ function OrderLines({ o }) {
         ))}
         {i.note && <div className="text-muted-foreground">Note: {i.note}</div>}
       </div>
-      <div className="shrink-0 tabular-nums">{money(i.line_total_pence, o.currency)}</div>
+      <div className="shrink-0 tabular-nums">{i.line_total_pence == null ? '' : money(i.line_total_pence, o.currency)}</div>
     </div>
   ))
 }
@@ -781,11 +783,11 @@ function AppOrderModal({ order: o, venue, onClose }) {
       <div>
         <OrderLines o={o} />
         <div className="pt-2 space-y-0.5">
-          <Line label="Food subtotal" pence={o.subtotal_pence} />
+          {o.source !== 'deliveroo' && <Line label="Food subtotal" pence={o.subtotal_pence} />}
           <Line label="Discounts" pence={o.discount_pence} minus />
           <Line label="Delivery" pence={o.delivery_fee_pence} />
           <Line label="Service fees" pence={o.service_fee_pence} />
-          <div className="flex justify-between font-bold"><span>{o.source === 'deliveroo' ? 'Subtotal, the one amount Deliveroo shows' : 'Total'}</span><span>{money(o.total_pence, o.currency)}</span></div>
+          <div className="flex justify-between font-bold"><span>{o.source === 'deliveroo' ? 'Subtotal, the one amount Deliveroo shows' : 'Total'}</span><span>{amount(o.total_pence, o.currency)}</span></div>
           <Line label="Refunded" pence={o.refunded_pence} minus />
         </div>
       </div>

@@ -12,7 +12,7 @@ import { withTenant } from '../src/config/db.js'
 import { salesByChannel } from '../src/services/channelSalesSvc.js'
 import { venueChannels } from '../src/services/salesForecastSvc.js'
 import { loadSoldLines, loadSold } from '../src/services/recipeCoverageSvc.js'
-import { dayFingerprints, workDays, computeDays, changedLines } from '../src/services/stockUsageSvc.js'
+import { dayFingerprints, workDays, computeDays, changedLines, keepLateUsage } from '../src/services/stockUsageSvc.js'
 import { statusKind, refundCounts } from '../../shared/deliveryApps.js'
 
 const D1 = '2026-03-02', D2 = '2026-03-03', GAP = '2026-03-04', D4 = '2026-03-05'
@@ -85,6 +85,13 @@ test('sales by channel: a venue that counts Delivery apps from Cash-up reads tha
 test('stock: an unanswered venue, a name not matched, then the dish with its own VAT out', async () => {
   await till(null)
   assert.deepEqual([...new Set((await lines()).map(l => l.mapping))], ['ask'])
+  // Listed as waiting, with no money in food cost, and no late sales of a closed day.
+  await inA(tx => computeDays(tx, ids.a, V, [D1]))
+  const waiting = await sql`SELECT net_pence, sales_pence FROM dish_cost_days WHERE venue_id = ${V} AND day = ${D1} AND channel = 'delivery'`
+  assert.ok(waiting.length && waiting.every(r => !Number(r.net_pence) && !Number(r.sales_pence)), JSON.stringify(waiting))
+  await sql`UPDATE stock_usage_marks SET sold = (SELECT COALESCE(jsonb_agg(l), '[]'::jsonb) FROM jsonb_array_elements(sold) l WHERE l->>'channel' <> 'delivery') WHERE venue_id = ${V} AND day = ${D1}`
+  await inA(tx => keepLateUsage(tx, ids.a, V, [D1]))
+  assert.equal((await sql`SELECT count(*)::int AS n FROM stock_usage_late WHERE venue_id = ${V} AND day = ${D1}`)[0].n, 0)
   await till(true)
   assert.ok((await lines()).every(l => l.uncounted))
   await till(false)
@@ -164,4 +171,53 @@ test('the migration\'s words and statusKind() agree', async () => {
   const rows = await sql.unsafe(`SELECT s.status, ${cases} AS kind FROM (SELECT status, btrim(regexp_replace(lower(COALESCE(status, '')), '[^a-z]+', ' ', 'g')) AS w FROM unnest($1::text[]) AS t(status)) s`, [words])
   assert.deepEqual(rows.map(r => [r.status, r.kind]), words.map(w => [w, statusKind(w)]))
   assert.equal(refundCounts({ status: 'Pending' }), false)
+})
+
+test('an app never once read keeps no day open; one that was, and signed out, does', async () => {
+  await sql`DELETE FROM delivery_app_days`; await sql`DELETE FROM delivery_app_orders`
+  await till(false)
+  const [X, Y] = ['2026-06-01', '2026-06-02']
+  for (const d of [X, Y]) await send(d, { deliveroo: block([o('6', d + 'T18:00:00Z')]), just_eat: { status: 'signed_out' } })
+  const final = async () => (await inA(tx => salesByChannel(tx, ids.a, { venueIds: [V], from: X, to: Y, by: 'day' }))).final[V]
+  assert.deepEqual([(await final())[X].delivery, (await final())[Y].delivery], [true, true])
+  await send(X, { just_eat: block([]) }, { generated_at: X + 'T23:50:00Z' })
+  assert.match((await final())[Y].delivery, /Just Eat/)
+})
+
+test('a number used again the next day: the refund stays on the order it was for; no amount is not nought', async () => {
+  const P = '2026-05-11', Q = '2026-05-12'
+  const refund = date => ({ refunds: [{ order_number: '5', date, status: 'Refunded', partner_refund_value: 24 }] })
+  await send(P, { deliveroo: block([o('5', P + 'T18:00:00Z')]) })
+  await send(Q, { deliveroo: block([o('5', Q + 'T20:00:00Z')], refund(Q + 'T10:00:00Z')), just_eat: block([je('9', Q + 'T12:00:00Z', { total: null }), je('10', Q + 'T13:00:00Z')]) })
+  const tx = async () => ok(owner.get(`/api/orders/transactions?venue_id=${V}&from=${P}&to=${Q}`))
+  const roo = async () => (await tx()).rows.filter(r => r.source === 'deliveroo').map(r => [r.date, r.refunded_pence, r.net_pence]).sort()
+  assert.deepEqual(await roo(), [[P, 2400, 0], [Q, 0, 2400]])
+  const r = await tx()
+  const none = r.rows.find(x => x.number === '9')
+  assert.deepEqual([none.total_pence, none.net_pence], [null, null])
+  assert.equal((await ok(owner.get(`/api/orders/transactions?venue_id=${V}&from=${Q}&to=${Q}&source=just_eat`))).totals.average_pence, 2200)
+  assert.equal((await ok(owner.get(`/api/orders?venue_id=${V}&date=${Q}`))).orders.find(x => x.order_number === '9').total_pence, null)
+  // A refund sent with its day alone may be of that evening's order.
+  await sql`DELETE FROM delivery_app_refunds`
+  await send(Q, { deliveroo: block([o('5', Q + 'T20:00:00Z')], refund(Q)) }, { generated_at: Q + 'T23:50:00Z' })
+  assert.deepEqual(await roo(), [[P, 0, 2400], [Q, 2400, 0]])
+})
+
+test('the migration finds the reports otherDays() does', async () => {
+  const fs = await import('node:fs')
+  const text = fs.readFileSync(new URL('../../migrations/449_cash_delivery_apps_sales.sql', import.meta.url), 'utf8')
+  const update = /UPDATE delivery_app_days d SET several_days = true[\s\S]*?;/.exec(text)[0]
+  await sql`DELETE FROM delivery_app_days`; await sql`DELETE FROM delivery_app_orders`
+  const figures = { sales: { gross_sales: 24, net_sales: 20, orders: 1 } }
+  const [wide, night, again] = ['2026-07-10', '2026-07-15', '2026-07-20']
+  await send(wide, { deliveroo: block([o('1', wide + 'T18:00:00Z'), o('2', '2026-07-11T11:00:00Z')], figures) })
+  await send(night, { deliveroo: block([o('3', night + 'T18:00:00Z'), o('4', '2026-07-16T02:00:00Z')], figures) })
+  await send(again, { deliveroo: block([o('5', '2026-07-18T18:00:00Z'), o('6', again + 'T18:00:00Z')], figures) })
+  await send(again, { deliveroo: block([o('6', again + 'T18:00:00Z')], figures) }, { generated_at: again + 'T23:50:00Z' })
+  const read = () => sql`SELECT report_date::text AS day, several_days, gross_pence FROM delivery_app_days WHERE source = 'deliveroo' ORDER BY report_date`
+  const now = (await read()).map(r => [r.day, r.several_days, r.gross_pence])
+  assert.deepEqual(now, [[wide, true, null], [night, false, 2400], [again, false, 2400]])
+  await sql`UPDATE delivery_app_days SET several_days = false`
+  await sql.unsafe(update)
+  assert.deepEqual((await read()).map(r => [r.day, r.several_days, r.gross_pence]), now)
 })

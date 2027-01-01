@@ -12,6 +12,8 @@
 --         an order is stored): only 'sale' counts. Filled here once for the
 --         orders already in, by the same words.
 --   delivery_app_refunds.counts          refundCounts(), the same way.
+--   delivery_app_refunds.day_only        sent with a day and no time (kept as noon):
+--         only then may an order placed later that day be the one refunded.
 --   delivery_app_days.several_days       the report held orders of other days
 --         too (a week sent at once): the app's own totals in it aren't this
 --         day's, so they are not known.
@@ -37,13 +39,19 @@ UPDATE delivery_app_orders o SET kind = CASE
 ALTER TABLE delivery_app_refunds ADD COLUMN counts boolean NOT NULL DEFAULT true;
 UPDATE delivery_app_refunds
    SET counts = NOT (regexp_replace(lower(COALESCE(status, '')), '[^a-z]+', ' ', 'g') ~ '\m(reject|declin|denied|disput|pending|cancel|not)');
+ALTER TABLE delivery_app_refunds ADD COLUMN day_only boolean NOT NULL DEFAULT false;
+UPDATE delivery_app_refunds r SET day_only = true
+  FROM venues v WHERE v.id = r.venue_id AND (r.refunded_at AT TIME ZONE COALESCE(v.timezone, 'Europe/London'))::time = '12:00';
 
 ALTER TABLE delivery_app_days ADD COLUMN several_days boolean NOT NULL DEFAULT false;
--- Reports already in: one whose orders are of other calendar days as well.
+-- Reports already in: one whose orders are of other days as well, by the rule
+-- of otherDays() (up to 06:00 the next morning is still its night). Orders a
+-- newer copy of the report no longer listed say nothing of it.
 UPDATE delivery_app_days d SET several_days = true, gross_pence = NULL, net_pence = NULL, app_orders = NULL, app_cancelled = NULL
- WHERE EXISTS (SELECT 1 FROM delivery_app_orders o
-                WHERE o.venue_id = d.venue_id AND o.source = d.source AND o.report_date = d.report_date
-                  AND (o.placed_on < d.report_date OR o.placed_on > d.report_date + 1));
+ WHERE EXISTS (SELECT 1 FROM delivery_app_orders o JOIN venues v ON v.id = o.venue_id
+                WHERE o.missing_since IS NULL AND o.venue_id = d.venue_id AND o.source = d.source AND o.report_date = d.report_date
+                  AND o.placed_on <> d.report_date
+                  AND ((o.placed_at - interval '6 hours') AT TIME ZONE COALESCE(v.timezone, 'Europe/London'))::date <> d.report_date);
 
 ALTER TABLE gloriafood_map_rules ADD COLUMN source text NOT NULL DEFAULT 'gloriafood' CHECK (source IN ('gloriafood', 'delivery_apps'));
 DROP INDEX gloriafood_map_rules_ref;

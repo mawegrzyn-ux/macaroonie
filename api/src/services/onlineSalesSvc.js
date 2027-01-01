@@ -256,12 +256,13 @@ export async function onlineTransactions(tx, { tenantId, venue, from, to, source
       number: r.order_number, type_label: typeLabel(serviceType(r.service)),
       status: r.kind === 'sale' ? 'completed' : r.kind, status_label: r.status || 'No status', counted,
       note: counted ? null : KIND_WORDS[r.kind], tender: key, tender_label: tenderLabel(key), tender_detail: r.payment,
-      total_pence: orderAmount(r.source, r) ?? 0, tip_pence: 0, discount_pence: Math.abs(r.discount_pence || 0),
+      total_pence: orderAmount(r.source, r), tip_pence: 0, discount_pence: Math.abs(r.discount_pence || 0),
       fees_pence: (r.delivery_fee_pence || 0) + (r.service_fee_pence || 0), tax_pence: 0, refunded_pence: r.refunded,
     })
   }
 
-  for (const r of rows) r.net_pence = r.counted ? r.total_pence - r.refunded_pence : 0
+  // An app's order with no amount (null) is not known: in the list, in no sum and no average.
+  for (const r of rows) r.net_pence = !r.counted ? 0 : r.total_pence == null ? null : r.total_pence - r.refunded_pence
 
   // What the range holds, for the pickers (whatever the filters).
   const tenderSet = new Map()
@@ -274,11 +275,13 @@ export async function onlineTransactions(tx, { tenantId, venue, from, to, source
     .sort((a, b) => (a.date === b.date ? new Date(b.at) - new Date(a.at) : (a.date < b.date ? 1 : -1)))
 
   const totals = { orders: 0, not_counted: 0, sales_pence: 0, refunded_pence: 0, net_pence: 0, tip_pence: 0, discount_pence: 0, fees_pence: 0, tax_pence: 0 }
+  let amounts = 0
   const byTender = new Map()
   const bySource = new Map()
   for (const r of shown) {
     if (!r.counted) { totals.not_counted++; continue }
     totals.orders++
+    if (r.total_pence != null) amounts++
     totals.sales_pence += r.total_pence
     totals.refunded_pence += r.refunded_pence
     totals.net_pence += r.net_pence
@@ -294,7 +297,7 @@ export async function onlineTransactions(tx, { tenantId, venue, from, to, source
     s.orders++; s.sales_pence += r.total_pence; s.refunded_pence += r.refunded_pence; s.net_pence += r.net_pence
     bySource.set(r.source, s)
   }
-  totals.average_pence = totals.orders ? Math.round(totals.sales_pence / totals.orders) : 0
+  totals.average_pence = amounts ? Math.round(totals.sales_pence / amounts) : 0
 
   return {
     venue: { id: venue.id, name: venue.name, timezone: tz },
@@ -313,7 +316,7 @@ export async function onlineTransactions(tx, { tenantId, venue, from, to, source
 
 // ── CSV ───────────────────────────────────────────────────────
 
-const pounds = p => (Number(p || 0) / 100).toFixed(2)
+const pounds = p => (p === null ? '' : (Number(p || 0) / 100).toFixed(2))
 
 // Text cells: quoted when needed, and a leading = + - @ made harmless so a
 // spreadsheet never runs it as a formula.

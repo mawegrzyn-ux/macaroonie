@@ -108,9 +108,6 @@ export const decisions = {
     // What the other till's items are on our menus (migration 292): the
     // mapping's rules; what they decide is on ext_check_lines and ext_line_parts.
     'ext_map_rules',
-    // Deliveroo and Just Eat from another tool (migration 448): the key's
-    // hash and the cash-up mapping.
-    'delivery_app_links',
   ],
   out: {
     // pos_connections is read by the "Sales, every till" subjects

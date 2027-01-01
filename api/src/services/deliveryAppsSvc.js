@@ -250,7 +250,7 @@ async function readPush(tx, { link, body, reportDate, now }) {
       const [kept] = await tx`
         INSERT INTO delivery_app_refunds ${tx({ tenant_id: tenantId, venue_id: venueId, source, seq, ...f, counts: refundCounts(f), report_date: reportDate, generated_at: generated })}
         ON CONFLICT (venue_id, source, order_number, refunded_on, seq) DO UPDATE SET
-          refunded_at = EXCLUDED.refunded_at, status = COALESCE(EXCLUDED.status, delivery_app_refunds.status),
+          refunded_at = EXCLUDED.refunded_at, day_only = EXCLUDED.day_only, status = COALESCE(EXCLUDED.status, delivery_app_refunds.status),
           counts = CASE WHEN EXCLUDED.status IS NULL THEN delivery_app_refunds.counts ELSE EXCLUDED.counts END,
           order_total_pence = COALESCE(EXCLUDED.order_total_pence, delivery_app_refunds.order_total_pence),
           refund_pence = COALESCE(EXCLUDED.refund_pence, delivery_app_refunds.refund_pence),
@@ -302,7 +302,7 @@ const refundRows = (tx, { tenantId, venueId, first, last }) => tx`
     LEFT JOIN LATERAL (
       SELECT o.id, o.status FROM delivery_app_orders o
        WHERE o.tenant_id = r.tenant_id AND o.venue_id = r.venue_id AND o.source = r.source AND o.order_number = r.order_number
-         AND o.placed_at < r.refunded_at + interval '1 day' AND o.placed_at > r.refunded_at - interval '60 days'
+         AND (o.placed_at <= r.refunded_at OR (r.day_only AND o.placed_on <= r.refunded_on)) AND o.placed_at > r.refunded_at - interval '60 days'
        ORDER BY o.placed_at DESC LIMIT 1) o ON true
    WHERE r.tenant_id = ${tenantId} AND r.venue_id = ${venueId} AND r.refunded_at >= ${first} AND r.refunded_at < ${last}
    ORDER BY r.refunded_at, r.source, r.order_number, r.seq`
@@ -392,10 +392,10 @@ export async function sentInDifferent(tx, { tenantId, venueId, dates }) {
 export const refundedOn = o => `COALESCE((
   SELECT sum(r.refund_pence)::int FROM delivery_app_refunds r
    WHERE r.tenant_id = ${o}.tenant_id AND r.venue_id = ${o}.venue_id AND r.source = ${o}.source AND r.order_number = ${o}.order_number AND r.counts
-     AND r.refunded_at > ${o}.placed_at - interval '1 day' AND r.refunded_at < ${o}.placed_at + interval '60 days'
+     AND (r.refunded_at >= ${o}.placed_at OR (r.day_only AND r.refunded_on >= ${o}.placed_on)) AND r.refunded_at < ${o}.placed_at + interval '60 days'
      AND NOT EXISTS (SELECT 1 FROM delivery_app_orders n
                       WHERE n.tenant_id = r.tenant_id AND n.venue_id = r.venue_id AND n.source = r.source AND n.order_number = r.order_number
-                        AND n.placed_at > ${o}.placed_at AND n.placed_at < r.refunded_at + interval '1 day')), 0)`
+                        AND n.placed_at > ${o}.placed_at AND (n.placed_at <= r.refunded_at OR (r.day_only AND n.placed_on <= r.refunded_on)))), 0)`
 
 /** An order's trading day, in SQL (o the order, l its venue's link, v its venue). */
 export const orderDay = (o, l, v) => `((${o}.placed_at AT TIME ZONE COALESCE(${v}.timezone, 'Europe/London')) - COALESCE(${l}.day_starts_at, '00:00')::interval)::date`
@@ -432,13 +432,14 @@ export async function appVenues(tx, tenantId, venueIds = null) {
 /**
  * Why a day's sales on the apps are not all in, or true: (venueId, day) ->
  * true | reason | null (the apps weren't read then: no mark). A day whose
- * report never came stays open: what it sold is not known, never nought.
+ * report never came stays open: what it sold is not known, never nought. An
+ * app that has never once been read (a venue that isn't on it) keeps nothing open.
  */
 export async function appFinal(tx, tenantId, venueIds, from, to) {
   const [reads, firsts, holes, on] = await Promise.all([
     tx`SELECT venue_id, source, report_date::text AS day, status, orders_given, app_orders, cardinality(unread_orders) AS unread
          FROM delivery_app_days WHERE tenant_id = ${tenantId} AND venue_id = ANY(${venueIds}::uuid[]) AND report_date BETWEEN ${from}::date AND ${to}::date`,
-    tx`SELECT venue_id, source, min(report_date)::text AS first, max(report_date)::text AS last
+    tx`SELECT venue_id, source, min(report_date) FILTER (WHERE status = 'ok')::text AS first, max(report_date)::text AS last
          FROM delivery_app_days WHERE tenant_id = ${tenantId} AND venue_id = ANY(${venueIds}::uuid[]) GROUP BY venue_id, source`,
     tx`SELECT o.venue_id, o.source, ${tx.unsafe(orderDay('o', 'l', 'v'))}::text AS day, count(*)::int AS listed,
               count(*) FILTER (WHERE o.kind = 'sale' AND o.subtotal_pence IS NULL AND (o.source = 'just_eat' OR o.total_pence IS NULL))::int AS no_amount
@@ -456,7 +457,7 @@ export async function appFinal(tx, tenantId, venueIds, from, to) {
     for (const f of firsts.filter(x => x.venue_id === venueId)) {
       const has = held.get(k(venueId, f.source, day))
       const name = appLabel(f.source)
-      if (day < f.first || (day > f.last && !on.get(venueId)?.is_on)) {
+      if (!f.first || day < f.first || (day > f.last && !on.get(venueId)?.is_on)) {
         if (has?.listed) return `Only part of ${name}'s orders came in`
         continue
       }
@@ -484,9 +485,9 @@ export async function boardAppOrders(tx, { tenantId, venueId, date, timezone, cu
     order_type: r.service && /collect|pick/i.test(r.service) ? 'pickup' : 'delivery', type_label: r.service || 'Delivery',
     promised_at: r.placed_at, accepted_at: r.placed_at, currency: currency || 'GBP',
     payment: r.payment, payment_label: r.payment || 'Paid on ' + appLabel(r.source), paid_online: true,
-    items: (r.items || []).map((d, i) => ({ id: String(i), qty: d.qty, name: d.name, options: [], note: null, line_total_pence: d.total_pence ?? 0 })),
+    items: (r.items || []).map((d, i) => ({ id: String(i), qty: d.qty, name: d.name, options: [], note: null, line_total_pence: d.total_pence ?? null })),
     subtotal_pence: r.subtotal_pence, discount_pence: Math.abs(r.discount_pence || 0), delivery_fee_pence: r.delivery_fee_pence || 0,
-    service_fee_pence: r.service_fee_pence || 0, tip_pence: 0, tax_pence: 0, total_pence: orderAmount(r.source, r) ?? 0, refunded_pence: r.refunded,
+    service_fee_pence: r.service_fee_pence || 0, tip_pence: 0, tax_pence: 0, total_pence: orderAmount(r.source, r), refunded_pence: r.refunded,
   }))
 }
 

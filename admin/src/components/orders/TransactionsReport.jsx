@@ -12,7 +12,7 @@ import { Download, ChevronDown, ChevronRight, Loader2 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { Btn, Check, Chip, DateButton, EmptyPage, ErrorNote, Pick, Section, Segmented } from '@/components/kit'
-import { money, timeOf, GloriaFoodBadge } from '@/components/orders/shared'
+import { amount, money, timeOf, GloriaFoodBadge } from '@/components/orders/shared'
 import { shortDay } from '@/components/orders/orderWords'
 
 const PAGE = 100
@@ -264,9 +264,9 @@ function TxRow({ t, tz, cur, open, onToggle }) {
           <div className={cn(!muted && 'text-foreground')}>{t.tender_label}</div>
           {t.tender_detail && <div className="text-muted-foreground">{t.tender_detail}</div>}
         </td>
-        <td className="px-3 py-2.5 text-right whitespace-nowrap tabular-nums">{money(t.total_pence, cur)}</td>
+        <td className="px-3 py-2.5 text-right whitespace-nowrap tabular-nums">{amount(t.total_pence, cur)}</td>
         <td className="px-3 py-2.5 text-right whitespace-nowrap tabular-nums">{t.refunded_pence ? money(t.refunded_pence, cur) : ''}</td>
-        <td className={cn('px-3 py-2.5 text-right whitespace-nowrap tabular-nums font-semibold', muted && 'font-normal line-through')}>{money(t.counted ? t.net_pence : t.total_pence, cur)}</td>
+        <td className={cn('px-3 py-2.5 text-right whitespace-nowrap tabular-nums font-semibold', muted && 'font-normal line-through')}>{amount(t.counted ? t.net_pence : t.total_pence, cur)}</td>
       </tr>
       {open && (
         <tr className="border-b bg-muted">

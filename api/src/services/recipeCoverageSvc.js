@@ -366,7 +366,9 @@ async function loadNamedLines(tx, tenantId, venueId, from, to, channel) {
       // What the order says, whatever its mapping makes of it: how a closed day knows the line again (changedLines()).
       const src = { src: line_id, src_qty: d.qty, ...(takes === 'no' || d.state === 'ignored' ? { uncounted: true } : {}) }
       if (takes !== 'yes' || d.state !== 'mapped') {
-        out.push({ ...base, ...src, line_id, dish_id: null, name: d.name, qty: d.qty, sales_pence: d.sales_pence, net_pence: d.net_pence, options: [], mapping: takes === 'ask' ? 'ask' : d.state })
+        // The apps' orders before anybody has said about the till: listed, with no money, or a till's sale would count twice.
+        const money = apps && takes === 'ask' ? { sales_pence: 0, net_pence: 0 } : { sales_pence: d.sales_pence, net_pence: d.net_pence }
+        out.push({ ...base, ...src, line_id, dish_id: null, name: d.name, qty: d.qty, ...money, options: [], mapping: takes === 'ask' ? 'ask' : d.state })
         continue
       }
       for (const x of d.dishes) out.push({ ...base, ...src, line_id, dish_id: x.dish_id, name: d.name, qty: x.qty, sales_pence: x.sales_pence, net_pence: exVat ? exVat(x.dish_id, base.order_type_id, x.sales_pence) : x.net_pence, options: x.options, mapping: null })

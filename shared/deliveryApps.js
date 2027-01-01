@@ -183,7 +183,8 @@ export function refundFromPush(r, { timezone = 'Europe/London', now = new Date()
   const order_number = numberOf(r)
   if (!order_number) return { problem: 'no order_number' }
   // A refund may give its day alone: noon of that day on the venue's clock.
-  const at = momentOf(r.date, timezone) || momentOf(String(r.date ?? '') + 'T12:00', timezone)
+  const timed = momentOf(r.date, timezone)
+  const at = timed || momentOf(String(r.date ?? '') + 'T12:00', timezone)
   if (!at) return { order_number, problem: 'date is not a date' }
   if (at.getTime() > now.getTime() + DAY_MS) return { order_number, problem: 'date is in the future' }
   const order_total_pence = moneyPence(r.order_total)
@@ -191,7 +192,7 @@ export function refundFromPush(r, { timezone = 'Europe/London', now = new Date()
   if (order_total_pence === undefined || refund_pence === undefined) return { order_number, problem: 'an amount is not an amount' }
   return {
     refund: {
-      order_number, refunded_at: at.toISOString(), refunded_on: localDay(at, timezone), status: text(r.status, 60),
+      order_number, refunded_at: at.toISOString(), refunded_on: localDay(at, timezone), day_only: !timed, status: text(r.status, 60),
       order_total_pence, refund_pence: refund_pence == null ? null : Math.abs(refund_pence), reason: text(r.reason, 300),
     },
   }

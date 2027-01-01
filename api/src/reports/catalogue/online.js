@@ -90,7 +90,7 @@ const ALL_SALES = `(
          (CASE WHEN d.service ~* 'collect|pick ?up|take ?away' THEN 'pickup' ELSE 'delivery' END) AS type,
          (CASE d.kind WHEN 'sale' THEN 'completed' ELSE d.kind END) AS status, (d.kind = 'sale') AS counted,
          (CASE WHEN d.payment ~* 'cash' THEN 'cash' ELSE 'online' END) AS tender,
-         COALESCE(CASE WHEN d.source = 'deliveroo' THEN COALESCE(d.subtotal_pence, d.total_pence) ELSE d.total_pence END, 0) AS total_pence,
+         (CASE WHEN d.source = 'deliveroo' THEN COALESCE(d.subtotal_pence, d.total_pence) ELSE d.total_pence END) AS total_pence,
          0 AS tip_pence, abs(COALESCE(d.discount_pence, 0)) AS discount_pence,
          (COALESCE(d.delivery_fee_pence, 0) + COALESCE(d.service_fee_pence, 0)) AS fees_pence, 0 AS tax_pence, ${refundedOn('d')} AS refunded_pence
     FROM delivery_app_orders d
@@ -425,7 +425,7 @@ export const subjects = [
       discounts: sum('discount_pence', { type: 'money', label: 'Discounts', where: '{t}.counted', about: 'Discounts on orders that count as sales.' }),
       fees_total: sum('fees_pence', { type: 'money', label: 'Delivery and fees', where: '{t}.counted', about: 'Delivery and other fees on orders that count as sales.' }),
       tax_total: sum('tax_pence', { type: 'money', label: 'VAT or tax', where: '{t}.counted', about: 'The VAT or tax in orders that count as sales.' }),
-      average_order: ratio('sales', 'orders', { type: 'money', label: 'Average order', about: 'Sales divided by the orders that count as sales (every source).' }),
+      average_order: avg('total_pence', { type: 'money', label: 'Average order', where: '{t}.counted', about: 'The average total of the orders that count as sales (every source). A Just Eat or Deliveroo order sent with no amount is left out.' }),
       not_counted: count({ label: 'Not counted', where: 'NOT {t}.counted', about: 'Orders that don\'t count as sales: your own rejected or cancelled orders, and GloriaFood orders not accepted or sent as tests.' }),
     },
     list: ['date', 'at', 'source', 'number', 'type', 'status', 'tender', 'total', 'refunded', 'net'],

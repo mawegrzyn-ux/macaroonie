@@ -714,6 +714,10 @@ export async function keepLateUsage(tx, tenantId, venueId, days, { fingerprints 
     if (mark && mark.sold == null) continue
     const c = changedLines(mark?.sold, nowOf.get(day))
     keeps.set(day, c.kept)
+    // Deliveroo and Just Eat before anybody has said about the till: no sale of theirs to be late.
+    const said = l => !(l.channel === 'delivery' && l.mapping === 'ask')
+    c.added = c.added.filter(said)
+    c.gone = c.gone.filter(said)
     if (c.added.length || c.gone.length) changes.set(day, c)
   }
   const late = [...changes].flatMap(([day, c]) => [...c.added, ...c.gone].map(l => ({ ...l, day, at: atOf.get(day), venue_id: venueId })))

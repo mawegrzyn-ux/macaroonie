@@ -58,7 +58,7 @@ function orderLine(o, tz, cur) {
     ...(guestOf(o) ? { name: guestOf(o) } : {}),
     ...(at ? { time: at } : {}),
     ...(items ? { items } : {}),
-    total: pence(o.total_pence, cur),
+    total: o.total_pence == null ? 'not shown' : pence(o.total_pence, cur),
     paid: isApp(o) ? o.payment_label : isGf(o) ? (o.paid_online ? 'paid online' : o.payment_label || 'pay on collection') : PAID[o.payment_status] || 'not paid',
     ...(isGf(o) ? { from: 'GloriaFood' + (o.imported ? ' (imported)' : '') } : {}),
     ...(isApp(o) ? { from: APPS[o.source], ...(o.counted ? {} : { not_counted: o.app_status || 'no status' }), ...(o.refunded_pence ? { refunded: pence(o.refunded_pence, cur) } : {}) } : {}),

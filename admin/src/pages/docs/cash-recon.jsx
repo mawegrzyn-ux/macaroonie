@@ -580,7 +580,8 @@ export function Section() {
         <Mono>source</Mono>); <Mono>onlineTransactions()</Mono>, <Mono>online.sales</Mono> and{' '}
         <Mono>boardAppOrders()</Mono> (past days of GET /api/orders) list them. <Mono>delivery_app_orders.kind</Mono> and{' '}
         <Mono>delivery_app_refunds.counts</Mono> are <Mono>statusKind()</Mono> and <Mono>refundCounts()</Mono>, written when stored,
-        for SQL to read. <Mono>delivery_app_days.several_days</Mono>: the report held other days&apos; orders, so its totals
+        for SQL to read. <Mono>delivery_app_refunds.day_only</Mono>: sent with no time, so it may be of an order placed
+        later that day. <Mono>delivery_app_days.several_days</Mono>: the report held other days&apos; orders, so its totals
         are not known.
       </P>
       <H3>GloriaFood: importing past orders (migration 162)</H3>
