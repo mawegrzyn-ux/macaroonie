@@ -52,8 +52,9 @@ import { ToolError, callApi, audit, requireStaffPermission, staffPermissionLevel
 import { menuSaveBody } from '../../routes/menus.js'
 import { stepRule } from '../../../../shared/combos.js'
 import { changedPrice } from '../../../../shared/scenarios.js'
-import { pickByName, DateStr, TimeStr, localParts, whenText, zonedInstant, touchesAllergens, capSides } from './util.js'
+import { pickByName, DateStr, TimeStr, localParts, whenText, zonedInstant, touchesAllergens, capSides, SeenPin, cardStamp, sameAsCard } from './util.js'
 import { norm, sameName, money, findTag, dishTags, allergensKnown, dishOptions, matchDish } from './dishSearch.js'
+import { dishFit, recordedWords } from '../../../../shared/allergyWords.js'
 
 // Dishes per create_menu / add_dishes call. A whole menu read from a photo is
 // one tool input the model writes in a single reply (chat.js MAX_TOKENS), so
@@ -615,11 +616,40 @@ export const promptNotes = [
     'staff member\'s word, and when reading a menu photo or PDF, only add allergens printed on it. A big menu goes ' +
     'in batches of up to 50 dishes: create_menu with the first sections, then add_dishes for the rest straight ' +
     'away, a section or two per call, without waiting for the cards; tell the staff member to confirm the cards in ' +
-    'order. Allergy questions: answer from find_dishes or get_menu, and say to check with the kitchen for a ' +
+    'order. Allergy questions: answer from find_dishes only, which reads the live menus (get_menu shows the draft, ' +
+    'which guests aren\'t served yet); pass on what it says nobody checked, and say to check with the kitchen for a ' +
     'serious allergy. Menu changes are saved to the draft: guests, the till and Deliveroo keep the live menu until ' +
     'it is published, so after a change say it is in the draft and offer to publish it (now or at a time); never ' +
-    'publish unless the staff member asks. Allergy questions use the live menus.',
+    'publish unless the staff member asks.',
 ]
+
+// The most menus one search reads.
+const MENUS_LOOKED = 20
+
+/** A combo on the Allergy check page's own matrix: { item, tags }, or null when it isn't there. */
+function comboIn(matrix, id) {
+  const item = (matrix?.sections || []).flatMap(s => s.items || []).find(i => i.id === id)
+  return item?.combo ? { item, tags: matrix.tags || [] } : null
+}
+
+/**
+ * How a combo answers a question by tags, by the page's rule (dishFit()): what a
+ * guest can't have, and the diet they need. An allergen in `has` asks which
+ * combos can hold it. Null when it has nothing to do with the question.
+ */
+function comboAnswer({ item, tags }, { has, free }) {
+  const wanted = has.filter(t => t.kind === 'allergen')
+  if (wanted.some(t => !item.levels?.[t.id]) && !item.combo.gaps) return null
+  const diets = has.filter(t => t.kind !== 'allergen')
+  const picks = Object.fromEntries([...free.map(t => [t.id, 'not']), ...diets.map(t => [t.id, 'has'])])
+  const fit = dishFit(item, tags, picks)
+  const SAYS = { no: 'not for this guest', unknown: 'check first', ask: 'only if the kitchen leaves something out', clear: 'not recorded in any dish it can hold' }
+  return {
+    ...(free.length || diets.length ? { answer: SAYS[fit.key], ...(fit.why ? { why: fit.why } : {}) } : {}),
+    ...(wanted.length ? { recorded: recordedWords(item, tags).allergens } : {}),
+    ...(item.options ? { options_not_checked: true } : {}),
+  }
+}
 
 export const menuTools = [
   {
@@ -669,7 +699,7 @@ export const menuTools = [
       'their level (contains, may contain, can be left out), dietary tags, calories, and whether they can be ordered ' +
       'online. Descriptions come with details: true or when one section is asked for. Also lists the tags and option ' +
       'groups that exist, to use with the change tools. Shows the draft (what the change tools edit) unless ' +
-      'version: "live" (what guests and the till see now).',
+      'version: "live" (what guests and the till see now). Never for a guest\'s allergy question: that is find_dishes.',
     input: z.object({
       menu:    z.string().min(1).max(200).describe('Menu name or id'),
       section: z.string().max(120).optional().describe('Only this section'),
@@ -705,7 +735,7 @@ export const menuTools = [
             const opts = dishOptions(it)
             return {
               name: it.name,
-              ...(it.kind === 'combo' ? { combo: comboText(it, sections) } : {}),
+              ...(it.kind === 'combo' ? { combo: comboText(it, full.sections || []) } : {}),
               price: it.price_pence != null ? money(it.price_pence) : (opts.length ? 'by option' : 'no price'),
               ...(opts.length ? { options: opts } : {}),
               ...(t.allergens.length ? { allergens: t.allergens } : {}),
@@ -719,6 +749,7 @@ export const menuTools = [
             }
           }),
         })),
+        allergens_note: (live ? '' : 'These are the draft\'s allergens, not what guests are served. ') + 'For a guest\'s allergy question use find_dishes: it reads the live menus, and says which dishes have choices nobody checked.',
         allergen_tags: tags.filter(t => t.kind === 'allergen').map(t => t.label),
         dietary_tags: tags.filter(t => t.kind !== 'allergen').map(t => t.label),
         option_groups: groups.map(g => g.name + ' (' + (g.price_mode === 'extra' ? 'extra' : 'choice') + ': ' +
@@ -734,10 +765,10 @@ export const menuTools = [
     description:
       'Finds dishes across menus by name (search: words in a dish\'s name, description, or its option and choice ' +
       'names, e.g. "tofu" finds a curry with a Tofu choice, named in matching_option), and/or by tags: has (dishes with all of these allergens or dietary ' +
-      'tags) and free_from (dishes without these allergens; a dish where the allergen can be left out on request is ' +
+      'tags) and free_from (dishes without these allergens; not_marked is the same for a dietary tag, "not spicy"; a dish where the allergen can be left out on request is ' +
       'included, marked "ask for it without"; "may contain" counts as having it; a dish nobody recorded allergens on ' +
-      'is listed apart, never as free from anything). A combo is made of other dishes: a question by tags leaves ' +
-      'combos out and names them, so check the dishes in one. Searches the live menus (what ' +
+      'is listed apart, never as free from anything). A combo (meal deal) is answered by every dish it can hold, apart, under combos. options_not_checked ' +
+      'on a dish or combo: it has choices (a sauce, a side) and nobody records allergens on a choice, so say to ask the kitchen. Searches the live menus (what ' +
       'guests are served) shown to guests, unless include_unpublished (also menus hidden from guests, and drafts of ' +
       'menus never published) or version: "draft". Use it for allergy questions.',
     // Allergy answers are open to the Allergen lookup as well as Menus
@@ -747,6 +778,7 @@ export const menuTools = [
       search:    z.string().max(200).optional(),
       has:       z.array(z.string().min(1).max(60)).max(10).optional(),
       free_from: z.array(z.string().min(1).max(60)).max(14).optional(),
+      not_marked: z.array(z.string().min(1).max(60)).max(10).optional().describe('Dietary tags the dish must not carry, e.g. ["Spicy"]'),
       menu:      z.string().max(200).optional().describe('Only this menu'),
       include_unpublished: z.boolean().optional(),
       version:   z.enum(['live', 'draft']).optional().describe('live (default) or draft'),
@@ -760,8 +792,8 @@ export const menuTools = [
           throw new ToolError('Drafts and menus never published need Menus access. The Allergy check answers from what guests are served.', 403)
         }
       }
-      if (!input.search && !input.has?.length && !input.free_from?.length) {
-        throw new ToolError('Give a search, has or free_from.', 400)
+      if (!input.search && !input.has?.length && !input.free_from?.length && !input.not_marked?.length) {
+        throw new ToolError('Give a search, has, free_from or not_marked.', 400)
       }
       const [menus, tags] = await Promise.all([loadMenus(ctx), callApi(ctx, 'GET', '/api/menus/dietary/all')])
       const pool = input.menu ? [pickMenu(menus, input.menu)] : menus
@@ -770,15 +802,22 @@ export const menuTools = [
       const unknown = []
       const has = (input.has || []).map(n => want(n) ?? (unknown.push(n), null)).filter(Boolean)
       const free = (input.free_from || []).map(n => findTag(tags, n, 'allergen') ?? (unknown.push(n), null)).filter(Boolean)
+      const notMarked = (input.not_marked || []).map(n => findTag(tags, n, 'dietary') ?? (unknown.push(n), null)).filter(Boolean)
       if (unknown.length) {
         throw new ToolError('No tag called ' + unknown.join(', ') + '. Tags: ' + tags.map(t => t.label).join(', ') + '.', 404)
       }
       const words = norm(input.search || '').split(' ').filter(Boolean)
-      const byTags = has.length > 0 || free.length > 0
-      const hits = [], noInfo = [], combos = []
+      const byTags = has.length > 0 || free.length > 0 || notMarked.length > 0
+      const hits = [], noInfo = [], combos = [], combosLeft = [], notLooked = []
+      // The Allergy check page's own answer on a menu, read once and only when a combo on it is asked about.
+      const matrices = new Map()
+      const matrixOf = m => {
+        if (!matrices.has(m.id)) matrices.set(m.id, callApi(ctx, 'GET', '/api/menus/' + m.id + '/allergens?version=live'))
+        return matrices.get(m.id)
+      }
       let looked = 0
       for (const m of pool) {
-        if (looked >= 20) break
+        if (looked >= MENUS_LOOKED) { if (m.is_published || input.include_unpublished) notLooked.push(menuLabel(m)); continue }
         let full = useDraft ? await loadMenu(ctx, m.id) : await loadLive(ctx, m.id)
         if (!full && menusAccess && (input.menu || input.include_unpublished)) full = await loadMenu(ctx, m.id)
         if (!full) continue
@@ -789,19 +828,28 @@ export const menuTools = [
             // The one dish search (dishSearch.js), shared with the guests' find_dishes.
             // A combo's own tags say nothing about its dishes: it answers no question by tags itself.
             const combo = it.kind === 'combo'
-            const hit = matchDish(it, s, full, combo ? { words, foodOnly: byTags } : { words, has, free })
+            const hit = matchDish(it, s, full, combo ? { words, foodOnly: byTags } : { words, has, free: [...free, ...notMarked] })
             if (!hit) continue
             const where = { name: it.name, menu: menuLabel(m) }
-            if (combo && byTags) { combos.push(where); continue }
+            // Live only: a draft has no such answer worked out for it.
+            const known = combo && full.version === 'live' ? comboIn(await matrixOf(m), it.id) : null
+            if (combo && byTags) {
+              if (!known) { combosLeft.push(where); continue }
+              const answer = comboAnswer(known, { has, free: [...free, ...notMarked] })
+              if (answer) combos.push({ ...where, ...answer })
+              continue
+            }
             if (free.length && !allergensKnown(tags, it)) { noInfo.push(where); continue }
+            const eaten = !combo && needsAllergens(itemType(it, s, full))
             const tg = dishTags(tags, it)
             hits.push({
               name: it.name, menu: menuLabel(m), section: s.title,
               price: it.price_pence != null ? money(it.price_pence) : (it.variant_groups?.length || it.variants?.length) ? 'by option' : 'no price',
               ...(hit.options.length ? { matching_option: hit.options } : {}),
-              ...(combo ? { combo: 'Made of other dishes: check the allergens of each one' }
+              ...(combo ? { combo: known ? 'Made of other dishes. ' + recordedWords(known.item, known.tags).allergens : 'Made of other dishes: check the allergens of each one' }
                 : tg.allergens.length ? { allergens: tg.allergens }
-                  : needsAllergens(itemType(it, s, full)) ? { allergens: 'none recorded: check before saying it is free from anything' } : {}),
+                  : eaten ? { allergens: 'none recorded: check before saying it is free from anything' } : {}),
+              ...(known?.item.options || (eaten && (it.variant_groups?.length || it.variants?.length)) ? { options_not_checked: true } : {}),
               ...(tg.dietary.length ? { dietary: tg.dietary } : {}),
               ...(hit.ask.length ? { ask_for_it_without: hit.ask } : {}),
               ...(s.visibility === 'hidden' ? { section_hidden: true } : {}),
@@ -819,9 +867,15 @@ export const menuTools = [
           no_allergens_recorded_note: 'Nobody has recorded allergens on these, so they are not free from anything: say to check with the kitchen.',
         } : {}),
         ...(combos.length ? {
-          combos_left_out: combos.slice(0, SIDE_MAX), combos_left_out_total: combos.length,
-          combos_left_out_note: 'A combo is as safe as every dish in it. Search the dishes themselves, or open the Allergy check page, which works each combo out.',
+          combos: combos.slice(0, SIDE_MAX), combos_total: combos.length,
+          combos_note: 'Each goes by every dish it can hold, as the Allergy check page does.',
         } : {}),
+        ...(combosLeft.length ? {
+          combos_left_out: combosLeft.slice(0, SIDE_MAX), combos_left_out_total: combosLeft.length,
+          combos_left_out_note: 'These aren\'t live, so nothing is worked out for them: a combo is as safe as every dish in it.',
+        } : {}),
+        ...([...hits.slice(0, 60), ...combos].some(d => d.options_not_checked) ? { options_not_checked_note: 'Nobody records allergens on a dish\'s choices (a sauce, a side): where options_not_checked is true, say to ask the kitchen about them.' } : {}),
+        ...(notLooked.length ? { menus_not_looked_at: notLooked.slice(0, SIDE_MAX), menus_not_looked_at_note: 'Only the first ' + MENUS_LOOKED + ' menus were searched: say so, and ask again with menu for one of these.' } : {}),
         searched: useDraft ? 'drafts' : 'live menus',
         note_on_allergens: 'From the allergen tags on the ' + (useDraft ? 'draft' : 'live') + ' menus. Always check with the kitchen for a serious allergy.',
       }
@@ -1225,6 +1279,7 @@ export const menuTools = [
       date: DateStr.optional().describe('Go live on this date (YYYY-MM-DD); leave date and time out for now'),
       time: TimeStr.optional().describe('Go live at this time (HH:MM); with no date, today'),
       note: z.string().max(200).optional().describe('What this publish is, e.g. "New prices from April"'),
+      seen: SeenPin,
     }),
     confirm: true,
     async describe(ctx, input) {
@@ -1239,12 +1294,16 @@ export const menuTools = [
         ]),
         ...warn(p.warnings),
         confirmLabel: p.at ? 'Schedule' : 'Publish now',
+        // The card may wait for days: it publishes what it listed, when it said, or nothing.
+        pin: { seen: p.seen, ...(p.date ? { date: p.date } : {}) },
       }
     },
     async run(ctx, input) {
       await requireEdit(ctx)
       const p = await planPublish(ctx, input)
-      return audited(ctx, 'publish_menu', input, async () => {
+      sameAsCard(input, p.seen, 'The menu\'s draft')
+      const { seen: _pin, ...said } = input
+      return audited(ctx, 'publish_menu', said, async () => {
         const r = await callApi(ctx, 'POST', '/api/menus/' + p.menu.id + '/publish', {
           body: { at: p.at ? new Date(p.at).toISOString() : null, note: input.note || null },
         })
@@ -1293,9 +1352,9 @@ async function planPublish(ctx, input) {
   if (input.date && !input.time) throw new ToolError('Give a time to go live as well as the date.', 400)
   const m = pickMenu(await loadMenus(ctx), input.menu)
   const tz = await menuTz(ctx, m.venue_id)
-  let at = null
+  let at = null, date = null
   if (input.time) {
-    const date = input.date || localParts(new Date(), tz).date
+    date = input.date || localParts(new Date(), tz).date
     at = await zonedInstant(date, input.time, tz)
     if (new Date(at) <= new Date(Date.now() + 30_000)) {
       if (input.date) throw new ToolError(whenText(at, tz) + ' has passed. Leave date and time out to publish now.', 422)
@@ -1315,7 +1374,7 @@ async function planPublish(ctx, input) {
   }
   const prices = status.changes.filter(c => c.kind === 'price' || c.kind === 'options').length
   if (prices) warnings.push(plural(prices, 'price change') + ': check them before guests see them.')
-  return { menu: m, tz, at, status, warnings }
+  return { menu: m, tz, at, date, status, warnings, seen: cardStamp([status.live?.release_id ?? null, status.draft_hash]) }
 }
 
 async function planCancelPublish(ctx, input) {

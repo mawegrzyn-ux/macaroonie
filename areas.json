@@ -972,7 +972,7 @@
    "paths": [
     "admin/src/components/menus/Fold.jsx",
     "admin/src/components/menus/MenuList.jsx",
-    "admin/src/components/menus/allergyWords.js",
+    "shared/allergyWords.js",
     "admin/src/components/menus/deliverooWords.js",
     "admin/src/components/menus/menuTimesWords.js",
     "admin/src/components/menus/menuWords.js",
@@ -1050,6 +1050,7 @@
     "shared/test/printGrid.test.mjs"
    ],
    "public": [
+    "shared/allergyWords.js",
     "admin/src/components/menus/menuWords.js",
     "api/src/services/menuReleases.js",
     "api/src/services/menuSeeds.js",
@@ -1169,6 +1170,7 @@
     "api/src/services/whatsappErase.js",
     "api/test/pepper-corrections.test.mjs",
     "api/test/pepper-gaps-cover.test.mjs",
+    "api/test/pepper-wrong-answers.test.mjs",
     "api/test/pepper-whatsapp.test.mjs",
     "api/test/support/fake-whatsapp.mjs",
     "shared/whatsapp.js",

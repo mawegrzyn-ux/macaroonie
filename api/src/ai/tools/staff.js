@@ -30,7 +30,7 @@ import { allocateBestFit } from '../../services/occupancySvc.js'
 import { zonedInstant } from '../../../../shared/localInfo.js'
 import { canEmailGuest, isNewEmail } from '../../../../shared/bookingEmail.js'
 import {
-  DateStr, TimeStr, StaffPartySize, localParts, longDate, whenText, reference,
+  DateStr, TimeStr, StaffPartySize, localParts, longDate, whenText, staffReference, refParts,
   venueRules, nearestTimes, asTool, surnameOf, remember,
 } from './util.js'
 
@@ -39,7 +39,7 @@ const STATUS_LABELS = {
   unconfirmed: 'Unconfirmed', confirmed: 'Confirmed', reconfirmed: 'Re-confirmed', arrived: 'Arrived',
   seated: 'Seated', checked_out: 'Left', cancelled: 'Cancelled', no_show: 'No show',
 }
-const BookingRef = z.string().min(6).max(40).describe('booking_id, or the 8-character reference')
+const BookingRef = z.string().min(6).max(40).describe('booking_id, or its reference: 8 characters, or as in the guest\'s email (CO-A3F2)')
 
 /** An active venue of this tenant (shared with the H&S tools). */
 export async function staffVenue(ctx, venueId) {
@@ -51,16 +51,20 @@ export async function staffVenue(ctx, venueId) {
   return remember(ctx, v)
 }
 
-/** Booking by id or 8-character reference, in this tenant only. */
+/** The SQL of refParts() on bookings b and venues v. */
+const referenceSql = r => (r.eight ? sql`(upper(b.reference) = ${r.eight} OR upper(left(b.id::text, 8)) = ${r.eight})`
+  : sql`(upper(left(b.id::text, 4)) = ${r.four} AND upper(left(v.name, 2)) = ${r.venue})`)
+
+/** Booking by id or by any reference it goes by (util.js staffReference()), in this tenant only. */
 async function staffBooking(ctx, idOrRef) {
   const key = String(idOrRef || '').trim().replace(/^#/, '')
   const isId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(key)
-  const ref = key.toUpperCase()
-  if (!isId && !/^[0-9A-F]{8}$/.test(ref)) throw new ToolError('Give a booking_id or an 8-character reference.', 422)
+  const ref = refParts(key)
+  if (!isId && !ref) throw new ToolError('Give a booking_id or a reference: 8 characters, or the one in the guest\'s email (CO-A3F2).', 422)
   const rows = await tenantSql(ctx.tenantId)`
-    SELECT b.id FROM bookings b
+    SELECT b.id FROM bookings b JOIN venues v ON v.id = b.venue_id AND v.tenant_id = b.tenant_id
      WHERE b.tenant_id = ${ctx.tenantId}
-       AND ${isId ? sql`b.id = ${key}::uuid` : sql`upper(left(b.id::text, 8)) = ${ref}`}
+       AND ${isId ? sql`b.id = ${key}::uuid` : referenceSql(ref)}
      LIMIT 2
   `
   if (!rows.length) throw new ToolError('Booking not found.', 404)
@@ -77,7 +81,7 @@ function staffView(b) {
   const end = localParts(b.ends_at, tz)
   return {
     booking_id:  b.id,
-    reference:   reference(b.id),
+    reference:   staffReference(b),
     venue:       b.venue_name,
     date:        start.date,
     time:        start.time,
@@ -276,7 +280,7 @@ export const staffTools = [
         conds.push(sql`(lower(b.guest_name) LIKE ${like}
                     OR lower(COALESCE(b.guest_email, '')) LIKE ${like}
                     OR replace(COALESCE(b.guest_phone, ''), ' ', '') LIKE ${'%' + q.replace(/\s+/g, '') + '%'}
-                    OR lower(left(b.id::text, 8)) = ${q.replace(/^#/, '')})`)
+                    OR ${refParts(q) ? referenceSql(refParts(q)) : sql`false`})`)
       }
       const where = conds.reduce((acc, c) => sql`${acc} AND ${c}`)
       const rows = await bookingRows(ctx, where, limit)
@@ -531,7 +535,7 @@ export const staffTools = [
       return {
         title: over ? 'Move it past the usual limits?' : 'Move this booking?',
         lines: [
-          b.guest_name + ', ' + b.venue_name + ' (' + reference(b.id) + ')',
+          b.guest_name + ', ' + b.venue_name + ' (' + staffReference(b) + ')',
           ...(over ? [tableLine(plan)] : []),
         ],
         before: [whenText(b.starts_at, b.venue_timezone) + ', ' + people(b.covers)],
@@ -543,7 +547,7 @@ export const staffTools = [
     async run(ctx, { booking, date, time, party_size, override_limits }) {
       await requireStaffPermission(ctx, 'bookings', 'manage')
       const b = await staffBooking(ctx, booking)
-      const input = { booking: reference(b.id), date, time, party_size, ...(override_limits ? { override_limits } : {}) }
+      const input = { booking: staffReference(b), date, time, party_size, ...(override_limits ? { override_limits } : {}) }
       let moved
       try {
         moved = await asTool(() => rescheduleBooking(b, { date, time, covers: party_size }, { staff: true, overrideLimits: !!override_limits }))
@@ -588,7 +592,7 @@ export const staffTools = [
       return {
         title: status === 'cancelled' ? 'Cancel this booking?' : 'Change the status?',
         lines: [
-          b.guest_name + ', ' + whenText(b.starts_at, b.venue_timezone) + ', ' + b.covers + ' people (' + reference(b.id) + ')',
+          b.guest_name + ', ' + whenText(b.starts_at, b.venue_timezone) + ', ' + b.covers + ' people (' + staffReference(b) + ')',
           STATUS_LABELS[b.status] + ' to ' + STATUS_LABELS[status],
         ],
         confirmLabel: status === 'cancelled' ? 'Cancel booking' : 'Set to ' + STATUS_LABELS[status],
@@ -601,11 +605,11 @@ export const staffTools = [
       try {
         await callApi(ctx, 'PATCH', `/api/bookings/${b.id}/status`, { body: { status } })
       } catch (err) {
-        await audit(ctx, { tool: 'set_booking_status', input: { booking: reference(b.id), status }, ok: false, result: { error: err.message }, bookingId: b.id })
+        await audit(ctx, { tool: 'set_booking_status', input: { booking: staffReference(b), status }, ok: false, result: { error: err.message }, bookingId: b.id })
         throw err
       }
-      await audit(ctx, { tool: 'set_booking_status', input: { booking: reference(b.id), status }, ok: true, bookingId: b.id })
-      return { reference: reference(b.id), status, message: 'Status set to ' + STATUS_LABELS[status] + '.' }
+      await audit(ctx, { tool: 'set_booking_status', input: { booking: staffReference(b), status }, ok: true, bookingId: b.id })
+      return { reference: staffReference(b), status, message: 'Status set to ' + STATUS_LABELS[status] + '.' }
     },
   },
 
@@ -624,7 +628,7 @@ export const staffTools = [
     async describe(ctx, { booking, ...fields }) {
       await requireStaffPermission(ctx, 'bookings', 'manage')
       const b = await staffBooking(ctx, booking)
-      const lines = [b.guest_name + ', ' + whenText(b.starts_at, b.venue_timezone) + ' (' + reference(b.id) + ')']
+      const lines = [b.guest_name + ', ' + whenText(b.starts_at, b.venue_timezone) + ' (' + staffReference(b) + ')']
       const before = [], after = []
       const field = (label, was, now) => { if (now) { before.push(label + ': ' + (was || 'none')); after.push(label + ': ' + now) } }
       field('Name', b.guest_name, fields.guest_name)
@@ -645,7 +649,7 @@ export const staffTools = [
       // is open and still ahead (R6). Name and phone changes send nothing.
       const send = isNewEmail(b, body.guest_email) ? { send_confirmation: true } : {}
       await callApi(ctx, 'PATCH', `/api/bookings/${b.id}/guest`, { body: { ...body, ...send } })
-      await audit(ctx, { tool: 'update_guest_details', input: { booking: reference(b.id), ...body }, ok: true, bookingId: b.id })
+      await audit(ctx, { tool: 'update_guest_details', input: { booking: staffReference(b), ...body }, ok: true, bookingId: b.id })
       const [row] = await bookingRows(ctx, sql`b.id = ${b.id}`, 1)
       return { ...staffView(row), message: 'Updated.' }
     },
@@ -664,7 +668,7 @@ export const staffTools = [
       const b = await staffBooking(ctx, booking)
       return {
         title: 'Add this note?',
-        lines: [b.guest_name + ', ' + whenText(b.starts_at, b.venue_timezone) + ' (' + reference(b.id) + ')', note],
+        lines: [b.guest_name + ', ' + whenText(b.starts_at, b.venue_timezone) + ' (' + staffReference(b) + ')', note],
         confirmLabel: 'Add note',
       }
     },
@@ -674,8 +678,8 @@ export const staffTools = [
       const next = (b.operator_notes ? b.operator_notes + '\n' : '') + note
       if (next.length > 2000) throw new ToolError('The staff notes would be over 2000 characters. Edit them in the booking instead.', 422)
       await callApi(ctx, 'PATCH', `/api/bookings/${b.id}/notes`, { body: { operator_notes: next } })
-      await audit(ctx, { tool: 'add_booking_note', input: { booking: reference(b.id), note }, ok: true, bookingId: b.id })
-      return { reference: reference(b.id), staff_notes: next, message: 'Note added.' }
+      await audit(ctx, { tool: 'add_booking_note', input: { booking: staffReference(b), note }, ok: true, bookingId: b.id })
+      return { reference: staffReference(b), staff_notes: next, message: 'Note added.' }
     },
   },
 ]

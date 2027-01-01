@@ -476,8 +476,6 @@ export const skipped = [
 
 // What was found about a tool beside the lines.
 export const toolNotes = [
-  { tool: 'get_report', kind: 'bug', note: 'For a page of reports it gives an "edit the page" link to /reports/pages/<id>/edit. The admin has no such address: the page editor is /reports/<id>/page, so the link opens nothing.' },
-  { tool: 'change_schedule', kind: 'bug', note: 'A schedule set to put a task on Home loses it when what it sends is changed through Pepper: deliveryOf() rebuilds delivery as in_message, attach and keep_file only, and the route saves that in place of the old one. The card\'s Sends line does show the difference. Read in the code, not run.' },
   { tool: 'change_report', kind: 'bug', note: 'A report with a choice that is asked each time and opens with everything loses that choice when its plan is sent back: get_report writes it with no values, and condFrom() leaves out a filter whose values make no value, with a Couldn\'t line on the card. The description says what a plan can\'t say is kept. Read in the code, not run.' },
   { tool: 'send_report', kind: 'words', note: 'Its description says "in the email, as a CSV or Excel file, or both"; attach also takes pdf, as the Email it now window does.' },
   { tool: 'schedule_report', kind: 'stale', note: 'The schedule window has three things the tool doesn\'t know: a task on Home (delivery.today), a web address to post to (push_url) and the report\'s choices beyond period and venues. It also asks for at least one person, though a schedule with a Home task or a post may email nobody.' },

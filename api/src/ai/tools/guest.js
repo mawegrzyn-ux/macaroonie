@@ -22,13 +22,14 @@ import { loadOpeningHours } from '../../services/siteDataSvc.js'
 import { specialDayHours } from '../../services/openDays.js'
 import { businessNames } from '../../../../shared/businessNames.js'
 import { guestManageOrigin } from '../../jobs/emailWorker.js'
+import { menuItemPrices } from '../../../../shared/menuBlock.js'
 import { loadMenuVersions } from '../../services/menuReleases.js'
 import { loadMenuTimes } from '../../services/menuTimesSvc.js'
 import { soldOutItemIds } from '../../services/soldOut.js'
 import { menuTags } from '../../../../shared/menuTags.js'
 import { timesLabel } from '../../../../shared/menuTimes.js'
 import { isScheduled } from '../../../../shared/menuSchedule.js'
-import { norm, sameName, money, dishOptions, matchDish, readWants, spicyTags, spiceChoice } from './dishSearch.js'
+import { norm, sameName, matchDish, readWants, spicyTags, spiceChoice } from './dishSearch.js'
 import {
   DateStr, TimeStr, PartySize, localParts, longDate, addDays, whenText, zonedInstant, reference,
   venueRules, checkBookableDate, nearestTimes, asTool,
@@ -275,14 +276,17 @@ function allergensOf(tags, it) {
 /** One dish as a guest tool gives it. */
 function guestDish(tags, m, sec, it, hit, soldOut) {
   const dietary = (it.dietary || []).map(c => tags.find(t => t.code === c)).filter(t => t && t.kind !== 'allergen').map(t => t.label)
-  const opts = dishOptions(it)
+  // Priced as the menu shows it (menuItemPrices()): a dish with a required choice costs its cheapest one, and a
+  // choice at nothing extra has no price beside it.
+  const shown = menuItemPrices(it, m)
+  const opts = shown.groups.map(g => (g.name || 'Options') + ': ' + (g.options.map(o => o.label + (o.price ? ' ' + o.price : '')).join(', ') || 'no choices'))
   const allergens = allergensOf(tags, it)
   const spice = spiceChoice(it)
   return {
     name: it.name,
     menu: m.name,
     section: sec.title,
-    price: it.price_pence != null ? money(it.price_pence) : (opts.length ? 'by choice' : 'ask the restaurant'),
+    price: shown.price || (opts.length ? 'by choice' : 'ask the restaurant'),
     ...(opts.length ? { choices: opts } : {}),
     ...(it.description ? { description: clip(it.description, DESC_CHARS) } : {}),
     ...(dietary.length ? { dietary } : {}),

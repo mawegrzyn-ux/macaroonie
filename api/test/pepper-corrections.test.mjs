@@ -170,6 +170,10 @@ test('a delivery corrected stays rejected, with its checks, its temperature, wha
   po = await ok(owner.get('/api/purchasing/pos/' + id))
   assert.deepEqual([po.delivery_check.packaging_ok, po.delivery_check.damage_ok, po.delivery_check.accepted, po.delivery_check.corrective_action, po.receive_notes],
     [false, true, true, 'Sent back two', null])
+  // Nothing was ordered, so fewer packs is not short: with no status said it was refused.
+  await done('receive_delivery', { po: String(number), lines: [{ item: 'Oak Cheddar', received: 2 }] })
+  po = await ok(owner.get('/api/purchasing/pos/' + id))
+  assert.deepEqual([Number(po.lines[0].received_qty), po.lines[0].receive_status], [2, 'ok'])
 })
 
 test('a delivery booked in for the first time: the checks are as they were when left out', async () => {

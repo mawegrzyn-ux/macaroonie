@@ -1,6 +1,6 @@
 // The allergy check in words: what is recorded on a dish, and how a dish
-// stands against what a guest can't have. Relative imports only: api/test
-// reads this file.
+// stands against what a guest can't have. The Allergy check page, the phone,
+// the dashboards and Pepper's find_dishes all answer with it (rule 12).
 //
 // It only knows what somebody recorded. So nothing here says "safe": a dish
 // without the allergen has "none recorded", and a dish nobody recorded any

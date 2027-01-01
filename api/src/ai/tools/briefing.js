@@ -117,6 +117,7 @@ const PARTS = [
     return {
       ...(t.counts ? { counts: t.counts } : {}),
       ...(late.length ? { late: late.slice(0, 10).map(x => x.task + (x.assigned_to ? ' (' + x.assigned_to + ')' : '')) } : {}),
+      ...(t.couldnt_load ? { couldnt_load: t.couldnt_load } : {}),
       ...(t.off_the_list ? { off_the_list: t.off_the_list.slice(0, 10) } : {}),
     }
   }],

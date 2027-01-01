@@ -107,6 +107,8 @@ async function changedRule(ctx, was, input) {
     if (v === null || v === '') { delete rule.conditions[k]; continue }
     if (d.type === 'number') rule.conditions[k] = typeof v === 'number' ? v : Number(String(v).replace(/[£°c\s,]/gi, ''))
     else if (d.type === 'yesno') rule.conditions[k] = typeof v === 'boolean' ? v : /^(yes|true|y)$/i.test(String(v))
+    // A choice by its words as well as by its key: the refusal and the page both say it in words.
+    else if (d.type === 'choice') rule.conditions[k] = Object.keys(d.choices).find(c => c === String(v) || d.choices[c].toLowerCase() === String(v).trim().toLowerCase()) ?? String(v)
     else rule.conditions[k] = String(v)
   }
   const a = RULE_ACTIONS[rule.action_tool]
@@ -227,7 +229,7 @@ export const ruleTools = [
     activity: 'Changed a rule',
     description:
       'Changes one of the group\'s rules in place, found by its name (list_rules): its name, venue ("every venue" for all), ' +
-      'conditions (by key, e.g. above, below, over, supplier, stars_at_most; null takes one off), the action\'s text ' +
+      'conditions (by key, e.g. above, below, over, supplier, stars_at_most; one picked from a list in its words; null takes one off), the action\'s text ' +
       '(task, details, priority, assigned_to for an H&S action; to, title, text for a notice; {words} from the trigger ' +
       'work as when it was made) and how many times a day at most. What happens and what it does stay; for another ' +
       'trigger or action make a new rule. It keeps its runs and still runs as the person who made it.',

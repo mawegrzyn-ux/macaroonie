@@ -567,7 +567,8 @@ export default async function stockWasteRoutes(app) {
         from: days.from, to: days.to, by: q.by, sees_values: access.sees_values, rows: totals,
         // A reversing entry takes back the entry it reverses (wasteTotals()'s rule).
         entries: Math.max(0, rows.reduce((n, r) => n + (r.reverses_id ? -1 : 1), 0)), till_voids: voids.length,
-        ...(access.sees_values ? { value: r2(rows.reduce((s, r) => s + (r.value || 0), 0)) } : {}),
+        // unvalued: the entries nobody has paid a price for yet, which the value leaves out.
+        ...(access.sees_values ? { value: r2(rows.reduce((s, r) => s + (r.value || 0), 0)), unvalued: Math.max(0, rows.reduce((n, r) => n + (r.value != null ? 0 : r.reverses_id ? -1 : 1), 0)) } : {}),
       }
     })
   })

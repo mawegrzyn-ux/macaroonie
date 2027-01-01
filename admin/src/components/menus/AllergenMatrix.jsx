@@ -25,7 +25,7 @@ import { useUnsavedWork } from '@/components/layout/leaveGuard'
 import { LEVEL_LABELS } from '@shared/menuTags.js'
 import { Btn, Check as Tick, EmptyPage, ErrorNote, IconBtn, Modal, Note, Pick, inputCls } from '@/components/kit'
 import { TagChip } from './DietaryTagsManager'
-import { allergySentence, dishFit, matchesDish, missingWords, nextPick, pickChip, pickSays, recordedWords } from './allergyWords'
+import { allergySentence, dishFit, matchesDish, missingWords, nextPick, pickChip, pickSays, recordedWords } from '../../../../shared/allergyWords.js'
 
 function readStore(key) {
   try { return localStorage.getItem(key) || '' } catch { return '' }

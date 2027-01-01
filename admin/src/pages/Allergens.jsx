@@ -5,7 +5,7 @@
 // which don't, over the live menus (what guests are served). For anyone with
 // the Allergy check module (OUTSTANDING 44, item 1), so front-of-house can
 // answer without Menus access. How a dish stands and every word about it is
-// components/menus/allergyWords.js: it never says a dish is safe, only what
+// shared/allergyWords.js: it never says a dish is safe, only what
 // is recorded. The small lookup on the dashboards and the phone is
 // AllergenLookup (components/menus/AllergenMatrix.jsx). Setting a dish's
 // allergens stays on Allergens by dish (Menus manage).
@@ -18,7 +18,7 @@ import { usePermission } from '@/hooks/usePermission'
 import { inRole } from '@/components/InRole'
 import { MenuSelect, SearchBox, useAllergenMatrix, useMenuChoice } from '@/components/menus/AllergenMatrix'
 import { TagChip } from '@/components/menus/DietaryTagsManager'
-import { allergySentence, dishFit, fitGroups, matchesDish, needsCheck, nextPick, nothingRecorded, pickSays, recordedWords } from '@/components/menus/allergyWords'
+import { allergySentence, dishFit, fitGroups, matchesDish, needsCheck, nextPick, nothingRecorded, pickSays, recordedWords } from '../../../shared/allergyWords.js'
 import { Btn, Chip, EmptyPage, ErrorNote, Note, PageHeader, btnCls } from '@/components/kit'
 
 /** A big tile for an allergen or a diet. */

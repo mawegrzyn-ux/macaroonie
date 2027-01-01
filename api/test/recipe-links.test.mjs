@@ -480,6 +480,14 @@ test('Pepper\'s dish_cost and menu_margins: names never ids, costs only with Cos
   const cheesy = await call(A.owner, 'dish_cost', { dish: 'Burger', menu: 'Lunch', venue: 'Leeds', order_type: 'Eat in', options: [{ option: 'cheese' }] })
   assert.equal(cheesy.cost, '£2.46')
   assert.ok(cheesy.options.some(o => /Cheese: adds 30 g Cheddar/.test(o)))
+  // Its margin is the dish's with the cheese on: the steps used to end with the plain dish's.
+  const plainOne = await call(A.owner, 'dish_cost', { dish: 'Burger', menu: 'Lunch', venue: 'Leeds', order_type: 'Eat in' })
+  const pct = o => Number(o.cost_pct.replace('%', '')), net = o => Number(o.net_of_vat.match(/^£([\d.]+)/)[1])
+  assert.equal(pct(cheesy), Math.round(2.46 / net(cheesy) * 1000) / 10, JSON.stringify(cheesy))
+  assert.ok(net(cheesy) >= net(plainOne), 'an extra is charged on top')
+  assert.ok(cheesy.steps.some(s => s === 'Cost: £2.46') && !cheesy.steps.some(s => s === 'Cost: ' + plainOne.cost), cheesy.steps.join(' | '))
+  const without = await call(A.owner, 'dish_cost', { dish: 'Burger', menu: 'Lunch', venue: 'Leeds', order_type: 'Eat in', options: [{ option: 'cheese', prefix: 'no' }] })
+  assert.equal(without.price, plainOne.price, 'leaving it out charges nothing')
   // Someone with Costing view and no Recipes access: dish_cost finds the dish and its options by name and costs it.
   const ACCT = 'a-acct2'
   const acctRole = await ok(owner.post('/api/access/roles', { key: 'acct2', label: 'Accounts', permissions: { costing: 'view', recipes: 'none' } }), 'costing only role')
