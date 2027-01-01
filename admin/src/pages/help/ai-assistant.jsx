@@ -99,7 +99,7 @@ export function Section() {
           ['Cash up and wages', '"How did yesterday\'s cash up come out?", "The card machine was £1,240", "Add £12 for milk", "Mark Jo\'s wages paid", "Fill this week from Loyverse"', 'Cash-up'],
           ['Online orders and sold out', '"Any orders waiting?", "What did order 12 ask for, and what\'s their number?", "Accept 12, ready in 20 minutes", "Refund order 7", "Pause online orders", "Pad Thai is sold out"', 'Online orders'],
           ['Gift vouchers', '"Did the email for voucher V10000234 go?", "What is left on Sam\'s voucher?", "Send it again", "Extend it to June"', 'Gift vouchers'],
-          ['Loyalty', '"How many points does Sam Patel have?", "What rewards does she hold?", "When did she join?"', 'Loyalty members'],
+          ['Loyalty', '"How many points does Sam Patel have?", "Give Sam 50 points, we missed them on Friday", "Give them a free coffee to say sorry", "Add Jo Bell, jo@example.com, they agreed to join", "How do our points work?"', 'Loyalty members; Loyalty for how it works'],
           ['Devices', '"Is everything working at Ware?", "Is the kitchen printer out of paper?", "Which venues have something offline?"', 'Store tech, Digital signage'],
           ['Till and kitchen', '"What did the till take yesterday?", "Any checks still open?", "How fast was the kitchen on Saturday?"', 'Till reports'],
           ['Kitchen flow', '"Where does the cheesecake go in the kitchen?", "Switch the kitchen to Grill down", "Send desserts to Cold"', 'Store tech'],
@@ -626,6 +626,26 @@ export function Section() {
       <P>
         Changing a sitting&apos;s times or covers, and adding or changing tables and which ones join, is done on the
         Booking hours and Tables pages; Pepper gives you the link.
+      </P>
+      <H3>Loyalty by chat</H3>
+      <P>
+        Name the member by name, email, phone or member number; when two match, Pepper asks which.
+      </P>
+      <Table
+        head={['What you can ask', 'What happens']}
+        rows={[
+          ['"Give Sam Patel 50 points, missed on Friday"', 'The card shows the balance before and after and your reason, which stays in their history. Undo takes them back. "Take 50 points off" works too, never below nothing.'],
+          ['"Give Sam the five pounds off reward"', 'It is on their card at once and costs them nothing. The card says how long it lasts and whether they hold one already. Undo takes it off.'],
+          ['"Take that reward back"', 'For one given by mistake and not used yet.'],
+          ['"Add Jo Bell, jo@example.com"', 'Pepper gives you the joining words to read out first. Say they agreed and the card adds them; they get an email with their card. The newsletter is only for a guest who asks for it.'],
+          ['"Sam\'s email is now sam@example.com, and tag them as a regular"', 'Shows the old and the new and asks for their surname to be typed. Their sign-in code goes to the new address.'],
+          ['"Take Sam off the newsletter"', 'Only they can ask for it again.'],
+          ['"How do our points work?", "Which rewards do we have?"', 'The rules, rewards and stamp cards as they are set, and anything that needs sorting out.'],
+        ]}
+      />
+      <P>
+        Closing or erasing a membership, and changing the programme, are on the Loyalty page. Erasing a member takes them
+        out of Pepper&apos;s chats as well.
       </P>
       <H3>Stopping a login by chat</H3>
       <P>

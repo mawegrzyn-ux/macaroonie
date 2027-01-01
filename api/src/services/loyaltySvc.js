@@ -1066,6 +1066,11 @@ export async function eraseMember(tx, tenantId, memberId) {
   for (const role of ['buyer', 'recipient']) {
     await forgetVoucherPerson(tx, tenantId, { role, email_hash: m.email_hash || null, account_id: m.id })
   }
+  // Pepper's chats and its record of what it did, where staff looked them up or changed their
+  // points. A first name alone is left: it is in every other Sam's chat too. Their WhatsApp chats
+  // are about bookings and orders, and go with the customer (routes/customers.js).
+  const { eraseFromAi } = await import('../ai/erase.js')
+  await eraseFromAi(tx, tenantId, [m.email, m.phone, /\S\s+\S/.test(m.name || '') ? m.name : null], { whatsapp: false })
   for (const r of await tx`SELECT * FROM loyalty_redemptions WHERE tenant_id = ${tenantId} AND member_id = ${m.id} AND status = 'reserved'`) {
     await releaseRedemption(tx, r, 'Member erased')
   }

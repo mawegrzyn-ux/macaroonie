@@ -14,7 +14,8 @@
 // result, and so has a picture's instructions (ai_images, migration 336). A
 // first name on its own, or a phone written another way, isn't matched.
 // Their WhatsApp chats (migration 434) are deleted whole instead, found by
-// phone in any spelling and by the bookings made in them.
+// phone in any spelling and by the bookings made in them. Erasing a loyalty
+// member (services/loyaltySvc.js eraseMember()) leaves WhatsApp alone (whatsapp: false).
 //
 // cleanUpAi(log): the hourly clean-up (jobs/ai-cleanup.js). Chats idle longer
 // than the tenant's chat_retention_days are deleted with their messages,
@@ -86,10 +87,10 @@ export const phoneKeysOf = values => [...new Set(values.filter(v => /^[\d\s()+.-
 
 export const emailsOf = values => [...new Set(values.map(v => String(v ?? '').trim()).filter(v => /^\S+@\S+\.\S+$/.test(v)))]
 
-export async function eraseFromAi(tx, tenantId, values, { bookingIds = [] } = {}) {
+export async function eraseFromAi(tx, tenantId, values, { bookingIds = [], whatsapp = true } = {}) {
   // Their WhatsApp chats go whole (migration 434): WhatsApp writes a number
   // its own way, so the words below would miss it.
-  await eraseWhatsAppChats(tx, tenantId, { phoneKeys: phoneKeysOf(values), emails: emailsOf(values), bookingIds })
+  if (whatsapp) await eraseWhatsAppChats(tx, tenantId, { phoneKeys: phoneKeysOf(values), emails: emailsOf(values), bookingIds })
   const identifiers = cleanIdentifiers(values)
   if (!identifiers.length) return { chats: 0, actions: 0 }
   const re = matcher(identifiers)
@@ -153,10 +154,10 @@ export async function eraseFromAi(tx, tenantId, values, { bookingIds = [] } = {}
   }
 
   // What is left on WhatsApp is other people's: only this guest's words come out.
-  const written = await tx`
+  const written = !whatsapp ? [] : await tx`
     SELECT m.id, m.body FROM whatsapp_messages m WHERE m.tenant_id = ${tenantId} AND m.body ILIKE ANY(${likes}::text[])`
   for (const m of written.filter(m => hit(m.body))) await tx`UPDATE whatsapp_messages SET body = ${scrub(m.body, re)} WHERE id = ${m.id} AND tenant_id = ${tenantId}`
-  const named = await tx`
+  const named = !whatsapp ? [] : await tx`
     SELECT id, profile_name FROM whatsapp_chats WHERE tenant_id = ${tenantId} AND profile_name ILIKE ANY(${likes}::text[])`
   for (const c of named.filter(c => hit(c.profile_name))) await tx`UPDATE whatsapp_chats SET profile_name = NULL WHERE id = ${c.id} AND tenant_id = ${tenantId}`
 

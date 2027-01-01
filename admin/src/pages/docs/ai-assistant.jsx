@@ -41,7 +41,7 @@ export function Section() {
         <Mono>tools/staff.js</Mono>: list_venues, find_bookings, get_booking, day_overview,
         check_availability, create_booking, change_booking, set_booking_status,
         update_guest_details, add_booking_note. <Mono>tools/tables.js</Mono>: free_tables, seat_walk_in,
-        change_booking_length, move_to_table (Tables, below). <Mono>tools/loyalty.js</Mono>: loyalty_member.{' '}
+        change_booking_length, move_to_table (Tables, below). <Mono>tools/loyalty.js</Mono>: loyalty_member, loyalty_programme and what staff do for a member.{' '}
         <Mono>tools/devices.js</Mono>: devices_status.{' '}
         <Mono>tools/hs.js</Mono> (staff, health &amp; safety): hs_status, food_safety_day,
         log_temperature, log_hold_check, log_cooking_check, log_delivery, add_corrective_action,
@@ -183,6 +183,10 @@ export function Section() {
           ['online_order (tools/orders.js)', 'web_orders view', 'GET /api/orders/:id', 'Words from shared/orderWords.js, the orders board\'s own'],
           ['voucher_details (tools/vouchers.js)', 'vouchers view', 'GET /api/vouchers/:id, /history, /emails', 'emailStateWords() in shared/vouchers.js, shared with the drawer. Emails as hints; words that hold a code are left out (codeInText())'],
           ['loyalty_member (tools/loyalty.js)', 'loyalty_members view', 'GET /api/loyalty/members?q=, /members/:id', 'Words from shared/loyaltyWords.js, which take a time zone for the API. More than one match: a list to choose from'],
+          ['loyalty_programme', 'loyalty view', 'GET /api/loyalty/programme', 'Rules, rewards, stamp cards, joining words (signupWords()) and toSortOut()'],
+          ['change_points / give_reward', 'loyalty_members manage', 'POST /api/loyalty/members/:id/adjust, .../rewards', 'Reversible: Undo posts the opposite points, or deletes the reward. Both pin the member by number'],
+          ['take_back_reward / add_loyalty_member', 'loyalty_members manage', 'DELETE .../rewards/:rid, POST /api/loyalty/members', 'Consequential. add_loyalty_member refuses with the joining words until agreed is true; an account only is joined'],
+          ['update_loyalty_member', 'loyalty_members manage', 'PATCH /api/loyalty/members/:id', 'Destructive (typed surname): a person\'s details. Tags go in as added and removed, the route takes the whole list'],
           ['devices_status (tools/devices.js)', 'pos_setup or screens view', 'GET /api/tech-board/venues/:id, /api/status/light', 'techTiles() and techModel() (shared/techBoard.js) said by shared/deviceWords.js. No venue: a line each, at most 20; device: one in full (tileFacts())'],
         ]}
       />

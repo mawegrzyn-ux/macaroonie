@@ -1,0 +1,132 @@
+// Pepper at the loyalty counter (1 Jan 2027, no migration; docs/claude/outstanding/pepper.md
+// 860): points put right and a reward given, each with Undo; one taken back; a guest who agreed
+// in person added; a member's details changed; the programme's rules read. And erasing a member
+// clears them from Pepper's chats and its record of what it did. No model: the tools run as a
+// chat runs them.
+import { test, before, after } from 'node:test'
+import assert from 'node:assert/strict'
+import { as, ok, getApp, closeApp, sql } from './support/app.mjs'
+import { resetAndSeed, A } from './support/seed.mjs'
+import { makeContext } from '../src/ai/context.js'
+import { audienceTools, parseInput } from '../src/ai/tools/index.js'
+
+const quiet = { info() {}, warn() {}, error() {}, debug() {}, child() { return this } }
+let ids, app, owner, V, sam, fiver, coffee
+const tool = name => audienceTools('staff').find(t => t.name === name)
+const ctxOf = (sub = A.owner) => makeContext({
+  app, channel: 'staff_chat', tenantId: ids.a, log: quiet, auth: { authorization: 'Bearer test:' + sub },
+  principal: { sub, email: sub + '@test.local' }, actor: sub + '@test.local',
+})
+const run = (name, input = {}, sub) => tool(name).run(ctxOf(sub), parseInput(tool(name), input))
+const card = (name, input = {}, sub) => tool(name).describe(ctxOf(sub), parseInput(tool(name), input))
+const undo = (name, out) => tool(name).inverse(ctxOf(), out._undo)
+const member = id => ok(owner.get('/api/loyalty/members/' + id))
+
+before(async () => {
+  ids = await resetAndSeed()
+  app = await getApp()
+  owner = as(A.owner, ids.a)
+  V = await ok(owner.post('/api/venues', { name: 'Zql First', slug: 'zql-first', timezone: 'Europe/London' }))
+  const { programme } = await ok(owner.get('/api/loyalty/programme'))
+  await ok(owner.put('/api/loyalty/programme', { enabled: true, settings: { ...programme.settings, name: 'Zql Club', points: { ...programme.settings.points, per_pound: 2, expiry_months: 12 }, features: { ...programme.settings.features, stamps: true } } }))
+  fiver = await ok(owner.post('/api/loyalty/rewards', { name: 'Five off', kind: 'amount_off', value: 500, points_cost: 100, valid_days: 30 }))
+  coffee = await ok(owner.post('/api/loyalty/rewards', { name: 'Ten percent', kind: 'percent_off', value: 10 }))
+  sam = await ok(owner.post('/api/loyalty/members', { name: 'Sam Patel', email: 'sam.patel@example.test', phone: '07700900111', agreed: true, marketing: true }))
+  await ok(owner.post('/api/loyalty/members', { name: 'Sam Okafor', email: 'okafor@example.test', agreed: true }))
+})
+after(closeApp)
+
+test('points added with why, and taken back by Undo; never below nothing, and never a guess at who', async () => {
+  const c = await card('change_points', { member: 'sam patel', points: 50, reason: 'Missed on Friday' })
+  assert.equal(c.title, 'Give Sam Patel 50 points?'); assert.ok(c.lines.includes('Why: Missed on Friday'))
+  assert.deepEqual([c.before, c.after, c.pin], [['0 points'], ['50 points'], { member: sam.member_no }])
+  const out = await run('change_points', { member: sam.member_no, points: 50, reason: 'Missed on Friday' })
+  assert.equal(out.message, 'Sam Patel has 50 points now.')
+  assert.equal((await member(sam.id)).ledger[0].note, 'Missed on Friday')
+  assert.match((await undo('change_points', out)).message, /^Sam Patel has 0 points again\.$/)
+  assert.equal((await member(sam.id)).member.points, 0)
+  await assert.rejects(card('change_points', { member: 'sam patel', way: 'take_off', points: 5, reason: 'x' }), /has 0 points, so 5 can't be taken off/)
+  await assert.rejects(card('change_points', { member: 'sam', points: 5, reason: 'x' }), /2 members match "sam".*Sam Okafor.*Ask which one/)
+  await assert.rejects(card('change_points', { member: 'nobody here', points: 5, reason: 'x' }), /No loyalty member matches/)
+  await assert.rejects(card('change_points', { member: 'sam patel', points: 5, reason: 'x' }, A.viewer))
+})
+
+test('a reward given free, Undo takes it off; one given by mistake is taken back', async () => {
+  const c = await card('give_reward', { member: 'sam patel', reward: 'five', reason: 'Sorry for the wait' })
+  assert.deepEqual(c.lines.slice(1), ['£5 off', 'Worth 100 points; it costs them nothing', 'It lasts 30 days', 'Why: Sorry for the wait'])
+  assert.equal(c.pin.reward, fiver.id); assert.equal(c.warnings, undefined)
+  const out = await run('give_reward', { member: 'sam patel', ...c.pin, reason: 'Sorry for the wait' })
+  const held = async () => (await member(sam.id)).rewards.filter(r => r.status === 'available').map(r => r.name)
+  assert.deepEqual(await held(), ['Five off'])
+  assert.match((await card('give_reward', { member: 'sam patel', reward: 'five' })).warnings[0], /hold one of these already/)
+  await undo('give_reward', out)
+  assert.deepEqual(await held(), [])
+  await run('give_reward', { member: 'sam patel', reward: 'Ten percent', valid_days: 7 })
+  await assert.rejects(card('take_back_reward', { member: 'sam patel', reward: 'five' }), /reward/)
+  const back = await card('take_back_reward', { member: 'sam patel', reward: 'ten' })
+  assert.match(back.lines[1], /^Given by staff/)
+  await run('take_back_reward', { member: 'sam patel', ...back.pin })
+  assert.deepEqual(await held(), [])
+  await ok(owner.put('/api/loyalty/rewards/' + coffee.id, { ...coffee, is_active: false }))
+  await assert.rejects(card('give_reward', { member: 'sam patel', reward: 'ten percent' }), /reward/)
+})
+
+test('a guest is added only once they agreed, with the words on the card', async () => {
+  const ask = { name: 'Jo Bell', email: 'Jo.Bell@example.test', agreed: false }
+  await assert.rejects(card('add_loyalty_member', ask), /Read them this first.*I agree to join the loyalty programme/)
+  await assert.rejects(run('add_loyalty_member', ask), /Read them this first/)
+  const c = await card('add_loyalty_member', { ...ask, agreed: true, venue: 'zql first' })
+  assert.equal(c.title, 'Add Jo Bell as a member?'); assert.ok(c.lines.includes('Newsletter: no')); assert.ok(c.lines.some(l => l.startsWith('They agreed to: "I agree')))
+  const out = await run('add_loyalty_member', { ...ask, agreed: true, ...c.pin })
+  const m = (await ok(owner.get('/api/loyalty/members?q=jo.bell'))).members[0]
+  assert.equal(m.joined_channel, 'staff'); assert.equal(m.marketing_opt_in, false); assert.match(out.message, /^Jo Bell is in the programme, member \d{3} \d{3} \d{3}\.$/)
+  await assert.rejects(card('add_loyalty_member', { ...ask, agreed: true }), /is a member already/)
+  // An account only (made for a gift voucher) joins with its own email; until then it has no points.
+  await sql`UPDATE loyalty_members SET loyalty_joined_at = NULL WHERE id = ${m.id}`
+  await assert.rejects(card('change_points', { member: 'jo bell', points: 5, reason: 'x' }), /account only/)
+  const join = await card('add_loyalty_member', { ...ask, agreed: true })
+  assert.equal(join.title, 'Join Jo Bell to the programme?')
+  await run('add_loyalty_member', { ...ask, agreed: true })
+  assert.equal((await member(m.id)).member.in_programme, true)
+})
+
+test('details changed with a typed surname: the old and the new, tags added and not lost', async () => {
+  await ok(owner.patch('/api/loyalty/members/' + sam.id, { tags: ['regular'], notes: 'Window seat' }))
+  const input = { member: 'sam patel', email: 'Sam@example.test', add_tags: ['vip', 'Regular'], newsletter: false }
+  const c = await card('update_loyalty_member', input)
+  assert.equal(c.confirm_word, 'Patel'); assert.equal(tool('update_loyalty_member').class, 'destructive')
+  assert.deepEqual(c.before, ['Email: sam.patel@example.test', 'Tags: regular', 'Newsletter: yes'])
+  assert.deepEqual(c.after, ['Email: sam@example.test', 'Tags: regular, vip', 'Newsletter: no'])
+  assert.equal(c.warnings.length, 2)
+  await run('update_loyalty_member', input)
+  const { member: m } = await member(sam.id)
+  assert.deepEqual([m.email, m.tags, m.marketing_opt_in, m.notes, m.phone], ['sam@example.test', ['regular', 'vip'], false, 'Window seat', '07700900111'])
+  await assert.rejects(card('update_loyalty_member', { member: 'sam patel', name: 'Sam Patel' }), /nothing to change/)
+  await assert.rejects(run('update_loyalty_member', { member: 'sam patel', email: 'okafor@example.test' }), /belongs to member/)
+})
+
+test('loyalty_programme: the rules, the rewards and what needs sorting out', async () => {
+  const p = await run('loyalty_programme')
+  assert.equal(p.name, 'Zql Club'); assert.match(p.now, /^3 members/)
+  assert.equal(p.earning, 'Earn 2 points for every £1 you spend.'); assert.match(p.points_run_out, /^after 12 months/)
+  assert.deepEqual(p.rewards.map(r => [r.name, r.gives, r.lasts, r.switched_off]), [['Five off', '£5 off, for 100 points', '30 days', undefined], ['Ten percent', '10% off, from a stamp card or staff only', undefined, true]])
+  assert.equal(p.use_rewards_at, 'everywhere'); assert.equal(p.venues, 'every venue'); assert.match(p.joining_words, /^I agree to join/); assert.equal(p.needs_sorting_out, 'nothing')
+  await ok(owner.put('/api/loyalty/programme', { enabled: false, settings: (await ok(owner.get('/api/loyalty/programme'))).programme.settings }))
+  await assert.rejects(card('add_loyalty_member', { name: 'Al', email: 'al@example.test', agreed: true }), /Loyalty is off/)
+})
+
+test('erasing a member clears them from Pepper\'s chats and its record; a chat on someone else stays', async () => {
+  const conv = async words => {
+    const [c] = await sql`INSERT INTO ai_conversations (tenant_id, user_sub, channel, title, system_prompt) VALUES (${ids.a}, ${A.owner}, 'staff_chat', ${words}, 'x') RETURNING id`
+    await sql`INSERT INTO ai_messages (tenant_id, conversation_id, seq, role, content) VALUES (${ids.a}, ${c.id}, 1, 'user', ${sql.json([{ type: 'text', text: words }])})`
+    return c.id
+  }
+  const about = await conv('Points for Sam Patel please'), other = await conv('Is Sam on the rota?')
+  const before = await sql`SELECT count(*)::int AS n FROM ai_actions WHERE tenant_id = ${ids.a} AND (input::text ILIKE '%sam patel%' OR result::text ILIKE '%sam patel%')`
+  assert.ok(before[0].n > 0, 'the record names them')
+  await ok(owner.post('/api/loyalty/members/' + sam.id + '/erase', { confirm: 'ERASE' }))
+  const [{ n }] = await sql`SELECT count(*)::int AS n FROM ai_actions WHERE tenant_id = ${ids.a} AND (input::text ILIKE '%sam patel%' OR result::text ILIKE '%sam patel%' OR input::text ILIKE '%sam@example.test%')`
+  assert.equal(n, 0)
+  const said = async id => (await sql`SELECT content::text AS t FROM ai_messages WHERE conversation_id = ${id}`)[0].t
+  assert.match(await said(about), /Points for \[removed\] please/); assert.match(await said(other), /Is Sam on the rota/)
+})
