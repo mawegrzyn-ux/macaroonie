@@ -131,9 +131,9 @@ export const decisions = {
   // discounts and taxes one by one, and the other till's catalogue, later.
   planned: {
     cash: {
-      // Deliveroo and Just Eat orders (migration 448): with sales by channel,
-      // once a venue has said whether its till rings them up too (outstanding 906).
-      happen: ['ext_check_discounts', 'ext_check_taxes', 'delivery_app_orders', 'delivery_app_refunds', 'delivery_app_days'],
+      // delivery_app_days: what Deliveroo and Just Eat say of a day as a whole;
+      // their orders are in online.sales (catalogue/online.js).
+      happen: ['ext_check_discounts', 'ext_check_taxes', 'delivery_app_days'],
       group: ['ext_catalog'],
     },
   },

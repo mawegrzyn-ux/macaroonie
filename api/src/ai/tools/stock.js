@@ -87,7 +87,7 @@ export const stockList = async (ctx, venue) => {
 }
 export const at = (when, tz) => { const l = localParts(when, tz); return longDate(l.date) + ' ' + l.time }
 // Where a sale came from (usage from sales, phase 5), as Pepper says it.
-const CHANNEL_WORDS = { till: 'till', kiosk: 'kiosk', online: 'online orders', imported: 'other tills', gloriafood: 'GloriaFood', remake: 'dishes the kitchen made again' }
+const CHANNEL_WORDS = { till: 'till', kiosk: 'kiosk', online: 'online orders', imported: 'other tills', gloriafood: 'GloriaFood', delivery: 'Deliveroo and Just Eat', remake: 'dishes the kitchen made again' }
 
 // Variance (phase 6a): which period a person means, as the route's ?period= (an id read here, never shown).
 async function periodQuery(ctx, venue, which = 'latest') {

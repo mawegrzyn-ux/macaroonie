@@ -117,6 +117,12 @@ export function Section() {
         a code that is the same first, then a code that starts the same (the longer first), then a name,
         then a category, then a category to a section.
       </P>
+      <H3>Deliveroo and Just Eat on the item mapping</H3>
+      <P>
+        Pick <strong>Deliveroo and Just Eat</strong> under Connection (it is there once their orders come in, see Cash-up). It works
+        as GloriaFood&apos;s below, with one list of names for the two apps. What you match here is theirs alone and changes nothing
+        for GloriaFood.
+      </P>
       <H3>GloriaFood on the item mapping</H3>
       <P>
         Pick <strong>GloriaFood</strong> under Connection (it is there once a venue is linked to GloriaFood in Cash-up

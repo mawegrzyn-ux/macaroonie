@@ -137,9 +137,10 @@ export function TransactionsReport({ venueId, venue, today }) {
           </div>
           <p className="text-sm text-muted-foreground max-w-4xl">
             Sales are the totals of counted orders, with tips in and discounts taken off. Net is sales less refunds.
-            {r.totals.not_counted > 0 && <> {r.totals.not_counted} {r.totals.not_counted === 1 ? 'order is' : 'orders are'} listed but not counted (rejected or cancelled, or a GloriaFood test order).</>}
+            {r.totals.not_counted > 0 && <> {r.totals.not_counted} {r.totals.not_counted === 1 ? 'order is' : 'orders are'} listed but not counted (rejected or cancelled, refunded on a delivery app, or a GloriaFood test order).</>}
             {' '}Online orders still waiting for their online payment aren&apos;t listed.
             {r.gloriafood && <> GloriaFood orders are on the day of their {r.gloriafood.day_basis === 'accepted' ? 'accepted' : 'fulfil'} time, each day starting at {String(r.gloriafood.day_starts_at || '00:00').slice(0, 5)} (the GloriaFood link in Cash-up settings), as cash-up fills them.</>}
+            {r.sources.some(s => s.key === 'deliveroo' || s.key === 'just_eat') && <> Deliveroo and Just Eat orders are on the trading day they were placed. Deliveroo shows a subtotal only, and neither sends VAT.</>}
           </p>
 
           <div className="grid lg:grid-cols-3 gap-4 items-start">
@@ -157,7 +158,7 @@ export function TransactionsReport({ venueId, venue, today }) {
                     </div>
                     {twoSources && !source && (
                       <div className="text-muted-foreground mt-0.5">
-                        {[['web', 'Online ordering'], ['gloriafood', 'GloriaFood']]
+                        {[['web', 'Online ordering'], ['gloriafood', 'GloriaFood'], ['deliveroo', 'Deliveroo'], ['just_eat', 'Just Eat']]
                           .filter(([k]) => t[k]?.orders)
                           .map(([k, l]) => `${l} ${money(t[k].net_pence, cur)} (${t[k].orders})`).join(', ')}
                       </div>
@@ -253,7 +254,7 @@ function TxRow({ t, tz, cur, open, onToggle }) {
           <div className="font-medium whitespace-nowrap">#{t.number}</div>
           {t.source === 'gloriafood'
             ? <GloriaFoodBadge className="mt-0.5" />
-            : <span className="text-muted-foreground">Online ordering</span>}
+            : <span className="text-muted-foreground">{t.source_label}</span>}
         </td>
         <td className="px-3 py-2.5">
           <div>{t.status_label}</div>

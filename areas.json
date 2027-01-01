@@ -214,6 +214,7 @@
     "api/src/services/storedSales.js",
     "api/test/cash-office-pages.test.mjs",
     "api/test/cash-delivery-apps.test.mjs",
+    "api/test/cash-delivery-apps-sales.test.mjs",
     "api/test/cash-receipt-split.test.mjs",
     "api/test/cash-receipts.test.mjs",
     "api/test/cash-recon-not-sales.test.mjs",
@@ -247,6 +248,7 @@
    ],
    "public": [
     "admin/src/components/orders/shared.jsx",
+    "api/src/services/deliveryAppsSvc.js",
     "api/src/services/gloriafoodMappingSvc.js",
     "api/src/services/gloriafoodSvc.js",
     "api/src/services/loyverseSvc.js",
@@ -254,6 +256,7 @@
     "api/src/services/reconLinks.js",
     "api/src/services/reconRetrieve.js",
     "api/src/services/salesImportSvc.js",
+    "shared/deliveryApps.js",
     "shared/cashRecon.js",
     "shared/cashExpenses.js",
     "shared/externalSales.js",

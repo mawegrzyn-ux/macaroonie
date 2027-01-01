@@ -554,6 +554,17 @@ export function Section() {
         refunds dated that day. Each report is kept as it came for a year; the names of people who wrote a review are taken out of
         it after 30 days. The orders stay.
       </P>
+      <P>
+        <strong>Are these orders rung up on a till too?</strong> on the same page decides everything outside the cash-up. Say{' '}
+        <strong>No, only on the apps</strong> and they count as Delivery apps in the sales figures and the forecast, and their dishes come
+        off stock once <strong>Match the dish names</strong> says what each is on your menus. Say <strong>Yes</strong> and the till&apos;s
+        sale counts instead. Until someone answers they count in neither, so nothing counts twice. Every order is in Online
+        orders on its past day, and in Transactions, whatever the answer.
+      </P>
+      <P>
+        The other tool must send <strong>one report for each day</strong>. When a week comes as one report, its orders are
+        kept on their own days, but its totals are not used and the other days still wait for a report of their own.
+      </P>
       <InfoBox type="warn">
         If you also ring these orders up on a till that fills the cash-up, map them only once, or the day counts them twice.
       </InfoBox>

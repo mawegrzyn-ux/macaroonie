@@ -32,6 +32,8 @@
 //            sold, counted under a section) is listed by its name; an
 //            ignored line is not a sale. A mapped line's extra dishes are
 //            in its main dish's value. Imported sales have no order type.
+//   delivery   Deliveroo's and Just Eat's orders (migration 449), the same
+//            way, by the rules for their names
 //   gloriafood GloriaFood's accepted orders, each dish the one the item
 //            mapping's GloriaFood rules put its name on (services/
 //            gloriafoodMappingSvc.js, migration 413); one with no rule is
@@ -65,6 +67,10 @@ import { sectionItemsOf } from '../../../shared/combos.js'
 import { vatIncluded } from '../../../shared/orderPricing.js'
 import { countsInRecon } from '../../../shared/gloriafood.js'
 import { gloriaMapper } from './gloriafoodMappingSvc.js'
+import { appSales } from './deliveryAppsSvc.js'
+import { loadTaxRates } from './taxSvc.js'
+import { asNamedOrder } from '../../../shared/deliveryApps.js'
+import { taxFor } from '../../../shared/tax.js'
 
 const COUNTED = [...OWN_COUNTED]
 
@@ -213,12 +219,16 @@ export async function loadSold(tx, tenantId, { venueIds = null, from, to, byDay 
  *              dish_id null; uncounted: true for one also rung up on a till (that
  *              till's sale) or no sale at all, kept with the day and counted nowhere. mapping 'ask': nobody has said
  *              whether the venue's other till has these orders too
+ *   delivery   Deliveroo's and Just Eat's orders (migration 449), as
+ *              gloriafood's: by the rules for their names; the apps send no VAT,
+ *              so a mapped dish's is its own rate's; mapping 'ask' until somebody
+ *              says whether a till rings these orders up too
  *   remake     a dish the kitchen made again (kds_log), with the options and
  *              picks of the line it was, for no money
  */
 export async function loadSoldLines(tx, tenantId, { venueId, from, to, refunds = false } = {}) {
   const venues = [venueId]
-  const [till, online, imported, parts, gloria, remakes] = await Promise.all([
+  const [till, online, imported, parts, gloria, remakes, delivery] = await Promise.all([
     tx`
       SELECT (CASE WHEN k.id IS NOT NULL THEN 'kiosk' ELSE 'till' END) AS channel, d.business_date::text AS day,
              COALESCE(c.closed_at, c.updated_at) AS at, l.id AS line_id, l.item_id AS dish_id, l.name, l.qty::float8 AS qty,
@@ -247,6 +257,7 @@ export async function loadSoldLines(tx, tenantId, { venueId, from, to, refunds =
        ORDER BY p.line_id, p.part_no`,
     loadGloriaLines(tx, tenantId, venueId, from, to),
     loadRemakes(tx, tenantId, venueId, from, to),
+    loadNamedLines(tx, tenantId, venueId, from, to, 'delivery'),
   ])
   const out = []
   for (const r of till) {
@@ -298,7 +309,7 @@ export async function loadSoldLines(tx, tenantId, { venueId, from, to, refunds =
       out.push({ ...base, dish_id: p.item_id, name: r.name, qty: sign * Math.abs(p.qty || r.qty), sales_pence: sign * Math.abs(p.net_pence), net_pence: sign * Math.abs(exVat(p.net_pence)), options: [], mapping: null })
     }
   }
-  return [...out, ...gloria, ...remakes]
+  return [...out, ...gloria, ...delivery, ...remakes]
 }
 
 /**
@@ -332,15 +343,22 @@ export async function gloriaDayRows(tx, tenantId, venueId, from, to, { items = t
  * has it. Not mapped, kept as sold, or at a venue nobody has answered for: by its
  * name (dish_id null). One that is no sale, or rung up on a till too: uncounted.
  */
-async function loadGloriaLines(tx, tenantId, venueId, from, to) {
-  const rows = await gloriaDayRows(tx, tenantId, venueId, from, to)
+const loadGloriaLines = (tx, tenantId, venueId, from, to) => loadNamedLines(tx, tenantId, venueId, from, to, 'gloriafood')
+
+/** The same for a channel whose orders name their dishes: 'gloriafood', or 'delivery' (Deliveroo and Just Eat). */
+async function loadNamedLines(tx, tenantId, venueId, from, to, channel) {
+  const apps = channel === 'delivery'
+  const rows = apps
+    ? (await appSales(tx, tenantId, [venueId], from, to, { items: true })).map(o => asNamedOrder(o.source, o))
+    : await gloriaDayRows(tx, tenantId, venueId, from, to)
   if (!rows.length) return []
-  const map = await gloriaMapper(tx, tenantId, [venueId])
+  const map = await gloriaMapper(tx, tenantId, [venueId], { source: apps ? 'delivery_apps' : 'gloriafood' })
+  const exVat = apps ? await dishVat(tx, tenantId, venueId) : null
   const takes = map.takes(venueId)
   const out = []
   for (const g of rows) {
     const base = {
-      channel: 'gloriafood', day: g.day, at: g.at, venue_id: venueId, revenue_stream_id: null, order_type_id: map.typeOf(venueId, g),
+      channel, day: g.day, at: g.at, venue_id: venueId, revenue_stream_id: null, order_type_id: map.typeOf(venueId, g),
       picks: null, refund: false,
     }
     for (const d of map.items(venueId, g)) {
@@ -351,25 +369,38 @@ async function loadGloriaLines(tx, tenantId, venueId, from, to) {
         out.push({ ...base, ...src, line_id, dish_id: null, name: d.name, qty: d.qty, sales_pence: d.sales_pence, net_pence: d.net_pence, options: [], mapping: takes === 'ask' ? 'ask' : d.state })
         continue
       }
-      for (const x of d.dishes) out.push({ ...base, ...src, line_id, dish_id: x.dish_id, name: d.name, qty: x.qty, sales_pence: x.sales_pence, net_pence: x.net_pence, options: x.options, mapping: null })
+      for (const x of d.dishes) out.push({ ...base, ...src, line_id, dish_id: x.dish_id, name: d.name, qty: x.qty, sales_pence: x.sales_pence, net_pence: exVat ? exVat(x.dish_id, base.order_type_id, x.sales_pence) : x.net_pence, options: x.options, mapping: null })
     }
   }
   return out
 }
 
+/** A dish's sales with its own VAT out, for orders that come without any: (dish id, order type, pence) -> pence. */
+async function dishVat(tx, tenantId, venueId) {
+  const [menus, rates] = await Promise.all([menusFor(tx, tenantId, 'live'), loadTaxRates(tx, tenantId)])
+  const levels = new Map()
+  for (const m of menus) for (const s of m.sections || []) for (const i of s.items || []) levels.set(i.id, [i.tax, s.tax, m.tax])
+  return (id, order_type_id, pence) => {
+    const l = levels.get(id)
+    return l ? pence - vatIncluded(pence, taxFor(l, { venue_id: venueId, order_type_id, revenue_stream_id: null }, rates).vat_rate) : pence
+  }
+}
+
 /** The same summed for coverage (loadSold()'s rows): by dish, or the name with none, order type and options. */
 async function loadGloriaSold(tx, tenantId, venues, from, to, byDay) {
-  const at = await tx`SELECT DISTINCT venue_id FROM gloriafood_orders WHERE tenant_id = ${tenantId} ${venueCut(tx, 'venue_id', venues)}`
+  const at = await tx`
+    SELECT DISTINCT venue_id, 'gloriafood' AS channel FROM gloriafood_orders WHERE tenant_id = ${tenantId} ${venueCut(tx, 'venue_id', venues)}
+    UNION SELECT DISTINCT venue_id, 'delivery' FROM delivery_app_orders WHERE tenant_id = ${tenantId} ${venueCut(tx, 'venue_id', venues)}`
   const sums = new Map()
-  for (const { venue_id } of at) {
-    for (const l of await loadGloriaLines(tx, tenantId, venue_id, from, to)) {
+  for (const { venue_id, channel } of at) {
+    for (const l of await loadNamedLines(tx, tenantId, venue_id, from, to, channel)) {
       if (l.uncounted) continue
       const picked = l.options.filter(o => o.option_id).map(o => String(o.option_id)).sort()
       const picked_labels = l.options.filter(o => !o.option_id).map(o => ({ group: o.group || null, label: o.label }))
       const day = byDay ? l.day : null
-      const key = JSON.stringify([l.dish_id || l.name.toLowerCase(), venue_id, l.order_type_id, l.mapping, picked, picked_labels, day])
+      const key = JSON.stringify([channel, l.dish_id || l.name.toLowerCase(), venue_id, l.order_type_id, l.mapping, picked, picked_labels, day])
       const r = sums.get(key) || sums.set(key, {
-        channel: 'gloriafood', dish_id: l.dish_id, name: l.name, venue_id, revenue_stream_id: null, order_type_id: l.order_type_id,
+        channel, dish_id: l.dish_id, name: l.name, venue_id, revenue_stream_id: null, order_type_id: l.order_type_id,
         mapping: l.mapping, qty: 0, sales_pence: 0, day, ...(l.dish_id ? { picked, picked_labels } : {}),
       }).get(key)
       r.qty += l.qty

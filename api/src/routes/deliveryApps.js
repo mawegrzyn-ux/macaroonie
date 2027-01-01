@@ -5,7 +5,7 @@
 // (deliveryAppsWebhookRoutes) is at the root.
 //
 //   GET  /venues/:venueId/link          the address, the key's last four, on or off, the mapping
-//   PUT  /venues/:venueId/link          { is_on, day_starts_at, mappings }: all of it each time
+//   PUT  /venues/:venueId/link          { is_on, rung_up_on_till, day_starts_at, mappings }: all of it each time
 //   POST /venues/:venueId/key           a new key, in the answer once; the one before stops working
 //   GET  /venues/:venueId/arrivals      the last days: did each app's report come in, and what it holds
 //   GET  /venues/:venueId/day?date=     one trading day's orders and refunds, with the day's figures
@@ -25,6 +25,7 @@ import { httpError } from '../middleware/error.js'
 import { officeOrigin } from '../services/platformHost.js'
 import { datesBetween } from '../services/loyverseSvc.js'
 import { fillReconDay, reconFields } from '../services/reconFill.js'
+import { markUsageDirty } from '../services/stockUsageSvc.js'
 import { mappedFields, cleanMappings, currentValues } from '../services/reconMapping.js'
 import {
   newKey, hashKey, linkOfKey, takePush, loadLink, readDays, dayOrders, sentInDifferent, tradingDayOf, NAMES_DAYS, PUSH_DAYS,
@@ -45,6 +46,7 @@ const Term = z.object({ sign: z.union([z.literal(1), z.literal(-1)]), kind: z.st
 const GroupMap = z.record(z.string(), z.array(Term).max(30)).default({})
 const LinkBody = z.object({
   is_on: z.boolean(),
+  rung_up_on_till: z.boolean().nullable(),
   day_starts_at: z.string().regex(/^([01][0-9]|2[0-3]):[0-5][0-9]$/),
   mappings: z.object({ income: GroupMap, takings: GroupMap, sc: GroupMap }),
 }).strict()
@@ -56,7 +58,7 @@ function linkView(l) {
   if (!l) return null
   return {
     venue_id: l.venue_id, has_key: !!l.key_hash, key_hint: l.key_hint, key_made_at: l.key_made_at, key_made_by: l.key_made_by,
-    is_on: l.is_on, day_starts_at: l.day_starts_at, mappings: l.mappings || {}, sent_as: l.sent_as,
+    is_on: l.is_on, rung_up_on_till: l.rung_up_on_till, day_starts_at: l.day_starts_at, mappings: l.mappings || {}, sent_as: l.sent_as,
     last_push_at: l.last_push_at, last_error: l.last_error, last_error_at: l.last_error_at, updated_at: l.updated_at,
   }
 }
@@ -113,11 +115,14 @@ export default async function deliveryAppsRoutes(app) {
     const body = LinkBody.parse(req.body)
     return withTenant(req.tenantId, async tx => {
       await ensureLink(tx, req.tenantId, venueId, by(req))
+      const [was] = await tx`SELECT rung_up_on_till, day_starts_at FROM delivery_app_links WHERE tenant_id = ${req.tenantId} AND venue_id = ${venueId}`
       const mappings = cleanMappings(await reconFields(tx, req.tenantId, venueId), body.mappings, isValidTerm)
       await tx`
         UPDATE delivery_app_links
-           SET is_on = ${body.is_on}, day_starts_at = ${body.day_starts_at}, mappings = ${tx.json(mappings)}, updated_at = now()
+           SET is_on = ${body.is_on}, rung_up_on_till = ${body.rung_up_on_till}, day_starts_at = ${body.day_starts_at}, mappings = ${tx.json(mappings)}, updated_at = now()
          WHERE tenant_id = ${req.tenantId} AND venue_id = ${venueId}`
+      // Whether they take stock off, or on which day, changed.
+      if (was.rung_up_on_till !== body.rung_up_on_till || was.day_starts_at !== body.day_starts_at) await markUsageDirty(tx, req.tenantId, { venueIds: [venueId] })
       return { link: linkView(await loadLink(tx, req.tenantId, venueId)) }
     })
   })

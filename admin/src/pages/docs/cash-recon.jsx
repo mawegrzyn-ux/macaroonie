@@ -558,7 +558,7 @@ export function Section() {
         head={['Part', 'What it does']}
         rows={[
           ['POST /webhooks/delivery-apps', 'Authorization: Bearer <key>, checked before the body is read (preParsing): 401 otherwise. 4 MB, 30 a minute an address. 200 with { added, updated, unchanged, older, refunds, no_longer_sent, refused, refused_count, sources, warnings }; 422 with error (and refused) when nothing could be kept; 500 when it was kept but could not be read.'],
-          ['GET | PUT /api/delivery-apps/venues/:venueId/link', 'View: the address, the key\'s last four, mappings. Save (owner/admin + cash_recon manage): { is_on, day_starts_at, mappings }, all of it each time.'],
+          ['GET | PUT /api/delivery-apps/venues/:venueId/link', 'View: the address, the key\'s last four, mappings. Save (owner/admin + cash_recon manage): { is_on, rung_up_on_till, day_starts_at, mappings }, all of it each time.'],
           ['POST .../key', 'A new key (mdk_ and 32 random bytes), in this answer only; delivery_app_links.key_hash holds its SHA-256. The one before stops.'],
           ['GET .../arrivals, GET .../day?date=', 'The last 14 days and what came in; one trading day\'s orders, refunds and figures. View. sent_in_different: a submitted day\'s mapped lines that now differ (sentInDifferent()).'],
           ['POST .../preview, POST .../apply', 'As GloriaFood\'s. A value is null when not known; apply leaves such a line alone and lists it in waiting. Skips: submitted, no_reading, no_sales, not_yet.'],
@@ -569,8 +569,19 @@ export function Section() {
       />
       <P>
         An older copy (<Mono>generated_at</Mono>) never overwrites a newer one, a part not shown keeps what was known, and a
-        report that says signed out never wipes a day that was read. Sales by channel, the forecast, stock and reports don&apos;t read
-        these orders yet (<Mono>docs/claude/outstanding/cash.md</Mono> 906).
+        report that says signed out never wipes a day that was read.
+      </P>
+      <P>
+        Migration 449 takes them further. <Mono>delivery_app_links.rung_up_on_till</Mono> (null: not said) goes through{' '}
+        <Mono>appTakes()</Mono>: only false counts them. <Mono>appSales()</Mono> and <Mono>appFinal()</Mono> in{' '}
+        <Mono>services/deliveryAppsSvc.js</Mono> feed the <Mono>delivery</Mono> channel of <Mono>salesByChannel()</Mono> where{' '}
+        <Mono>delivery_from_recon</Mono> is off; <Mono>loadSoldLines()</Mono> takes stock off by{' '}
+        <Mono>gloriafood_map_rules</Mono> with <Mono>source = &apos;delivery_apps&apos;</Mono> (the mapping routes take{' '}
+        <Mono>source</Mono>); <Mono>onlineTransactions()</Mono>, <Mono>online.sales</Mono> and{' '}
+        <Mono>boardAppOrders()</Mono> (past days of GET /api/orders) list them. <Mono>delivery_app_orders.kind</Mono> and{' '}
+        <Mono>delivery_app_refunds.counts</Mono> are <Mono>statusKind()</Mono> and <Mono>refundCounts()</Mono>, written when stored,
+        for SQL to read. <Mono>delivery_app_days.several_days</Mono>: the report held other days&apos; orders, so its totals
+        are not known.
       </P>
       <H3>GloriaFood: importing past orders (migration 162)</H3>
       <P>
