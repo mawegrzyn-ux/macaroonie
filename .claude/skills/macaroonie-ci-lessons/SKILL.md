@@ -253,6 +253,9 @@ then add a line here.
     (`infra.md`).
   - Load a big page lazily.
   - Also build `pos/` when a device app changed.
+- [ ] **Open every Help and Docs section you changed in the browser check**: a build takes a tag nothing imports
+  (`<Table>` for `DataTable`), and the page then crashes. Help has a test for it (`pepper-help-briefing`), Docs
+  has none (`shell.md`).
 - [ ] **No typographic quotes as delimiters and no invisible characters** in the changed files
   (rule 25).
 - [ ] `node scripts/check-rules.mjs origin/main`: CI's Rules check, the guard hook's rules on the

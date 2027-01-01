@@ -3,6 +3,7 @@
 // against a stand-in Claude (support/fake-claude.mjs).
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
 import { startFakeClaude } from './support/fake-claude.mjs'
 
 const claude = await startFakeClaude()
@@ -67,6 +68,17 @@ test('the Help index: every section and subsection, links that exist on the page
     assert.ok(!/<\/?[A-Z]|className=|\{\/\*|\{'/.test(p.text), 'markup left in ' + p.heading)
   }
   assert.equal(helpSlug('Setting it up (H&S settings)'), 'setting-it-up-h-and-s-settings')
+})
+
+// A build takes a tag nothing defines, and the page then crashes when it is opened (Loyalty by chat, 1 Jan 2027).
+test('every part a Help section draws is imported or made in its file', () => {
+  const dir = new URL('../../admin/src/pages/help/', import.meta.url)
+  for (const f of fs.readdirSync(dir).filter(n => n.endsWith('.jsx'))) {
+    const src = fs.readFileSync(new URL(f, dir), 'utf8')
+    const made = new Set([...src.matchAll(/import\s*([\s\S]*?)\s*from\s/g)].flatMap(m => m[1].match(/[A-Za-z_]\w*/g) || []))
+    for (const m of src.matchAll(/(?:function|const|class)\s+([A-Z]\w*)/g)) made.add(m[1])
+    for (const m of src.matchAll(/<([A-Z]\w*)[\s/>]/g)) assert.ok(made.has(m[1]), f + ' draws <' + m[1] + '>, which it neither imports nor makes')
+  }
 })
 
 test('searchHelp finds the passage that answers the question', () => {

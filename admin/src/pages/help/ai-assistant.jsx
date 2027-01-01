@@ -659,7 +659,7 @@ export function Section() {
       <P>
         Name the member by name, email, phone or member number; when two match, Pepper asks which.
       </P>
-      <Table
+      <DataTable
         head={['What you can ask', 'What happens']}
         rows={[
           ['"Give Sam Patel 50 points, missed on Friday"', 'The card shows the balance before and after and your reason, which stays in their history. Undo takes them back. "Take 50 points off" works too, never below nothing.'],
