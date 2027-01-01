@@ -4,10 +4,12 @@
 // migrations 414 and 415): logging a batch of a prep recipe the group keeps as
 // stock (Stock use), what is kept with how much there is, the batches of the
 // last seven days (undone by whoever logged one that day, or Manage), which
-// prep recipes are kept (Manage; off to begin with), and food labels
-// (LabelWindow). What a batch takes off is said before it is saved.
+// prep recipes are kept (Manage; off to begin with), and food labels (a
+// guest's in LabelWindow; a batch's tubs and what was thawed, opened or cut,
+// with the list of what is ready and until when, in Ready.jsx). What a batch
+// takes off is said before it is saved.
 //
-//   Prep({ venueId })
+//   Prep({ venueId, onGo })
 //   API GET /api/stock/venues/:id/production, POST .../production/preview, POST .../production,
 //       POST /api/stock/production/:id/undo, PUT /api/stock/production/recipes/:id
 
@@ -17,10 +19,12 @@ import { ChefHat, Check, Printer, Undo2 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { useUnsavedWork } from '@/components/layout/leaveGuard'
-import { Ask, Btn, Chip, EmptyPage, ErrorNote, Field, Modal, Note, Pick, SaveError, Section, inputCls, useSaveKey } from '@/components/kit'
+import { Ask, Btn, Chip, EmptyPage, ErrorNote, Field, Modal, Note, NumberBox, Pick, SaveError, Section, inputCls, useSaveKey } from '@/components/kit'
 import { ReadOnlyFieldset } from '@/components/ReadOnlyNotice'
 import { HowItWorks, QtyUnit, Spinner, StockHead, lookAgain, pounds, qty, when } from '@/components/stock/shared'
-import { batchAmount, count, names, prepSays } from '@/components/stock/stockWords'
+import { ReadyList, ReadyWindow, TubsWindow, useReady } from '@/components/stock/Ready'
+import { batchAmount, batchTubs, count, names, prepSays, readySays } from '@/components/stock/stockWords'
+import { CONTAINERS_MAX } from '@shared/foodKeeps.js'
 
 const LabelWindow = lazy(() => import('@/components/stock/LabelWindow'))
 
@@ -35,9 +39,11 @@ const startOf = ({ base, base_unit: b }, k) => (!(base > 0) ? null : b === 'g' |
 /** Logging a batch in a window, filled in: { recipe_id, base, base_unit } from the central kitchen's list (Kitchen.jsx). */
 export function LogBatchWindow({ venueId, start, onClose }) {
   const { data, error } = useProduction(venueId)
-  const [label, setLabel] = useState(null)
+  const ready = useReady(venueId)
+  const [label, setLabel] = useState(false)
   const [typed, setTyped] = useState(false)
   const [made, setMade] = useState(null)
+  const tubs = made && batchTubs(ready.data, made.id)
   const k = data?.kept.find(x => x.recipe_id === start.recipe_id)
   return (
     <>
@@ -46,18 +52,18 @@ export function LogBatchWindow({ venueId, start, onClose }) {
           <Note tone="done" testid="prep-saved">
             <p className="font-semibold inline-flex items-center gap-1"><Check className="w-4 h-4" />Made: {batchAmount(made)} of {made.name}.</p>
             <p>{made.again ? 'Your last try did get there, so it is logged once. ' : ''}If it was a mistake, undo it on Stock, Prep.</p>
-            <span className="block pt-2"><Btn onClick={() => setLabel({ what: 'recipe', id: made.recipe_id, name: made.name, made_at: made.made_at })} data-testid="prep-saved-label"><Printer className="w-4 h-4" />Print its label</Btn></span>
+            {tubs && <span className="block pt-2"><Btn onClick={() => setLabel(true)} data-testid="prep-saved-label"><Printer className="w-4 h-4" />Print its label</Btn></span>}
           </Note>
         ) : !data ? (error ? <ErrorNote error={error} /> : <Spinner />) : k ? <div onChange={() => setTyped(true)}><LogBatch venueId={venueId} kept={[k]} start={startOf(start, k)} onMade={setMade} /></div>
           : <p className="text-sm">It isn&apos;t kept as stock any more.</p>}
       </Modal>
-      {label && <Suspense fallback={null}><LabelWindow venueId={venueId} start={label} onClose={() => setLabel(null)} /></Suspense>}
+      {label && tubs && <TubsWindow venueId={venueId} group={tubs} onClose={() => setLabel(false)} />}
     </>
   )
 }
 
 /** Logging a batch: which, how much came out, and what it takes off stock. start: { amount, unit } to begin with; in a window, onMade(batch). */
-function LogBatch({ venueId, kept, onLabel, start = null, onMade }) {
+function LogBatch({ venueId, kept, labelOf, start = null, onMade }) {
   const api = useApi()
   const qc = useQueryClient()
   const [id, setId] = useState('')
@@ -65,6 +71,7 @@ function LogBatch({ venueId, kept, onLabel, start = null, onMade }) {
   const [unit, setUnit] = useState(start?.unit ?? 'batch')
   const [batches, setBatches] = useState(null)
   const [at, setAt] = useState('')
+  const [tubs, setTubs] = useState(1)
   const [last, setLast] = useState(null)
   const saveKey = useSaveKey(venueId)
   const picked = kept.find(k => k.recipe_id === id) || (kept.length === 1 ? kept[0] : null)
@@ -76,10 +83,10 @@ function LogBatch({ venueId, kept, onLabel, start = null, onMade }) {
   })
   const pv = preview.data
   useUnsavedWork(!!id && (amount !== 1 || unit !== 'batch' || !!at))
-  const reset = () => { setAmount(1); setUnit('batch'); setBatches(null); setAt('') }
+  const reset = () => { setAmount(1); setUnit('batch'); setBatches(null); setAt(''); setTubs(1) }
   const save = useMutation({
-    mutationFn: () => api.post(`/stock/venues/${venueId}/production`, { ...body, save_key: saveKey.now() }),
-    onSuccess: e => { saveKey.next(); reset(); setId(''); setLast(e); onMade?.(e); qc.invalidateQueries({ queryKey: ['stock', venueId] }) },
+    mutationFn: () => api.post(`/stock/venues/${venueId}/production`, { ...body, containers: tubs, save_key: saveKey.now() }),
+    onSuccess: row => { saveKey.next(); reset(); setId(''); setLast(row); onMade?.(row); qc.invalidateQueries({ queryKey: ['stock', venueId] }) },
     onError: err => lookAgain(qc, err, venueId, 'production'),
   })
   return (
@@ -88,7 +95,7 @@ function LogBatch({ venueId, kept, onLabel, start = null, onMade }) {
         <Note tone="done" testid="prep-saved">
           <span className="font-semibold inline-flex items-center gap-1"><Check className="w-4 h-4" />Made: {batchAmount(last)} of {last.name}.</span>{' '}
           {last.again ? 'Your last try did get there, so it is logged once. ' : ''}If it was a mistake, undo it in the list below.
-          <span className="block pt-2"><Btn onClick={() => onLabel(last)} data-testid="prep-saved-label"><Printer className="w-4 h-4" />Print its label</Btn></span>
+          {labelOf?.(last) && <span className="block pt-2"><Btn onClick={labelOf(last)} data-testid="prep-saved-label"><Printer className="w-4 h-4" />Print its label</Btn></span>}
         </Note>
       )}
       <ReadOnlyFieldset disabled={save.isPending} className="space-y-4">
@@ -113,6 +120,9 @@ function LogBatch({ venueId, kept, onLabel, start = null, onMade }) {
                   <input inputMode="decimal" className={cn(inputCls, 'w-28')} value={batches ?? ''} onChange={e => setBatches(e.target.value.replace(/[^\d.]/g, ''))} data-testid="prep-batches" />
                 </Field>
               )}
+              <Field label="Tubs or trays" hint="Each goes on the kitchen's list.">
+                <NumberBox value={tubs} min={1} max={CONTAINERS_MAX} onChange={v => setTubs(v || 1)} ariaLabel="How many tubs or trays" />
+              </Field>
               <Field label="Made" hint="Empty means now.">
                 <input type="datetime-local" className={cn(inputCls, 'w-auto')} value={at} onChange={e => setAt(e.target.value)} data-testid="prep-at" />
               </Field>
@@ -138,7 +148,7 @@ function LogBatch({ venueId, kept, onLabel, start = null, onMade }) {
   )
 }
 
-function BatchRow({ b, act, onLabel }) {
+function BatchRow({ b, act, onLabel = null }) {
   const [asking, setAsking] = useState(false)
   const off = !!b.undone_at
   return (
@@ -154,7 +164,7 @@ function BatchRow({ b, act, onLabel }) {
       {b.gaps.map(g => <p key={g} className="text-[13px] text-amber-800">{g}</p>)}
       {!off && !asking && (
         <div className="flex flex-wrap items-center gap-1 -ml-3">
-          {b.recipe_id && <Btn kind="quiet" onClick={() => onLabel(b)} data-testid="prep-label"><Printer className="w-4 h-4" />Label</Btn>}
+          {onLabel && <Btn kind="quiet" onClick={onLabel} data-testid="prep-label"><Printer className="w-4 h-4" />Label</Btn>}
           {b.can_undo && <Btn kind="quiet" onClick={() => { act.reset(); setAsking(true) }} data-testid="prep-undo"><Undo2 className="w-4 h-4" />Undo</Btn>}
         </div>
       )}
@@ -211,30 +221,39 @@ function Kept({ venueId, data }) {
   )
 }
 
-export default function Prep({ venueId }) {
+export default function Prep({ venueId, onGo }) {
   const api = useApi()
   const qc = useQueryClient()
   const { data, isLoading, error } = useProduction(venueId)
-  const [label, setLabel] = useState(null)
+  const ready = useReady(venueId)
+  const [guest, setGuest] = useState(false)
+  const [batch, setBatch] = useState(null)   // the batch whose tubs' label is open
+  const [labelling, setLabelling] = useState(false)
   const act = useMutation({ mutationFn: id => api.post(`/stock/production/${id}/undo`, {}), onSuccess: () => qc.invalidateQueries({ queryKey: ['stock', venueId] }) })
-  const onLabel = b => setLabel({ what: 'recipe', id: b.recipe_id, name: b.name, made_at: b.made_at })
+  // A batch's label is its tubs': there is one to print while any of them is on the list.
+  const labelOf = b => (ready.data?.can_log && batchTubs(ready.data, b.id) ? () => setBatch(b.id) : null)
+  const tubs = batch && batchTubs(ready.data, batch)
   return (
     <div className="space-y-4" data-testid="stock-prep">
-      <StockHead says={prepSays(data)}><Btn onClick={() => setLabel({})} data-testid="prep-print-label"><Printer className="w-4 h-4" />Print a food label</Btn></StockHead>
-      <ErrorNote error={error} />
+      <StockHead says={prepSays(data) + readySays(ready.data)}>
+        <Btn onClick={() => setLabelling(true)} data-testid="prep-label-kitchen"><Printer className="w-4 h-4" />Label food for the kitchen</Btn>
+        <Btn onClick={() => setGuest(true)} data-testid="prep-print-label">Label a dish for a guest</Btn>
+      </StockHead>
+      <ErrorNote error={error || ready.error} />
+      {ready.data && <ReadyList venueId={venueId} data={ready.data} onGo={onGo} />}
       {isLoading ? <Spinner /> : data && (
         <>
           {!data.kept.length && (
             <EmptyPage icon={ChefHat} title="Do you make sauces or bases ahead?" testid="prep-empty"
               text={'Keep a prep recipe as stock and log each batch you make: its ingredients come off, the batch goes on, and you can count it. Until then, a dish sold takes the ingredients of what is in it.' + (data.can_manage ? '' : ' Someone with Manage on Stock picks which.')} />
           )}
-          {data.kept.length > 0 && data.can_log && <LogBatch venueId={venueId} kept={data.kept} onLabel={onLabel} />}
+          {data.kept.length > 0 && data.can_log && <LogBatch venueId={venueId} kept={data.kept} labelOf={labelOf} />}
           {data.venue_problem && <Note>{data.venue_problem}</Note>}
           {(data.kept.length > 0 || (data.can_manage && data.others.length > 0)) && <Kept venueId={venueId} data={data} />}
           {(data.kept.length > 0 || data.batches.length > 0) && (
             <Section title={'Made in the last ' + data.days + ' days'} bodyClass="p-0 space-y-0">
               <div className="divide-y">
-                {data.batches.map(b => <BatchRow key={b.id} b={b} act={act} onLabel={onLabel} />)}
+                {data.batches.map(b => <BatchRow key={b.id} b={b} act={act} onLabel={labelOf(b)} />)}
                 {!data.batches.length && <p className="p-4 text-sm text-muted-foreground">No batches logged here in these days.</p>}
               </div>
             </Section>
@@ -248,7 +267,9 @@ export default function Prep({ venueId }) {
           )}
         </>
       )}
-      {label && <Suspense fallback={null}><LabelWindow venueId={venueId} start={label.id ? label : null} onClose={() => setLabel(null)} /></Suspense>}
+      {guest && <Suspense fallback={null}><LabelWindow venueId={venueId} onClose={() => setGuest(false)} /></Suspense>}
+      {tubs && <TubsWindow venueId={venueId} group={tubs} onClose={() => setBatch(null)} />}
+      {labelling && <ReadyWindow venueId={venueId} onClose={() => setLabelling(false)} />}
     </div>
   )
 }

@@ -353,11 +353,11 @@ export function Section() {
         label is only as good as the recipe, the supplier&apos;s information and the menu under it.
       </InfoBox>
       <P>
-        <strong>Print a food label</strong> on the Prep tab makes one of two. <strong>A dish for a guest</strong> is for
+        <strong>Label a dish for a guest</strong> on the Prep tab is for
         food packed before anyone orders it: its name, its ingredients heaviest first with the allergens in bold
-        capitals (a product made of several things has them in brackets after the item&apos;s name, so give items a name a guest can read), what it may contain, when it was made and its use-by. A <strong>prep batch</strong> has a kitchen
-        label: Kitchen use only, its name, when it was made, its use-by and its allergens. A batch just logged offers its
-        own.
+        capitals (a product made of several things has them in brackets after the item&apos;s name, so give items a name a guest can read), what it may contain, when it was made and its use-by. Food for your own kitchen has a kitchen
+        label: see the next part. A batch just logged offers its own, one for each tub, and <strong>Label</strong> on it in
+        the list of batches prints more while any of its tubs is there.
       </P>
       <P>
         A guest&apos;s label prints only when everything on it is known and it says the same as your live menu. Until then
@@ -387,6 +387,54 @@ export function Section() {
         Printers), each cut apart, up to 30 at a time. Printing needs Use on Stock. Check the first one before you stick
         any on.
       </P>
+      <H3>Thawed, opened and cut food: what is ready, and until when</H3>
+      <P>
+        Say once how long things keep, and every label has the right dates. In <strong>Settings</strong>,{' '}
+        <strong>How long food keeps</strong>, a person with Manage on Stock picks an item or a prep recipe and says what
+        was done to it: delivered, thawed, opened, cut, portioned or out on the counter. Then:
+      </P>
+      <DataTable
+        head={['What to say', 'What it does']}
+        rows={[
+          ['Ready after', 'For food that has to wait first, such as a day in the fridge to thaw. The label has both dates: ready, and use by'],
+          ['Keeps for', 'Minutes, hours or days, to the minute or to the end of the day. 0 days is the end of the same day'],
+          ['Count it from', 'When it is ready, or when it starts. Only asked when it has to wait first'],
+          ['Topping up', 'Never, or only from a batch with the same date. The label says so'],
+        ]}
+      />
+      <InfoBox type="warn">
+        Macaroonie doesn&apos;t know what is safe. Use the figures in your food safety plan, and what the pack says once it
+        is opened. With no figure the label leaves its use-by empty, for you to write in.
+      </InfoBox>
+      <P>
+        <strong>Label food for the kitchen</strong> on the Prep tab is for the person who takes it out of the freezer or
+        opens the tub. Pick what it is, what you did, and how many trays or tubs. The label shows beside it as you choose:
+        what it is, its allergens, when it was done, when it is ready and its use-by. <strong>Print</strong> makes one for
+        each container and puts them on the list. If the printer can&apos;t print, they are on the list all the same and
+        the window says to write the labels by hand.
+      </P>
+      <P>
+        A use-by is never later than the date on the pack, or than what it was made from, when you say them. You can make
+        it sooner, never later. Cut lettuce from a bag opened yesterday goes no further than the bag. When you gave a date
+        on the pack and nobody has said how long it keeps, the label says <em>Never after</em> that date, and so does
+        whatever you make from it.
+      </P>
+      <P>
+        <strong>Ready in the kitchen</strong>, at the top of the Prep tab, is the list: soonest use-by first, with{' '}
+        <em>Not ready yet</em>, <em>Use today</em> or <em>Past its use-by</em> beside each. Tap <strong>Used</strong> when
+        a container is finished, or <strong>Throw away</strong>. A batch you log goes on it too, one for each tub, and
+        undoing the batch takes them off. Tapped the wrong one? <strong>Gone in the last day</strong> puts it back.
+      </P>
+      <P>
+        Food moved to a clean container keeps its first dates and its allergens: tap <strong>Label</strong> on its row for
+        another label, not a new one. A recipe or a supplier changed since takes nothing off it. Want it used sooner? Say when
+        there, and the list changes too. A container nobody taps leaves the list three days after its use-by, or a week after
+        it was logged when it has none.
+      </P>
+      <InfoBox type="info">
+        The list isn&apos;t your stock. Logging, using or throwing away a tray changes no stock figure: log what you threw
+        away on the Waste tab, and the list offers to take you there.
+      </InfoBox>
 
       <H3>Waste</H3>
       <P>

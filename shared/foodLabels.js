@@ -11,10 +11,14 @@
 //                     when everything on it is known and it agrees with what the
 //                     dish says on the live menu. Anything missing is said, with
 //                     where to put it right, and nothing prints.
-//   a kitchen label   a prep batch: its name, when it was made, its use-by, and
-//                     its allergens. It says "Kitchen use only", and when an
-//                     ingredient's allergens aren't known it says that too, in
-//                     place of a list that would look complete.
+//   a kitchen label   a tray, tub or box of a prep batch, or of something thawed,
+//                     opened, cut, portioned, delivered or put out: its name, what was
+//                     done and when, when it is ready, its use-by (the dates are
+//                     shared/foodKeeps.js's datesOf()) and its allergens. It says
+//                     "Kitchen use only", and when an ingredient's allergens aren't
+//                     known it says that too, in place of a list that would look
+//                     complete. It is one container's (work_ready), and its label
+//                     again is read from that row (was).
 //
 // What is in the food and its allergens are madeOf()'s (shared/allergenCheck.js:
 // the cost engine's walk and the allergen check's own roll-up): never another
@@ -22,16 +26,18 @@
 // (inv_quotes.ingredients_text): never made up from its name.
 //
 //   dishLabel({ dish, live_declared, options, scope, results, made_at, use_by }, ctx)   (now: a test's clock)
-//   prepLabel({ recipe, made_at, use_by }, venueId, ctx)
 //        -> { kind, title, ingredients, contains, may_contain, made_at, use_by, missing: [{ text, fix }], can_print }
+//   readyLabel({ thing, state, started_at, dates, holds, top_up, was }, venueId, ctx)   thing: { kind: 'item' | 'recipe', id, name }
+//                                was: { contains, may_contain, allergens_known } as they were when it was logged
 //   writtenAs(text, keys)        a product's words with its allergens picked out: { parts, missing, extra }
 //   labelTextProblem(text)       why words can't be kept for a label, or null
 //   labelOps(label, { zone, copies })   the lines a printer prints (shared/pos/tickets.js's operations)
 
 import { STANDARD_ALLERGENS } from './menuTags.js'
-import { ALLERGEN_LABELS, madeOf, productsIn } from './allergenCheck.js'
+import { ALLERGEN_LABELS, itemHolds, madeOf, productsIn } from './allergenCheck.js'
 import { itemChoices } from './orderPricing.js'
 import { ruleFor, ruleText, scopeText } from './costing.js'
+import { STATES, TOP_UPS } from './foodKeeps.js'
 
 export const LABEL_TEXT_MAX = 2000
 export const LABEL_COPIES_MAX = 30
@@ -296,17 +302,44 @@ export function dishLabel({ dish, live_declared, options = [], also = [], scope 
   }
 }
 
-/** A kitchen label for a prep batch. It prints with something missing, and says so on itself. */
-export function prepLabel({ recipe, made_at, use_by = null, now = null }, venueId, ctx = {}) {
+/** What a prep recipe holds at a venue, for a kitchen label: { contains, may_contain, gaps }. */
+function prepHolds(recipe, venueId, ctx) {
   const made = madeOf({ recipe, qty: 1 }, { venue_id: venueId }, ctx)
   // How much goes in doesn't change what it holds: only what leaves the allergens unknown counts here.
   const gaps = foodGaps(made.gaps, ctx).filter(g => ['draft', 'empty', 'missing', 'item_gone', 'no_product', 'unknown', 'substitute', 'cycle', 'too_deep'].includes(g.reason))
   if (!made.entries.length && !gaps.length) gaps.push({ text: recipe.name + ' has no ingredients yet', fix: 'Fill in its recipe on the Recipes page.' })
-  const u = useBy({ made_at, use_by, now, recipe, name: recipe.name })
+  return { contains: byLevel(made.levels, 'contains'), may_contain: byLevel(made.levels, 'may_contain'), gaps }
+}
+
+/** What an item or a prep recipe holds at a venue now: { contains, may_contain, gaps }, or null when it is gone. */
+function holdsNow(thing, venueId, ctx) {
+  if (thing.kind === 'recipe') {
+    const recipe = get(ctx.recipes, thing.id)
+    return recipe ? prepHolds(recipe, venueId, ctx) : null
+  }
+  if (!get(ctx.items, thing.id)) return null
+  const { levels, gaps } = itemHolds(thing.id, venueId, ctx)
+  return { contains: byLevel(levels, 'contains'), may_contain: byLevel(levels, 'may_contain'), gaps: foodGaps(gaps, ctx) }
+}
+
+/**
+ * A kitchen label for a container of an item or a prep recipe in a state, with
+ * the dates datesOf() gave it. It prints with its allergens or its use-by not
+ * known and says so on itself; never with dates that can't be. was: what this
+ * very food was known to hold, { contains, may_contain, allergens_known, what }:
+ * the container's own row when its label is printed again, or the container it
+ * was made from. A recipe or a supplier changed since takes nothing out of a
+ * tub: the two are put together, and only known when both are.
+ */
+export function readyLabel({ thing, state, started_at, dates, holds = null, top_up = null, was = null }, venueId, ctx = {}) {
+  const now = holdsNow(thing, venueId, ctx)
+  const gaps = now ? [...now.gaps] : was ? [] : [{ text: 'What is in ' + thing.name + ' isn\'t known any more', fix: null }]
+  if (was && !was.allergens_known) gaps.push({ text: 'The allergens of ' + was.what + ' weren\'t all known when it was logged', fix: 'Look at the pack, or ask whoever made it.' })
+  const either = level => KEYS.filter(k => was?.[level].includes(k) || now?.[level].includes(k))
+  const contains = either('contains')
   return {
-    kind: 'prep', title: recipe.name, recipe: { id: recipe.id, name: recipe.name }, ingredients: [],
-    contains: byLevel(made.levels, 'contains'), may_contain: byLevel(made.levels, 'may_contain'), allergens_known: !gaps.length,
-    made_at: new Date(made_at), use_by: u.use_by, missing: once([...gaps, ...u.missing]), can_print: !u.bad,
+    kind: 'ready', state, title: thing.name, bought: thing.kind === 'item', ingredients: [], contains, may_contain: either('may_contain').filter(k => !contains.includes(k)), allergens_known: !gaps.length,
+    made_at: new Date(started_at), ready_at: dates.ready_at, use_by: dates.use_by, not_after: dates.not_after || null, holds, top_up, missing: once([...gaps, ...dates.missing]), can_print: !dates.bad,
   }
 }
 
@@ -338,23 +371,28 @@ const keyParts = keys => keys.map(k => [{ text: ALLERGEN_LABELS[k], key: k }])
 export function labelOps(label, { zone = null, copies = 1 } = {}) {
   const one = []
   const text = (t, extra = {}) => one.push({ t: 'text', text: t, ...extra })
-  if (label.kind === 'prep') text(' KITCHEN USE ONLY ', { align: 'center', invert: true, bold: true })
+  if (label.kind !== 'dish') text(' KITCHEN USE ONLY ', { align: 'center', invert: true, bold: true })
   text(label.title, { align: 'center', bold: true, tall: true })
+  if (label.state && label.state !== 'made') text(STATES[label.state].label.toUpperCase(), { align: 'center', bold: true })
   one.push({ t: 'rule' })
   if (label.kind === 'dish') text(null, labelText('Ingredients: ', label.ingredients.map(i => i.parts)))
   else if (!label.allergens_known) {
     text('ALLERGENS NOT ALL KNOWN. Ask before you use it for a guest with an allergy.', { bold: true })
     if (label.contains.length) text(null, labelText('Known so far: ', keyParts(label.contains)))
   } else if (label.contains.length) text(null, labelText('Contains: ', keyParts(label.contains)))
-  else text('Contains none of the 14 allergens, by its recipe.')
+  else text('Contains none of the 14 allergens, by ' + (label.bought ? 'what its supplier says.' : 'its recipe.'))
   if (label.may_contain.length) text(null, labelText('May contain: ', keyParts(label.may_contain)))
   for (const [level, lead] of [['contains', 'Also contains: '], ['may_contain', 'May also contain: ']]) {
     const of = (label.also || []).filter(a => (a.level === 'may_contain') === (level === 'may_contain'))
     if (of.length) text(null, labelText(lead, of.map(a => [{ text: a.label, key: 'own' }])))
   }
   one.push({ t: 'rule' })
-  text('Made ' + whenIn(label.made_at, zone))
+  text(STATES[label.state || 'made'].did + ' ' + whenIn(label.made_at, zone))
+  if (label.ready_at) text('READY ' + whenIn(label.ready_at, zone), { bold: true })
   text(label.use_by ? 'USE BY ' + whenIn(label.use_by, zone) : 'USE BY ____________', { bold: true, tall: true })
+  if (!label.use_by && label.not_after) text('Never after ' + whenIn(label.not_after, zone), { bold: true })
+  if (label.holds) text('Holds ' + label.holds)
+  if (label.top_up) text(TOP_UPS[label.top_up])
   one.push({ t: 'cut' })
   const n = Math.max(1, Math.min(LABEL_COPIES_MAX, Math.round(copies) || 1))
   return Array.from({ length: n }, () => one).flat()
