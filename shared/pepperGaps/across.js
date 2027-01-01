@@ -627,16 +627,6 @@ export const ACROSS = [
     proof: 'the list of routes made from the code: 38 routes under /api/vouchers, 6 with a tool. api/src/routes/vouchers.js:355-382 and :455-510 (who may do what). docs/VOUCHERS.md section 11, lines 528-534 (the five tools; \'Pepper never takes or shows a code\'). docs/claude/outstanding/vouchers.md line 188 (issuing stays on the page). the list of report subjects: 5 voucher subjects.',
   },
   {
-    id: 'recent.being-built', theme: 'recent',
-    title: 'Text messages for bookings and payment links for phone orders are being built in another session and will need tools once they are merged',
-    detail: 'Neither is on main on 31 December. Each will want its tools and its line in this list when it merges.',
-    says: 'Send the guest a payment link for the order I just took on the phone.',
-    buildOn: 'Whatever routes the two pull requests bring: for their builder to say.',
-    worth: 'medium', who: 'Front of house, once the two are live.', waits: true,
-    risk: [],
-    proof: 'Not on main at 27251fc (pull request 830): no route and no tool for either.',
-  },
-  {
     id: 'recent.approver-day', theme: 'recent',
     title: 'An approver can\'t change an order\'s delivery day or note with Pepper unless the order is placed in the same step',
     detail: 'Since 28 December an approver can change each supplier\'s delivery day and note on an order that waits for approval, and save without ordering yet. The day that was asked for stays beside the new one, with who changed it. Pepper reads this: order_requests says the new day, the day asked for and who changed it, and place_order starts from the saved day. The save itself has no tool. With Pepper the day can be set only inside place_order, which orders at once.',

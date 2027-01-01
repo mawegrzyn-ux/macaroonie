@@ -96,8 +96,8 @@ accepted the plan's eight recommendations on 28 Dec and said yes to the merge on
 connected. It waits for the owner's own jobs with Meta (section 12 there) and has met neither the real WhatsApp nor the real
 model; steps 2 to 6 are to be started on their word (`docs/claude/outstanding/pepper.md` 804 to 807).
 
-The highest migration on `main` is 443 (two each of 406, 407, 408, 410 and 414; the runner tracks names).
-The next outstanding number is 861 (845 to 859 were given to the text messages and payment links session).
+The highest migration on `main` is 445 (two each of 406, 407, 408, 410 and 414; the runner tracks names).
+The next outstanding number is 861.
 The next session starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be started
 without them.
 

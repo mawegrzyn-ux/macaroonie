@@ -95,7 +95,7 @@ export const HOW = [
 export const NOT_CHECKED = [
   'What the real AI model does with a sentence: whether it finds the right tool, asks the right question back, or words an allergy answer well. Every tool was run by itself, without the model.',
   'What someone limited to certain venues gets from each tool. The rule was read, not tried tool by tool.',
-  'Text messages for bookings and payment links for phone orders. They were being built while this was written, and will need tools of their own.',
+  'Text messages for bookings and phone orders paid by a texted link, which came on 1 January 2027, by anyone but the session that built them: its lines are in the list, read by one reader.',
   'How often each job is really done. The worth of a gap is a judgement from what the page is for: no restaurant\'s use was counted.',
   'Pepper on a real phone, a shared tablet or a real till. The phone was read in the code.',
   'Most answers through the report questions. What each report holds was read, and a few were run; whether the model builds the right question was not.',
