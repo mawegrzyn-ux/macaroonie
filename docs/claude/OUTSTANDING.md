@@ -24,7 +24,7 @@ What is not built, known limits and follow-ups now live in one file per area, `d
 | [`local-info`](outstanding/local-info.md) | 43, 200, 209 |
 | [`loyalty`](outstanding/loyalty.md) | 34 |
 | [`menus`](outstanding/menus.md) | 19, 21, 25, 40, 48 |
-| [`ordering`](outstanding/ordering.md) | 14, 36 |
+| [`ordering`](outstanding/ordering.md) | 14, 36, 116, 137, 300, 370, 371, 372, 373, 374, 375, 420, 421, 803, 812, 850, 851 |
 | [`pepper`](outstanding/pepper.md) | 15, 28, 31, 51, 53, 54, 56, 58, 61, 62, 218 |
 | [`purchasing`](outstanding/purchasing.md) | 16, 32, 63, 68, 83, 90, 539, 540 |
 | [`recipes`](outstanding/recipes.md) | 69, 70, 71, 78, 79, 80, 81, 530, 532, 533, 534, 535 |
@@ -34,7 +34,7 @@ What is not built, known limits and follow-ups now live in one file per area, `d
 | [`shell`](outstanding/shell.md) | 9, 10, 11, 37, 13, 49, 50, 52, 55, 59, 60, 64, 67, 74 |
 | [`sim`](outstanding/sim.md) | 220, 221, 222, 223, 224, 225, 226, 227, 228, 229, 230, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 275, 276, 277, 278, 279, 280, 281, 282, 283, 284, 285, 286 |
 | [`stock`](outstanding/stock.md) | 72, 73, 75, 76, 77, 82, 531, 536, 537, 538 |
-| [`texts`](outstanding/texts.md) | 845, 846, 847, 848, 849 |
+| [`texts`](outstanding/texts.md) | 845, 847, 848, 849 |
 | [`testing`](outstanding/testing.md) | 440, 441, 442, 443 |
 | [`till`](outstanding/till.md) | 18, 24, 27, 30, 39 |
 | [`website`](outstanding/website.md) | 3, 5, 211 |

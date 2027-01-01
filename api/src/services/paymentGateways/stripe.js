@@ -95,6 +95,17 @@ export function cardMinimum(currency) {
   return String(currency || 'GBP').toUpperCase() === 'GBP' ? 30 : 50
 }
 
+/** How a payment stands at Stripe: { status, raw: { pi_status } }. */
+async function readPayment(payment) {
+  const via = await stripeForAccount(payment.tenant_id, accountOf(payment), livemodeOf(payment))
+  if (!via) throw httpError(409, 'This payment was started on a Stripe account the restaurant doesn\'t use any more: please contact them.')
+  const r = await stripeCall('/v1/payment_intents/' + encodeURIComponent(payment.gateway_ref), via)
+  if (!r.ok) throw httpError(502, providerMessage(r.json, 'Stripe couldn\'t say how the payment went'))
+  const pi = r.json
+  if (pi.metadata?.order_id && pi.metadata.order_id !== payment.order_id) return { status: 'failed', raw: { mismatch: true } }
+  return { status: piStatus(pi), raw: { pi_status: pi.status, decline: pi.last_payment_error?.message || null } }
+}
+
 export default {
   key: 'stripe',
   label: 'Card',
@@ -151,15 +162,8 @@ export default {
   },
 
   // Asks Stripe, never the browser.
-  async confirmFromClient({ payment }) {
-    const via = await stripeForAccount(payment.tenant_id, accountOf(payment), livemodeOf(payment))
-    if (!via) throw httpError(409, 'This payment was started on a Stripe account the restaurant doesn\'t use any more: please contact them.')
-    const r = await stripeCall('/v1/payment_intents/' + encodeURIComponent(payment.gateway_ref), via)
-    if (!r.ok) throw httpError(502, providerMessage(r.json, 'Stripe couldn\'t say how the payment went'))
-    const pi = r.json
-    if (pi.metadata?.order_id && pi.metadata.order_id !== payment.order_id) return { status: 'failed', raw: { mismatch: true } }
-    return { status: piStatus(pi), raw: { pi_status: pi.status, decline: pi.last_payment_error?.message || null } }
-  },
+  confirmFromClient: ({ payment }) => readPayment(payment),
+  read: ({ payment }) => readPayment(payment),
 
   // The Connect endpoint (the platform's signing secret).
   async parseWebhook({ rawBody, headers }) {

@@ -195,7 +195,7 @@ export const subjects = [
       // The guest's link to their order, and what they agreed to when ordering.
       'public_token', 'consent', 'data_consent_at',
       // A phone order's own workings: what the till sent, until when it can be paid, the unpaid one it replaced.
-      'basket', 'pay_by', 'replaces_id',
+      'basket', 'pay_by', 'replaces_id', 'guest_change',
       // Charges and flows in full (their total is the Charges field); bookkeeping.
       'charges', 'flows', 'currency', 'created_at', 'updated_at', 'loyalty_settled_key', 'voucher_settled_key',
     ],

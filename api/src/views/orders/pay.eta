@@ -40,6 +40,7 @@
     .sub { display: block; font-size: 13px; opacity: 0.75; font-weight: 400; }
     .allergy { font-weight: 700; margin: 8px 0 0; font-size: 15px; }
     .btn-2 { background: transparent; color: var(--heading); border: 1.5px solid currentColor; margin-top: 10px; }
+    .btn-link { text-align: center; text-decoration: none; }
   </style>
 </head>
 <body>
@@ -54,6 +55,8 @@
     <div class="msg msg-ok" data-testid="order-state">Paid, thank you. <% if (it.asap) { %>We have started on your order.<% } else { %>We have your order.<% } %><% if (it.moved) { %> It will be a little later than you asked, as we start once it is paid.<% } %></div>
   <% } else if (it.closed) { %>
     <div class="msg msg-info" data-testid="order-state"><%= it.closed.message %></div>
+  <% } else if (it.changed) { %>
+    <div class="msg msg-info" data-testid="order-changed">Your changes are saved. This is your order now.</div>
   <% } %>
 
   <div class="card">
@@ -81,6 +84,7 @@
       <button class="btn" id="pay-btn" data-testid="pay-btn">Pay <%= it.total %></button>
       <button class="btn btn-2" id="pay-fail" style="display:none">Try a declined card</button>
       <p class="note" style="text-align:center">Pay by <%= it.payBy %>. Your order is confirmed once you have paid.</p>
+      <% if (it.canChange) { %><a class="btn btn-2 btn-link" data-testid="order-change" href="/manage/order/<%= it.token %>/change">Change my order</a><% } %>
       <p class="note" style="text-align:center">Something not right? <% if (it.phone) { %><a href="tel:<%= it.tel %>">Ring us on <%= it.phone %></a><% } else { %>Please ring us.<% } %></p>
     </div>
   <% } %>
@@ -96,6 +100,7 @@
     var TOTAL = <%~ JSON.stringify(it.total) %>;
     var TEST = 'Pay ' + TOTAL + ' (a test: no money is taken)';
     var COLOUR = <%~ JSON.stringify(it.look.heading) %>;
+    var ORDER = <%~ JSON.stringify(it.orderId) %>;
     var BASE = '/manage/order/' + encodeURIComponent(<%~ JSON.stringify(it.token) %>);
     var btn = document.getElementById('pay-btn');
     var fail = document.getElementById('pay-fail');
@@ -128,7 +133,7 @@
     function finish(outcome, tries) {
       busy(true, 'Checking with your bank...');
       post('/confirm', { payment_id: now.payment_id, outcome: outcome }).then(function (r) {
-        if (r.status === 'failed') { stage = now.type === 'demo' ? 'demo' : now.elements ? 'card' : 'start'; error(r.message); return busy(false, stage === 'demo' ? TEST : 'Pay ' + TOTAL); }
+        if (r.status === 'failed') { stage = now.type === 'demo' ? 'demo' : now.elements && !r.reload ? 'card' : 'start'; error(r.message); return busy(false, stage === 'demo' ? TEST : 'Pay ' + TOTAL); }
         if (r.status !== 'checking') return location.reload();
         if (tries < 15) return setTimeout(function () { finish(outcome, tries + 1); }, 2000);
         error('Your bank is still checking. You don\'t need to pay again: look at this page again in a few minutes.');
@@ -139,7 +144,7 @@
     function start() {
       error(null);
       busy(true, 'One moment...');
-      post('/start').then(function (r) {
+      post('/start', { order: ORDER }).then(function (r) {
         if (r.status !== 'pay') return location.reload();
         now = r.payment;
         if (now.type === 'demo') {
@@ -177,7 +182,7 @@
     fail.addEventListener('click', function () { finish('fail', 0); });
     // Back from a way to pay that leaves this page.
     var back = new URLSearchParams(location.search).get('payment');
-    if (back) { now = { payment_id: back }; finish(null, 0); }
+    if (back) { history.replaceState(null, '', location.pathname); now = { payment_id: back }; finish(null, 0); }
   })();
 </script>
 <% } %>

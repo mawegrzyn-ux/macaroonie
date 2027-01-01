@@ -42,6 +42,7 @@ import { withTenant } from '../config/db.js'
 import { requireAuth, requirePermission } from '../middleware/auth.js'
 import { httpError } from '../middleware/error.js'
 import { listGateways, COUNTER_METHODS } from '../services/paymentGateways/index.js'
+import { GUEST_MAY } from '../services/phoneOrderSvc.js'
 import {
   loadSettings, loadOrderingMenu, loadAdminOrder, adminOrder, localParts,
   changeStatus, changePromisedTime, markPaid, refundOrder, todayHours, extensionFor,
@@ -120,6 +121,7 @@ const SettingsBody = z.object({
   // Phone orders at the till, paid by a texted link (migration 445).
   phone_orders:            z.boolean().default(false),
   phone_pay_mins:          z.number().int().min(5).max(240).default(30),
+  phone_guest_may:         z.array(z.enum(GUEST_MAY)).max(GUEST_MAY.length).default([]).transform(a => [...new Set(a)]),
 })
 
 const StatusBody = z.object({
@@ -223,7 +225,7 @@ export default async function ordersRoutes(app) {
                                        payment_methods, collection_instructions, confirmation_note,
                                        collection_enabled, delivery_enabled, delivery_areas, delivery_travel_mins, max_deliveries_per_slot,
                                        delivery_pay_on_arrival, delivery_instructions, special_days,
-                                       phone_orders, phone_pay_mins)
+                                       phone_orders, phone_pay_mins, phone_guest_may)
         VALUES (${req.params.venueId}, ${req.tenantId}, ${b.is_enabled}, ${b.is_paused}, ${b.pause_message ?? null},
                 ${tx.json(b.hours)},
                 ${b.allow_asap}, ${b.lead_time_mins}, ${b.slot_interval_mins}, ${b.max_orders_per_slot}, ${b.max_days_ahead},
@@ -232,7 +234,7 @@ export default async function ordersRoutes(app) {
                 ${methods}::text[], ${b.collection_instructions ?? null}, ${b.confirmation_note ?? null},
                 ${b.collection_enabled}, ${b.delivery_enabled}, ${tx.json(b.delivery_areas)}, ${b.delivery_travel_mins}, ${b.max_deliveries_per_slot},
                 ${b.delivery_pay_on_arrival}, ${b.delivery_instructions ?? null}, ${tx.json(days)},
-                ${b.phone_orders}, ${b.phone_pay_mins})
+                ${b.phone_orders}, ${b.phone_pay_mins}, ${b.phone_guest_may})
         ON CONFLICT (venue_id) DO UPDATE SET
           is_enabled = EXCLUDED.is_enabled, is_paused = EXCLUDED.is_paused, pause_message = EXCLUDED.pause_message,
           hours = EXCLUDED.hours, allow_asap = EXCLUDED.allow_asap,
@@ -247,7 +249,7 @@ export default async function ordersRoutes(app) {
           delivery_travel_mins = EXCLUDED.delivery_travel_mins, max_deliveries_per_slot = EXCLUDED.max_deliveries_per_slot,
           delivery_pay_on_arrival = EXCLUDED.delivery_pay_on_arrival, delivery_instructions = EXCLUDED.delivery_instructions,
           special_days = EXCLUDED.special_days,
-          phone_orders = EXCLUDED.phone_orders, phone_pay_mins = EXCLUDED.phone_pay_mins,
+          phone_orders = EXCLUDED.phone_orders, phone_pay_mins = EXCLUDED.phone_pay_mins, phone_guest_may = EXCLUDED.phone_guest_may,
           updated_at = now()
         RETURNING *
       `

@@ -31,7 +31,7 @@ import { PriceInput } from '@/components/menus/shared'
 import { todayIn } from '@/components/orders/shared'
 import { MAX_AREAS } from '@shared/delivery.js'
 import {
-  DAY_NAMES, DAY_ORDER, daysProblem, deliveryUnpaid, HOURS_TITLE, keepChanges, MOST_WINDOWS, moveDay, newArea, newDay, phoneStops, postcodesProblem, postcodesText, setupProblem, setupSentence,
+  DAY_NAMES, DAY_ORDER, daysProblem, deliveryUnpaid, HOURS_TITLE, keepChanges, MOST_WINDOWS, moveDay, newArea, newDay, phoneStops, GUEST_MAY, postcodesProblem, postcodesText, setupProblem, setupSentence,
   sortDays, tipsOf, tipsProblem, toSave, WAYS, WAYS_HINT, waysOf, whatStops, windowsOf, withDay, withPostcodes, withWays,
 } from '@/components/orders/setupWords'
 import {
@@ -343,6 +343,14 @@ function OrderingSettings() {
                           <Sentence hint="Then the order is dropped, and staff can send a new link. For a chosen time it ends sooner, when the kitchen would have to start.">
                             The guest has <NumberBox value={f.phone_pay_mins} min={5} max={240} ariaLabel="Minutes to pay a phone order" onChange={v => set('phone_pay_mins', v ?? 30)} /> minutes to pay.
                           </Sentence>
+                          <div role="group" aria-label="What guests may change before they pay" data-testid="ordering-guest-may">
+                            <p className="text-sm font-medium">Before they pay, guests may change</p>
+                            <p className="text-sm text-muted-foreground">The link then has a Change my order button. Prices, times and your delivery areas are checked again. They can always add an allergy, and never take one off.</p>
+                            {GUEST_MAY.map(x => (
+                              <Check key={x.key} label={x.label} hint={x.hint} checked={f.phone_guest_may.includes(x.key)} testid={'guest-may-' + x.key}
+                                onChange={on => set('phone_guest_may', GUEST_MAY.map(y => y.key).filter(k => (k === x.key ? on : f.phone_guest_may.includes(k))))} />
+                            ))}
+                          </div>
                           {phoneStops({ settings: f, gateways: q.data.gateways, stripeReady: stripe ? !!stripe.ready : null, texts }).map(t => <Note key={t} testid="ordering-phone-stop">{t}</Note>)}
                         </div>
                       )}
