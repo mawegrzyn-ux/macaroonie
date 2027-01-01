@@ -177,6 +177,11 @@ test('change_process: every line of the card says what Confirm does', async () =
   assert.deepEqual((await lines([{ do: 'change_part', part: 3, name: 'Build it', at_the_same_time: true }, { do: 'add_part', name: 'The tray', at_the_same_time: true }])).slice(0, 2), [
     'Together: is called Build it from now on, and is made at the same time as The bun', 'New part: The tray, at the same time as Build it'])
   for (const changes of [[{ do: 'move_step', step: 1, after: 3 }, { do: 'move_step', step: 1, after: 5 }], [{ do: 'change_step', step: 2, kind: 'cook' }]]) assert.equal(typeof await lines(changes), 'string')
+  // A detail a change has no place for is refused by name, never dropped.
+  assert.match(await lines([{ do: 'move_step', step: 1, after: 3, station: 'Build' }]), /move_step has no place for station, so nothing was done\. It takes: step, after, part/)
+  assert.match(await lines([{ do: 'remove_part', part: 2, name: 'The bun' }]), /remove_part has no place for name/)
+  assert.match(await lines([{ do: 'add_step', after: 5, part: 1, what: 'Wrap it', kind: 'assemble' }]), /Step 5 isn't in part 1/)
+  assert.equal((await lines([{ do: 'add_step', after: 5, part: 3, what: 'Wrap it', kind: 'assemble' }]))[0], 'New step after step 5: no station: Wrap it (hands not known)')
   // A whole part moves too.
   const parts = await call(owner, 'change_process', { name: burger.name, changes: [{ do: 'move_part', part: 3, after_part: 1 }] })
   assert.equal(parts.card.lines[0], 'Together moves after The fish')

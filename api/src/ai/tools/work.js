@@ -225,6 +225,18 @@ const ChangeIn = z.object({
   ...StepFields,
 })
 
+// What each change has a place for. Anything else with it is refused by name, as calledWith() does for a whole
+// call: a station said along with a move would be dropped, and the person told it was done.
+const IN_STEP = Object.keys(StepFields)
+const TAKES = {
+  change_step: ['step', ...IN_STEP], add_step: ['after', 'part', ...IN_STEP], move_step: ['step', 'after', 'part'], remove_step: ['step'],
+  change_part: ['part', 'name', 'at_the_same_time'], add_part: ['part', 'name', 'at_the_same_time'], move_part: ['part', 'after_part'], remove_part: ['part'],
+}
+function onlyWhatItTakes(c) {
+  const extra = Object.keys(c).filter(k => k !== 'do' && c[k] != null && !TAKES[c.do].includes(k))
+  if (extra.length) throw new ToolError(c.do + ' has no place for ' + extra.join(', ') + ', so nothing was done. It takes: ' + TAKES[c.do].join(', ') + '. Make that a change of its own.', 422)
+}
+
 /** Every change in turn. Numbers mean the steps and parts as they were before the first one. */
 async function changePlan(ctx, input) {
   const { w, one } = await find(ctx, input)
@@ -261,11 +273,13 @@ async function changePlan(ctx, input) {
     if (c.after == null) { const p = partNow(c.part ? partAt(c.part).id : doc.parts.at(-1).id); return { part_id: p.id, index: p.steps.length, says: 'at the end' + ofPart(p.id) } }
     const at = c.after === 0 ? partNow(c.part ? partAt(c.part).id : doc.parts[0].id).id : still(stepAt(c.after)).id
     const last = lastBehind(at), p = doc.parts.find(x => x.id === last || x.steps.some(y => y.id === last))
+    if (c.part && partNow(partAt(c.part).id).id !== p.id) throw new ToolError('Step ' + c.after + ' isn\'t in part ' + c.part + '. Say one of the two.', 422)
     return { part_id: p.id, index: p.steps.findIndex(y => y.id === last) + 1, at, says: c.after === 0 ? 'at the start' + ofPart(p.id) : 'after step ' + c.after }
   }
   const put = (to, id) => { if (to.at) behind.set(to.at, [...(behind.get(to.at) || []), id]) }
   const moved = new Set()
   for (const c of input.changes || []) {
+    onlyWhatItTakes(c)
     if (c.do === 'change_step') {
       const s = still(stepAt(need(c, 'step'))), patch = {}, words = []
       if (c.what != null) { patch.words = c.what; words.push('now says "' + c.what + '"') }

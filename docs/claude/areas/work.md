@@ -46,6 +46,7 @@ Under **API**, `src/...` means `api/src/...`; under **Admin portal**, `src/...` 
 - **Say a total in words** ("36 min 10 sec", `timeWords()`): 36:10 was read as hours. 0:10 stays in the boxes and the rows.
 - **A start after a step with no time isn't known** (`sure` on a bar of `clockOf()`), however exact the sum looks.
 - **A card of Pepper's says everything Confirm does**: which part a step goes to, what goes in, the kind, each with what it was. Two steps put after the same one stay in the order they were said (`behind` in `changePlan()`).
+- **A change inside a call refuses what it has no place for** (`TAKES` in `ai/tools/work.js`): `calledWith()` sees only the fields of the whole call, so a station said along with a move would be dropped and called done.
 - **A new process is opened again under its own id after its first save**: what was typed meanwhile goes along (`carried`).
 - **Each side of the page scrolls by itself.** A sticky panel beside 60 steps put its last buttons out of reach.
 - **Close the page before forgetting its query** when a process is deleted: refetching it first asks the API for something that is gone.
