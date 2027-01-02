@@ -119,12 +119,15 @@ const STATE = ['words', 'at', 'repeat', 'next_at', 'sent_at', 'reached', 'done_a
 const MOMENTS = new Set(['at', 'next_at', 'sent_at', 'done_at', 'removed_at'])
 const keep = r => Object.fromEntries(STATE.map(k => [k, MOMENTS.has(k) && r[k] ? new Date(r[k]).toISOString() : r[k] ?? null]))
 
-/** One change to the person's own reminder, read and written in one transaction (the job waits its turn). */
-function change(tenantId, sub, id, now, fn, { removed = false } = {}) {
+/**
+ * One change to the person's own reminder, read and written in one transaction (the job waits its turn).
+ * `over`: one ticked off is found too ('done'), or a deleted one as well ('all'). fn giving null changes nothing.
+ */
+function change(tenantId, sub, id, now, fn, { over = null } = {}) {
   return withTenant(tenantId, async tx => {
     const [row] = await tx`
       SELECT * FROM reminders WHERE id = ${id} AND tenant_id = ${tenantId} AND user_sub = ${sub}
-         AND (${removed} OR (done_at IS NULL AND removed_at IS NULL)) FOR UPDATE`
+         AND (${over === 'all'} OR (removed_at IS NULL AND (${over === 'done'} OR done_at IS NULL))) FOR UPDATE`
     if (!row) throw httpError(404, 'That reminder is no longer there')
     const out = fn(row)
     if (!out) return { ...reminderView(row, now), moved_on: true }
@@ -144,13 +147,13 @@ export const patchReminder = (tenantId, sub, id, patch, now = new Date()) => cha
 // Done and Later answer the moment that was on the screen (`at`). When it has
 // moved on since (ticked on another device, tapped twice, gone off again),
 // nothing changes and the row comes back as it is, with moved_on.
-const sameMoment = (r, at) => !at || new Date(r.at).getTime() === new Date(at).getTime()
+const sameMoment = (r, at) => !r.done_at && (!at || new Date(r.at).getTime() === new Date(at).getTime())
 
 export const laterFor = (tenantId, sub, id, { at, ...how }, now = new Date()) =>
-  change(tenantId, sub, id, now, r => (sameMoment(r, at) ? laterReminder(r, how, now) : null))
+  change(tenantId, sub, id, now, r => (sameMoment(r, at) ? laterReminder(r, how, now) : null), { over: 'done' })
 
 export const doneFor = (tenantId, sub, id, { at }, now = new Date()) =>
-  change(tenantId, sub, id, now, r => (sameMoment(r, at) ? doneReminder(r, now) : null))
+  change(tenantId, sub, id, now, r => (sameMoment(r, at) ? doneReminder(r, now) : null), { over: 'done' })
 
 export const removeReminder = (tenantId, sub, id, now = new Date()) => change(tenantId, sub, id, now, () => ({ set: { removed_at: now } }))
 
@@ -158,7 +161,7 @@ export const removeReminder = (tenantId, sub, id, now = new Date()) => change(te
 export const stepBack = (tenantId, sub, id, version, now = new Date()) => change(tenantId, sub, id, now, r => {
   if (!r.before || r.version !== version) throw httpError(409, 'It has changed since, or gone off, so it can\'t be put back. Change it instead')
   return { set: r.before, before: null }
-}, { removed: true })
+}, { over: 'all' })
 
 /* ------------------------------------------------------------- the job */
 
@@ -191,7 +194,7 @@ export async function sweepReminders(log, { now = new Date() } = {}) {
         const o = goOff(r, now)
         if (!o) continue
         const [saved] = await tx`
-          UPDATE reminders SET at = ${o.set.at}, next_at = ${o.set.next_at}, sent_at = ${o.set.sent_at}, reached = 0, version = version + 1
+          UPDATE reminders SET at = ${o.set.at}, next_at = ${o.set.next_at}, sent_at = ${o.set.sent_at}, reached = 0, before = NULL, version = version + 1
            WHERE id = ${r.id} AND tenant_id = ${r.tenant_id} RETURNING *`
         list.push({ ...saved, late: o.late })
       }

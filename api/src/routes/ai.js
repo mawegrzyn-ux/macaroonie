@@ -580,7 +580,7 @@ export default async function aiRoutes(app) {
           const card = hidden ? null : r.card || null
           const pending = r.card_id ? { tool: r.card_tool, status: r.card_status, result: r.card_result, decided_at: r.decided_at, undone_at: r.undone_at } : null
           // Undo from here: the person's own card, on its own row (not an Undo's), while it is open.
-          const until = mine && r.card_owner === me && r.action_id && !r.undo_of && pending ? undoUntil(pending) : null
+          const until = !hidden && mine && r.card_owner === me && r.action_id && !r.undo_of && pending ? undoUntil(pending) : null
           return {
             id: r.id,
             at: r.created_at,
@@ -633,7 +633,10 @@ export default async function aiRoutes(app) {
            AND c.closed_at IS NULL AND p.status = 'pending' AND p.decided_at IS NULL AND p.expires_at > now()
          ORDER BY p.created_at DESC
          LIMIT 100`)
+      const privately = new Set(audienceTools('staff').filter(t => t.private).map(t => t.name))
       for (const a of cards) {
+        // The account's list, on a device others hold: somebody's own waits for them elsewhere (the chat's name says it too).
+        if (privately.has(a.tool) && req.headers[DEVICE_HEADER]) continue
         const klass = a.card?.class || 'consequential'
         items.push({
           kind: 'card', id: a.id, tool: a.tool, label: ACTION_LABELS[a.tool] || a.tool,

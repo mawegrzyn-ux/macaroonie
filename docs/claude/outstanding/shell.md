@@ -327,6 +327,8 @@ Built: `/evaluate`, the owner's five evaluation steps with every statement check
 - For somebody else, a role or the next shift: not built, and needs the owner's say on who may set one for whom (`later.remind-me` in `shared/pepperGaps/across.js`). A reminder is words and a time: it doesn't open the booking or order it is about, or move with it.
 - A spoken yes can't confirm one (`VOICE_CONFIRM_TOOLS` holds checks only, and the setting an owner switches on says checks).
 - Not tried on a real phone: a notice arriving with the phone locked, in the Office app and in a browser, and the line under the header there.
-- Signing out takes this browser's notices off in the group on screen only: someone in two groups keeps the other group's until they remove the device in Settings, My notices.
+- The Office app can't end its own push token: signing out there takes the row off in the group on screen only, and not at all with no network. In a browser it works everywhere; the notices come back at the next sign-in in the group on screen only.
 - A tablet that was already shared with its notices on before migration 453 isn't known as one until it is marked shared again or its notices are turned off and on there.
+- On a shared device the account's own chats with Pepper show to whoever holds it, as before: what was said there about a reminder too (Help says so).
+- A guest's erasure finds a phone number of fewer than eight figures after the country's code (Norway, Denmark with spaces in other places) only as it is stored.
 - In the hour a clock change skips, a time in a zone west of Greenwich comes an hour early rather than late (`zonedInstant()` in `shared/localInfo.js`, which report schedules use too).

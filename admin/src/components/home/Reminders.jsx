@@ -4,13 +4,14 @@
 //   Reminders         the "Your reminders" tile on Home and the phone's Today:
 //                     what has gone off first, then what is to come; add one,
 //                     change, put off, tick off or delete one
-//   DueReminders      in the office's bar on every page but Home: what has gone
-//                     off, in a pill that opens a small panel (layout/WhereBar.jsx)
+//   DueReminders      in the office's bar on every page: what has gone off, in a
+//                     pill that opens a small panel (layout/WhereBar.jsx)
 //   DueStrip          the same on the phone, a line under the header
 //
 // Only the person's own. On a shared device they are the person switched in
-// with an office PIN; with nobody switched in there is nothing to show, and the
-// query is keyed by the person, so nobody sees the last one's for a moment.
+// with an office PIN; with nobody switched in there is nothing to show. The
+// query and each of the three are keyed by the person: an open window, or what
+// was just ticked off, never stays up for whoever gives their PIN next.
 // Whether one is due is worked out here from the server's clock between two
 // reads, so it shows at its minute and not at the next read.
 
@@ -21,10 +22,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlarmClock, Check as Tick, ChevronDown, Plus } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import { useSharedDevice } from '@/lib/sharedDevice'
-import { askWhoNow } from '@/components/SharedDevice'
+import { askWho, useSharedDevice } from '@/lib/sharedDevice'
+import { useShellLeave } from '@/components/layout/leaveGuard'
 import { Btn, btnCls, Chip, ConfirmDelete, DateButton, ErrorNote, Field, Modal, Note, Pick, Section, errorText, inputCls } from '@/components/kit'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
+import { sameValue } from '@shared/editHistory.js'
 import { WEEKDAYS_LONG } from '@shared/reports/format.js'
 import { WORDS_MAX, changeReminder, clock, cleanWords, dueText, firstMoment, hasGoneOff, momentText, placeOf, repeatText, shortMoment } from '@shared/reminders.js'
 
@@ -40,14 +42,19 @@ const SETTLE_MS = 500
 const numbers = new WeakMap()
 let last = 0
 const numberOf = p => { if (!numbers.has(p)) numbers.set(p, ++last); return numbers.get(p) }
+function usePersonKey() {
+  const { device, person } = useSharedDevice()
+  return !device ? 'me' : person ? numberOf(person) : 'nobody'
+}
 
 /** The person's reminders, each with whether it is due now: { list, due, timezone, reaches, nobody, now }. */
 export function useReminders() {
   const api = useApi()
   const { device, person } = useSharedDevice()
+  const key = usePersonKey()
   const nobody = !!device && person?.kind !== 'office'
   const q = useQuery({
-    queryKey: ['reminders', device ? (person ? numberOf(person) : 'nobody') : 'me'],
+    queryKey: ['reminders', key],
     queryFn: () => api.get('/reminders'), enabled: !nobody, refetchInterval: 120_000, staleTime: 30_000, retry: 1,
   })
   const [, tick] = useState(0)
@@ -59,8 +66,11 @@ export function useReminders() {
   return { list, due: list.filter(r => r.due), timezone: data?.timezone, reaches: data?.reaches, nobody, now, loading: q.isLoading && !nobody, error: nobody ? null : q.error }
 }
 
-/** Done, Later, Delete and Put back: one at a time, and the list read again after each. */
-function useAnswer() {
+// How long the bar and the phone's line keep Put back after an answer. The tile keeps it until the page is left.
+const PUT_BACK_MS = 8000
+
+/** Done, Later, Delete and Put back: one at a time, and the list read again after each. fades: see PUT_BACK_MS. */
+function useAnswer({ fades = false } = {}) {
   const api = useApi()
   const qc = useQueryClient()
   const settled = useRef(0)
@@ -70,7 +80,14 @@ function useAnswer() {
     onSettled: () => { settled.current = Date.now(); return qc.invalidateQueries({ queryKey: ['reminders'] }) },
   })
   const answer = (r, how, body) => { if (!m.isPending && Date.now() - settled.current > SETTLE_MS) m.mutate({ r, how, body }) }
-  return { answer, busy: m.isPending, of: m.variables?.r?.id, error: m.error, did: m.data, how: m.variables?.how }
+  const { data: did, reset } = m
+  useEffect(() => {
+    if (!fades || !did) return undefined
+    const t = setTimeout(reset, PUT_BACK_MS)
+    return () => clearTimeout(t)
+  }, [fades, did, reset])
+  const how = m.variables?.how
+  return { answer, busy: m.isPending, of: m.variables?.r?.id, error: m.error, how, did: did && how !== 'back' && !did.moved_on ? did : null }
 }
 
 const placeNote = (r, timezone) => (timezone && r.timezone !== timezone ? ' (' + placeOf(r.timezone) + ' time)' : '')
@@ -102,14 +119,14 @@ function DueRow({ r, now, timezone, a, onChange, children }) {
 }
 
 /** What was just done to one, with Put back while nothing has happened to it since. */
-function JustDone({ a }) {
+function JustDone({ a, timezone, className = 'px-4 py-2 bg-muted/40' }) {
   const r = a.did
-  if (!r || a.how === 'back' || r.moved_on) return null
+  if (!r) return null
   const says = a.how === 'delete' ? 'Deleted: ' + r.words
-    : a.how === 'done' ? (r.done ? 'Done: ' + r.words : 'Done for this time: ' + r.words + '. Next, ' + momentText(r.at, r.timezone))
-    : 'Again ' + shortMoment(r.at, r.timezone, new Date()) + ': ' + r.words
+    : a.how === 'done' ? (r.done ? 'Done: ' + r.words : 'Done for this time: ' + r.words + '. Next, ' + momentText(r.at, r.timezone) + placeNote(r, timezone))
+    : 'Again ' + shortMoment(r.at, r.timezone, new Date()) + placeNote(r, timezone) + ': ' + r.words
   return (
-    <div className="px-4 py-2 flex flex-wrap items-center gap-3 bg-muted/40" role="status" data-testid="reminder-did">
+    <div className={cn('flex flex-wrap items-center gap-3', className)} role="status" data-testid="reminder-did">
       <span className="flex-1 min-w-[10rem] text-sm break-words">{says}</span>
       <Btn kind="quiet" disabled={a.busy} onClick={() => a.answer(r, 'back')} data-testid="reminder-back">Put back</Btn>
     </div>
@@ -120,7 +137,11 @@ function JustDone({ a }) {
  * Home's and the phone's tile. `venueId` is the venue on screen: a new one's
  * time is on its clock. noticesTo: where this person turns notices on.
  */
-export default function Reminders({ venueId, noticesTo = '/settings?tab=notices', canAskAi = false }) {
+export default function Reminders(props) {
+  return <Tile key={usePersonKey()} {...props} />
+}
+
+function Tile({ venueId, noticesTo = '/settings?tab=notices', canAskAi = false }) {
   const { list, due, timezone, reaches, nobody, now, loading, error } = useReminders()
   const { device } = useSharedDevice()
   const a = useAnswer()
@@ -132,12 +153,12 @@ export default function Reminders({ venueId, noticesTo = '/settings?tab=notices'
       {nobody ? (
         <div className="p-4 flex flex-wrap items-center gap-3">
           <p className="flex-1 min-w-[12rem] text-sm text-muted-foreground">Everyone uses {device?.name || 'this device'}, so your own reminders show once you give your office PIN.</p>
-          <Btn onClick={askWhoNow} data-testid="reminder-who">Who is this?</Btn>
+          <Btn onClick={() => askWho('office_pin_needed').catch(() => {})} data-testid="reminder-who">Who is this?</Btn>
         </div>
       ) : (
         <>
           {(error || a.error) && <div className="p-4"><ErrorNote error={a.error || error} /></div>}
-          <JustDone a={a} />
+          <JustDone a={a} timezone={timezone} />
           <ul className="divide-y bg-background empty:hidden">
             {due.map(r => <li key={r.id} className="px-4 py-3"><DueRow r={r} now={now} timezone={timezone} a={a} onChange={setForm} /></li>)}
             {coming.map(r => (
@@ -152,10 +173,10 @@ export default function Reminders({ venueId, noticesTo = '/settings?tab=notices'
           </ul>
           {!loading && !error && !list.length && (
             <p className="px-4 py-3 text-sm text-muted-foreground" data-testid="reminders-none">
-              Nothing to remind you of. Only you see what you put here.{canAskAi ? ' You can also say it to ' + ASSISTANT_NAME + ': "remind me at five to ring the gas man".' : ''}
+              Nothing to remind you of. Only you see what you put here.{canAskAi && !device ? ' You can also say it to ' + ASSISTANT_NAME + ': "remind me at five to ring the gas man".' : ''}
             </p>
           )}
-          {list.length > 0 && reaches && !reaches.devices && reaches.why !== 'practice' && (
+          {list.length > 0 && !device && reaches && !reaches.devices && reaches.why !== 'practice' && (
             <div className="px-4 py-2 border-t flex flex-wrap items-center gap-x-3" data-testid="reminders-reach">
               <p className="flex-1 basis-[14rem] text-sm text-muted-foreground">{reaches.why === 'failing' ? 'The last notice to your device didn\'t arrive, so they' : 'They'} show in Macaroonie only, here and at the top of every page.</p>
               <Link to={noticesTo} className={btnCls('quiet')}>Turn on notices</Link>
@@ -163,7 +184,7 @@ export default function Reminders({ venueId, noticesTo = '/settings?tab=notices'
           )}
         </>
       )}
-      {form && createPortal(<ReminderForm of={form.id ? form : null} venueId={venueId} timezone={timezone} onDelete={r => a.answer(r, 'delete')} onClose={() => setForm(null)} />, document.body)}
+      {form && createPortal(<ReminderForm of={form.id ? form : null} venueId={venueId} timezone={timezone} now={now} onDelete={r => a.answer(r, 'delete')} onClose={() => setForm(null)} />, document.body)}
     </Section>
   )
 }
@@ -181,19 +202,17 @@ function repeatsFor(date, has) {
     { value: 'week', label: 'Every ' + WEEKDAYS_LONG[weekdayOf(date) - 1], repeat: { every: 'week', days: [weekdayOf(date)] } },
     { value: 'month', label: 'Every month on day ' + day, repeat: { every: 'month', on: { day } } },
   ]
-  if (own && !list.some(x => same(x.repeat, own))) list.push({ value: 'own', label: repeatText(has).replace(/ at \d\d:\d\d$/, ''), repeat: own })
+  if (own && !list.some(x => sameValue(x.repeat, own))) list.push({ value: 'own', label: repeatText(has).replace(/ at \d\d:\d\d$/, ''), repeat: own })
   return list
 }
-const same = (x, y) => JSON.stringify(x ?? null) === JSON.stringify(y ?? null)
-
 /** Set one, or change one: the words, the day, the time and how it repeats. Only what changed is sent. */
-function ReminderForm({ of, venueId, timezone, onDelete, onClose }) {
+function ReminderForm({ of, venueId, timezone, now, onDelete, onClose }) {
   const api = useApi()
   const qc = useQueryClient()
   const { data: venues = [] } = useQuery({ queryKey: ['venues'], queryFn: () => api.get('/venues') })
   const zone = of?.timezone || venues.find(v => v.id === venueId)?.timezone || timezone || undefined
   const [start] = useState(() => {
-    const here = clock(new Date(), zone)
+    const here = clock(now, zone)
     const ownRepeat = of?.repeat ? (({ time: _t, ...t }) => t)(of.repeat) : null
     // A repeating one's own time, not the one it was put off to.
     return of ? { words: of.words, date: of.date, time: of.repeat?.time ?? of.time, repeat: ownRepeat } : { words: '', date: here.date, time: '', repeat: null }
@@ -201,12 +220,14 @@ function ReminderForm({ of, venueId, timezone, onDelete, onClose }) {
   const [v, setV] = useState(start)
   const set = patch => setV(x => ({ ...x, ...patch }))
   const options = repeatsFor(v.date, of?.repeat)
-  const picked = options.find(o => same(o.repeat, v.repeat))?.value ?? 'own'
-  const changes = Object.fromEntries(Object.entries(v).filter(([k, x]) => !same(x, start[k])))
-  // When it will come, said before it is saved: the server's own rules (shared/reminders.js).
-  const now = new Date()
+  const picked = options.find(o => sameValue(o.repeat ?? null, v.repeat ?? null))?.value ?? 'own'
+  const changes = Object.fromEntries(Object.entries(v).filter(([k, x]) => !sameValue(x ?? null, start[k] ?? null)))
+  // When it will come, said before it is saved: the server's own rules (shared/reminders.js) and its clock.
   const out = !v.time ? null : of ? (({ words: _w, ...timed }) => (Object.keys(timed).length ? changeReminder(of, timed, now) : null))(changes) : firstMoment({ ...v, zone }, now)
   const first = out && (out.problem ? out : of ? (out.set.at ? { at: out.set.at, repeat: out.set.repeat } : null) : out)
+  // Only how it repeats, and nothing moves: one put off keeps its time, one that is due stays due.
+  const stays = of && out && !out.problem && !out.set.at ? { ...of, ...out.set } : null
+  const place = placeNote({ timezone: zone }, timezone)
   const save = useMutation({
     mutationFn: () => (of ? api.patch('/reminders/' + of.id, changes)
       : api.post('/reminders', { ...v, words: cleanWords(v.words), ...(venueId ? { venue_id: venueId } : {}) })),
@@ -235,22 +256,31 @@ function ReminderForm({ of, venueId, timezone, onDelete, onClose }) {
         </Field>
       </div>
       {first && (first.problem ? <Note tone="late" testid="reminder-problem">{first.problem}.</Note>
-        : <p className="text-sm" data-testid="reminder-first">{v.repeat ? 'First on ' : 'On '}{momentText(first.at, zone)}{v.repeat ? ', then ' + lower(repeatText(first.repeat)) : ''}.</p>)}
+        : <p className="text-sm" data-testid="reminder-first">{v.repeat ? 'First on ' : 'On '}{momentText(first.at, zone)}{place}{v.repeat ? ', then ' + lower(repeatText(first.repeat)) : ''}.</p>)}
+      {stays && <p className="text-sm" data-testid="reminder-first">{of.due ? 'It stays due until you tick it off' : 'It comes on ' + momentText(of.at, zone) + place}{stays.repeat ? ', then ' + lower(repeatText(stays.repeat)) : ', and not again'}.</p>}
       <p className="text-sm text-muted-foreground">Only you see it. It comes at the time you pick, in your quiet hours too.</p>
     </Modal>
   )
 }
 const lower = s => s.charAt(0).toLowerCase() + s.slice(1)
 
-/** The office's bar: what has gone off, on every page but Home, which has the tile. */
+/** The office's bar: what has gone off, on every page. */
 export function DueReminders() {
+  return <Pill key={usePersonKey()} />
+}
+
+function Pill() {
   const { pathname } = useLocation()
+  const leave = useShellLeave()
   const { due, now, timezone } = useReminders()
   const [open, setOpen] = useState(false)
   const box = useRef(null)
-  const a = useAnswer()
-  const shown = open && due.length > 0
+  const a = useAnswer({ fades: true })
+  const any = due.length > 0 || !!a.did
+  const shown = open && any
   useEffect(() => { setOpen(false) }, [pathname])
+  // Nothing left in it: closed, or it would open by itself when the next one goes off.
+  useEffect(() => { if (!any) setOpen(false) }, [any])
   useEffect(() => {
     if (!shown) return undefined
     const away = e => { if (!box.current?.contains(e.target)) setOpen(false) }
@@ -258,38 +288,47 @@ export function DueReminders() {
     document.addEventListener('pointerdown', away); document.addEventListener('keydown', key)
     return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', key) }
   }, [shown])
-  if (pathname === '/' || !due.length) return null
-  const r = due[0]
+  if (!due.length && !shown) return null
   return (
     <div className="relative shrink-0" ref={box}>
       {/* kit-ok: one of the bar's own pills, beside what is late */}
       <button type="button" onClick={() => setOpen(o => !o)} aria-expanded={shown} data-testid="where-reminder"
-        className="h-12 px-4 max-w-[17rem] rounded-full bg-amber-100 text-amber-900 text-sm font-bold flex items-center gap-2 touch-manipulation hover:bg-amber-200">
+        className={cn('h-12 px-4 max-w-[17rem] rounded-full text-sm font-bold flex items-center gap-2 touch-manipulation', due.length ? 'bg-amber-100 text-amber-900 hover:bg-amber-200' : 'bg-background')}>
         <AlarmClock className="w-4 h-4 shrink-0" />
-        <span className="truncate">{due.length === 1 ? r.words : due.length + ' reminders due'}</span>
+        <span className="truncate">{!due.length ? 'No reminders due' : due.length === 1 ? due[0].words : due.length + ' reminders due'}</span>
       </button>
       {shown && (
         <div className="absolute right-0 top-14 z-50 w-[26rem] max-w-[90vw] max-h-[70vh] overflow-y-auto rounded-xl border bg-background shadow-xl p-4 space-y-4" role="dialog" aria-label="Your reminders" data-testid="reminder-panel">
           {a.error && <ErrorNote error={a.error} />}
+          <JustDone a={a} timezone={timezone} className="" />
           {due.map(x => <DueRow key={x.id} r={x} now={now} timezone={timezone} a={a} />)}
-          <Link to="/" className="inline-flex items-center min-h-[48px] text-sm text-primary underline underline-offset-2 touch-manipulation">All your reminders are on Home</Link>
+          {pathname !== '/' && <Link to="/" onClick={leave.link('/')} className="inline-flex items-center min-h-[48px] text-sm text-primary underline underline-offset-2 touch-manipulation">All your reminders are on Home</Link>}
         </div>
       )}
     </div>
   )
 }
 
-/** The phone: the one that has waited longest, under the header of every page but Today, which has the tile. */
+/** The phone: the one that has waited longest, under the header of every page. */
 export function DueStrip() {
-  const { pathname } = useLocation()
+  return <Strip key={usePersonKey()} />
+}
+
+function Strip() {
+  const today = useLocation().pathname.startsWith('/mobile/today')
   const { due, now, timezone } = useReminders()
-  const a = useAnswer()
-  if (!due.length || pathname.startsWith('/mobile/today')) return null
+  const a = useAnswer({ fades: true })
+  if (!due.length && !a.did) return null
+  const more = due.length - 1
   return (
-    <div className="shrink-0 border-b border-amber-300 bg-amber-50 px-3 py-2 space-y-1" data-testid="reminder-strip">
-      <DueRow r={due[0]} now={now} timezone={timezone} a={a} key={due[0].id}>
-        {due.length > 1 && <Link to="/mobile/today" className="px-2 inline-flex items-center min-h-[48px] text-sm text-amber-900 underline underline-offset-2 touch-manipulation">And {due.length - 1} more</Link>}
-      </DueRow>
+    <div className={cn('shrink-0 border-b px-3 py-2 space-y-1', due.length ? 'border-amber-300 bg-amber-50' : 'bg-background')} data-testid="reminder-strip">
+      <JustDone a={a} timezone={timezone} className="" />
+      {due.length > 0 && (
+        <DueRow r={due[0]} now={now} timezone={timezone} a={a} key={due[0].id}>
+          {more > 0 && (today ? <span className="px-2 text-sm text-amber-900">and {more} more below</span>
+            : <Link to="/mobile/today" className="px-2 inline-flex items-center min-h-[48px] text-sm text-amber-900 underline underline-offset-2 touch-manipulation">And {more} more</Link>)}
+        </DueRow>
+      )}
       {a.error && <p className="text-sm text-red-700" role="alert">{errorText(a.error)}</p>}
     </div>
   )

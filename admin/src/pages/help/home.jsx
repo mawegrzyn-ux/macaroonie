@@ -67,8 +67,8 @@ export function Section() {
       <P>
         When its time comes it goes to your own phone or computer, where your notices are on (Settings, My notices), and
         shows at the top of every page until you answer it. Tap <strong>Done</strong> to tick it off,{' '}
-        <strong>Later</strong> for ten minutes, an hour or tomorrow, or <strong>Change</strong> for other words, another
-        time or to delete it. A reminder that repeats goes on by itself: Done is for this time only, and one you never
+        <strong>Later</strong> for ten minutes, an hour or tomorrow. <strong>Change</strong>, here and on the phone&apos;s
+        Today, is for other words, another time or to delete it. A reminder that repeats goes on by itself: Done is for this time only, and one you never
         answer gives way to the next. <strong>Put back</strong> undoes what you just tapped.
       </P>
       <InfoBox type="info">

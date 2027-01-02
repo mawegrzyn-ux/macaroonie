@@ -29,7 +29,7 @@ import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
 import { inOfficeApp } from '@/lib/officeApp'
-import { pushDevice, offAtSignOut } from '@/lib/push'
+import { pushAddress, offAtSignOut } from '@/lib/push'
 import { useOfficeVenue } from '@/components/layout/venue'
 import { Ask, Btn, ErrorNote, Field, Note, Pick, Section, inputCls } from '@/components/kit'
 import {
@@ -269,7 +269,7 @@ export function SharedDeviceSettings() {
   const [asking, setAsking] = useState(null)     // the shared device being stopped
 
   const mark = useMutation({
-    mutationFn: () => api.post('/shared-devices', { venue_id: venueId, name: name.trim(), kind: inOfficeApp() ? 'office_app' : 'browser', push_device_id: pushDevice() }),
+    mutationFn: async () => api.post('/shared-devices', { venue_id: venueId, name: name.trim(), kind: inOfficeApp() ? 'office_app' : 'browser', push_address: await pushAddress().catch(() => null) }),
     onSuccess: r => { keepDevice(r.device, r.token); setName(''); setMessage('This device is now shared for ' + r.device.venue_name + '.'); qc.invalidateQueries({ queryKey: ['shared-devices'] }) },
     onMutate: () => setMessage(null),
   })

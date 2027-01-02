@@ -349,11 +349,12 @@ export function Section() {
       </P>
       <P>
         Ask <em>&ldquo;what have I got to remember?&rdquo;</em> for what is waiting, or say <em>&ldquo;that&apos;s
-        done&rdquo;</em>, <em>&ldquo;push it back an hour&rdquo;</em>, <em>&ldquo;make it six&rdquo;</em> or{' '}
+        done&rdquo;</em>, <em>&ldquo;push it back an hour&rdquo;</em>, <em>&ldquo;make it six&rdquo;</em>,{' '}
+        <em>&ldquo;this week&apos;s on Tuesday&rdquo;</em> or{' '}
         <em>&ldquo;stop the linen one&rdquo;</em>. Reminders are yours alone: Pepper can&apos;t remind somebody else or the
         next shift, and a manager who opens Done by Pepper sees that you set one, never what it says. On a shared device
-        Pepper won&apos;t set or read them, because everyone there shares the chat: use Home, with your office PIN. See
-        also Home, Your reminders.
+        Pepper won&apos;t set or read them, because everyone there shares the chat: use Home, with your office PIN. What you
+        write to Pepper stays in that chat, which a tablet signed in as you shows too. See also Home, Your reminders.
       </P>
       <H3>How do I...? questions</H3>
       <P>

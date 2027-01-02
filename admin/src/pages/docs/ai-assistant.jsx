@@ -1367,11 +1367,11 @@ export function Section() {
         <Mono>ai/tools/reminders.js</Mono> (section <Mono>reminders</Mono>, open): <Mono>remind_me</Mono> (reversible,{' '}
         <Mono>inverse</Mono> deletes it), <Mono>my_reminders</Mono> (read) and <Mono>change_reminder</Mono> (reversible:{' '}
         <Mono>action</Mono> change, later, done or stop; <Mono>inverse</Mono> = one step back), all through{' '}
-        <Mono>/api/reminders</Mono> (Docs, Today, Reminders). The card pins the day and time it worked out, so &ldquo;in 20
-        minutes&rdquo; is counted from when it was said, and the words, day and time can be changed on it (a card field of
-        kind <Mono>date</Mono> is new). <Mono>private: true</Mono> on a tool keeps what it said to its own person: GET{' '}
-        <Mono>/api/ai/done</Mono> sends nobody else the card&apos;s title, lines or message (and nobody at all on a shared
-        device), and these tools write their own audit row (<Mono>kept()</Mono>), with the time and never the words or an
+        <Mono>/api/reminders</Mono> (Docs, Today, Reminders). The card pins the moment it worked out, so &ldquo;in 20
+        minutes&rdquo; and &ldquo;push it back an hour&rdquo; are counted from when they were said, and one pressed too late is
+        refused; the words, day and time of a new one can be changed on its card (a card field of kind <Mono>date</Mono> is new). <Mono>private: true</Mono> on a tool keeps what it said to its own person: GET{' '}
+        <Mono>/api/ai/done</Mono> sends nobody else the card&apos;s title, lines or message, and nobody at all on a shared
+        device, where For review leaves its card out and neither Confirm nor Undo runs (<Mono>ownPlaceOnly()</Mono>); These tools write their own audit row (<Mono>kept()</Mono>), with the time and never the words or an
         error&apos;s text. Not by chat on a shared device: its chats are the signed-in account&apos;s. Tests:{' '}
         <Mono>api/test/pepper-reminders.test.mjs</Mono>.
       </P>

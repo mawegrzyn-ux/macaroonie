@@ -12,7 +12,7 @@
 //                       one, date is the day it starts from and may be left out
 //   PATCH  /:id         what changes of { words, date, time, repeat }, each on the
 //                       reminder's own clock; repeat null: once more, then no more
-//   POST   /:id/later   { at, minutes } or { at, tomorrow: true }: this time only
+//   POST   /:id/later   { at, minutes }, { at, tomorrow: true } or { at, until }: this time only
 //   POST   /:id/done    { at }: a repeating one waits for its next time
 //   DELETE /:id         gone, with its repeats
 //   POST   /:id/back    { version }: one step back, while nothing has happened since
@@ -47,8 +47,8 @@ const At = z.string().datetime({ offset: true })
 const AddBody = z.object({ words: Words, date: Day.nullable().optional(), time: Time, repeat: Repeat.nullable().optional(), venue_id: z.string().uuid().nullable().optional() })
 const PatchBody = z.object({ words: Words.optional(), date: Day.optional(), time: Time.optional(), repeat: Repeat.nullable().optional() })
   .refine(b => Object.values(b).some(v => v !== undefined), 'Say what changes')
-const LaterBody = z.object({ at: At.optional(), minutes: z.number().int().min(1).max(LATER_MAX).optional(), tomorrow: z.boolean().optional() })
-  .refine(b => (b.minutes != null) !== !!b.tomorrow, 'Say how long to put it off, or tomorrow')
+const LaterBody = z.object({ at: At.optional(), minutes: z.number().int().min(1).max(LATER_MAX).optional(), tomorrow: z.boolean().optional(), until: At.optional() })
+  .refine(b => (b.minutes != null) + !!b.tomorrow + !!b.until === 1, 'Say how long to put it off, until when, or tomorrow')
 const DoneBody = z.object({ at: At.optional() })
 const BackBody = z.object({ version: z.number().int().min(1) })
 

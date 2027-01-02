@@ -9,6 +9,8 @@ self.addEventListener('push', event => {
   event.waitUntil(self.registration.showNotification(title, {
     body: data.body || '',
     tag: data.tag || undefined,
+    // One that comes again (a reminder put off, a daily check) takes the old one's place and still makes itself heard.
+    renotify: !!data.tag,
     data: { url: data.url || '/' },
     icon: '/pwa-192x192.png',
     badge: '/pwa-192x192.png',

@@ -156,6 +156,8 @@ async function sendWeb(token, { ttl, ...payload }) {
     await webpush.sendNotification(JSON.parse(token), JSON.stringify(payload), {
       // How long the push service keeps trying a phone that is off (an hour for a task).
       TTL: ttl ?? 60 * 60,
+      // One that never answers must not hold up everyone after it.
+      timeout: 10_000,
       vapidDetails: { subject: officeOrigin(), publicKey: keys.publicKey, privateKey: keys.privateKey },
     })
     return { ok: true }

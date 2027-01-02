@@ -64,6 +64,10 @@ test('the routes: set, read, changed, put off, ticked off, deleted and put back'
   assert.equal(done.done, true)
   assert.deepEqual((await ok(owner.get('/api/reminders'))).reminders, [])
   assert.equal((await owner.patch('/api/reminders/' + r.id, { words: 'x' })).status, 404, 'one ticked off is over')
+  for (const [path, body] of [['done', { at: r.at }], ['later', { at: r.at, minutes: 5 }]]) {
+    const again = await ok(owner.post(`/api/reminders/${r.id}/${path}`, body))
+    assert.deepEqual([again.moved_on, again.done, again.version], [true, true, done.version], path + ' on one ticked elsewhere changes nothing')
+  }
   await ok(owner.post(`/api/reminders/${r.id}/back`, { version: done.version }))
   const gone = await ok(owner.delete('/api/reminders/' + r.id))
   assert.equal(gone.removed, true)
@@ -142,6 +146,7 @@ test('Done and Later answer the moment on the screen: a second tap never skips t
   const wed = await laterFor(ids.a, A.owner, r.id, { minutes: 1 }, t('2027-06-15', '17:10'))
   await sweep(new Date(wed.at))
   await assert.rejects(stepBack(ids.a, A.owner, r.id, wed.version, t('2027-06-17', '09:00')), /gone off/)
+  await assert.rejects(stepBack(ids.a, A.owner, r.id, (await mine())[0].version, t('2027-06-17', '09:00')), /gone off/, 'whatever version is named')
   await clear()
 })
 
@@ -188,8 +193,13 @@ test('what isn\'t sent still shows: notices off, hours late, a login stopped, a 
 
 test('a shared device: the person switched in, never its account; its notices carry no reminder', async () => {
   await ok(operator.put('/api/shared-devices/my-pin', { pin: '7391' }))
-  const [device] = [await ok(owner.post('/api/notices/devices', { kind: 'web', token: webToken('tablet') }))]
-  const tablet = await ok(owner.post('/api/shared-devices', { venue_id: V.id, name: 'Kitchen tablet', push_device_id: device.id }))
+  const device = await ok(owner.post('/api/notices/devices', { kind: 'web', token: webToken('tablet') }))
+  // The same browser's notices in another group: its person's reminders there would come up on the tablet too.
+  const there = await ok(other.post('/api/notices/devices', { kind: 'web', token: webToken('tablet') }))
+  const tablet = await ok(owner.post('/api/shared-devices', { venue_id: V.id, name: 'Kitchen tablet', push_address: webToken('tablet').endpoint }))
+  const marked = async () => (await sql`SELECT shared_device_id FROM push_devices WHERE id IN (${device.id}, ${there.id}) ORDER BY id`).map(r => r.shared_device_id)
+  assert.deepEqual(await marked(), [tablet.device.id, tablet.device.id], 'in every group')
+  assert.equal((await sql`SELECT count(*)::int AS n FROM push_devices WHERE shared_device_id IS NOT NULL`)[0].n, 2, 'and no other browser')
   const on = act => ({ [DEVICE_HEADER]: tablet.token, ...(act ? { [ACT_HEADER]: act } : {}) })
   await ok(owner.post('/api/reminders', { words: 'The owner\'s own', ...soon() }))
   const empty = await ok(owner.get('/api/reminders', undefined, on()))
@@ -214,7 +224,7 @@ test('a shared device: the person switched in, never its account; its notices ca
   assert.ok(!sent.some(s => s.to === 'tablet')); assert.ok(sent.some(s => s.to === 'one'))
   // No longer shared, and the device is its person's again.
   await ok(owner.delete('/api/shared-devices/' + tablet.device.id))
-  assert.equal((await sql`SELECT shared_device_id FROM push_devices WHERE id = ${device.id}`)[0].shared_device_id, null)
+  assert.deepEqual(await marked(), [null, null])
   await clear()
 })
 
@@ -222,6 +232,13 @@ test('a guest\'s erasure takes them out of the team\'s reminders, the number in 
   assert.equal(withoutPhones('Ring 07700 900123 at 5, or +44 (0)7700 900123.', ['7700900123']), 'Ring [removed] at 5, or [removed].')
   assert.equal(withoutPhones('Ring 07700 900123 7 pm, table 12', ['7700900123']), 'Ring [removed] 7 pm, table 12')
   assert.equal(withoutPhones('Ring 07700 900124', ['7700900123']), 'Ring 07700 900124')
+  // From abroad, at home and away, and in pairs.
+  for (const [words, key, left] of [
+    ['Ring Ali 050 123 4567', '1501234567', 'Ring Ali [removed]'], ['Ring Marie 06 12 34 56 78 at 5', '3612345678', 'Ring Marie [removed] at 5'],
+    ['Ring Marie +33 6 12 34 56 78', '3612345678', 'Ring Marie [removed]'], ['Ring Ana 612 345 678', '4612345678', 'Ring Ana [removed]'],
+    ['Table 12 at 17 30 for 4', '3612345678', 'Table 12 at 17 30 for 4'], ['Order 1234 5678 by 5', '1501234567', 'Order 1234 5678 by 5'],
+  ]) assert.equal(withoutPhones(words, [key]), left)
+  const pairs = await set({ words: 'Ring Ana 07 70 09 00 12 3' })
   const a = await set({ words: 'Call Sarah back on 07700 900123' })
   const b = await set({ words: 'Cake for Sarah Jones' }); await patchReminder(ids.a, A.owner, b.id, { words: 'Cake for table 4' }, noon)
   const c = await set({ words: 'Ring the gas man on 020 7946 0000' })
@@ -230,6 +247,7 @@ test('a guest\'s erasure takes them out of the team\'s reminders, the number in 
   await withTenant(ids.a, tx => eraseFromAi(tx, ids.a, ['x'.repeat(190)]))
   const rows = Object.fromEntries((await sql`SELECT id, words, before FROM reminders`).map(r => [r.id, r]))
   assert.equal(rows[a.id].words, 'Call Sarah back on [removed]')
+  assert.equal(rows[pairs.id].words, 'Ring Ana [removed]', 'one typed in pairs is read at all')
   assert.equal(rows[b.id].before.words, 'Cake for [removed]'); assert.equal(rows[b.id].words, 'Cake for table 4')
   assert.equal(rows[c.id].words, 'Ring the gas man on 020 7946 0000')
   assert.equal(rows[long.id].words, 'Al [removed] Al')

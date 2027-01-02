@@ -5,5 +5,5 @@
 - Ask Pepper *what have I got to remember*, or say *that's done*, *push it back an hour*, *make it six*, *stop the linen one*. Each has Undo.
 - **Only you see them.** Not your manager, not in reports, and on a shared tablet only while you are switched in with your office PIN. Notices about them never go to a shared device.
 - They only tell you: a reminder never does anything by itself, and there is none yet for somebody else or the next shift.
-- Signing out now turns notices off on that phone or computer until you sign in there again.
+- Signing out now turns notices off on that phone or computer until you sign in there again. A notice that comes again (a reminder put off, a daily check) makes itself heard again.
 - Migration 453.

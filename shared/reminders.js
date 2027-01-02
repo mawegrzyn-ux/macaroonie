@@ -20,7 +20,7 @@
 //
 //   firstMoment({ date, time, repeat, zone }, now)  { at, repeat } | { problem }
 //   changeReminder(row, patch, now)                 { set } | { problem }
-//   laterReminder(row, { minutes | tomorrow }, now) { set } | { problem }
+//   laterReminder(row, { minutes | tomorrow | until }, now)   { set } | { problem }
 //   doneReminder(row, now)                          { set }
 //   goOff(row, now)                                 { set, late } | null
 //   clock(at, zone), dayWords(), momentText(), dueText(), repeatText(), placeOf()
@@ -119,6 +119,9 @@ const goneBy = (at, zone, now) => {
   return shortMoment(at, zone, now).replace(/^./, c => c.toUpperCase()) + ' has gone by: it is ' + here.time + ' now'
 }
 
+const farthest = now => { const d = new Date(ms(now)); d.setUTCFullYear(d.getUTCFullYear() + AHEAD_YEARS); return d }
+const TOO_FAR = 'Up to ' + AHEAD_YEARS + ' years ahead'
+
 /** Just before a day starts: nextRunAt() answers strictly after the moment it is given. */
 const beforeDay = (date, zone) => zonedInstant(date, '00:00', zone).getTime() - 1
 
@@ -142,10 +145,7 @@ export function firstMoment({ date = null, time, repeat = null, zone = DEFAULT_Z
     at = momentOf(date, time, zone)
     if (at.getTime() <= ms(now)) return { problem: goneBy(at, zone, now) }
   }
-  const last = new Date(ms(now))
-  last.setUTCFullYear(last.getUTCFullYear() + AHEAD_YEARS)
-  if (at > last) return { problem: 'Up to ' + AHEAD_YEARS + ' years ahead' }
-  return { at, repeat: timing }
+  return at > farthest(now) ? { problem: TOO_FAR } : { at, repeat: timing }
 }
 
 const waitsAgain = at => ({ at, sent_at: null, next_at: null, reached: null })
@@ -191,10 +191,16 @@ export function changeReminder(row, patch, now) {
 /**
  * Put off. By minutes: from now once it has gone off, else from its own time
  * ("push it back an hour" at two, for one set for five, is six). tomorrow: the
- * day after, at its own time. Only this time moves: a repeat and its time stay.
+ * day after, at its own time. until: that very moment, which must be to come.
+ * Only this time moves: a repeat and its time stay.
  */
-export function laterReminder(row, { minutes = null, tomorrow = false }, now) {
+export function laterReminder(row, { minutes = null, tomorrow = false, until = null }, now) {
   const zone = row.timezone
+  if (until != null) {
+    const at = new Date(ms(until))
+    if (at.getTime() <= ms(now)) return { problem: goneBy(at, zone, now) }
+    return at > farthest(now) ? { problem: TOO_FAR } : { set: waitsAgain(at) }
+  }
   if (tomorrow) {
     const here = clock(row.at, zone), today = clock(now, zone).date
     const at = momentOf(addDays(here.date > today ? here.date : today, 1), row.repeat?.time ?? here.time, zone)

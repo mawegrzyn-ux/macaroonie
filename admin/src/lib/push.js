@@ -12,8 +12,10 @@
 //   turnOffHere(api, deviceId)          unsubscribes here and removes the row
 //   currentSubscription()    this browser's subscription, if any
 //   pushDevice() / keepPushDevice(id)   this browser's row, kept here
-//   offAtSignOut(api, sub)   before a sign-out: nothing of theirs comes here any
-//                            more (a reminder's words would, to whoever sits down next)
+//   offHere()                no notice comes to this browser any more, without asking us
+//   offAtSignOut(api, sub)   before a sign-out: that, and the row taken off (a reminder's
+//                            words would come up for whoever sits down next)
+//   pushAddress()            where this browser's notices go, when they are on
 //   backAtSignIn(api, sub)   the same person back on this browser: on again, as it was
 
 import { sharedDevice } from './sharedDevice'
@@ -54,10 +56,14 @@ export async function turnOnHere(api, publicKey, label) {
   if (kind !== 'web') throw new Error('This browser can\'t show notices.')
   const allowed = await Notification.requestPermission()
   if (allowed !== 'granted') throw new Error('Notices are blocked for this site. Allow them in the browser\'s settings.')
+  return api.post('/notices/devices', { kind: 'web', token: (await subscribe(publicKey)).toJSON(), label: label || browserLabel() })
+}
+
+/** This browser's subscription, made when there is none. */
+async function subscribe(publicKey) {
   const reg = await registration()
-  const sub = (await reg.pushManager.getSubscription())
-    || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(publicKey) })
-  return api.post('/notices/devices', { kind: 'web', token: sub.toJSON(), label: label || browserLabel() })
+  return (await reg.pushManager.getSubscription())
+    || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyBytes(publicKey) })
 }
 
 export async function turnOffHere(api, deviceId) {
@@ -77,32 +83,56 @@ export const keepPushDevice = id => write(DEVICE_KEY, id)
 
 // Long enough for a slow line, short enough that nobody waits to be signed out.
 const SIGN_OUT_MS = 2500
+const inTime = p => Promise.race([p.catch(() => {}), new Promise(r => setTimeout(r, SIGN_OUT_MS))])
+
+// Whose notices this page load already tried to bring back: once is enough, whatever came of it.
+let tried = null
+
+/** Where notices for this browser go (its push address, or the app's token), when they are on here: null if not. */
+export async function pushAddress() {
+  if (pushSupport() === 'app') return pushDevice() ? bridge().push.token().catch(() => null) : null
+  return (await currentSubscription())?.endpoint ?? null
+}
 
 /**
- * Takes this browser's row off before its person signs out. The browser keeps
- * its permission and its subscription, so backAtSignIn() needs no question.
+ * No notice comes to this browser any more, whoever it was for and in whichever
+ * group: its subscription ends here, with no call to us, so it works when the
+ * sign-in has ended too (the push service then says it is gone, and the API
+ * drops the row). The Office app can't do this: its token is the phone's.
  */
+export function offHere() {
+  if (pushSupport() !== 'web' || sharedDevice()) return Promise.resolve()
+  return inTime((async () => {
+    keepPushDevice(null)
+    write(BACK_KEY, null)
+    await (await currentSubscription())?.unsubscribe()
+  })())
+}
+
+/** A person signs out of the office: nothing of theirs comes here any more, and backAtSignIn() knows whose they were. */
 export async function offAtSignOut(api, sub) {
   const id = pushDevice()
   // On a shared device the row is the device's, and no person's words go to it.
   if (!id || sharedDevice()) return
-  await Promise.race([
-    api.delete('/notices/devices/' + id).catch(() => {}),
-    new Promise(r => setTimeout(r, SIGN_OUT_MS)),
-  ])
+  tried = null
+  await offHere()
   keepPushDevice(null)
   write(BACK_KEY, sub)
+  await inTime(api.delete('/notices/devices/' + id))
 }
 
+/** The same person signed in again here: their notices come back with no question, while the browser still allows them. */
 export async function backAtSignIn(api, sub) {
-  if (!sub || read(BACK_KEY) !== sub || pushDevice() || sharedDevice()) return
+  if (!sub || tried === sub || read(BACK_KEY) !== sub || pushDevice() || sharedDevice()) return
+  tried = sub
   let d = null
   if (pushSupport() === 'app') {
-    const token = await bridge().push.token()
+    // Turned off for the app on the phone since: it says no, and that is the end of it.
+    const token = await bridge().push.token().catch(() => null)
     if (token) d = { kind: 'app', token, label: appLabel() }
-  } else {
-    const now = await currentSubscription()
-    if (now) d = { kind: 'web', token: now.toJSON(), label: browserLabel() }
+  } else if (pushSupport() === 'web' && Notification.permission === 'granted') {
+    const { vapid_public_key: key } = await api.get('/notices/settings')
+    d = { kind: 'web', token: (await subscribe(key)).toJSON(), label: browserLabel() }
   }
   if (d) keepPushDevice((await api.post('/notices/devices', d)).id)
   write(BACK_KEY, null)

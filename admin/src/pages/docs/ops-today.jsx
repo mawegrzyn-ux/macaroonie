@@ -248,9 +248,10 @@ export function Section() {
         <Mono>lib/push.js</Mono>, and <Mono>public/push-sw.js</Mono> loaded into the service worker
         (<Mono>workbox.importScripts</Mono>): it shows a notice and opens its page on a tap. Since migration 453{' '}
         <Mono>push_devices.shared_device_id</Mono> says a browser is a shared device (set by <Mono>POST /devices</Mono> on
-        one, and by <Mono>POST /api/shared-devices</Mono> with <Mono>push_device_id</Mono>; null again when it stops being
-        shared): task notices still go there, reminders don&apos;t. <Mono>offAtSignOut()</Mono> takes the browser&apos;s
-        row off before a sign-out and <Mono>backAtSignIn()</Mono> puts it back for the same person.
+        one, and by <Mono>POST /api/shared-devices</Mono> with <Mono>push_address</Mono>, for that browser&apos;s row in every
+        group; null again when it stops being shared): task notices still go there, reminders don&apos;t. <Mono>offAtSignOut()</Mono> ends the browser&apos;s
+        subscription and takes its row off before a sign-out, and <Mono>backAtSignIn()</Mono> makes them again for the same
+        person; a sign-out with no working sign-in (TenantGate) ends the subscription alone (<Mono>offHere()</Mono>).
       </P>
       <H3>Reminders (migration 453)</H3>
       <P>
@@ -272,7 +273,7 @@ export function Section() {
           ['GET /', '{ reminders, now, timezone, reaches }. reaches: how many of the person\'s own devices take notices, or why none (practice, off, none, failing, nobody)'],
           ['POST /', '{ words, date, time, repeat, venue_id }: the time is on that venue\'s clock. repeat is a timing of shared/reports/schedule.js without its time'],
           ['PATCH /:id', 'what changes of { words, date, time, repeat }; what isn\'t named stays'],
-          ['POST /:id/later, /:id/done', '{ at }: the moment that was on the screen. Moved on since: nothing changes, and the row comes back with moved_on'],
+          ['POST /:id/later, /:id/done', '{ at }: the moment that was on the screen (later: with minutes, tomorrow: true or until, a moment). Ticked off or moved on since: nothing changes, and the row comes back with moved_on'],
           ['DELETE /:id, POST /:id/back', 'deleted (kept a day for Undo); one step back with { version }'],
         ]}
       />
@@ -283,8 +284,8 @@ export function Section() {
         <Mono>FOR UPDATE SKIP LOCKED</Mono>) before it sends, to the person&apos;s own devices, past quiet hours; more than
         six hours late is shown and not sent. <Mono>cleanUpReminders()</Mono> (hourly) clears ticked ones after 30 days,
         deleted ones after a day, left ones and a stopped login&apos;s after 90. Deleting a login for good deletes them;
-        a guest&apos;s erasure takes the guest out of the words (<Mono>withoutPhones()</Mono> finds the number in any
-        spelling). Admin: <Mono>components/home/Reminders.jsx</Mono> (the tile, the bar&apos;s pill, the phone&apos;s line).
+        a guest&apos;s erasure takes the guest out of the words (<Mono>withoutPhones()</Mono> finds the number with its
+        country&apos;s code or without, and typed in pairs; a number of fewer than eight figures only as it is stored). Admin: <Mono>components/home/Reminders.jsx</Mono> (the tile, the bar&apos;s pill, the phone&apos;s line).
       </P>
     </section>
   )
