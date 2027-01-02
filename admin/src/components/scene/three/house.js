@@ -29,10 +29,13 @@ const [EASE, NEARLY] = [6, 0.002]
 /** What a thing changes of the room round it: its opening in a wall or a floor. */
 const shapesRoom = item => CUTS.has(item.kind) || spans(item) || shapesFloor(item)
 
+/** What of a level cooks work at: its baskets and pans are drawn to be taken in hand. */
+const workedIn = view => { const all = new Set((view.spots?.cooks || []).flat()); return view.items.filter(i => all.has(i.id)).map(i => i.id).join() }
+
 /** Two views of a level that would be drawn the same: things are never changed in place (edit.js). `loose` (ids) are drawn apart. */
 function alike(a, b, loose) {
   const list = (x, y) => x.length === y.length && x.every((v, i) => v === y[i] || (spans(v) && JSON.stringify(v) === JSON.stringify(y[i])))
-  return a.high === b.high && a.accent === b.accent && a.view.join() === b.view.join() && JSON.stringify(a.above) === JSON.stringify(b.above) && list(a.rooms, b.rooms) && list(a.walls, b.walls) && list(...[a, b].map(v => v.items.filter(i => !loose?.has(i.id) || shapesRoom(i))))
+  return a.high === b.high && a.accent === b.accent && a.view.join() === b.view.join() && workedIn(a) === workedIn(b) && JSON.stringify(a.above) === JSON.stringify(b.above) && list(a.rooms, b.rooms) && list(a.walls, b.walls) && list(...[a, b].map(v => v.items.filter(i => !loose?.has(i.id) || shapesRoom(i))))
 }
 
 export function makeHouse(first, mats) {
@@ -268,6 +271,14 @@ export function makeHouse(first, mats) {
       const high = f.up + (p.up || 0)
       return p.ride && [p.ride.lane.from, p.ride.lane.to].includes(show) && high > one.up - 1.9 && high < one.up + one.high ? high : null
     },
+    /** How high the floor is at a place, [x, y, level], or null while that level isn't seen. */
+    floorAt([x, y, level = groundOf(plan)]) {
+      const f = floors.get(level)
+      return f && (walking || show === 'all' || f.id === show) ? f.y + raisedAt(f.raised, [x, y]) : null
+    },
+    /** What of a thing is taken in hand (station.js), and the screen of a place, as it is drawn now. */
+    inHand: (id, level = groundOf(plan)) => floors.get(level)?.room.inHand.get(id) || null,
+    screen: key => order().flatMap(f => f.room.slots.filter(s => s.key === key).map(s => ({ ...s, y: f.y })))[0] || null,
     /** How the lifts and escalators are: true when something of them moved. */
     ways(next) {
       let moved = false

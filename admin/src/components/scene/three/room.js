@@ -406,9 +406,10 @@ export function standing(item) {
 }
 
 /**
- * Builds the room: { group, ceiling (hidden until someone is inside), walls, slots, devices, lights, air, picks, moves, peeks, corners, dispose() }.
+ * Builds the room: { group, ceiling (hidden until someone is inside), walls, slots, devices, lights, air, picks, moves, inHand, peeks, corners, dispose() }.
  * `slots` are the real screens' faces by place, `devices` the tills' (each its list of faces) by item id;
- * `picks` are plain shapes for finding what was tapped, never drawn, in `found`. `moves` are told how the lifts
+ * `picks` are plain shapes for finding what was tapped, never drawn, in `found`. `inHand` are the parts cooks take in hand
+ * (station.js), by item id. `moves` are told how the lifts
  * and escalators are; `peeks` is what is seen through a hole while this level is shown alone, `roofs` what only someone inside sees.
  * `skip` (a Set of ids) is left out of it, as it is drawn on its own (house.js, `loose`): a hole it makes in a wall stays.
  */
@@ -422,6 +423,7 @@ export function buildRoom(plan, mats, skip = null) {
   const [moves, peeks, roofs] = [[], [], []]
   const found = new THREE.Group()
   const devices = new Map()
+  const inHand = new Map()
   const pick = (geometry, data) => { const m = new THREE.Mesh(geometry); m.userData = data; picks.push(m); found.add(m); return m }
 
   floors(plan, mats, fixed)
@@ -443,7 +445,7 @@ export function buildRoom(plan, mats, skip = null) {
     if (laid) { base.applyMatrix4(laid); fixed.add(base) }
     const wall = (ON_WALLS.has(item.kind) || (['made', 'model'].includes(item.kind) && standsOn(item) === 'wall')) && item.solid === false ? walls.find(w => w.hangs(f)) : null
     ;(wall ? wall.things : fixed).add(own)
-    const tools = () => Object.assign(toolsFor(own, mats, item, f, [z1, Math.min(z2, item.kind === 'staircase' ? plan.high || 3 : z2)], accent), { level: plan.level, plan })
+    const tools = () => Object.assign(toolsFor(own, mats, item, f, [z1, Math.min(z2, item.kind === 'staircase' ? plan.high || 3 : z2)], accent), { level: plan.level, plan, worked: !!plan.spots?.cooks?.some(round => round.includes(item.id)) })
     let t = tools()
     const pts = footprintOf(lies ? { ...item, lean: 0, tip: 0 } : item)
     const more = {
@@ -477,6 +479,7 @@ export function buildRoom(plan, mats, skip = null) {
       group.add(place)
     }
     moves.push(...t.moves)
+    if (t.tools.length) inHand.set(item.id, t.tools)
     if (t.faces.length) {
       own.updateMatrixWorld(true)
       for (const face of t.faces) { face.applyMatrix4(own.matrixWorld); face.layers.enable(SOLID); group.add(face) }
@@ -538,7 +541,7 @@ export function buildRoom(plan, mats, skip = null) {
   const corners = (kept.length > 2 ? kept : [[x1, y1], [x2, y1], [x2, y2], [x1, y2]]).flatMap(([x, y]) => [[x, y, 0], [x, y, high]])
     .concat((plan.walls || []).filter(w => w.lean).flatMap(w => { const [a, b] = [metres(w.line), metres(w.lean)]; return a.map(([x, y], i) => [x + b[i][0], y + b[i][1], w.z[1] / 1000]) }))
   return {
-    group, ceiling, walls, slots, devices, lights, air, picks, found, moves, peeks, roofs, corners, box: [x1, y1, x2, y2], high,
+    group, ceiling, walls, slots, devices, lights, air, picks, found, moves, inHand, peeks, roofs, corners, box: [x1, y1, x2, y2], high,
     dispose() {
       air.dispose()
       group.traverse(m => m.geometry?.dispose())

@@ -259,3 +259,12 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - The plan (from above) shows a leaning wall's foot only, not how far its top stands out.
 - What hangs on a leaning wall hangs straight, at its foot. Doors and windows in one go up with it but were tried only in the Arena's front.
 - A plan made by Pepper from a drawing has straight walls.
+
+**930. What people do with their hands: what isn't there** *(2 Jan 2027)*
+- A cook's work isn't the order's: what they chop, fry or pack is always the same, whatever the kitchen is making. That waits for How we work's steps (`docs/PROCESS_FLOWS.md`).
+- Nothing goes from one station to the next but a tray, and what is on it isn't what was made. The bags on the counter come by themselves.
+- Ovens, fridges, warmers and cold rooms are looked at, not opened. A sink has no depth, so a plate goes through its rim.
+- A pan's handle touches the apron as the cook comes up to a hob, and at the end of a long step an apron can reach the counter's edge.
+- On a worktop with too little room for a board they wipe it; the store designer doesn't say so.
+- Staff who walk about in the store designer's 3D room stand still and have no tools.
+- Measured in software 3D only, not on a real tablet.

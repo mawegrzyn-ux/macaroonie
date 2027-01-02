@@ -197,7 +197,8 @@ export function Section() {
       <P>
         The people are 16 modelled figures in <Mono>admin/src/components/scene/people/</Mono>, about 4.4 MB, fetched by{' '}
         <Mono>folk()</Mono> when there is somebody to draw. <Mono>lookOf()</Mono> says which one a guest is, in which colours, and whether they have glasses, a beard, a coat or a backpack;{' '}
-        <Mono>person.js</Mono> moves them. They are made from MakeHuman&apos;s free (CC0) shapes with <Mono>people/make/make.py</Mono>, never by the build.
+        <Mono>person.js</Mono> moves them. <Mono>shared/scene/chores.js</Mono> says what a cook does at each thing and where each tool is at every moment; <Mono>station.js</Mono> draws the
+        tools, and a hand follows the tool it holds. They are made from MakeHuman&apos;s free (CC0) shapes with <Mono>people/make/make.py</Mono>, never by the build.
       </P>
       <H3>Devices switched on in the picture (migration 414)</H3>
       <P>

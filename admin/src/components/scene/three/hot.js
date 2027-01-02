@@ -228,9 +228,13 @@ export const HOT = {
     const n = Math.max(2, Math.round(t.W / 0.23))
     for (let i = 0; i < n; i += 1) for (const k of [0, 1]) {
       const [x, z] = [((i + 0.5) / n - 0.5) * (t.W - 0.08), 0.13 - k * 0.22]
-      t.can(0.07, 0.055, 0.12, ['wire', 0xb4b8bd], x, t.z2 + 0.05, z, 18)
-      t.can(0.058, 0.05, 0.03, ['food', 0xf0dca0], x, t.z2 + 0.02, z, 16)
-      t.pipe([[x, t.z2 + 0.1, z + 0.07], [x, t.z2 + 0.13, z + 0.14], [x, t.z2 + 0.15, z + 0.24]], 0.008, BLACK, 6)
+      const strainer = () => {
+        t.can(0.07, 0.055, 0.12, ['wire', 0xb4b8bd], x, t.z2 + 0.05, z, 18)
+        t.can(0.058, 0.05, 0.03, ['food', 0xf0dca0], x, t.z2 + 0.02, z, 16)
+        t.pipe([[x, t.z2 + 0.1, z + 0.07], [x, t.z2 + 0.13, z + 0.14], [x, t.z2 + 0.15, z + 0.24]], 0.008, BLACK, 6)
+      }
+      if (k) strainer()
+      else t.tool('basket', [x, t.z2 + 0.145, z + 0.2], strainer)
     }
     t.air('bubble', 0, t.z2 + 0.012, 0.03, { n: 40, over: [t.W - 0.14, t.D * 0.56], high: 0.04, size: 0.022, pace: 1.4, colour: 0xfff4d8, power: 0.6 })
     t.steam(0, t.z2 + 0.05, 0, t.W * 0.32, 0.9, 0.4, 16)

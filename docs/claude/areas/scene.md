@@ -48,6 +48,8 @@ Key files and mistakes to avoid for this area: read it before changing code here
 
 - Walls that lean (section 30): `lean` on a wall, drawn by `leant()` in `three/room.js`, kept by `leanOn()` in `rooms.js`; `under` on a room, the colour of an upper floor from below. Tests `shared/test/scene-leaning-walls.test.mjs`.
 
+- What hands do (section 32): `shared/scene/chores.js` (`stationOf()` what is done at a thing and where there is room, `momentOf()` where each tool and hand is at a moment, `secsOf()`, `toolsOf()`, `trayAt()`, `handled()`, `tapping()`), `p.task` and `cast.stations` in `people.js`, `three/station.js` (`makeStation()`, `makeTray()`: the tools, drawn), `t.tool()` in `three/kinds.js` (a part of a thing that moves with a hand), `handle()` in `three/world.js`, and the limbs in `three/person.js`. Tests `shared/test/scene-chores.test.mjs`.
+
 ## Mistakes to avoid
 
 - **Never commit a real restaurant's floor plan without the owner's own yes for that plan.** The repository is public on GitHub, and what is pushed stays seen after it goes private. A venue's plan is saved in the database from the page. In the code are `plans/sample.js`, a made-up one, and `plans/arena.js`, a real one the owner may publish (25 Dec 2026, with its cash machine; that yes is for this plan only). Name it "Arena" and nothing more: no brand, no town, no drawings.
@@ -191,3 +193,8 @@ Key files and mistakes to avoid for this area: read it before changing code here
 - **The sides of stairs are as one goes up, those of a hole as its front looks, and the page names them as they are on the plan** (`planSides()`). Save the thing's own side, never 'top' or 'left of the plan', or turning it moves the gap.
 - **`plan.js` takes its lists of names from `sizes.js`**, never from `rails.js` or `raised.js`: those read `floor.js` and `frame.js`, which read `plan.js`.
 - **`world.lookAt()` takes millimetres, a camera's `eye` metres**: a picture for a check that looks at the wrong corner is one of those.
+- **A cook's move is told by the tool, never by the hand** (2 Jan 2027) — `momentOf()` says where the basket or the knife is and which hand has it; the hand finds the grip. A tool drawn into a hand for as long as a pose lasts is what made them appear and vanish. A new chore goes in `chores.js`, with its tools back home at the end: the test goes through every one.
+- **A cook's own place has x to their LEFT** and z ahead, from the floor they stand on: on a raised floor the worktop is that much lower. A thing's own frame has the cook's left at -x. Two hands that cross are this.
+- **A part that moves is made with `t.tool()`, only when `t.worked`** — everything else of a level is joined by material into a few draws. A thing nobody works at keeps its baskets and pans joined.
+- **A thigh's angle is measured from how the shape was made**, which has it a little forward: count that in and an apron stands out by itself (`lay` in `person.js`).
+- **Don't make the designer's pictures while a browser check runs** (2 Jan 2027) — `things/make/pictures.mjs` and the harness's Vite share `admin/node_modules/.vite`, and the page answers 504 and "Failed to fetch dynamically imported module". Start the harness again afterwards.

@@ -8,6 +8,7 @@
 
 import * as THREE from 'three'
 import { makeCamera } from '@shared/scene/camera.js'
+import { tapping } from '@shared/scene/chores.js'
 import { screenMatrix, sideSeen } from '@shared/scene/frame.js'
 import { groundOf } from '@shared/scene/levels.js'
 import { inside } from '@shared/scene/shape.js'
@@ -19,6 +20,7 @@ import { makePerson } from './person.js'
 import { SOLID, makeLens } from './lens.js'
 import { makeLight } from './light.js'
 import { GLOW, makeShine } from './shine.js'
+import { makeStation, makeTray } from './station.js'
 
 const MAX_LIGHTS = 3 // beside the sun: each one costs on every spot of the picture
 // What is left out, step by step, on a device that can't keep up.
@@ -139,6 +141,60 @@ export function makeWorld(canvas, first, brand = null) {
       world.show(...screens)
       world.onCrowd?.()
     })
+  }
+  // What the cooks work with (station.js): a place by its thing's id, and what each of them carries.
+  const benches = new Map()
+  let ticks = 0
+  const trays = new Map()
+  const joins = o => { bounced.takeAll(o); o.traverse(m => m.layers.enable(SOLID)); scene.add(o) }
+  /** Every tool where it is now. Gives what the cooks' hands are on: a Map by cook. */
+  function handle(list, places) {
+    const out = new Map()
+    const at = new Map(list.filter(p => p.task).map(p => [p.task.at, p]))
+    const all = new Set(places)
+    for (const [s, b] of benches) if (!all.has(s)) { scene.remove(b.group); b.dispose(); benches.delete(s) }
+    for (const s of places) {
+      if (!benches.has(s)) benches.set(s, makeStation(s, crowd.finish.held))
+      const b = benches.get(s)
+      const floor = house.floorAt(s.at)
+      b.group.visible = floor != null
+      b.group.position.y = floor ?? 0
+      if (b.take(house.inHand(s.id, s.at[2]))) joins(b.group)
+      const p = at.get(s)
+      const works = p && !['lift', 'down'].includes(p.task.work)
+      const now = b.set(works ? p.task : null, works ? p.task.secs - Math.max(0, p.pause) : 0)
+      if (now) out.set(p, now)
+    }
+    for (const [p, t] of trays) if (!list.includes(p)) { scene.remove(t.mesh); t.dispose(); trays.delete(p) }
+    for (const p of list) {
+      const moves = p.task && ['lift', 'down'].includes(p.task.work) ? p.task : null
+      const on = moves?.at || p.tray
+      if (!places.length || !(on || p.carry)) continue
+      if (!trays.has(p)) { const t = makeTray(crowd.finish.held); trays.set(p, t); joins(t.mesh) }
+      const t = trays.get(p)
+      const feet = house.feetOf(p)
+      t.mesh.visible = on ? benches.get(on).group.visible : feet != null
+      const body = new THREE.Matrix4().makeRotationY(people.get(p)?.group.rotation.y ?? 0).setPosition(p.pos[0], feet ?? 0, p.pos[1])
+      if (on) benches.get(on).group.updateWorldMatrix(true, false)
+      const hands = t.set(body, p.tall, on && benches.get(on).group.matrixWorld, on, moves, moves ? moves.secs - Math.max(0, p.pause) : 0)
+      if (hands) out.set(p, { ...hands, lean: moves ? 0.1 : -0.02, head: [moves ? 0.35 : 0.08, 0], turn: 0 })
+    }
+    return out
+  }
+  /** What someone's hands are on: tools, the screen before them, or the bag that waits for them. */
+  function on(p, held) {
+    if (held) return held
+    const has = {}
+    if (p.bagAt) { const { at: [x, y], up } = p.bagAt; const floor = house.floorAt([x, y, plan.spots?.collect?.[2]]); if (floor != null) has.bagAt = new THREE.Vector3(x, floor + up, y) }
+    const touches = p.screen && ['till', 'tap', 'pay'].includes(p.doing) && !p.path.length && house.screen(p.screen)
+    if (touches) {
+      // A guest pays on the card machine under the screen.
+      const pays = p.doing === 'pay'
+      const { a, b, off } = pays ? { a: 0.83, b: 1 + 0.13 / touches.tall, off: 0.1 } : tapping(ticks + (p.beat || 0), p.doing === 'till' ? 0.75 : 0.8, p.figure)
+      const [x, y, z] = [0, 1, 2].map(i => touches.o[i] + touches.u[i] * a + touches.v[i] * b + touches.n[i] * off)
+      if (!pays || (p.long - p.pause > 0.35 && p.long - p.pause < 0.9)) has.R = { at: new THREE.Vector3(x, z + touches.y, y), holds: pays ? 'reader' : 'screen', palm: pays ? 0.3 : 1, tip: true }
+    }
+    return has
   }
   let screens = [new Set(), new Set()] // which are live and which on, as last told
   const people = new Map()
@@ -277,26 +333,31 @@ export function makeWorld(canvas, first, brand = null) {
       if (moved || lifted) aim()
       return moved || lifted || dawns
     },
-    cast(list, clock, dt) {
+    /** The people as they are at `clock`, `dt` seconds on; `places`: where the cooks among them work (makeCast(), `stations`). */
+    cast(list, clock, dt, places = []) {
+      ticks = clock
       if (!crowd) { if (list.length && !asked) callCrowd(); return }
+      const held = handle(list, places)
       const here = new Set()
       for (const p of list) {
         here.add(p)
         let figure = people.get(p)
-        if (!figure) {
+        const fresh = !figure
+        if (fresh) {
           figure = makePerson(p, crowd.all, crowd.finish)
           people.set(p, figure)
           bounced.takeAll(figure.group)
           figure.group.traverse(m => m.layers.enable(SOLID))
-          scene.add(figure.group)
-          figure.pose(p, clock, 0)
+          scene.add(figure.group, figure.bag)
         }
-        figure.pose(p, clock, dt)
         const feet = house.feetOf(p)
-        if (feet == null) figure.group.visible = false
-        else figure.group.position.y = feet
+        figure.group.position.y = feet ?? 0
+        const has = on(p, held.get(p))
+        if (fresh) figure.pose(p, clock, 0, has)
+        figure.pose(p, clock, dt, has)
+        if (feet == null) { figure.group.visible = false; figure.bag.visible &&= !p.bag }
       }
-      for (const [p, figure] of people) if (!here.has(p)) { scene.remove(figure.group); figure.dispose(); people.delete(p) }
+      for (const [p, figure] of people) if (!here.has(p)) { scene.remove(figure.group, figure.bag); figure.dispose(); people.delete(p) }
       if (list.length) stale += 1
     },
     /**
@@ -389,7 +450,7 @@ export function makeWorld(canvas, first, brand = null) {
     dispose() {
       gone = true
       crowd?.all.pictures.dispose()
-      for (const f of people.values()) f.dispose()
+      for (const f of [...people.values(), ...benches.values(), ...trays.values()]) f.dispose()
       house.dispose()
       mats.dispose()
       surroundings.dispose()

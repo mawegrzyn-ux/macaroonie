@@ -6,7 +6,7 @@
 
 import * as THREE from 'three'
 
-const PARENT = { pelvis: 'root', spine: 'pelvis', chest: 'spine', head: 'chest', lids: 'head', jaw: 'head' }
+const PARENT = { pelvis: 'root', spine: 'pelvis', chest: 'spine', head: 'chest', lids: 'head', jaw: 'head', skirtL: 'pelvis', skirtR: 'pelvis' }
 for (const s of 'LR') Object.assign(PARENT, { ['thigh' + s]: 'pelvis', ['shin' + s]: 'thigh' + s, ['foot' + s]: 'shin' + s, ['yoke' + s]: 'chest', ['upper' + s]: 'chest', ['fore' + s]: 'upper' + s, ['hand' + s]: 'fore' + s, ['grip' + s]: 'hand' + s, ['curl' + s]: 'grip' + s })
 
 const [DROP, FRONT] = [0.19, new THREE.Vector3(0, 0, 1)]
