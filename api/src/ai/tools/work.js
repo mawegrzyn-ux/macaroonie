@@ -32,7 +32,8 @@
 
 import { z } from 'zod'
 import { withTenant } from '../../config/db.js'
-import { callApi, requireStaffPermission, ToolError } from '../context.js'
+import { permissionAtLeast } from '../../config/modules.js'
+import { callApi, requireStaffPermission, staffPermissionLevel, ToolError } from '../context.js'
 import { PinnedId, SeenPin, attachedPictures, audited, cardStamp, mediaPictures, pickByName, pictureUrl, plural, sameAsCard } from './util.js'
 import {
   LIMITS, STATION_COLOUR_KEYS, STATION_COLOURS, STATION_TYPES, STATION_TYPE_KEYS, STEP_KIND_KEYS, allSteps, docProblems, kindLabel, linesLeftOut,
@@ -536,7 +537,7 @@ export const workTools = [
         ...(hits.length > 40 ? { note: 'The first 40 by name. Ask for words in the name to see others.' } : {}),
         page: '/how-we-work',
         // The page that drafts them all in one go, for a person to look at and keep.
-        ...(works.filter(w => w.status === 'none' && (w.has_method || w.ingredients)).length > 1 ? { draft_many_at_once: '/how-we-work?tab=draft' } : {}),
+        ...(stations.length && works.filter(w => w.status === 'none' && (w.has_method || w.ingredients)).length > 1 && permissionAtLeast(await staffPermissionLevel(ctx, 'recipes'), 'manage') ? { draft_many_at_once: '/how-we-work?tab=draft' } : {}),
       }
     },
   },

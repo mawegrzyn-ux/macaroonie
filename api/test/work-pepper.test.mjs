@@ -395,6 +395,8 @@ test('two photos of one name in one chat are two pictures, and an Undo does with
 
 test('find_processes: what has no steps, what goes through a station', async () => {
   const none = JSON.parse((await call(owner, 'find_processes', { only: 'without_steps' })).result)
+  assert.equal(none.draft_many_at_once, '/how-we-work?tab=draft')
+  assert.equal(JSON.parse((await call(cook, 'find_processes', {})).result).draft_many_at_once, undefined, 'not for someone who can\'t use it')
   assert.deepEqual(none.processes.map(p => p.name), [mayo.name, lettuce.name])
   const fry = JSON.parse((await call(owner, 'find_processes', { station: 'Fry' })).result)
   assert.deepEqual(fry.processes.map(p => p.name), [burger.name, 'Fish burger to go'])

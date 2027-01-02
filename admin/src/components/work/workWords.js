@@ -113,9 +113,9 @@ export function draftable(works) {
 export const pickSays = w => (w.has_method ? 'A typed method' + (w.ingredients ? ' and ' + count(w.ingredients, 'ingredient') : ', no ingredients') : count(w.ingredients, 'ingredient') + ' and no typed method, so it would be a guess')
 /** Where one stands, under its name. */
 export function draftSays(at, draft) {
-  if (at !== 'here') return { asked: 'Waiting for its turn', writing: 'Being written', saving: 'Being saved', saved: 'Saved as a draft' }[at] || ''
+  if (at !== 'here') return { asked: 'Waiting for its turn', left: 'Not written yet', writing: 'Being written', saving: 'Being saved', saved: 'Saved as a draft' }[at] || ''
   const times = Object.values(draft.said).reduce((n, s) => n + (s.hands ? 1 : 0) + (s.wait ? 1 : 0), 0)
-  return count(allSteps(draft.doc).length, 'step') + (times ? ', ' + count(times, 'time') + ' from the method' : ', no times in the method')
+  return count(allSteps(draft.doc).length, 'step') + (times ? ', ' + count(times, 'time') + ' from the method' : ', no times read from a method')
 }
 
 // ── On the phone ──────────────────────────────────────────

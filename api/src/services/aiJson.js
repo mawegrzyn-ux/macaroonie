@@ -24,6 +24,9 @@
 //
 //   pepperOn(tenantId)  throws unless the AI key is set and Pepper is on for
 //                       the group (every route that asks Pepper checks it)
+//
+// A 503 with the code `no_ai` won't go away by itself; one without means that
+// Claude is busy: try that one again.
 
 import Anthropic from '@anthropic-ai/sdk'
 import { env } from '../config/env.js'
@@ -44,7 +47,7 @@ export const oneOf = values => ({ type: 'string', enum: values })
 let client = null, clientKey = null
 async function anthropic() {
   const { key } = await activeKey()
-  if (!key) throw httpError(503, NOT_SET_UP)
+  if (!key) throw httpError(503, NOT_SET_UP, { code: 'no_ai' })
   if (key !== clientKey) {
     client = new Anthropic({ apiKey: key, maxRetries: 2, timeout: 280_000 })
     clientKey = key
@@ -58,7 +61,7 @@ async function callClaude(params) {
     return await api.messages.stream(params).finalMessage()
   } catch (err) {
     if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) {
-      throw httpError(503, 'The AI key isn\'t working. A platform admin needs to update it.')
+      throw httpError(503, 'The AI key isn\'t working. A platform admin needs to update it.', { code: 'no_ai' })
     }
     if (err instanceof Anthropic.BadRequestError) throw err
     throw httpError(503, 'Claude is busy or can\'t be reached right now. Try again in a moment.')
@@ -85,7 +88,7 @@ export function readAmount(v, { negative = false, max = 10_000_000 } = {}) {
 }
 
 export async function pepperOn(tenantId) {
-  if (!(await chatConfigured())) throw httpError(503, NOT_SET_UP)
+  if (!(await chatConfigured())) throw httpError(503, NOT_SET_UP, { code: 'no_ai' })
   if (!(await getAiSettings(tenantId)).staff_enabled) throw httpError(403, ASSISTANT_NAME + ' is switched off for your group (' + ASSISTANT_NAME + ' > Settings).')
 }
 

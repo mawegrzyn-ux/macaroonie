@@ -9,7 +9,7 @@ import { startFakeClaude } from './support/fake-claude.mjs'
 const claude = await startFakeClaude()
 const { as, ok, sql, closeApp } = await import('./support/app.mjs')
 const { resetAndSeed, A, B } = await import('./support/seed.mjs')
-const { figuresNotSaid, secsSaid, toDraft } = await import('../src/services/workDraftAi.js')
+const { toDraft } = await import('../src/services/workDraftAi.js')
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/
 const METHOD = 'Fry the fish for 4 to 5 minutes at 180 degrees until golden.\nRest it for half a minute. Toast the bun, cut side down, while the fish fries. Build it.'
@@ -76,7 +76,7 @@ test('a draft: refs out, steps back, times only as the method says them, and not
   assert.deepEqual([toast.station_id, toast.wait_secs, toast.takes], [null, null, [key['Burger bun']]], 'no such station, a time the method doesn\'t say, an ingredient that went in before')
   assert.deepEqual([build.hands_secs, build.wait_secs], [null, 0], 'words that say no time give none')
   assert.deepEqual(d.said, { [fry.id]: { wait: 'Fry the fish for 4 to 5 minutes' }, [rest.id]: { wait: 'for half a minute' } })
-  assert.deepEqual(d.unsaid, [{ step_id: build.id, figures: ['2', '63'] }])
+  assert.deepEqual(d.unsaid, [{ step_id: build.id, figures: ['63 degrees', '2'] }])
   assert.deepEqual([d.guess, d.notes], [false, 'The method doesn\'t say how to build it.'])
   assert.ok(d.problems.some(p => /has no station/.test(p.text)))
   assert.equal((await ok(owner.get('/api/work/recipes/' + rid['Fish burger']))).work, null, 'nothing is saved')
@@ -96,20 +96,27 @@ test('no method: a guess, with every time empty and every figure pointed at', as
   assert.equal((await errOf(draft(owner, rid['Lemon wedges']), 422)).code, 'no_steps')
 })
 
-test('the lengths of time words can mean', () => {
-  const said = [
-    ['fry for 5 minutes', [300]], ['4 to 5 minutes', [240, 300]], ['4-5 mins', [240, 300]], ['an hour and a half', [5400]], ['half an hour', [1800]], ['for 1 hour 30 minutes', [3600, 1800, 5400]],
-    ['five minutes', [300]], ['forty five seconds', [45]], ['twenty-five minutes', [1500]], ['overnight', []], ['2 days', [172800]], ['1.5 hours', [5400]], ['1,5 hours', [5400]], ['cook for 4:30', [270]], ['a minute', [60]],
-    ['at 180 degrees', []], ['12 months', []], ['5 slices', []],
-  ]
-  for (const [words, secs] of said) assert.deepEqual([...secsSaid(words)].sort(), [...secs].sort(), words)
+const K = key => ({ key, name: 'Tortilla 12 inch' })
+const bare = method => ({ name: 'X', recipe: { method }, lines: Array.from({ length: 45 }, (_, i) => K('i:00000000-0000-4000-8000-0000000000' + (10 + i))), stations: [{ id: '00000000-0000-4000-8000-000000000001', name: 'Fry', type: 'work' }] })
+const oneStep = (method, step, part = {}) => { const d = toDraft({ parts: [{ name: '', steps: [S(step)], ...part }], notes: '' }, bare(method)); return { ...d, step: d.doc.parts[0].steps[0] } }
+
+test('a wait the method names and doesn\'t time isn\'t known, never none', () => {
+  const method = 'Rub in the salt for 5 minutes, then leave it in the fridge overnight. Bake for 1 hour 30 minutes.'
+  const rub = oneStep(method, { words: 'Rub in the salt and leave it', kind: 'mix', hands: '5 min', hands_said: '"Rub in the salt for 5 minutes,"', wait_said: 'overnight' })
+  assert.deepEqual([rub.step.hands_secs, rub.step.wait_secs, Object.values(rub.said)[0]], [300, null, { hands: 'Rub in the salt for 5 minutes' }])
+  assert.equal(oneStep(method, { kind: 'mix', wait: '12 h', wait_said: 'overnight' }).step.wait_secs, null)
+  assert.equal(oneStep(method, { kind: 'mix' }).step.wait_secs, 0, 'nothing said about waiting')
+  assert.equal(oneStep(method, { kind: 'cook', wait: '1 h 30 min', wait_said: '1 hour 30 minutes' }).step.wait_secs, 5400)
+  assert.equal(oneStep(method, { kind: 'cook', wait: '30 min', wait_said: '30 minutes' }).step.wait_secs, null, 'half of a time is none')
 })
 
-test('a figure the method doesn\'t have is found, however it is written', () => {
-  assert.deepEqual(figuresNotSaid('Cut into 8 wedges', 'Cut into eight wedges'), [])
-  assert.deepEqual(figuresNotSaid('Cook to 75 degrees for five minutes', 'Cook for 5 minutes'), ['75'])
-  assert.deepEqual(figuresNotSaid('Turn it over on one side', 'Turn it'), [])
-  assert.deepEqual(figuresNotSaid('Fry at 180', 'Fry at 180C'), [])
+test('a figure in a part\'s name is looked at, one in an ingredient\'s name is known, and nothing is too much to save', () => {
+  assert.deepEqual(oneStep('Fry the chips', { words: 'Fry them' }, { name: 'Chips at 190 degrees' }).unsaid[0].figures, ['190 degrees'])
+  assert.deepEqual(oneStep('Warm it', { words: 'Warm the 12 inch tortilla' }).unsaid, [])
+  const all = oneStep('Put it all in', { words: 'Put it all in', takes: Array.from({ length: 45 }, (_, i) => 'i' + (i + 1)) })
+  assert.equal(all.step.takes.length, 40)
+  const long = toDraft({ notes: 'Long.', parts: [{ name: '', steps: Array.from({ length: 70 }, () => S()) }] }, bare('Do it'))
+  assert.equal(long.notes, 'Long. It has more steps than a process can hold: the last 10 are left out.')
 })
 
 test('whatever the model answers makes a process that can be kept, or none', () => {

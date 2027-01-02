@@ -62,10 +62,12 @@ export function Section() {
         one recipe with no steps, drafted by <Mono>draftSteps()</Mono> in <Mono>services/workDraftAi.js</Mono> (one{' '}
         <Mono>askForJson()</Mono> call, use <Mono>process_writer</Mono>). It answers <Mono>{'{ doc, said, unsaid, guess, notes, names, problems }'}</Mono>{' '}
         and saves nothing. The model gets refs for stations and ingredients. <Mono>toDraft()</Mono> keeps a time only when the
-        words it came from are in the method and say that time (<Mono>said</Mono>), and lists figures the method doesn&apos;t have (
-        <Mono>unsaid</Mono>). 409 <Mono>has_steps</Mono>; 422 <Mono>no_stations</Mono>, <Mono>nothing_to_go_on</Mono>,{' '}
+        words it came from are in the method and say that time (<Mono>said</Mono>), and lists the times, temperatures and counts
+        in its steps that the method doesn&apos;t have (<Mono>unsaid</Mono>); <Mono>services/workSaid.js</Mono> reads the method
+        for both. 409 <Mono>has_steps</Mono>; 422 <Mono>no_stations</Mono>, <Mono>nothing_to_go_on</Mono>,{' '}
         <Mono>no_steps</Mono>. The page, <Mono>/how-we-work?tab=draft</Mono> (<Mono>DraftMany.jsx</Mono>), asks for up to 40
-        recipes, three at a time, and saves each one kept with the PUT above, as a draft.
+        recipes, three at a time, and saves each one kept with the PUT above, as a draft. A 429, a 403 or the code{' '}
+        <Mono>no_ai</Mono> stops the queue and leaves the rest to carry on with; any other refusal is that recipe&apos;s alone.
       </P>
       <P>
         Everything is read and written through <Mono>api/src/services/workSvc.js</Mono>, one change to a group at a time

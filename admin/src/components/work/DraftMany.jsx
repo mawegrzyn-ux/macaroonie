@@ -5,7 +5,8 @@
 // nothing is saved, and the page asks before it is left.
 //
 // Each recipe is a request of its own, three at a time: one that fails takes
-// none of the others with it, and Stop leaves the rest undone. A draft Pepper
+// none of the others with it, and what is left after Stop, or when Pepper can't
+// go on, stays on the list to carry on with. A draft Pepper
 // put a figure in that the method doesn't have isn't ticked until someone has
 // looked.
 //
@@ -19,12 +20,16 @@ import { cn } from '@/lib/utils'
 import { useAsk } from '@/components/layout/AskBar'
 import { useLeaveQuestion, useUnsavedWork } from '@/components/layout/leaveGuard'
 import { Btn, Check, Chip, EmptyPage, ErrorNote, Note, PageHeader, Section, errorText } from '@/components/kit'
+import { noAnswer } from '@/components/kit/rules'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
-import { allSteps, partName } from '@shared/work/steps.js'
+import { sameValue } from '@shared/editHistory.js'
+import { partName } from '@shared/work/steps.js'
 import { StationTag } from './parts'
 import { MOST_DRAFTS, draftable, draftSays, pickSays, stepTime } from './workWords'
 
 const AT_ONCE = 3
+/** Refused for everyone in the queue: the allowance, a permission, Pepper off. A busy model is only this one's. */
+const stopsAll = e => e.status === 429 || e.status === 403 || e.body?.code === 'no_ai'
 
 /** One draft to read: its steps, where each time was read from, and what to look at. */
 function DraftSteps({ draft, stations }) {
@@ -63,22 +68,22 @@ function DraftSteps({ draft, stations }) {
   )
 }
 
-/** state: { at: 'asked' | 'writing' | 'here' | 'failed' | 'saving' | 'saved', draft, keep, error } */
-function Row({ w, state, open, stations, onOpen, onKeep, onAgain, onEdit }) {
-  const { at, draft } = state
+/** state: { at: 'asked' | 'left' | 'writing' | 'here' | 'failed' | 'saving' | 'saved', draft, keep, error, over: no use trying again } */
+function Row({ w, state, open, locked, stations, onOpen, onKeep, onAgain, onEdit }) {
+  const { at, draft } = state, of = <span className="sr-only">{w.name}</span>
   return (
     <div data-testid="draft-row" data-at={at}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-h-[60px] py-1.5">
-        {at === 'here' ? <Check checked={state.keep} onChange={onKeep} label={<span className="sr-only">Keep the draft of {w.name}</span>} className="justify-center w-12" testid="draft-keep" /> : <span className="w-12 flex justify-center">{(at === 'writing' || at === 'saving') && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" aria-hidden="true" />}</span>}
+        {at === 'here' ? <Check checked={state.keep} disabled={locked} onChange={onKeep} label={<span className="sr-only">Keep the draft of {w.name}</span>} className="justify-center w-12" testid="draft-keep" /> : <span className="w-12 flex justify-center">{(at === 'writing' || at === 'saving') && <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" aria-hidden="true" />}</span>}
         <span className="flex-1 min-w-[12rem]">
           <span className="block text-sm font-semibold break-words">{w.name}</span>
-          <span className={cn('block text-sm break-words', at === 'failed' ? 'text-red-700' : 'text-muted-foreground')} role="status">{at === 'failed' ? errorText(state.error) : draftSays(at, draft)}</span>
+          <span className={cn('block text-sm break-words', at === 'failed' ? 'text-red-700' : 'text-muted-foreground')}>{at === 'failed' ? errorText(state.error) : draftSays(at, draft)}</span>
         </span>
         {at === 'here' && draft.guess && <Chip tone="due">A guess, no method</Chip>}
         {at === 'here' && !!draft.unsaid.length && <Chip tone="due">Look at a figure</Chip>}
-        {at === 'failed' && onAgain && <Btn onClick={onAgain}>Try again</Btn>}
-        {at === 'saved' && <Btn onClick={onEdit} data-testid="draft-edit">Open it</Btn>}
-        {at === 'here' && <Btn kind="quiet" onClick={onOpen} aria-expanded={open} data-testid="draft-look">{open ? 'Hide the steps' : 'Look at the steps'} <ChevronDown className={cn('w-4 h-4', open && 'rotate-180')} /></Btn>}
+        {at === 'failed' && onAgain && <Btn onClick={onAgain}>Try again {of}</Btn>}
+        {at === 'saved' && <Btn onClick={onEdit} data-testid="draft-edit">Open it {of}</Btn>}
+        {at === 'here' && <Btn kind="quiet" onClick={onOpen} aria-expanded={open} data-testid="draft-look">{open ? 'Hide the steps' : 'Look at the steps'} {of} <ChevronDown className={cn('w-4 h-4', open && 'rotate-180')} /></Btn>}
       </div>
       {at === 'here' && open && <DraftSteps draft={draft} stations={stations} />}
     </div>
@@ -97,7 +102,7 @@ export default function DraftMany({ perm, onClose, onDrafts, onOpen, onStations 
   const [open, setOpen] = useState(() => new Set())
   const [running, setRunning] = useState(false)
   const [saving, setSaving] = useState(false)
-  const stopped = useRef(null)   // what ended it for all: false, true (Stop), or the refusal
+  const stopped = useRef(false)
   const [why, setWhy] = useState(null)
   const alive = useRef(true)
   useEffect(() => { alive.current = true; return () => { alive.current = false; stopped.current = true } }, [])
@@ -108,9 +113,11 @@ export default function DraftMany({ perm, onClose, onDrafts, onOpen, onStations 
   const chosen = useRef([])
   const states = rows ? [...rows.values()] : []
   const here = states.filter(s => s.at === 'here'), keep = here.filter(s => s.keep), saved = states.filter(s => s.at === 'saved')
-  useUnsavedWork(here.length > 0 || running)
+  useUnsavedWork(here.length > 0 || running || saving)
 
   const set = (id, patch) => setRows(r => new Map(r).set(id, { ...r.get(id), ...patch }))
+  /** Stopped before their turn: still on the list, to carry on with. */
+  const leaveRest = () => setRows(r => new Map([...r].map(([id, s]) => [id, s.at === 'asked' ? { at: 'left' } : s])))
   async function writeAll(list) {
     stopped.current = false
     setWhy(null)
@@ -124,34 +131,42 @@ export default function DraftMany({ perm, onClose, onDrafts, onOpen, onStations 
           const draft = await api.post('/ai/work/recipes/' + w.recipe_id + '/draft', {})
           if (alive.current) set(w.recipe_id, { at: 'here', draft, keep: !draft.unsaid.length })
         } catch (e) {
-          // The allowance used up, or Pepper switched off: the others would be refused too.
-          if (e.status === 429 || e.status === 403 || e.status === 503) { stopped.current = true; if (alive.current) setWhy(e) }
-          if (alive.current) set(w.recipe_id, { at: 'failed', error: e })
+          if (stopsAll(e)) { stopped.current = true; if (alive.current) setWhy(e) }
+          if (alive.current) set(w.recipe_id, stopsAll(e) ? { at: 'left' } : { at: 'failed', error: e, over: e.status === 409 })
         }
       }
     }
     await Promise.all(Array.from({ length: AT_ONCE }, one))
     if (!alive.current) return
-    setRows(r => new Map([...r].filter(([, s]) => s.at !== 'asked')))   // stopped before its turn: not asked for
+    leaveRest()
     setRunning(false)
   }
-  const start = () => { chosen.current = ready.filter(w => picked.has(w.recipe_id)); writeAll(chosen.current) }
+  // Those ticked that are still without steps: the list behind may have moved on.
+  const ticked = ready.filter(w => picked?.has(w.recipe_id))
+  const start = () => { chosen.current = ticked; writeAll(ticked) }
 
   async function saveAll() {
     setSaving(true)
+    setWhy(null)
     for (const w of chosen.current) {
-      const s = rows.get(w.recipe_id)
+      const s = rows.get(w.recipe_id), path = '/work/recipes/' + w.recipe_id
       if (s?.at !== 'here' || !s.keep) continue
       set(w.recipe_id, { at: 'saving' })
       try {
-        const res = await api.put('/work/recipes/' + w.recipe_id, { doc: s.draft.doc, status: 'draft', version: null })
+        let res
+        try { res = await api.put(path, { doc: s.draft.doc, status: 'draft', version: null }) } catch (e) {
+          if (e.body?.code !== 'stale') throw e
+          // There are steps now: ours, when an earlier save got there and its answer didn't come back.
+          res = await api.get(path)
+          if (!sameValue(res.work?.doc, s.draft.doc)) throw Object.assign(new Error('Somebody wrote its steps in the meantime. Theirs stay.'), { status: 409 })
+        }
         qc.setQueryData(['work', 'one', w.recipe_id], res)
         if (alive.current) set(w.recipe_id, { at: 'saved' })
       } catch (e) {
-        const taken = e.body?.code === 'stale'
-        // Refused for what it is: gone from here. A lost connection keeps it to save again.
-        if (alive.current) set(w.recipe_id, e.status ? { at: 'failed', error: taken ? new Error('Somebody wrote its steps in the meantime. Theirs stay.') : e, over: true } : { at: 'here' })
-        if (!e.status) { setWhy(e); break }
+        // No answer, or the server is busy: the draft stays here to save again. Refused for what it is: it can't be kept.
+        const later = noAnswer(e) || e.status === 429
+        if (alive.current) set(w.recipe_id, later ? { at: 'here' } : { at: 'failed', error: e, over: true })
+        if (later) { if (alive.current) setWhy(e); break }
       }
     }
     qc.invalidateQueries({ queryKey: ['work', 'list'] })
@@ -172,7 +187,7 @@ export default function DraftMany({ perm, onClose, onDrafts, onOpen, onStations 
 
   if (!rows) {
     const toggle = id => setPicked(p => { const next = new Set(p); if (!next.delete(id)) next.add(id); return next })
-    const all = ready.slice(0, MOST_DRAFTS), every = all.length > 0 && all.every(w => picked.has(w.recipe_id)), full = picked.size >= MOST_DRAFTS
+    const all = ready.slice(0, MOST_DRAFTS), every = all.length > 0 && all.every(w => picked.has(w.recipe_id)), full = ticked.length >= MOST_DRAFTS
     return page(
       <>
         {!ready.length && <EmptyPage icon={ListOrdered} title="Nothing to draft" text={nothing.length ? 'The recipes without steps have no typed method and no ingredients yet.' : 'Every recipe has its steps.'} testid="draft-none" />}
@@ -182,7 +197,7 @@ export default function DraftMany({ perm, onClose, onDrafts, onOpen, onStations 
               {ready.map(w => <Check key={w.recipe_id} checked={picked.has(w.recipe_id)} disabled={full && !picked.has(w.recipe_id)} onChange={() => toggle(w.recipe_id)} label={w.name} hint={pickSays(w)} />)}
             </div>
             {full && ready.length > MOST_DRAFTS && <p className="text-sm text-muted-foreground">{MOST_DRAFTS} at a time. Do the others after these.</p>}
-            <div><Btn kind="main" onClick={start} disabled={!picked.size} data-testid="draft-start"><Sparkles className="w-4 h-4" /> {picked.size === 1 ? 'Draft 1 recipe' : 'Draft ' + picked.size + ' recipes'}</Btn></div>
+            <div><Btn kind="main" onClick={start} disabled={!ticked.length} data-testid="draft-start"><Sparkles className="w-4 h-4" /> {ticked.length === 1 ? 'Draft 1 recipe' : 'Draft ' + ticked.length + ' recipes'}</Btn></div>
           </Section>
         )}
         {!!nothing.length && !!ready.length && <p className="text-sm text-muted-foreground" data-testid="draft-nothing">No typed method and no ingredients yet: {nothing.slice(0, 8).map(w => w.name).join(', ')}{nothing.length > 8 ? ' and ' + (nothing.length - 8) + ' more' : ''}.</p>}
@@ -190,23 +205,28 @@ export default function DraftMany({ perm, onClose, onDrafts, onOpen, onStations 
     )
   }
 
-  const shown = chosen.current.filter(w => rows.has(w.recipe_id)), failed = shown.filter(w => rows.get(w.recipe_id).at === 'failed' && !rows.get(w.recipe_id).over)
+  const shown = chosen.current.filter(w => rows.has(w.recipe_id)), at = w => rows.get(w.recipe_id)
+  const failed = shown.filter(w => at(w).at === 'failed' && !at(w).over), left = shown.filter(w => at(w).at === 'left')
+  const written = here.length + saved.length, asked = shown.length - left.length
+  const title = running ? written + ' of ' + asked + ' written' : here.length ? (here.length === 1 ? '1 draft to look at' : here.length + ' drafts to look at') : saved.length ? saved.length + ' saved as ' + (saved.length === 1 ? 'a draft' : 'drafts') : 'Nothing written yet'
   return page(
     <>
       {why && <ErrorNote error={why} />}
-      <Section title={running ? states.filter(s => !['asked', 'writing'].includes(s.at)).length + ' of ' + chosen.current.length + ' written' : saved.length ? saved.length + ' saved as ' + (saved.length === 1 ? 'a draft' : 'drafts') : here.length + (here.length === 1 ? ' draft to look at' : ' drafts to look at')}
-        actions={running ? <Btn onClick={() => { stopped.current = true; setRows(r => new Map([...r].filter(([, s]) => s.at !== 'asked'))) }} data-testid="draft-stop"><Square className="w-4 h-4" /> Stop after these</Btn> : failed.length > 1 ? <Btn onClick={() => writeAll(failed)}>Try the {failed.length} again</Btn> : null}>
+      <p className="sr-only" role="status">{title}</p>
+      <Section title={title} actions={running ? <Btn onClick={() => { stopped.current = true; leaveRest() }} data-testid="draft-stop"><Square className="w-4 h-4" /> Stop after these</Btn> : null}>
         {!running && !saved.length && !!here.length && <p className="text-sm">Look at each one. Take the tick off what you don&apos;t want. What you keep is a draft until someone ticks Checked on it.</p>}
         <div className="divide-y" data-testid="draft-rows">
           {shown.map(w => (
-            <Row key={w.recipe_id} w={w} state={rows.get(w.recipe_id)} open={open.has(w.recipe_id)} stations={data.stations}
+            <Row key={w.recipe_id} w={w} state={at(w)} locked={saving} open={open.has(w.recipe_id)} stations={data.stations}
               onOpen={() => setOpen(o => { const next = new Set(o); if (!next.delete(w.recipe_id)) next.add(w.recipe_id); return next })}
-              onKeep={on => set(w.recipe_id, { keep: on })} onAgain={running || rows.get(w.recipe_id).over ? null : () => writeAll([w])} onEdit={() => leave(() => onOpen(w))} />
+              onKeep={on => set(w.recipe_id, { keep: on })} onAgain={running || saving || at(w).over ? null : () => writeAll([w])} onEdit={() => leave(() => onOpen(w))} />
           ))}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {!!here.length && <Btn kind="main" busy={saving} disabled={running || !keep.length} onClick={saveAll} data-testid="draft-save">{!keep.length ? 'Save drafts' : keep.length === 1 ? 'Save 1 draft' : 'Save ' + keep.length + ' drafts'}</Btn>}
-          {!running && !!saved.length && <Btn kind={here.length ? 'plain' : 'main'} disabled={saving} onClick={() => leave(onDrafts)} data-testid="draft-done">See the drafts to check</Btn>}
+          {!running && !!left.length && <Btn kind={here.length ? 'next' : 'main'} disabled={saving} onClick={() => writeAll(left)} data-testid="draft-on">{left.length === 1 ? 'Draft the one left' : 'Draft the ' + left.length + ' left'}</Btn>}
+          {!running && failed.length > 1 && <Btn disabled={saving} onClick={() => writeAll(failed)} data-testid="draft-again">Try the {failed.length} again</Btn>}
+          {!running && !!saved.length && <Btn kind={here.length || left.length ? 'plain' : 'main'} disabled={saving} onClick={() => leave(onDrafts)} data-testid="draft-done">See the drafts to check</Btn>}
           {running && !!here.length && <span className="text-sm text-muted-foreground">You can save once all are written, or stop.</span>}
           {!running && here.length > keep.length && <span className="text-sm text-muted-foreground">{here.length - keep.length === 1 ? 'One isn\'t ticked and goes when you leave.' : here.length - keep.length + ' aren\'t ticked and go when you leave.'}</span>}
         </div>

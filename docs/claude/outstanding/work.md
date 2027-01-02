@@ -51,6 +51,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - Not met the real model yet: tests and the browser check used a stand-in. How good the steps are on real methods is the first thing to look at.
 - Recipes without steps only. A process of the group's own, and steps that are there already, are Pepper's in the chat, one at a time.
 - Where a time came from ("the method says ...") and a figure the method doesn't have are shown before a draft is kept, and not after.
-- A time is matched to words of the method, not to the step: one read for the wrong step, or taken for hands when it is a wait, is for the person who checks.
+- A time is matched to words of the method, not to the step: one read for the wrong step, or taken for hands when it is a wait, is for the person who checks. So is a figure used in the wrong place: a 5 minutes the method says elsewhere isn't pointed at.
+- Some ways of writing a time are still left empty: 5' and 30", "3/4 mins" for three to four, "cook for 15" with no unit, "overnight".
 - Drafts not kept are gone when the page is left. 40 recipes at a time.
 - On the phone there is no drafting: the address opens the office.

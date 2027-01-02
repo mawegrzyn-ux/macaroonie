@@ -104,6 +104,6 @@ test('first drafts: what there is to go on, those with a method first', () => {
   assert.match(pickSays(ready[1]), /^2 ingredients and no typed method, so it would be a guess$/)
   const draft = { doc: { parts: [{ id: 'p', steps: [{ id: 'a' }, { id: 'b' }] }] }, said: { a: { hands: 'x', wait: 'y' } } }
   assert.equal(draftSays('here', draft), '2 steps, 2 times from the method')
-  assert.equal(draftSays('here', { ...draft, said: {} }), '2 steps, no times in the method')
+  assert.equal(draftSays('here', { ...draft, said: {} }), '2 steps, no times read from a method')
   assert.equal(draftSays('saved'), 'Saved as a draft')
 })

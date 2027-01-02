@@ -129,10 +129,12 @@ export function Section() {
       </P>
       <P>
         Tap <strong>Look at the steps</strong> on each. Beside a time you see the words of the method it was read from; a
-        time the method doesn&apos;t say stays empty. If Pepper used a figure that isn&apos;t in the method, such as a
-        temperature, the draft says so and isn&apos;t ticked: look before you keep it. Then tap <strong>Save</strong>. What
+        time the method doesn&apos;t say stays empty. If Pepper used a time, a temperature or a count that isn&apos;t in the
+        method, the draft says so and isn&apos;t ticked: look before you keep it. Still read every draft: a figure can be
+        right and stand in the wrong step. Then tap <strong>Save</strong>. What
         you keep is a draft until someone opens it and ticks <strong>Checked</strong>. What you don&apos;t keep is gone
-        when you leave the page.
+        when you leave the page. If you stop, or Pepper can&apos;t go on, what is left stays on the list and you can
+        carry on.
       </P>
       <InfoBox type="tip">
         The better the typed method on the recipe, the better the draft. A method that says &quot;fry for 5 minutes&quot; gives

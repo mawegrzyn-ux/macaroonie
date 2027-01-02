@@ -9,20 +9,22 @@
 // recipe's ingredients as i1, i2 ... What it answers is not trusted:
 //   - a time counts only when the words it was read from are in the method and
 //     say that time; any other is left empty, as for a time nobody knows;
-//   - a figure in a step's words that the method doesn't have (180, 8 wedges)
-//     is pointed at, for a person to look at before it is kept;
+//   - a time, a temperature or another figure in a step's words that the method
+//     doesn't have is pointed at, for a person to look at before it is kept
+//     (both: services/workSaid.js, which reads what a method says);
 //   - a ref that isn't on the list is nothing.
 //
 //   draftSteps({ tenantId, person, one })   one: loadWork()'s answer for the recipe
 //     { doc, said, unsaid, guess, notes }
 //   toDraft(raw, one)        the same from the model's answer
 //   said     { step id: { hands, wait } }   the method's own words behind each time
-//   unsaid   [{ step_id, figures }]         figures the method doesn't say
+//   unsaid   [{ step_id, figures }]         what the method doesn't say: "75 degrees", "8"
 //   guess    true: there was no method, only ingredients
 
 import { askForJson, obj, str, bool, arr, oneOf, clip } from './aiJson.js'
 import { httpError } from '../middleware/error.js'
 import { ASSISTANT_NAME } from '../../../shared/assistant.js'
+import { readMethod, secsSaid } from './workSaid.js'
 import { LIMITS, STATION_TYPES, STEP_KINDS, STEP_KIND_KEYS, allSteps, newId, parseStepTime, startingWait } from '../../../shared/work/steps.js'
 
 export const DRAFT_SCHEMA = obj({
@@ -48,7 +50,7 @@ Steps:
 - Never add what the method doesn't say: no temperature, time, size, count or safety rule of your own, however usual it is. Leave ingredient amounts out of the words: they are shown beside the step.
 - station: the ref (s1, s2 ...) of the station where it happens. '' when none of them fits: never the nearest one.
 - kind: ${STEP_KINDS.map(k => k.key + ' (' + k.label.toLowerCase() + ')').join(', ')}.
-- hands: how long somebody's hands are busy, and wait: how long it then needs nobody (frying, resting, setting), only when the method says it. Write it as "30 sec", "5 min", "1 h 30 min" or "2 days"; of a range, the longer one. hands_said and wait_said: the method's exact words that say it, copied letter for letter ("fry for 4 to 5 minutes"). When the method gives no time, all four are ''. Cooking time nobody has to stand over is wait, not hands.
+- hands: how long somebody's hands are busy, and wait: how long it then needs nobody (frying, resting, setting), only when the method says it. Write it as "30 sec", "5 min", "1 h 30 min" or "2 days"; of a range, the longer one. hands_said and wait_said: the method's exact words that say it, copied letter for letter ("fry for 4 to 5 minutes"). When it says to wait and not how long ("overnight", "until set"), leave wait '' and copy those words to wait_said. When it says nothing about time, all four are ''. Cooking time nobody has to stand over is wait, not hands.
 - takes: the refs (i1, i2 ...) of the ingredients that go in at this step, each at the step where it first goes in. Leave out an ingredient the method never uses.
 
 Parts: one part with name '' for most recipes. When the method makes things apart that come together (the fish, the bun, then building it), a part for each, named, and at_the_same_time true for one that is made while the part before it is, to be ready with it.
@@ -57,44 +59,13 @@ When there is no method, write only the few plain steps the ingredients can't do
 
 notes: one or two plain sentences for the person who checks it, on what the method leaves unclear or says twice in different ways, else ''. Write in plain British English.`
 
-// ── Times and figures, held to the method ─────────────────
-
-const COUNTS = {
-  two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, fifteen: 15, 'twenty-five': 25, twenty: 20, thirty: 30,
-  'forty-five': 45, forty: 40, fifty: 50, sixty: 60, ninety: 90,
+/** A time the model gave, only when the words it gives for it are the method's (read: readMethod()) and say that time: { secs, said } or null. */
+function saidTime(value, said, read) {
+  const words = clip(said, 300).replace(/^["'\s]+|["'\s.,;:]+$/g, ''), given = parseStepTime(clip(value, 40)) || [...secsSaid(value)][0]
+  // In the method's own words and in the method as a whole: "30 minutes" of its "1 hour 30 minutes" is no time it says.
+  if (!given || given > LIMITS.secs || !words || !read.says(words) || !secsSaid(words).has(given) || !read.secs.has(given)) return null
+  return { secs: given, said: words }
 }
-const COUNT_WORDS = new RegExp('\\b(' + Object.keys(COUNTS).join('|').replace(/-/g, '[- ]') + ')\\b', 'g')
-/** Lower case, one space, and every count in figures: "Half an hour" is "30 minutes", "forty five" is "45". */
-const plain = text => String(text ?? '').toLowerCase().replace(/[\u2012-\u2015]/g, '-').replace(/[\u2018\u2019]/g, '\'').replace(/\s+/g, ' ')
-  .replace(/\b(?:an|one|1) hour and a half\b/g, '90 minutes').replace(/\bhalf an? hour\b/g, '30 minutes').replace(/\bhalf a minute\b/g, '30 seconds')
-  .replace(/\b(?:an?|one) (?=(?:hour|minute|second|day)\b)/g, '1 ')
-  .replace(COUNT_WORDS, w => COUNTS[w.replace(' ', '-')]).replace(/(\d),(\d{1,2})(?!\d)/g, '$1.$2').trim()
-const numbersIn = text => new Set((plain(text).match(/\d+(?:\.\d+)?/g) || []).map(Number))
-
-const UNIT = { s: 1, m: 60, h: 3600, d: 86400 }
-const TIME = /(\d+(?:\.\d+)?)(?:\s*(?:-|to|or)\s*(\d+(?:\.\d+)?))?\s*(s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|days?)\b/g
-/** Every length of time these words can mean, in seconds: both ends of a range, and "1 hour 30 minutes" as one. */
-export function secsSaid(words) {
-  const out = new Set()
-  let whole = 0, n = 0
-  for (const [, a, b, unit] of plain(words).matchAll(TIME)) {
-    const per = UNIT[unit[0]]
-    for (const x of [a, b]) if (x) out.add(Math.round(Number(x) * per))
-    whole += Number(a) * per
-    n += 1
-  }
-  if (n > 1) out.add(Math.round(whole))
-  for (const [, m, s] of plain(words).matchAll(/\b(\d{1,3}):([0-5]\d)\b/g)) out.add(Number(m) * 60 + Number(s))
-  return out
-}
-/** A time the model gave, only when the words it gives for it are the method's and say that time: { secs, said } or null. */
-function saidTime(value, said, method) {
-  const secs = parseStepTime(plain(value)), words = clip(said, 300)
-  if (!secs || !words || !plain(method).includes(plain(words)) || !secsSaid(words).has(secs)) return null
-  return { secs, said: words }
-}
-/** The figures in a step's words that the method doesn't have. One is no figure: "on one side". */
-export const figuresNotSaid = (words, source) => { const has = numbersIn(source); return [...numbersIn(words)].filter(x => x !== 1 && !has.has(x)).map(String) }
 
 // ── The draft ─────────────────────────────────────────────
 
@@ -103,29 +74,34 @@ const unique = (lines = []) => lines.filter((l, i) => lines.findIndex(x => x.key
 export function toDraft(raw, one) {
   const method = one.recipe.method || '', lines = unique(one.lines)
   const station = new Map(one.stations.map((s, i) => ['s' + (i + 1), s.id])), line = new Map(lines.map((l, i) => ['i' + (i + 1), l.key]))
+  // A figure in the recipe's or an ingredient's name counts as said: "Tortilla 12 inch".
+  const read = readMethod(method, [one.name, ...lines.map(l => l.name)].join('\n'))
   const ref = v => String(v ?? '').trim().toLowerCase()
   const doc = { parts: [] }, said = {}, unsaid = [], used = new Set()
-  let left = LIMITS.steps
+  let left = LIMITS.steps, cut = 0
   for (const p of (Array.isArray(raw?.parts) ? raw.parts : []).slice(0, LIMITS.parts)) {
     const part = { id: newId(doc), name: clip(p?.name, LIMITS.partName), together: p?.at_the_same_time === true && doc.parts.length > 0, steps: [] }
-    const steps = (Array.isArray(p?.steps) ? p.steps : []).filter(s => clip(s?.words, LIMITS.words)).slice(0, left)
+    const all = (Array.isArray(p?.steps) ? p.steps : []).filter(s => clip(s?.words, LIMITS.words)), steps = all.slice(0, left)
+    cut += all.length - steps.length
     if (!steps.length) continue
     doc.parts.push(part)
     for (const s of steps) {
       const id = newId(doc), words = clip(s.words, LIMITS.words), kind = STEP_KIND_KEYS.includes(s.kind) ? s.kind : 'other'
-      const hands = saidTime(s.hands, s.hands_said, method), wait = saidTime(s.wait, s.wait_said, method)
-      // An ingredient goes in once: the recipe has one amount for it.
-      const takes = [...new Set((Array.isArray(s.takes) ? s.takes : []).map(t => line.get(ref(t))).filter(k => k && !used.has(k)))]
+      const hands = saidTime(s.hands, s.hands_said, read), wait = saidTime(s.wait, s.wait_said, read)
+      // An ingredient goes in once: the recipe has one amount for it. More than a step can hold shows as in no step yet.
+      const takes = [...new Set((Array.isArray(s.takes) ? s.takes : []).map(t => line.get(ref(t))).filter(k => k && !used.has(k)))].slice(0, LIMITS.takes)
+      // A wait the model spoke of and the method doesn't time isn't known: never none.
+      const waits = wait ? wait.secs : clip(s.wait, 40) || clip(s.wait_said, 300) ? null : startingWait(kind)
       for (const k of takes) used.add(k)
-      part.steps.push({ id, kind, station_id: station.get(ref(s.station)) ?? null, words, hands_secs: hands?.secs ?? null, wait_secs: wait?.secs ?? startingWait(kind), takes, picture: null })
+      part.steps.push({ id, kind, station_id: station.get(ref(s.station)) ?? null, words, hands_secs: hands?.secs ?? null, wait_secs: waits, takes, picture: null })
       if (hands || wait) said[id] = { ...(hands ? { hands: hands.said } : {}), ...(wait ? { wait: wait.said } : {}) }
-      const figures = figuresNotSaid(words, method + ' ' + one.name)
+      const figures = [...(part.steps.length === 1 ? read.unsaid(part.name) : []), ...read.unsaid(words)]
       if (figures.length) unsaid.push({ step_id: id, figures })
     }
     left -= steps.length
   }
   if (!allSteps(doc).length) throw httpError(422, ASSISTANT_NAME + ' found no steps in it. Write them yourself, or type more of the method first.', { code: 'no_steps' })
-  return { doc, said, unsaid, guess: !method.trim(), notes: clip(raw?.notes, 500) }
+  return { doc, said, unsaid, guess: !method.trim(), notes: [clip(raw?.notes, 500), cut ? 'It has more steps than a process can hold: the last ' + cut + ' are left out.' : ''].filter(Boolean).join(' ') }
 }
 
 const WORDS = {

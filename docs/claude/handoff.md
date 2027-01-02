@@ -281,11 +281,12 @@ Questions put to the owner with no answer yet, and the work that stops until the
   change again, adds it once more and restarts nginx, which cuts every open connection for a moment. The owner has
   said yes on 24 Dec ("fix pls"), in a small pull request of its own, merged when green. It was begun and not
   finished (a safety filter stopped the reply): nothing of it is on a branch. Ask the owner before starting it again.
-- **How we work** (1 and 2 Jan, `docs/claude/outstanding/work.md` items 880 to 885, plan `docs/PROCESS_FLOWS.md`). Steps 1 and 2 are
-  built: stations and the steps of each dish, on the page, on the phone and on paper, with pictures, and by Pepper. Step 7 (how long food keeps, and its labels) was built on
+- **How we work** (1 and 2 Jan, `docs/claude/outstanding/work.md` items 880 to 886, plan `docs/PROCESS_FLOWS.md`). Steps 1 to 3 are
+  built: stations and the steps of each dish, on the page, on the phone and on paper, with pictures, and by Pepper, who also
+  drafts many recipes in one go (not met the real model yet: look at the first drafts with the owner). Step 7 (how long food keeps, and its labels) was built on
   the owner's four hours of 1 Jan, when they told every session to go on with planned work and merge it until 00:48Z on 2 Jan;
-  after that a new pull request or merge needs their yes again. Step 2 had the owner's yes in
-  that session's chat on 2 Jan. Steps 3 to 5 wait for theirs. Two questions:
+  after that a new pull request or merge needs their yes again. Steps 2 and 3 had the owner's yes in
+  that session's chat on 2 Jan. Steps 4 and 5 wait for theirs. Two questions:
   - do the group's recipes have ingredients and a typed method yet? Pepper's first drafts lean on them;
   - which restaurant tries it first?
   Pepper changes the kitchen flow too since 1 Jan, on the owner's yes (`docs/claude/areas/kitchen.md`).

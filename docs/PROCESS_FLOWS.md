@@ -732,7 +732,7 @@ Built on 2 Jan 2027 (no migration), on the owner's "Build step 3".
 
 - **Draft them**, on How we work: the recipes with no steps and something to go on, those with a typed method ticked. One with only ingredients can be ticked too, and says that it would be a guess.
 - **One model call a recipe**, three at a time, up to 40 in one go, from the method, the ingredients and the stations as refs (section 9). Nothing is saved until the person has looked and keeps it, and then as a draft.
-- **Times and figures are held to the method by code**: a time needs the method's own words that say it, or it stays empty; a figure of Pepper's own is pointed at and that draft isn't ticked.
+- **Times and figures are held to the method by code**: a time needs the method's own words that say it, or it stays empty; a time, a temperature or a count in a step that the method doesn't have is pointed at and that draft isn't ticked. Code reads the method for this (`workSaid.js`).
 - In the chat Pepper writes one recipe a card, as before, and gives the link to the page for many.
 
 ## 13. Left out
