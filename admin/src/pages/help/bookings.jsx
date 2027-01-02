@@ -260,6 +260,17 @@ export function Section() {
         change at one tap.
       </P>
 
+      <H3>How long guests really stay</H3>
+      <P>
+        Tap <strong>Arrived</strong>, <strong>Seated</strong> and <strong>Left</strong> as it happens, as you do today: Macaroonie keeps the time of each. The report{' '}
+        <strong>How long guests really stay</strong> (Reports, under bookings) then shows real table time beside the time you planned, by party size, and how long guests
+        waited for their table. Use it to set how long a table is booked for.
+      </P>
+      <P>
+        Times are kept from 2 January 2027. Nothing is made up: a booking marked the next morning, or one where a step was missed, has no time for it.
+        A wrong tap put right within ten minutes keeps the first time.
+      </P>
+
       <H3>Staff notes</H3>
       <P>
         Tap <strong>Add a note for staff</strong> in a booking&apos;s panel. Only staff see it, in the panel and on
