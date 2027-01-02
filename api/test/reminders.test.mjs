@@ -237,7 +237,13 @@ test('a guest\'s erasure takes them out of the team\'s reminders, the number in 
     ['Ring Ali 050 123 4567', '1501234567', 'Ring Ali [removed]'], ['Ring Marie 06 12 34 56 78 at 5', '3612345678', 'Ring Marie [removed] at 5'],
     ['Ring Marie +33 6 12 34 56 78', '3612345678', 'Ring Marie [removed]'], ['Ring Ana 612 345 678', '4612345678', 'Ring Ana [removed]'],
     ['Table 12 at 17 30 for 4', '3612345678', 'Table 12 at 17 30 for 4'], ['Order 1234 5678 by 5', '1501234567', 'Order 1234 5678 by 5'],
-  ]) assert.equal(withoutPhones(words, [key]), left)
+    // What stands before it is somebody else's, or a table, or a time.
+    ['Ring Sam 07700 900555 - 050 123 4567', '1501234567', 'Ring Sam 07700 900555 - [removed]'], ['Table 12 050 123 4567', '1501234567', 'Table 12 [removed]'],
+    ['At 18.30 050 123 4567 about the cake', '1501234567', 'At 18.30 [removed] about the cake'], ['Table 4 06 12 34 56 78', '3612345678', 'Table 4 [removed]'],
+    ['Ring Ali 00971 50 123 4567', '1501234567', 'Ring Ali [removed]'],
+    // Twice, in two spellings.
+    ['Ring Sam 07700 900123 or 07700900123', '7700900123', 'Ring Sam [removed] or [removed]'], ['Ring Sam 07700 900123 +447700900123', '7700900123', 'Ring Sam [removed] [removed]'],
+  ]) assert.equal(withoutPhones(words, [key]), left, words)
   const pairs = await set({ words: 'Ring Ana 07 70 09 00 12 3' })
   const a = await set({ words: 'Call Sarah back on 07700 900123' })
   const b = await set({ words: 'Cake for Sarah Jones' }); await patchReminder(ids.a, A.owner, b.id, { words: 'Cake for table 4' }, noon)

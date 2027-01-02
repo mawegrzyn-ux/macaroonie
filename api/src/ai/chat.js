@@ -1378,6 +1378,7 @@ async function titleNow(conv, action) {
 async function cancelCard(ctx, conv, actionId) {
   const action = await loadAction(conv, actionId)
   if (action.status !== 'pending' || action.decided_at) throw new ToolError('This card has already been answered.', 409)
+  ownPlaceOnly(ctx, findTool(ctx, action.tool))
   const who = isGuestChat(ctx.channel) ? 'The guest' : 'The staff member'
   await settle(conv, action, 'cancelled', null, `[${who} pressed Cancel on "${action.card.title}". Nothing was changed.]`)
   // A booking card that was turned down frees its held table straight away.

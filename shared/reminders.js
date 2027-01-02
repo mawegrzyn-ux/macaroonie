@@ -191,20 +191,22 @@ export function changeReminder(row, patch, now) {
 /**
  * Put off. By minutes: from now once it has gone off, else from its own time
  * ("push it back an hour" at two, for one set for five, is six). tomorrow: the
- * day after, at its own time. until: that very moment, which must be to come.
- * Only this time moves: a repeat and its time stay.
+ * day after today, at its own time. until: that very moment, which must be to come.
+ * Only this time moves: a repeat and its time stay. So a repeating one can't be
+ * brought forward past its usual time: nothing says which time was moved, and it
+ * would come then as well.
  */
 export function laterReminder(row, { minutes = null, tomorrow = false, until = null }, now) {
   const zone = row.timezone
   if (until != null) {
     const at = new Date(ms(until))
     if (at.getTime() <= ms(now)) return { problem: goneBy(at, zone, now) }
-    return at > farthest(now) ? { problem: TOO_FAR } : { set: waitsAgain(at) }
+    if (at > farthest(now)) return { problem: TOO_FAR }
+    if (row.repeat && ms(nextRunAt(row.repeat, at, zone)) <= ms(row.at)) return { problem: 'One that repeats can be put off, not brought forward: it would come at its usual time as well' }
+    return { set: waitsAgain(at) }
   }
   if (tomorrow) {
-    const here = clock(row.at, zone), today = clock(now, zone).date
-    const at = momentOf(addDays(here.date > today ? here.date : today, 1), row.repeat?.time ?? here.time, zone)
-    return { set: waitsAgain(at) }
+    return laterReminder(row, { until: momentOf(addDays(clock(now, zone).date, 1), row.repeat?.time ?? clock(row.at, zone).time, zone) }, now)
   }
   const n = Number(minutes)
   if (!Number.isInteger(n) || n < 1 || n > LATER_MAX) return { problem: 'Put it off by 1 minute to 7 days' }

@@ -114,9 +114,14 @@ export const emailsOf = values => [...new Set(values.map(v => String(v ?? '').tr
 // Seven figures, with little between them: words that may hold a phone number, one typed in pairs too.
 const SEVEN_FIGURES = '[0-9]([^0-9]{0,4}[0-9]){6}'
 
-// Two numbers written for home and for abroad end the same: 050 123 4567 and +971 50 123 4567. Eight figures
-// at least, without the noughts in front, or a table and a time would do.
-const sameEnd = (a, b) => { const x = a.replace(/^0+/, ''), y = b.replace(/^0+/, ''); return x.length >= 8 && y.length >= 8 && (x.endsWith(y) || y.endsWith(x)) }
+// A number with its country's code or without ends the same: 050 123 4567 and +971 50 123 4567. Eight figures at
+// least, or a table and a time would do; and what stands before the key's own may only be a code written as one.
+const figures = v => String(v).replace(/\D/g, '').replace(/^0+/, '')
+function sameNumber(typed, key) {
+  const t = figures(typed), k = figures(key)
+  if (t.length < 8 || k.length < 8) return false
+  return k.endsWith(t) || (t.endsWith(k) && t.length - k.length <= 3 && /^\(?(\+|00)/.test(typed))
+}
 
 /**
  * The words with any of these phone numbers taken out, as people type them: 07700 900123, +44 7700 900123 and
@@ -126,15 +131,17 @@ export function withoutPhones(text, keys) {
   if (!keys.length) return text
   return text.replace(/\+?\(?\d[\d\s()+.-]{5,}\d/g, run => {
     const parts = run.split(/(\s+)/)
+    // What is before it is read too: the same number may be there in another spelling.
     const cut = (i, n) => {
       const from = i >= 2 && /^(\+|00)\d{1,3}$/.test(parts[i - 2]) ? i - 2 : i   // its +44 with it
-      return parts.slice(0, from).join('') + REMOVED + withoutPhones(parts.slice(i + n).join(''), keys)
+      return withoutPhones(parts.slice(0, from).join(''), keys) + REMOVED + withoutPhones(parts.slice(i + n).join(''), keys)
     }
-    const key = (i, n) => phoneKey(parts.slice(i, i + n).join(''))
+    const typed = (i, n) => parts.slice(i, i + n).join('')
+    const whole = (i, n) => /\d/.test(parts[i]) && /\d/.test(parts[i + n - 1])
     // A time or a table may be typed right after it ("07700 900123 7"): the shortest part that is the number...
-    for (let n = 1; n <= parts.length; n++) for (let i = 0; i + n <= parts.length; i++) if (keys.includes(key(i, n))) return cut(i, n)
+    for (let n = 1; n <= parts.length; n++) for (let i = 0; i + n <= parts.length; i++) if (whole(i, n) && keys.includes(phoneKey(typed(i, n)))) return cut(i, n)
     // ...else the longest that ends as it does, or the front of one typed in pairs would be left.
-    for (let n = parts.length; n >= 1; n--) for (let i = 0; i + n <= parts.length; i++) { const k = key(i, n); if (k && keys.some(x => sameEnd(x, k))) return cut(i, n) }
+    for (let n = parts.length; n >= 1; n--) for (let i = 0; i + n <= parts.length; i++) if (whole(i, n) && keys.some(k => sameNumber(typed(i, n), k))) return cut(i, n)
     return run
   })
 }

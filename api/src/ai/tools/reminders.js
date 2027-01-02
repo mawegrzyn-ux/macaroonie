@@ -20,7 +20,7 @@
 import { z } from 'zod'
 import { ToolError, callApi, isStaff, audit } from '../context.js'
 import {
-  venueFor, tenantVenueList, VenueText, RealDate, TimeStr, TimingInput, timingOf, pickByName, plural, cardStamp, sameAsCard, SeenPin, PinnedId, addDays,
+  tenantVenueList, VenueText, RealDate, TimeStr, TimingInput, timingOf, pickByName, plural, cardStamp, sameAsCard, SeenPin, PinnedId, addDays,
 } from './util.js'
 import { inQuietHours } from '../../services/notices.js'
 import { DEVICE_HEADER } from '../../middleware/sharedDevice.js'
@@ -28,7 +28,7 @@ import {
   WORDS_MAX, LATER_MAX, DEFAULT_ZONE, clock, wholeMinute, momentOf, momentText, dueText, repeatText, placeOf, firstMoment,
   changeReminder, laterReminder, doneReminder, hasGoneOff, isNight,
 } from '../../../../shared/reminders.js'
-import { runsOn } from '../../../../shared/reports/schedule.js'
+import { nextRunAt, runsOn } from '../../../../shared/reports/schedule.js'
 
 export { reminderTools as tools }
 export const order = 146
@@ -65,13 +65,23 @@ async function kept(ctx, tool, when, fn) {
   }
 }
 
-/** The clock "at five" is on: the venue named, or the one clock all the person's venues share. any: it makes no odds ("in ten minutes"). */
+/**
+ * The clock "at five" is on: the venue named, or the one clock all the person's venues share. any: it makes no
+ * odds ("in ten minutes"). pin: what the card keeps of it, when the clocks differ. The venue is never remembered
+ * for the record (venueFor() would): a private reminder isn't one venue's.
+ */
 async function clockOf(ctx, text, { any = false } = {}) {
-  if (text) { const v = await venueFor(ctx, text); return { zone: v.timezone || DEFAULT_ZONE, venue_id: v.id } }
   const venues = await tenantVenueList(ctx)
-  const zones = new Set(venues.map(v => v.timezone || DEFAULT_ZONE))
-  if (zones.size > 1 && !any) throw new ToolError('The venues are in different time zones. Which one\'s clock: ' + venues.map(v => v.name).join(', ') + '?', 422)
-  return { zone: venues[0]?.timezone || DEFAULT_ZONE, venue_id: venues[0]?.id ?? null }
+  const mixed = new Set(venues.map(v => v.timezone || DEFAULT_ZONE)).size > 1
+  let v = venues[0]
+  if (text) {
+    v = venues.find(x => x.id === text)
+    if (!v && /^[0-9a-f-]{36}$/i.test(text)) throw new ToolError('The venue whose clock it was on isn\'t one of theirs any more. Ask again.', 409)
+    v ??= pickByName(venues, text, x => x.name, 'venue')
+  } else if (mixed && !any) {
+    throw new ToolError('The venues are in different time zones. Which one\'s clock: ' + venues.map(x => x.name).join(', ') + '?', 422)
+  }
+  return { zone: v?.timezone || DEFAULT_ZONE, venue_id: v?.id ?? null, pin: mixed ? { venue: v.id } : {} }
 }
 
 /** Where it will reach them, in a line, from what the routes know now. */
@@ -122,7 +132,7 @@ async function planNew(ctx, input) {
   own(ctx)
   if (input.in_minutes != null && (input.date || input.time || input.repeat)) throw new ToolError('Give in_minutes, or a day and time, not both.', 422)
   const now = new Date()
-  const { zone, venue_id } = await clockOf(ctx, input.venue, { any: input.in_minutes != null })
+  const { zone, venue_id, pin } = await clockOf(ctx, input.venue, { any: input.in_minutes != null })
   const { reaches, timezone } = await callApi(ctx, 'GET', URL)
   let { date = null, time = null } = input
   let rolled = false
@@ -139,11 +149,12 @@ async function planNew(ctx, input) {
   if (first.problem) throw new ToolError(first.problem + '.', 422)
   const say = await saying(ctx, timezone)
   return {
-    say, at: first.at, when: momentText(first.at, zone) + say.place(zone), venue_id,
+    say, at: first.at, when: momentText(first.at, zone) + say.place(zone), pin,
     repeats: repeatText(first.repeat), reach: reachLine(reaches),
     notes: [
       ...(rolled ? [time + ' has gone by, so this is ' + dayOf(first.at, zone) + '.'] : []),
-      ...timeWarnings(first.at, zone, reaches, now, { date: rolled || repeat ? null : date }),
+      // "In twenty minutes" was said knowing the time, and its clock may be another venue's.
+      ...(input.in_minutes != null ? [] : timeWarnings(first.at, zone, reaches, now, { date: rolled || repeat ? null : date })),
     ],
     body: { words: input.reminder, date: clock(first.at, zone).date, time, ...(repeat ? { repeat } : {}), ...(venue_id ? { venue_id } : {}) },
   }
@@ -164,9 +175,10 @@ const faceOf = (r, now, say) => [r.words, (hasGoneOff(r, now) ? 'Due since ' : '
 
 /**
  * The person's reminder the words name; none said: the only one that has gone off. Of several that say the
- * same, the only one that is due, else the question names each with its day and time, which find it too.
+ * same, "that's done" and "later" mean the only one that is due (not "stop": that is gone for good). Else the
+ * question names each with its day and time, which find it too.
  */
-function pick(list, text, say) {
+function pick(list, text, say, action) {
   if (!list.length) throw new ToolError('They have no reminders waiting.', 404)
   const named = r => r.words + ' (' + say.when(r) + ')'
   const due = list.filter(r => r.due)
@@ -174,7 +186,7 @@ function pick(list, text, say) {
     const same = list.filter(r => r.words.toLowerCase() === text.trim().toLowerCase())
     if (same.length === 1) return same[0]
     const dueSame = same.filter(r => r.due)
-    return dueSame.length === 1 ? dueSame[0] : pickByName(list, text, named, 'reminder')
+    return dueSame.length === 1 && ['done', 'later'].includes(action) ? dueSame[0] : pickByName(list, text, named, 'reminder')
   }
   if (due.length === 1) return due[0]
   throw new ToolError((due.length ? 'More than one has gone off' : 'None has gone off') + '. Which one: ' + (due.length ? due : list).slice(0, 20).map(named).join(', ') + '?', 422)
@@ -189,12 +201,15 @@ async function planChange(ctx, input) {
   const now = new Date()
   const { reminders, reaches, timezone } = await callApi(ctx, 'GET', URL)
   const say = await saying(ctx, timezone)
-  const r = input.id ? reminders.find(x => x.id === input.id) : pick(reminders, input.reminder, say)
+  const r = input.id ? reminders.find(x => x.id === input.id) : pick(reminders, input.reminder, say, input.action)
   if (!r) throw new ToolError('That reminder is no longer there.', 404)
   const zone = r.timezone
+  // What Confirm works on is what the card showed: looked at first, so what follows speaks of the same reminder.
+  const stamp = cardStamp([r.id, r.words, r.at, r.repeat])
+  sameAsCard(input, stamp, 'The reminder')
   const extra = UNUSED[input.action].filter(k => input[k] !== undefined && input[k] !== false)
   if (extra.length) throw new ToolError('With action ' + input.action + ', leave out ' + extra.join(', ') + '.', 422)
-  const base = { r, say, reaches, now, zone, stamp: cardStamp([r.id, r.words, r.at, r.repeat]) }
+  const base = { r, say, now, zone, stamp, which: faceOf(r, now, say).slice(1).filter(l => !l.startsWith('Next: ')), notes: [] }
   const path = URL + '/' + r.id
   if (input.action === 'stop') return { ...base, title: 'Stop this reminder?', label: 'Stop it', says: 'It won\'t come again.', send: () => callApi(ctx, 'DELETE', path) }
   if (input.action === 'done') {
@@ -222,7 +237,7 @@ async function planChange(ctx, input) {
     }
     if (!Object.keys(body).length) throw new ToolError('Say what changes: the words, the day, the time or how it repeats.', 422)
     // "Just once more", said as it goes off: the next time, and no more after it.
-    if (body.repeat === null && !input.date && !input.time && r.repeat && hasGoneOff(r, now)) body.date = clock(doneReminder(r, now).set.at, zone).date
+    if (body.repeat === null && !input.date && !input.time && r.repeat && hasGoneOff(r, now) && input.until !== r.at) body.date = clock(doneReminder(r, now).set.at, zone).date
     if (body.repeat !== null) mustRunOn(body.repeat ?? (r.repeat ? { ...r.repeat, time: input.time ?? r.repeat.time } : null), input.date, zone, now)
     out = changeReminder(r, body, now)
     send = () => callApi(ctx, 'PATCH', path, { body })
@@ -235,9 +250,11 @@ async function planChange(ctx, input) {
     throw new ToolError('That was for ' + say.when({ at: input.until, timezone: zone }) + ', and it is too late for it now, so nothing was changed. Ask again.', 409)
   }
   return {
-    ...base, after, at, moved: at !== new Date(r.at).toISOString(), send,
+    ...base, after, at, send,
+    notes: at === new Date(r.at).toISOString() ? [] : timeWarnings(at, zone, reaches, now, { date: input.date ?? null }),
     title: input.action === 'later' ? 'Put this reminder off?' : 'Change this reminder?', label: input.action === 'later' ? 'Put it off' : 'Change',
-    only: input.action === 'later' && r.repeat ? 'Only this time: then ' + lower(repeatText(r.repeat)) + ' as before.' : null,
+    only: input.action !== 'later' || !r.repeat ? null
+      : (nextRunAt(r.repeat, new Date(r.at), zone) < new Date(at) ? 'Nothing comes before then. After it, ' : 'Only this time: then ') + lower(repeatText(r.repeat)) + ' as before.',
   }
 }
 
@@ -276,7 +293,7 @@ export const reminderTools = [
         ...(p.notes.length ? { warningTitle: 'Check the time', warnings: p.notes } : {}),
         confirmLabel: 'Set it',
         // The moment itself, on its own clock: "in 20 minutes" and "at five" are worked out once, when they were said.
-        pin: { date: p.body.date, time: p.body.time, in_minutes: undefined, ...(p.venue_id ? { venue: p.venue_id } : {}) },
+        pin: { date: p.body.date, time: p.body.time, in_minutes: undefined, ...p.pin },
       }
     },
     async run(ctx, input) {
@@ -330,7 +347,7 @@ export const reminderTools = [
     description:
       'Changes one of the person\'s own reminders, found by its words, or left out: the one that has just gone off. action: change (new words, day, ' +
       'time or repeat, from now on), later (this time only: by minutes, from now once it has gone off, else from its own time; tomorrow at the same time; ' +
-      'or another day or time, for "this week\'s on Tuesday"), done ("that\'s done": a repeating one waits for its next time) or stop (gone for good, with its repeats). "Just once ' +
+      'or a later day or time, for "this week\'s on Thursday instead": one that repeats can\'t be brought forward), done ("that\'s done": a repeating one waits for its next time) or stop (gone for good, with its repeats). "Just once ' +
       'more" is change with repeat once. Undo puts it back. A task on Home\'s list (a fridge check) is not a reminder. ' + TIMES,
     preconditions: ['The reminder is one of theirs that is waiting or has gone off.'],
     input: z.object({
@@ -354,25 +371,23 @@ export const reminderTools = [
     },
     async describe(ctx, input) {
       const p = await planChange(ctx, input)
-      const warnings = p.moved ? timeWarnings(p.after.at, p.zone, p.reaches, p.now, { date: input.date ?? null }) : []
       return {
         title: p.title,
-        ...(p.after ? { lines: [...(p.only ? [p.only] : [p.r.words])], before: faceOf(p.r, p.now, p.say), after: faceOf(p.after, p.now, p.say) } : { lines: [p.r.words, p.says] }),
-        ...(warnings.length ? { warningTitle: 'Check the time', warnings } : {}),
+        ...(p.after ? { lines: [...(p.only ? [p.only] : [p.r.words])], before: faceOf(p.r, p.now, p.say), after: faceOf(p.after, p.now, p.say) } : { lines: [p.r.words, ...p.which, p.says] }),
+        ...(p.notes.length ? { warningTitle: 'Check the time', warnings: p.notes } : {}),
         confirmLabel: p.label,
         pin: { id: p.r.id, seen: p.stamp, ...(p.at ? { until: p.at } : {}) },
       }
     },
     async run(ctx, input) {
       const p = await planChange(ctx, input)
-      sameAsCard(input, p.stamp, 'The reminder')
       return kept(ctx, 'change_reminder', { action: input.action, ...(p.at ? { at: p.at } : {}) }, async () => {
         const r = await p.send()
         if (r.moved_on) return { changed: false, message: 'It had already been ticked off or moved on, so nothing changed.' + (r.done ? '' : ' ' + standing(r, p.now, p.say)) }
-        const message = input.action === 'stop' ? 'Stopped. It won\'t come again.'
+        const message = input.action === 'stop' ? 'Stopped: ' + [p.which[0], ...p.which.slice(1).map(lower)].join(', ') + '. It won\'t come again.'
           : input.action === 'done' ? (r.repeat ? 'Done for this time. It comes again on ' + p.say.when(r) + '.' : 'Done. It won\'t come again.')
-          : standing(r, p.now, p.say)
-        return { changed: true, reminder: r.words, message, _undo: { id: r.id, version: r.version } }
+          : [standing(r, p.now, p.say), p.only].filter(Boolean).join(' ')
+        return { changed: true, reminder: r.words, message, ...(p.notes.length ? { to_look_at: p.notes } : {}), _undo: { id: r.id, version: r.version } }
       })
     },
   },

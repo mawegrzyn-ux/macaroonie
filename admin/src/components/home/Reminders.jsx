@@ -66,28 +66,32 @@ export function useReminders() {
   return { list, due: list.filter(r => r.due), timezone: data?.timezone, reaches: data?.reaches, nobody, now, loading: q.isLoading && !nobody, error: nobody ? null : q.error }
 }
 
-// How long the bar and the phone's line keep Put back after an answer. The tile keeps it until the page is left.
+// How long the bar and the phone's line keep Put back (and a refusal) after an answer. The tile keeps it until the page is left.
 const PUT_BACK_MS = 8000
 
-/** Done, Later, Delete and Put back: one at a time, and the list read again after each. fades: see PUT_BACK_MS. */
+/**
+ * Done, Later, Delete and Put back: one at a time, and the list read again after each. `did` is what was just
+ * done, { r, how }: it stays while its Put back is on the way, and after one that failed. fades: see PUT_BACK_MS.
+ */
 function useAnswer({ fades = false } = {}) {
   const api = useApi()
   const qc = useQueryClient()
   const settled = useRef(0)
+  const [did, setDid] = useState(null)
   const m = useMutation({
     mutationFn: ({ r, how, body }) => (how === 'delete' ? api.delete('/reminders/' + r.id)
       : api.post('/reminders/' + r.id + '/' + how, how === 'back' ? { version: r.version } : { at: r.at, ...body })),
+    onSuccess: (r, { how }) => setDid(how === 'back' || r.moved_on ? null : { r, how }),
     onSettled: () => { settled.current = Date.now(); return qc.invalidateQueries({ queryKey: ['reminders'] }) },
   })
-  const answer = (r, how, body) => { if (!m.isPending && Date.now() - settled.current > SETTLE_MS) m.mutate({ r, how, body }) }
-  const { data: did, reset } = m
+  const { isPending, error, reset } = m
   useEffect(() => {
-    if (!fades || !did) return undefined
-    const t = setTimeout(reset, PUT_BACK_MS)
+    if (!fades || isPending || (!did && !error)) return undefined
+    const t = setTimeout(() => { setDid(null); reset() }, PUT_BACK_MS)
     return () => clearTimeout(t)
-  }, [fades, did, reset])
-  const how = m.variables?.how
-  return { answer, busy: m.isPending, of: m.variables?.r?.id, error: m.error, how, did: did && how !== 'back' && !did.moved_on ? did : null }
+  }, [fades, isPending, did, error, reset])
+  const answer = (r, how, body) => { if (!isPending && Date.now() - settled.current > SETTLE_MS) m.mutate({ r, how, body }) }
+  return { answer, busy: isPending, of: m.variables?.r?.id, how: m.variables?.how, error, did }
 }
 
 const placeNote = (r, timezone) => (timezone && r.timezone !== timezone ? ' (' + placeOf(r.timezone) + ' time)' : '')
@@ -120,15 +124,15 @@ function DueRow({ r, now, timezone, a, onChange, children }) {
 
 /** What was just done to one, with Put back while nothing has happened to it since. */
 function JustDone({ a, timezone, className = 'px-4 py-2 bg-muted/40' }) {
-  const r = a.did
-  if (!r) return null
-  const says = a.how === 'delete' ? 'Deleted: ' + r.words
-    : a.how === 'done' ? (r.done ? 'Done: ' + r.words : 'Done for this time: ' + r.words + '. Next, ' + momentText(r.at, r.timezone) + placeNote(r, timezone))
+  if (!a.did) return null
+  const { r, how } = a.did
+  const says = how === 'delete' ? 'Deleted: ' + r.words
+    : how === 'done' ? (r.done ? 'Done: ' + r.words : 'Done for this time: ' + r.words + '. Next, ' + momentText(r.at, r.timezone) + placeNote(r, timezone))
     : 'Again ' + shortMoment(r.at, r.timezone, new Date()) + placeNote(r, timezone) + ': ' + r.words
   return (
     <div className={cn('flex flex-wrap items-center gap-3', className)} role="status" data-testid="reminder-did">
       <span className="flex-1 min-w-[10rem] text-sm break-words">{says}</span>
-      <Btn kind="quiet" disabled={a.busy} onClick={() => a.answer(r, 'back')} data-testid="reminder-back">Put back</Btn>
+      <Btn kind="quiet" disabled={a.busy} busy={a.busy && a.how === 'back'} onClick={() => a.answer(r, 'back')} data-testid="reminder-back">Put back</Btn>
     </div>
   )
 }
@@ -276,7 +280,7 @@ function Pill() {
   const [open, setOpen] = useState(false)
   const box = useRef(null)
   const a = useAnswer({ fades: true })
-  const any = due.length > 0 || !!a.did
+  const any = due.length > 0 || !!a.did || !!a.error
   const shown = open && any
   useEffect(() => { setOpen(false) }, [pathname])
   // Nothing left in it: closed, or it would open by itself when the next one goes off.
@@ -318,7 +322,7 @@ function Strip() {
   const today = useLocation().pathname.startsWith('/mobile/today')
   const { due, now, timezone } = useReminders()
   const a = useAnswer({ fades: true })
-  if (!due.length && !a.did) return null
+  if (!due.length && !a.did && !a.error) return null
   const more = due.length - 1
   return (
     <div className={cn('shrink-0 border-b px-3 py-2 space-y-1', due.length ? 'border-amber-300 bg-amber-50' : 'bg-background')} data-testid="reminder-strip">

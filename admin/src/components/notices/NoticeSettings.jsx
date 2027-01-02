@@ -9,6 +9,7 @@
 // they set themselves (migration 453), which no choice here but the first holds back.
 
 import { useEffect, useState } from 'react'
+import { useAuth0 } from '@auth0/auth0-react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Bell, BellOff, Loader2, Monitor, Send, Smartphone } from 'lucide-react'
 import { format } from 'date-fns'
@@ -31,6 +32,7 @@ function Row({ checked, onChange, label, hint, testId }) {
 export default function NoticeSettings() {
   const api = useApi()
   const qc = useQueryClient()
+  const { user } = useAuth0()
   const { data, isLoading, error } = useQuery({ queryKey: ['notice-settings'], queryFn: () => api.get('/notices/settings') })
   const { data: venues = [] } = useQuery({ queryKey: ['venues'], queryFn: () => api.get('/venues') })
   const [draft, setDraft] = useState(null)
@@ -45,7 +47,7 @@ export default function NoticeSettings() {
   const refresh = () => qc.invalidateQueries({ queryKey: ['notice-settings'] })
   const on = useMutation({
     mutationFn: () => turnOnHere(api, data.vapid_public_key),
-    onSuccess: d => { keepDevice(d.id); setHereId(d.id); setMessage({ ok: true, text: 'Notices are on for this device.' }); refresh() },
+    onSuccess: d => { keepDevice(d.id, user?.sub); setHereId(d.id); setMessage({ ok: true, text: 'Notices are on for this device.' }); refresh() },
     onError: e => setMessage({ ok: false, text: errText(e) }),
   })
   const off = useMutation({

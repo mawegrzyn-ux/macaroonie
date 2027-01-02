@@ -11,7 +11,7 @@
 //   turnOnHere(api, publicKey, label)   asks, subscribes, registers -> the device row
 //   turnOffHere(api, deviceId)          unsubscribes here and removes the row
 //   currentSubscription()    this browser's subscription, if any
-//   pushDevice() / keepPushDevice(id)   this browser's row, kept here
+//   pushDevice() / keepPushDevice(id, sub)   this browser's row and whose it is, kept here
 //   offHere()                no notice comes to this browser any more, without asking us
 //   offAtSignOut(api, sub)   before a sign-out: that, and the row taken off (a reminder's
 //                            words would come up for whoever sits down next)
@@ -75,11 +75,12 @@ export async function turnOffHere(api, deviceId) {
 }
 
 const DEVICE_KEY = 'maca_push_device'
-const BACK_KEY = 'maca_push_back'
+const OWNER_KEY = 'maca_push_owner'   // whose they are: someone else may sign in here without a sign-out between
+const BACK_KEY = 'maca_push_back'     // whose come back when they sign in again
 const read = key => { try { return localStorage.getItem(key) } catch { return null } }
 const write = (key, v) => { try { v ? localStorage.setItem(key, v) : localStorage.removeItem(key) } catch { /* private mode */ } }
 export const pushDevice = () => read(DEVICE_KEY)
-export const keepPushDevice = id => write(DEVICE_KEY, id)
+export const keepPushDevice = (id, sub = null) => { write(DEVICE_KEY, id); write(OWNER_KEY, id ? sub : null) }
 
 // Long enough for a slow line, short enough that nobody waits to be signed out.
 const SIGN_OUT_MS = 2500
@@ -94,36 +95,46 @@ export async function pushAddress() {
   return (await currentSubscription())?.endpoint ?? null
 }
 
+/** The row goes from here, and its owner is who gets theirs back (`sub` where it was turned on before owners were kept). */
+function letGo(sub) {
+  if (!pushDevice()) return
+  write(BACK_KEY, read(OWNER_KEY) || sub || null)
+  keepPushDevice(null)
+  tried = null
+}
+
 /**
  * No notice comes to this browser any more, whoever it was for and in whichever
  * group: its subscription ends here, with no call to us, so it works when the
  * sign-in has ended too (the push service then says it is gone, and the API
  * drops the row). The Office app can't do this: its token is the phone's.
  */
-export function offHere() {
+export function offHere(sub = null) {
   if (pushSupport() !== 'web' || sharedDevice()) return Promise.resolve()
-  return inTime((async () => {
-    keepPushDevice(null)
-    write(BACK_KEY, null)
-    await (await currentSubscription())?.unsubscribe()
-  })())
+  letGo(sub)   // before anything is waited for: a second tap on Sign out goes at once
+  return inTime((async () => { await (await currentSubscription())?.unsubscribe() })())
 }
 
-/** A person signs out of the office: nothing of theirs comes here any more, and backAtSignIn() knows whose they were. */
+/** A person signs out of the office: nothing comes here any more, and their row is taken off. */
 export async function offAtSignOut(api, sub) {
-  const id = pushDevice()
   // On a shared device the row is the device's, and no person's words go to it.
-  if (!id || sharedDevice()) return
-  tried = null
-  await offHere()
-  keepPushDevice(null)
-  write(BACK_KEY, sub)
-  await inTime(api.delete('/notices/devices/' + id))
+  if (sharedDevice()) return
+  const id = pushDevice()
+  if (pushSupport() === 'app') letGo(sub)
+  else await offHere(sub)
+  if (id) await inTime(api.delete('/notices/devices/' + id))
 }
 
-/** The same person signed in again here: their notices come back with no question, while the browser still allows them. */
+/**
+ * At a sign-in: notices somebody else left on here end (they come back at their
+ * own next sign-in), and this person's own come back with no question, while the
+ * browser still allows them.
+ */
 export async function backAtSignIn(api, sub) {
-  if (!sub || tried === sub || read(BACK_KEY) !== sub || pushDevice() || sharedDevice()) return
+  if (!sub || sharedDevice()) return
+  const owner = read(OWNER_KEY)
+  if (pushDevice() && owner && owner !== sub) await offHere()
+  if (tried === sub || read(BACK_KEY) !== sub || pushDevice()) return
   tried = sub
   let d = null
   if (pushSupport() === 'app') {
@@ -134,7 +145,7 @@ export async function backAtSignIn(api, sub) {
     const { vapid_public_key: key } = await api.get('/notices/settings')
     d = { kind: 'web', token: (await subscribe(key)).toJSON(), label: browserLabel() }
   }
-  if (d) keepPushDevice((await api.post('/notices/devices', d)).id)
+  if (d) keepPushDevice((await api.post('/notices/devices', d)).id, sub)
   write(BACK_KEY, null)
 }
 

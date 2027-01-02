@@ -101,10 +101,18 @@ test('Later: from now once it has gone off, from its own time before; a repeat k
   assert.equal(at(after(sat, laterReminder(sat, { tomorrow: true }, t('2027-10-30', '17:05'))).at), '2027-10-31 17:00', 'over the clock change too')
   assert.equal(at(after(off, laterReminder(off, { minutes: 10 }, new Date(now.getTime() + 20_000))).at), '2027-01-05 17:31', 'never a minute short')
   assert.match(laterReminder(off, { minutes: 0 }, now).problem, /1 minute to 7 days/)
+  const wait8 = row({ at: t('2027-01-08', '17:00') })
   const until = after(mon, laterReminder(mon, { until: t('2027-01-07', '11:00').toISOString() }, t('2027-01-04', '09:20')))
   assert.equal(at(until.at), '2027-01-07 11:00', 'this week\'s on Thursday'); assert.deepEqual(until.repeat, MONDAYS); sound(until)
   assert.match(laterReminder(off, { until: t('2027-01-05', '17:10') }, now).problem, /Today at 17:10 has gone by/)
   assert.match(laterReminder(off, { until: t('2029-02-05', '17:10') }, now).problem, /2 years/)
+  // Brought forward, it would come at its usual time as well: nothing says which time was moved.
+  const friday = row({ at: t('2027-01-08', '09:00'), repeat: { every: 'week', days: [5], time: '09:00' } })
+  assert.match(laterReminder(friday, { until: t('2027-01-07', '09:00') }, now).problem, /not brought forward/)
+  assert.match(laterReminder(row({ repeat: DAILY }), { until: t('2027-01-05', '15:00') }, t('2027-01-05', '14:00')).problem, /not brought forward/)
+  const moved = after(friday, laterReminder(friday, { until: t('2027-01-09', '10:00') }, now))
+  assert.equal(at(after(moved, laterReminder(moved, { until: t('2027-01-08', '18:00') }, now)).at), '2027-01-08 18:00', 'one put off to Saturday may come on the Friday evening')
+  assert.equal(at(after(wait8, laterReminder(wait8, { tomorrow: true }, now)).at), '2027-01-06 17:00', 'tomorrow is tomorrow, also for one set for Friday')
 })
 
 test('a change: words alone move nothing; a time keeps the day; a repeat keeps its start', () => {

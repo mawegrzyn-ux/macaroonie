@@ -96,7 +96,7 @@ test('a time alone is today, or tomorrow once it has gone; minutes are pinned; a
 
 test('change_reminder: another time, put off, ticked off, stopped and once more, each undone', async () => {
   await run('remind_me', { reminder: 'Ring the gas man', date: day(3), time: '17:00' })
-  await run('remind_me', { reminder: 'Order the linen', time: '09:00', repeat: { every: 'day' }, date: day(2) })
+  await run('remind_me', { reminder: 'Order the linen', time: '09:00', repeat: { every: 'day' }, date: day(1) })
   const c = await card('change_reminder', { reminder: 'gas', action: 'change', time: '18:30' })
   assert.deepEqual([c.before[1], c.after[1]], [momentText(momentOf(day(3), '17:00', L), L), momentText(momentOf(day(3), '18:30', L), L)])
   const moved = await run('change_reminder', { reminder: 'gas', action: 'change', time: '18:30' })
@@ -113,12 +113,18 @@ test('change_reminder: another time, put off, ticked off, stopped and once more,
   assert.match(done.message, /Done for this time\. It comes again on .* at 09:00\.$/)
   const tuesday = await card('change_reminder', { reminder: 'linen', action: 'later', date: day(6), time: '11:00' })
   assert.equal(tuesday.after[1], momentText(momentOf(day(6), '11:00', L), L), 'this time on another day'); assert.equal(tuesday.after[2], 'Every day at 09:00')
+  assert.match(tuesday.lines[0], /^Nothing comes before then\. After it, every day at 09:00 as before/, 'the days between are not hidden')
+  await assert.rejects(card('change_reminder', { reminder: 'linen', action: 'later', time: '08:00' }), /not brought forward/)
   const stop = await card('change_reminder', { reminder: 'linen', action: 'stop' })
-  assert.deepEqual(stop.lines, ['Order the linen', 'It won\'t come again.'])
+  assert.deepEqual([stop.lines[0], stop.lines[2], stop.lines[3]], ['Order the linen', 'Every day at 09:00', 'It won\'t come again.']); assert.match(stop.lines[1], / at 09:00$/, 'which one it is')
   const stopped = await run('change_reminder', { reminder: 'linen', action: 'stop' })
+  assert.match(stopped.message, /^Stopped: .* at 09:00, every day at 09:00\. It won't come again\.$/)
   assert.deepEqual((await mine()).map(r => r.words), ['Ring the gas man'])
   await undo('change_reminder', stopped)
   assert.equal((await mine()).length, 2)
+  // What a card would have said of an odd hour is in the answer too.
+  const early = await run('change_reminder', { reminder: 'gas', action: 'change', time: '05:00' })
+  assert.match(early.to_look_at[0], /in the night/); await undo('change_reminder', early)
   // A card pressed after the reminder changed does nothing.
   const old = await card('change_reminder', { reminder: 'gas', action: 'done' })
   await run('change_reminder', { reminder: 'gas', action: 'change', new_words: 'Ring the gas engineer' })
@@ -158,6 +164,7 @@ test('two that say the same, two that are due, just once more, and a day that is
   await sql`UPDATE reminders SET at = now() - interval '5 minutes', sent_at = now() WHERE at = ${momentOf(day(3), '12:00', L)}`
   const [due] = await mine()
   assert.equal((await card('change_reminder', { reminder: 'Check the fryer oil', action: 'done' })).pin.id, due.id, 'the one that is due')
+  await assert.rejects(card('change_reminder', { reminder: 'Check the fryer oil', action: 'stop' }), /More than one/, 'gone for good is asked about')
   const daily = async words => sql`INSERT INTO reminders (tenant_id, user_sub, words, at, timezone, repeat, sent_at) VALUES (${ids.a}, ${A.owner}, ${words}, now() - interval '1 minute', ${L}, ${sql.json({ every: 'day', time: '09:00' })}, now())`
   await daily('Order the linen')
   const ask = await card('change_reminder', { action: 'done' }).catch(e => e.message)
@@ -231,6 +238,7 @@ test('through the chat: a day and time changed on the card, Confirm, Undo; the w
   const on = { [DEVICE_HEADER]: tablet.token, [ACT_HEADER]: person.token }
   const pressed = await operator.post(`/api/ai/actions/${waits.id}/confirm`, {}, on)
   assert.equal(pressed.status, 403); assert.match(pressed.json.error, /somebody's own, and this device is shared/)
+  assert.equal((await operator.post(`/api/ai/actions/${waits.id}/cancel`, {}, on)).status, 403, 'nor does Cancel there')
   assert.equal(itemOf(await ok(operator.post(`/api/ai/actions/${waits.id}/confirm`, {})), waits.id).status, 'done', 'it still waited for them')
   assert.equal((await operator.post(`/api/ai/actions/${waits.id}/undo`, {}, on)).status, 403)
   assert.equal(itemOf(await ok(operator.post(`/api/ai/actions/${waits.id}/undo`, {})), waits.id).status, 'undone')
@@ -255,6 +263,9 @@ test('not by chat on a shared device; the venue is asked only when their clocks 
   assert.match(set.when, / time\)$/)
   assert.ok(Math.abs(Date.parse((await mine()).find(r => r.words === 'Check the oven').at) - Date.now() - 10 * 60_000) < 61_000)
   assert.match((await card('remind_me', { reminder: 'x', date: day(3), time: '17:00', venue: 'first' })).title, /\(London time\)/)
+  await assert.rejects(run('remind_me', { reminder: 'x', date: day(3), time: '17:00', venue: crypto.randomUUID() }), /isn't one of theirs any more/)
+  // Nobody's venue: a private thing never shows as a venue's in Done by Pepper.
+  assert.equal((await sql`SELECT count(*)::int AS n FROM ai_actions WHERE tool IN ('remind_me', 'change_reminder') AND venue_id IS NOT NULL`)[0].n, 0)
   await clear()
 })
 

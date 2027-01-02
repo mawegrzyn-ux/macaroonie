@@ -199,7 +199,7 @@ export default function TenantGate({ children }) {
 
   function signOut() {
     // With the sign-in ended our own call to take its notices off would start another sign-in: this browser ends them by itself.
-    offHere().finally(() => logout({ logoutParams: { returnTo: window.location.origin } }))
+    offHere(user?.sub).finally(() => logout({ logoutParams: { returnTo: window.location.origin } }))
   }
 
   // This device is shared for another restaurant. Switch back counts this
