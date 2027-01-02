@@ -24,9 +24,11 @@ import { CUTS, PASSES, onLevel } from './floor.js'
 import { GROUND, groundOf, levelOf, nextTo } from './levels.js'
 import { MAX_IN_A_ROW } from './plan.js'
 import { addRoom, outlineOf, roomProblems } from './rooms.js'
-import { inside, linesCross as sidesCross, sidesOf as cornersSides, toLine } from './shape.js'
+import { along, far, inside, linesCross as sidesCross, sidesOf as cornersSides, toLine } from './shape.js'
 import { gatesOf, isHoist, isWay, settleWays, spans, trouble } from './ways.js'
 import { cookAt, standAt } from './people.js'
+import { isPlatform, platformOf, raisedAt, shapesFloor } from './raised.js'
+import { MAX_RAISED } from './sizes.js'
 import { FLEX, GROUPS, hangFrom, standsOn, thingOf } from './things.js'
 import { makeWalk } from './walk.js'
 
@@ -213,7 +215,7 @@ export function turnTo(plan, id, to) {
 }
 
 /** What can lean and lie: not what shapes a wall or a floor. */
-export const leans = item => !CUTS.has(item.kind) && !spans(item) && item.kind !== 'void' && item.kind !== 'staircase'
+export const leans = item => !CUTS.has(item.kind) && !spans(item) && !shapesFloor(item) && item.kind !== 'staircase'
 const angle = v => { const d = ((round(v * 10) + 1800) % 3600 + 3600) % 3600 - 1800; return d === -1800 ? 180 : d / 10 || 0 }
 /** Leans it to its front (below 0 to its back) and tips it to its right, in degrees (leanOf(), frame.js); 0 and 0 is upright. On a wall its back stays against it. */
 export function leanTo(plan, id, { lean, tip }) {
@@ -237,7 +239,8 @@ export function sizeTo(plan, id, { wide, deep, z }) {
     const box = boxOf(item)
     const least = limitsOf(item)
     const [w, d] = [between(wide ?? box.wide, ...least.wide), between(deep ?? box.deep, ...least.deep)]
-    const high = z ? { z: [between(z[0], 0, 10000), between(z[0] + between(z[1] - z[0], ...least.high), 5, 12000)] } : {}
+    const low = z && isPlatform(item) ? 0 : z?.[0]
+    const high = z ? { z: [between(low, 0, 10000), between(low + between(z[1] - z[0], ...least.high), 5, 12000)] } : {}
     if (w === box.wide && d === box.deep) return { ...item, ...high }
     if (!item.outline) return { ...asSpot(item), size: [w, d], ...high }
     const to = ([x, y]) => [round(box.mid[0] + (x - box.mid[0]) * w / box.wide), round(box.mid[1] + (y - box.mid[1]) * d / box.deep)]
@@ -248,6 +251,8 @@ export function sizeTo(plan, id, { wide, deep, z }) {
 /** How small and how large each of its sizes may be, in millimetres: one drawn from a file only a little off its usual. */
 export function limitsOf(item) {
   const thing = thingOf(item)
+  if (isPlatform(item)) return { wide: [500, 20000], deep: [500, 20000], high: [50, MAX_RAISED] }
+  if (item.kind === 'void') return { wide: [200, 20000], deep: [200, 20000], high: [300, 2500] }
   const near = v => [Math.ceil(v * (1 - FLEX)), Math.floor(v * (1 + FLEX))]
   return thing?.file ? { wide: near(thing.size[0]), deep: near(thing.size[1]), high: near(thing.z[1] - thing.z[0]) } : { wide: [20, 20000], deep: [10, 20000], high: [5, 12000] }
 }
@@ -378,6 +383,9 @@ function onFloor(plan, item, mid) {
   return found || null
 }
 
+/** A raised floor goes under what is there already: as near as all of it is in the rooms. */
+const underAll = (plan, item, mid) => onFloor({ ...plan, items: [] }, item, mid)
+
 /** Every place along the walls of a level with its back to one. */
 function alongWalls(plan, item) {
   return sidesOf(plan).flatMap(({ line: [a, b] }) => {
@@ -445,7 +453,7 @@ export function addThing(whole, thing, at, level = groundOf(whole)) {
   const mid = at.map(round)
   const item = newItem(whole, thing, level, mid)
   const { id } = item
-  const to = (thing.on === 'wall' ? onFreeWall : thing.on === 'top' ? onCounter : thing.solid === false ? () => null : onFloor)(plan, item, mid)
+  const to = (thing.on === 'wall' ? onFreeWall : thing.on === 'top' ? onCounter : isPlatform(thing) ? underAll : thing.solid === false ? () => null : onFloor)(plan, item, mid)
   // From the ceiling of its own level, however high that is.
   if (thing.on === 'ceiling') item.z = hangFrom(thing, thing.z, round(plan.high * MM))
   const put = { ...item, ...(to ? { spot: to.mid.map(round) } : {}), ...(to?.faces != null ? { faces: typeof to.faces === 'string' ? to.faces : turnOf(to.faces) } : {}) }
@@ -633,6 +641,22 @@ function problemsOn(plan, walk) {
   const canStand = ({ at }) => { const near = walk.near(at); return near && Math.hypot(near[0] - at[0], near[1] - at[1]) < 0.45 }
   for (const i of plan.items) {
     if (i.solid === false && !rooms.some(r => inside(r, boxOf(i).mid)) && !lines.some(l => toLine(boxOf(i).mid, l).far < 400)) say(i, called(i) + ' is outside the room.')
+    // On a raised floor with a foot over its edge.
+    if (!standsOn(i) && !spans(i) && !shapesFloor(i) && (i.z?.[0] ?? 0) < 300 && i.kind !== 'balustrade') {
+      const mid = frameOf(i).mid
+      // A little in from its corners: it may stand right at the edge.
+      const feet = footprintOf(i).map(p => { const d = far(p, mid) || 1; return along(p, mid, Math.min(0.5, TOUCH * 2 / MM / d)) })
+      if (feet.map(p => Math.round(raisedAt(plan.items, p) * MM)).some(v => Math.abs(v - (i.raised || 0)) > 20)) say(i, called(i) + ' stands half on a raised floor: move it on or off.')
+    }
+    if (isPlatform(i)) {
+      const { tiers, sides, steps } = platformOf(i)
+      const f = frameOf(i)
+      const at = ([a, b]) => [0, 1].map(k => f.mid[k] + f.right[k] * a + f.n[k] * b)
+      const [w, d] = f.size.map(v => v / 2)
+      const [l, b, r, t] = tiers.at(-1).box
+      const out = { front: v => [[v * w, d + 0.35], [v * (r - 0.3), t - 0.35]], back: v => [[v * w, -d - 0.35], [v * (r - 0.3), b + 0.35]], left: v => [[-w - 0.35, v * d], [l + 0.35, v * (t - 0.3)]], right: v => [[w + 0.35, v * d], [r - 0.35, v * (t - 0.3)]] }
+      if (!sides.some(s => [-0.8, -0.4, 0, 0.4, 0.8].some(v => out[s](v).every(p => walk.isFree(...at(p), plan.level))))) say(i, 'Nobody can get up onto ' + called(i) + (steps > 1 ? ': give it steps on a side with room in front of it.' : ': something is round it.'))
+    }
     if (i.kind === 'till') {
       if (topUnder(plan, i.id, boxOf(i).mid) == null) say(i, called(i) + ' has nothing to stand on: put it on a counter.')
       else if (!canStand(standAt(i, 1, 0.3))) say(i, 'Nobody can stand at ' + called(i) + ': there is no room behind it.')

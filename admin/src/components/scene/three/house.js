@@ -16,6 +16,7 @@ import { CUTS, holesOf, onLevel } from '@shared/scene/floor.js'
 import { frameOf } from '@shared/scene/frame.js'
 import { groundOf } from '@shared/scene/levels.js'
 import { makeGround } from '@shared/scene/ground.js'
+import { isPlatform, raisedAt, shapesFloor, withRaised } from '@shared/scene/raised.js'
 import { makeSolid } from '@shared/scene/solid.js'
 import { gatesOf, isWay, riseOf, spans } from '@shared/scene/ways.js'
 import { cabin } from './climbing.js'
@@ -26,7 +27,7 @@ const APART = 0.66 // how far apart lifted levels are, for each metre across the
 const [EASE, NEARLY] = [6, 0.002]
 
 /** What a thing changes of the room round it: its opening in a wall or a floor. */
-const shapesRoom = item => CUTS.has(item.kind) || spans(item) || item.kind === 'void'
+const shapesRoom = item => CUTS.has(item.kind) || spans(item) || shapesFloor(item)
 
 /** Two views of a level that would be drawn the same: things are never changed in place (edit.js). `loose` (ids) are drawn apart. */
 function alike(a, b, loose) {
@@ -88,18 +89,21 @@ export function makeHouse(first, mats) {
   /** Several are laid as one while they stand to each other as they did. */
   const keyOfAll = items => {
     if (items.length === 1) return keyOf(items[0])
-    const from = i => [...frameOf(i).mid, (i.z?.[0] ?? 0) / 1000]
+    const from = i => [...frameOf(i).mid, ((i.z?.[0] ?? 0) + (i.raised || 0)) / 1000]
     const [x, y, z] = from(items[0])
     return items.map(i => { const [a, b, c] = from(i); return keyOf(i) + [a - x, b - y, c - z].map(v => Math.round(v * 1000)) + [i.faces, i.lean, i.tip] }).join()
   }
   const idsOf = items => items.map(i => i.id).join()
   /** What is drawn apart as it is now: built again only when more than its place changed. */
-  function hold(items) {
+  function hold(plain) {
+    const here = onLevel(plan, plain[0].level)
+    // As high as the floor they are over now.
+    const items = withRaised(plain, here.items.map(i => plain.find(p => p.id === i.id) || i))
     const [item] = items
     const [ids, key] = [idsOf(items), keyOfAll(items)]
     if (loose?.ids === ids && loose.key === key) { loose.item = item; return lay() }
     drop()
-    const view = { ...onLevel(plan, item.level), rooms: [], walls: [], items }
+    const view = { ...here, rooms: [], walls: [], items }
     mats.asked()
     loose = { ids, item, was: item, key, room: buildRoom(view, mats) }
     loose.wants = mats.asked()
@@ -121,7 +125,7 @@ export function makeHouse(first, mats) {
   }
   function build(apart = []) {
     const ids = new Set(apart)
-    const free = plan.items.filter(i => ids.has(i.id) && !spans(i) && i.kind !== 'void')
+    const free = plan.items.filter(i => ids.has(i.id) && !spans(i) && !shapesFloor(i))
     // Those of one level: a group's others stay in their rooms.
     const held = free.filter(i => i.level === free[0].level)
     const was = new Map(floors)
@@ -142,7 +146,7 @@ export function makeHouse(first, mats) {
         f.group.add(room.group)
         group.add(f.group)
       }
-      Object.assign(f, { view, skip, up: l.up / 1000, high: l.high / 1000 })
+      Object.assign(f, { view, skip, up: l.up / 1000, high: l.high / 1000, raised: view.items.filter(isPlatform) })
       floors.set(l.id, f)
     }
     for (const f of was.values()) { group.remove(f.group); f.room.dispose() }
@@ -205,7 +209,7 @@ export function makeHouse(first, mats) {
     get loose() { return loose },
     /** All of it as it would be, while a finger moves it: the plan isn't changed. `off` holds it that far before what it hangs on, in metres. */
     try(items, off = 0) {
-      const held = items.filter(i => i.level === loose?.item.level && !spans(i) && i.kind !== 'void')
+      const held = items.filter(i => i.level === loose?.item.level && !spans(i) && !shapesFloor(i))
       if (!held.length || loose.ids !== idsOf(held)) return false
       hold(held)
       if (off) { const { n } = frameOf(held[0]); for (const g of [loose.room.group, loose.room.found]) { g.matrix.premultiply(new THREE.Matrix4().makeTranslation(n[0] * off, 0, n[1] * off)); g.updateMatrixWorld(true) } }
@@ -258,7 +262,8 @@ export function makeHouse(first, mats) {
     /** How high a person's feet are in the picture; null when they can't be seen. */
     feetOf(p) {
       const f = floors.get(p.level) || floors.get(groundOf(plan))
-      if (walking || show === 'all' || f.id === show) return f.y + (p.up || 0)
+      const raised = p.ride ? 0 : raisedAt(f.raised, p.pos, true)
+      if (walking || show === 'all' || f.id === show) return f.y + (p.up || 0) + raised
       const one = floors.get(show)
       const high = f.up + (p.up || 0)
       return p.ride && [p.ride.lane.from, p.ride.lane.to].includes(show) && high > one.up - 1.9 && high < one.up + one.high ? high : null

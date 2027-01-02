@@ -9,6 +9,7 @@ import { footprintOf, frameOf, heightsOf, leanOf, slotsOf, solidsOf } from '@sha
 import { TRIMS, layersOf } from '@shared/scene/finishes.js'
 import { holesOf, wallPieces } from '@shared/scene/floor.js'
 import { onLegs } from '@shared/scene/made.js'
+import { isPlatform, platformOf, raisedAt } from '@shared/scene/raised.js'
 import { along, cutOut, far, inside, rightWay, sidesOf, toLine } from '@shared/scene/shape.js'
 import { standsOn } from '@shared/scene/things.js'
 import { SOLID } from './lens.js'
@@ -157,7 +158,17 @@ const wider = pts => pts.map((p, i) => {
 
 function floors(plan, mats, into) {
   const holes = holesOf(plan)
-  const pieces = pts => (holes.length ? cutOut(pts, holes) : [pts])
+  const pieces = (pts, more = holes) => (more.length ? cutOut(pts, more) : [pts])
+  const put = (outline, name, y, more = holes) => {
+    const material = mats.floor(name)
+    for (const p of pieces(outline, more)) {
+      const g = new THREE.ShapeGeometry(outlineShape(more.length ? wider(p) : p))
+      g.rotateX(-Math.PI / 2)
+      g.translate(0, y, 0)
+      // Tiles start whole at the room's first corner.
+      mesh(into, material.userData.look ? layLook(g, material.userData, [outline[0][0], -outline[0][1]]) : scaleUv(g, 1 / material.userData.metres, material.userData.tall / material.userData.metres), material)
+    }
+  }
   for (const room of plan.rooms) {
     const up = (room.z || 0) / 1000
     const pts = metres(room.outline)
@@ -165,18 +176,21 @@ function floors(plan, mats, into) {
     const over = plan.levels?.length && plan.levels[0].id !== plan.level // the ceiling of the level under it
     for (const p of pieces(pts)) mesh(into, underside(p, -0.26), mats.finish('matte'), over ? room.under ?? 0xcfc6b6 : 0x33271f)
     mesh(into, edges([...sidesOf(rightWay(pts)).map(([a, b]) => [b, a]), ...holes.flatMap(h => sidesOf(rightWay(h))).filter(s => inside(pts, along(...s, 0.5)))], -0.26, up - 0.001), mats.finish('matte'), 0x33271f)
-    const put = (outline, name, y) => {
-      const material = mats.floor(name)
-      for (const p of pieces(outline)) {
-        const g = new THREE.ShapeGeometry(outlineShape(holes.length ? wider(p) : p))
-        g.rotateX(-Math.PI / 2)
-        g.translate(0, y, 0)
-        // Tiles start whole at the room's first corner.
-        mesh(into, material.userData.look ? layLook(g, material.userData, [outline[0][0], -outline[0][1]]) : scaleUv(g, 1 / material.userData.metres, material.userData.tall / material.userData.metres), material)
-      }
-    }
     put(pts, room.floor, up)
     for (const zone of room.zones || []) put(metres(zone.outline), zone.floor, up + FLAT_UP)
+  }
+  // The tops of the raised floors: as the floor they stand on, or a floor of their own. Where two are as high one is drawn.
+  const tops = []
+  for (const item of plan.items.filter(isPlatform)) {
+    const { mid, tiers } = platformOf(item)
+    const at = mid.map(v => v * 1000)
+    const room = plan.rooms.find(r => inside(r.outline, at))
+    const floor = item.options?.floor || room?.zones?.findLast(z => inside(z.outline, at))?.floor || room?.floor || 'stone'
+    tiers.forEach(({ up, pts }, k) => {
+      const own = [...holes, ...(tiers[k + 1] ? [tiers[k + 1].pts] : []), ...tops.filter(t => Math.abs(t.up - up) < 0.005).map(t => t.pts)]
+      put(pts, floor, up, own)
+      tops.push({ up, pts })
+    })
   }
 }
 
@@ -381,11 +395,11 @@ function wallShadow() {
   return new THREE.CanvasTexture(c)
 }
 
-/** From a thing's own frame (its front along +z, its heights as in its plan) to the room, as it stands, leans or lies. */
+/** From a thing's own frame (its front along +z, its heights as in its plan) to the room, as it stands, leans or lies, on a raised floor where it is on one. */
 export function standing(item) {
   const f = frameOf(item)
   const lies = leanOf(item)
-  const m = new THREE.Matrix4().makeTranslation(f.mid[0], 0, f.mid[1]).multiply(new THREE.Matrix4().makeRotationY(Math.atan2(f.n[0], f.n[1])))
+  const m = new THREE.Matrix4().makeTranslation(f.mid[0], (item.raised || 0) / 1000, f.mid[1]).multiply(new THREE.Matrix4().makeRotationY(Math.atan2(f.n[0], f.n[1])))
   if (!lies) return m
   return m.multiply(new THREE.Matrix4().makeTranslation(0, lies.about + lies.rise, 0)).multiply(new THREE.Matrix4().makeRotationX(lies.lean))
     .multiply(new THREE.Matrix4().makeRotationZ(-lies.tip)).multiply(new THREE.Matrix4().makeTranslation(0, -lies.about, 0))
@@ -424,12 +438,12 @@ export function buildRoom(plan, mats, skip = null) {
     const own = new THREE.Group()
     own.applyMatrix4(standing(item))
     // What is drawn by its outline is drawn upright, and laid as the rest of it.
-    const laid = lies && standing(item).multiply(standing({ ...item, lean: 0, tip: 0 }).invert())
-    const base = lies ? new THREE.Group() : fixed
-    if (lies) { base.applyMatrix4(laid); fixed.add(base) }
+    const laid = (lies || item.raised) && standing(item).multiply(standing({ ...item, lean: 0, tip: 0, raised: 0 }).invert())
+    const base = laid ? new THREE.Group() : fixed
+    if (laid) { base.applyMatrix4(laid); fixed.add(base) }
     const wall = (ON_WALLS.has(item.kind) || (['made', 'model'].includes(item.kind) && standsOn(item) === 'wall')) && item.solid === false ? walls.find(w => w.hangs(f)) : null
     ;(wall ? wall.things : fixed).add(own)
-    const tools = () => Object.assign(toolsFor(own, mats, item, f, [z1, Math.min(z2, item.kind === 'staircase' ? plan.high || 3 : z2)], accent), { level: plan.level })
+    const tools = () => Object.assign(toolsFor(own, mats, item, f, [z1, Math.min(z2, item.kind === 'staircase' ? plan.high || 3 : z2)], accent), { level: plan.level, plan })
     let t = tools()
     const pts = footprintOf(lies ? { ...item, lean: 0, tip: 0 } : item)
     const more = {
@@ -469,7 +483,7 @@ export function buildRoom(plan, mats, skip = null) {
       devices.set(item.id, t.faces)
     }
     own.updateMatrixWorld(true)
-    const there = l => { const at = own.localToWorld(new THREE.Vector3(l.x, l.y, l.z)); if (l.floor) at.y = 0; return { ...l, at } }
+    const there = l => { const at = own.localToWorld(new THREE.Vector3(l.x, l.y, l.z)); if (l.floor) at.y = raisedAt(plan.items, [at.x, at.z]); return { ...l, at } }
     const turned = (x, z) => new THREE.Vector3(x, 0, z).applyQuaternion(own.quaternion)
     lights.push(...t.lights.map(there))
     lamps.push(...t.lamps.map(there))
@@ -478,17 +492,17 @@ export function buildRoom(plan, mats, skip = null) {
     const seated = item.options?.seats > 0 // a table is tapped at its chairs too
     // One people walk into is tapped at its walls, so what stands in it can be tapped too.
     const parts = solidsOf(item)
-    if (parts.length > 1) { for (const p of parts) pick(block(footprintOf(p), z1, Math.min(z2, z1 + CUT)), { item: item.id, wall }); continue }
+    if (parts.length > 1) { for (const p of parts) { const m = pick(block(footprintOf(p), z1, Math.min(z2, z1 + CUT)), { item: item.id, wall }); if (laid) m.applyMatrix4(laid) } continue }
     const m = pick(f.outline || seated ? block(pts, z1, z2) : new THREE.BoxGeometry(Math.max(f.size[0], 0.05), Math.max(z2 - z1, 0.05), Math.max(f.size[1], 0.05)), { item: item.id, wall })
     if (!f.outline && !seated) { m.position.set(0, (z1 + z2) / 2, 0); m.applyMatrix4(standing(item)) }
-    else if (lies) m.applyMatrix4(laid)
+    else if (laid) m.applyMatrix4(laid)
     if (item.solid !== false && !f.outline && !(ON_LEGS.has(item.kind) || item.kind === 'model' || (item.kind === 'made' && onLegs(item.options.made))) && z1 < 0.3 && z2 > 0.1) {
       const [l, r, b, d] = lies?.spread || [-f.size[0] / 2, f.size[0] / 2, -f.size[1] / 2, f.size[1] / 2]
       const g = new THREE.PlaneGeometry(r - l + 0.34, d - b + 0.34)
       g.rotateX(-Math.PI / 2)
       g.translate((l + r) / 2, 0, (b + d) / 2)
       const s = mesh(dark, g, shade, 0x000000)
-      s.position.set(f.mid[0], FLAT_UP + 0.006, f.mid[1])
+      s.position.set(f.mid[0], FLAT_UP + 0.006 + (item.raised || 0) / 1000, f.mid[1])
       s.rotation.y = Math.atan2(f.n[0], f.n[1])
     }
   }

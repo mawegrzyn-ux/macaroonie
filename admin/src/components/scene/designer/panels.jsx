@@ -14,6 +14,7 @@ import { boxOf, change, changeWay, degrees, emptyRoom, leanTo, leans, limitsOf, 
 import { ROOM_SHAPES } from '@shared/scene/rooms.js'
 import { coldOf } from '@shared/scene/cold.js'
 import { frameOf } from '@shared/scene/frame.js'
+import { isPlatform, shapesFloor } from '@shared/scene/raised.js'
 import { COLDEST, WARMEST } from '@shared/scene/sizes.js'
 import { levelOf } from '@shared/scene/levels.js'
 import { chairOf, chairsFor, mostSeats, takesSeats } from '@shared/scene/seats.js'
@@ -26,6 +27,7 @@ import { SAMPLE_PLAN } from '@shared/scene/plans/sample.js'
 import { MAX_IN_A_ROW } from '@shared/scene/plan.js'
 import { PicturePick } from '@/components/media/PicturePick'
 import { Brand } from './finishes'
+import { Balustrades, Raised } from './floors'
 import { PartColours } from './things'
 
 const Cm = ({ label, value, min = 1, max = 2000, onChange }) => <Field label={label}><NumberBox value={Math.round(value) / 10} decimals={1} min={min} max={max} className="w-full" onChange={v => v != null && onChange(Math.round(v * 10))} /></Field>
@@ -83,6 +85,7 @@ function Way({ plan, item, onPlan }) {
           <p className="text-sm">It climbs at 30 degrees, so its length follows from the height.</p>
         </>
       )}
+      {item.kind !== 'lift' && <Balustrades plan={plan} item={item} onPlan={onPlan} />}
       {item.kind === 'lift' && (() => { const c = cabinOf(item); return (
         <div className="grid grid-cols-2 gap-3">
           <Cm label="Cabin width, cm" value={c.wide} min={60} max={400} onChange={v => v >= 600 && opt({ wide: v })} />
@@ -198,7 +201,7 @@ export function Picked({ plan, item, group = 0, onPlan, onCopy, onRemove, onDone
   const { mid, wide, deep } = boxOf(item)
   const [z1, z2] = item.z || [0, 900]
   const turn = degrees(item)
-  const hangs = standsOn(item) === 'wall' || z1 > 0
+  const hangs = standsOn(item) === 'wall' || z1 > 0 || item.kind === 'balustrade'
   const nudge = (dx, dy) => onPlan(moveTo(plan, id, [mid[0] + dx, mid[1] + dy], 0).plan)
   const sorts = sortsOf(item.kind)
   const limits = limitsOf(item)
@@ -213,6 +216,8 @@ export function Picked({ plan, item, group = 0, onPlan, onCopy, onRemove, onDone
       {group > 0 && <div className="space-y-2" data-testid="designer-in-group"><p className="text-sm">It is in a group of {group}. What you change here changes it alone.</p><div className="flex flex-wrap gap-2"><Btn onClick={onWhole}>Pick the group</Btn><Btn onClick={onLeave}>Take it out</Btn></div></div>}
       <Field label="Name"><input value={item.name || ''} maxLength={120} onChange={e => onPlan(change(plan, id, { name: e.target.value }))} className={inputCls} /></Field>
       {isHoist(item) && <Hoist plan={plan} item={item} onPlan={onPlan} />}
+      {['void', 'balustrade'].includes(item.kind) && <Balustrades plan={plan} item={item} onPlan={onPlan} />}
+      {isPlatform(item) && <Raised plan={plan} item={item} onPlan={onPlan} />}
       {item.kind === 'coldRoom' && <Cold item={item} onChange={opt} onFreezer={onFreezer && !item.lean && !item.tip ? onFreezer : null} />}
       {item.kind === 'till' && <Field label="Its stand" group><Segmented label="Its stand" value={item.options?.stand || 'low'} onChange={v => opt({ stand: v === 'low' ? null : v })} options={[{ value: 'low', label: 'Low' }, { value: 'tall', label: 'Tall' }]} /></Field>}
       {item.kind === 'kiosk' && <Field label="Screens" group hint={item.options?.sides === 2 ? 'Two kiosks back to back: each side has a device of its own.' : null}>
@@ -236,7 +241,7 @@ export function Picked({ plan, item, group = 0, onPlan, onCopy, onRemove, onDone
       </>}
       {thingOf(item)?.options?.words && <Words value={item.options?.words || ''} onChange={words => opt({ words })} />}
       <PartColours plan={plan} item={item} onPlan={onPlan} />
-      <Angle label="Which way it looks" hint={item.kind === 'void' ? null : isWay(item) ? 'People step on at the bottom from the side it faces.' : isHoist(item) ? 'It opens on the side it faces, the same on every floor.' : item.kind === 'coldRoom' ? 'Its door is at its front.' : 'The thick line on the plan is its front.'}
+      <Angle label="Which way it looks" hint={shapesFloor(item) || item.kind === 'balustrade' ? null : isWay(item) ? 'People step on at the bottom from the side it faces.' : isHoist(item) ? 'It opens on the side it faces, the same on every floor.' : item.kind === 'coldRoom' ? 'Its door is at its front.' : 'The thick line on the plan is its front.'}
         value={turn} min={0} max={360} less="Turn it left" more="Turn it right" step={-15} onChange={v => onPlan(turnTo(plan, id, v))} />
       {leans(item) && <>
         <Angle label="Lean it forward or back" hint="The green handle in the 3D room. Below 0 is back; -90 lies on its back." value={item.lean || 0} less="Lean it back" more="Lean it forward" onChange={lean => onPlan(leanTo(plan, id, { lean }))} />
@@ -245,9 +250,9 @@ export function Picked({ plan, item, group = 0, onPlan, onCopy, onRemove, onDone
       </>}
       {isWay(item) && <Way plan={plan} item={item} onPlan={onPlan} />}
       {!spans(item) && <div className="grid grid-cols-2 gap-3">
-        <Cm label="Width, cm" value={wide} {...cm(limits.wide)} onChange={v => onPlan(sizeTo(plan, id, { wide: v }))} />
-        <Cm label="Depth, cm" value={deep} {...cm(limits.deep)} onChange={v => onPlan(sizeTo(plan, id, { deep: v }))} />
-        <Cm label="Height, cm" value={z2 - z1} {...cm(limits.high)} onChange={v => onPlan(sizeTo(plan, id, { z: [z1, z1 + v] }))} />
+        <Cm label={item.kind === 'balustrade' ? 'Length, cm' : 'Width, cm'} value={wide} {...cm(limits.wide)} onChange={v => onPlan(sizeTo(plan, id, { wide: v }))} />
+        <Cm label={item.kind === 'balustrade' ? 'Thickness, cm' : 'Depth, cm'} value={deep} {...cm(limits.deep)} onChange={v => onPlan(sizeTo(plan, id, { deep: v }))} />
+        <Cm label={item.kind === 'void' ? 'Balustrade height, cm' : 'Height, cm'} value={z2 - z1} {...cm(limits.high)} onChange={v => onPlan(sizeTo(plan, id, { z: [z1, z1 + v] }))} />
         {hangs && <Cm label="Off the floor, cm" value={z1} min={0} max={1000} onChange={v => onPlan(sizeTo(plan, id, { z: [v, v + z2 - z1] }))} />}
       </div>}
       {thingOf(item)?.file && <p className="text-sm">Its size can go a fifth either way.</p>}

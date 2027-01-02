@@ -213,6 +213,15 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - Pepper sees the thing from its front, right side, above and at an angle: what is wrong at its back or left only shows in the pictures, not on the sheet.
 - The rounds run in the page: closing the window or losing the connection ends them, and what was built is gone unless it was added.
 
+**823. Balustrades, holes and raised floors: what isn't there** *(2 Jan 2027)*
+- A raised floor and a hole are rectangles (a hole also round): other shapes are made of several. A raised floor can't be round, and two at different heights have no steps between them but their own.
+- No ramp: a raised floor is got onto by steps only, and nothing says that a wheelchair can't.
+- Stairs, lifts and doors start at the room's own floor, also where they stand on a raised one. What is a little over it (a door's sill, a skirting) is hidden behind it.
+- One choice a side for the whole side: a gap in the middle of one is made with none there and two balustrades by hand.
+- The designer's 3D room draws the rooms again while a hole or a raised floor is moved, so it follows the hand a moment later.
+- Pepper puts none of these on a plan it reads off a drawing.
+- Not tried on a real tablet.
+
 **824. Several things at once: what can't be done yet** *(30 Dec 2026)*
 - No lining up (left sides, middles) and no even spacing, no colour or size for all of them at once.
 - No groups in groups, and a group has no name.

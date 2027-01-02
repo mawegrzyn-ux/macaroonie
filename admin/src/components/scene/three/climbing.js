@@ -5,54 +5,34 @@
 // house.js at each picture: `t.moves` holds a function of rides.js's state.
 
 import * as THREE from 'three'
+import { frameOf } from '@shared/scene/frame.js'
 import { cabinOf, hoistOf, shapeOf, sillOf } from '@shared/scene/ways.js'
-import { sidesOf, toLine } from '@shared/scene/shape.js'
+import { hasRail, holeRails, outerSide, stairRails } from '@shared/scene/rails.js'
+import { facesOf } from '@shared/scene/raised.js'
+import { holesOf } from '@shared/scene/floor.js'
 import { BLACK, DARK, FOOD, METAL, STEEL, glow } from './palette.js'
+import { GUARD, bar, between, madeFrom, railing } from './rails.js'
 
 const M = 0.001
-const [RAIL, GUARD] = [0.95, 1.1]
+const RAIL = 0.95
 const PEEK = 1.3 // metres of stairs seen through the hole they come up by
 
-/** A bar from one point to another, each [x, y, z]. */
-function bar(t, p, q, wide, high, look) {
-  const [dx, dy, dz] = q.map((v, i) => v - p[i])
-  const m = t.box(Math.hypot(dx, dy, dz), high, wide, look, (p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2, 0)
-  if (m) { m.rotation.order = 'YZX'; m.rotation.y = -Math.atan2(dz, dx); m.rotation.z = Math.atan2(dy, Math.hypot(dx, dz)) }
-  return m
-}
 /** An outline [[x, z]] as a flat slab with its top at `up`. */
 function slab(t, pts, up, thick, [finish, tint]) {
   const g = new THREE.ExtrudeGeometry(new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, -z))), { depth: thick, bevelEnabled: false })
   g.rotateX(-Math.PI / 2)
   t.mesh(g, finish, tint, 0, up - thick, 0)
 }
-/** A rail round an opening, along one side. */
-export function guard(t, [ax, az], [bx, bz], y = t.z1) {
-  const long = Math.hypot(bx - ax, bz - az)
-  if (long < 0.12) return
-  bar(t, [ax, y + GUARD, az], [bx, y + GUARD, bz], 0.05, 0.04, BLACK)
-  bar(t, [ax, y + GUARD / 2 + 0.03, az], [bx, y + GUARD / 2 + 0.03, bz], 0.012, GUARD - 0.16, ['glass', 0xbfd8e0])
-  const n = Math.max(1, Math.round(long / 1.1))
-  for (let i = 0; i <= n; i += 1) t.box(0.035, GUARD, 0.035, METAL, ax + (bx - ax) * i / n, y + GUARD / 2, az + (bz - az) * i / n, 0)
-}
-/** The rail round the hole a way comes up through, open where people step off. */
-function round(t, shape, half) {
-  const [w, d] = [t.W / 2, t.D / 2]
-  const mouth = t.item.under === t.item.rise ? shape.head : null
-  for (const [a, b] of sidesOf([[-w, -d], [w, -d], [w, d], [-w, d]])) {
-    const out = [(a[0] + b[0]) / 2 / w, (a[1] + b[1]) / 2 / d]
-    if (!mouth || out[0] * mouth.out[0] + out[1] * mouth.out[1] < 0.7) { guard(t, a, b); continue }
-    const [dx, dz] = [Math.sign(b[0] - a[0]), Math.sign(b[1] - a[1])]
-    const at = mouth.at.map(v => v * M)
-    const along = [at[0] * Math.abs(dx) + a[0] * (1 - Math.abs(dx)), at[1] * Math.abs(dz) + a[1] * (1 - Math.abs(dz))]
-    guard(t, a, [along[0] - dx * half, along[1] - dz * half])
-    guard(t, [along[0] + dx * half, along[1] + dz * half], b)
-  }
+/** The balustrade round a hole in a floor, where it has one (rails.js): open where people step off what comes up through it. */
+function round(t, high = GUARD) {
+  const made = madeFrom(t, t.o.design || 'glass')
+  for (const { path, up } of holeRails(t.plan || { items: [] }, t.item)) railing(t, path.map(([a, d]) => [a, t.z1 + up, d]), { ...made, high })
 }
 
 /** Steps between two heights, moved up by `shift`: all of them at the foot, the last few seen from above. */
 function steps(t, s, [low, high], shift) {
   const [tread, trim] = [t.look('steps', ['wood'], 'metal'), t.look('sides', ['darkWood'], 'metal')]
+  const rails = madeFrom(t, t.o.design || 'posts', { rail: trim, post: BLACK })
   const shown = u => u >= low - 0.01 && u <= high + 0.01
   for (const { pts, u, flat, edge } of s.treads) {
     const up = u * M
@@ -62,39 +42,32 @@ function steps(t, s, [low, high], shift) {
     // The upright under its front edge.
     const [a, b] = p
     if (!flat && !edge && !s.spiral) bar(t, [a[0], up + shift - s.riser * M / 2 - 0.02, a[1]], [b[0], up + shift - s.riser * M / 2 - 0.02, b[1]], 0.02, s.riser * M, trim)
-    if (flat) for (const [c, d] of sidesOf(p)) {
-      if (s.rails.some(r => [r.a, r.b].some(e => toLine([e[0] * M, e[1] * M], [c, d]).far < 0.05))) continue
-      bar(t, [c[0], up + shift + RAIL, c[1]], [d[0], up + shift + RAIL, d[1]], 0.04, 0.05, trim)
-      const n = Math.max(1, Math.round(Math.hypot(d[0] - c[0], d[1] - c[1]) / 0.5))
-      for (let i = 0; i <= n; i += 1) t.box(0.025, RAIL, 0.025, BLACK, c[0] + (d[0] - c[0]) * i / n, up + shift + RAIL / 2, c[1] + (d[1] - c[1]) * i / n, 0)
-    }
   }
   if (s.spiral) {
     const { R, step, n } = s.spiral
     const top = Math.min(high, s.treads.at(-1).u * M + 1)
     const from = Math.max(0, low)
     t.can(0.055, 0.055, top - from + (high > top ? 0.1 : 0), METAL, 0, (top + from) / 2 + shift, 0, 16)
-    const spots = Array.from({ length: n + 1 }, (_, i) => [Math.sin(i * step) * (R * M - 0.03), i * s.riser * M, Math.cos(i * step) * (R * M - 0.03)]).filter(p => shown(p[1]))
-    if (spots.length > 2) t.pipe(spots.map(([x, y, z]) => [x, y + RAIL + shift, z]), 0.024, trim, spots.length * 3)
-    for (const [x, y, z] of spots) t.box(0.02, RAIL, 0.02, BLACK, x, y + RAIL / 2 + shift, z, 0)
+    if (!hasRail(t.item, outerSide(t.item))) return
+    const way = Array.from({ length: 2 * n + 1 }, (_, i) => [Math.sin(i * step / 2) * (R * M - 0.03), i * s.riser * M / 2, Math.cos(i * step / 2) * (R * M - 0.03)])
+    const path = between(way, low, high)
+    if (path) railing(t, path.map(([x, y, z]) => [x, y + shift, z]), { ...rails, high: RAIL + 0.1, foot: 0.2 })
     return
   }
   const wide = t.item.options?.wide || 1200
+  const put = ([a, d, u]) => [a * M, u * M, d * M]
   for (const { a, b } of s.rails) {
-    const cut = u => Math.max(low, Math.min(high, u * M))
-    const [u1, u2] = [cut(a[2]), cut(b[2])]
-    if (u2 - u1 < 0.15) continue
-    const at = u => { const k = (u - a[2] * M) / ((b[2] - a[2]) * M); return [(a[0] + (b[0] - a[0]) * k) * M, (a[1] + (b[1] - a[1]) * k) * M] }
-    const [p, q] = [at(u1), at(u2)]
     const l = Math.hypot(b[0] - a[0], b[1] - a[1])
-    const side = [-(b[1] - a[1]) / l, (b[0] - a[0]) / l].map(v => v * (wide / 2 - 25) * M)
+    const side = [-(b[1] - a[1]) / l, (b[0] - a[0]) / l].map(v => v * (wide / 2 - 25))
+    // What carries the steps, on both sides of them whether or not there is a balustrade.
     for (const k of [-1, 1]) {
-      const [x1, z1, x2, z2] = [p[0] + side[0] * k, p[1] + side[1] * k, q[0] + side[0] * k, q[1] + side[1] * k]
-      bar(t, [x1, u1 + shift + 0.02, z1], [x2, u2 + shift + 0.02, z2], 0.04, 0.24, trim)
-      bar(t, [x1, u1 + shift + RAIL + 0.08, z1], [x2, u2 + shift + RAIL + 0.08, z2], 0.045, 0.05, trim)
-      const n = Math.max(1, Math.round(Math.hypot(x2 - x1, z2 - z1) / 0.42))
-      for (let i = 0; i <= n; i += 1) t.box(0.022, RAIL, 0.022, BLACK, x1 + (x2 - x1) * i / n, u1 + (u2 - u1) * i / n + shift + RAIL / 2 + 0.06, z1 + (z2 - z1) * i / n, 0)
+      const path = between([a, b].map(p => put([p[0] + side[0] * k, p[1] + side[1] * k, p[2]])), low, high)
+      if (path) bar(t, ...path.map(([x, y, z]) => [x, y + shift + 0.02, z]), 0.04, 0.24, trim)
     }
+  }
+  for (const { a, b, flat } of stairRails(t.item, s)) {
+    const path = flat ? (shown(a[2] * M) ? [a, b].map(put) : null) : between([a, b].map(put), low, high)
+    if (path) railing(t, path.map(([x, y, z]) => [x, y + shift, z]), { ...rails, high: flat ? RAIL + 0.025 : RAIL + 0.105, foot: flat ? 0.08 : 0.16 })
   }
 }
 
@@ -102,7 +75,7 @@ function stairs(t) {
   const s = shapeOf(t.item, t.item.rise)
   const [top, under] = [t.item.rise * M, t.item.under * M]
   if (t.item.part === 'foot') { steps(t, s, [0, top], 0); return }
-  round(t, s, (s.spiral ? s.spiral.R * 0.55 : (t.item.options?.wide || 1200) / 2) * M)
+  round(t)
   t.within('peek', () => steps(t, s, [under - PEEK, under], -under))
 }
 
@@ -136,7 +109,7 @@ function escalator(t) {
     }
   }
   if (t.item.part === 'foot') { draw(-1, 0); return }
-  round(t, s, t.W / 2)
+  round(t)
   t.within('peek', () => draw(under - PEEK, -under))
 }
 /** An escalator's steps: one shape repeated, each moved along by how far it has run. */
@@ -275,9 +248,26 @@ export function frame(t, sill, look = ['darkWood']) {
   if (sill) t.box(t.W + 0.06, 0.04, deep + sill, look, 0, t.z1 + 0.01, 0, 0.006)
 }
 
+/** The upright faces of a raised floor (raised.js), with a strip along the edge people step on. Its tops are floors: room.js. */
+function platform(t) {
+  const { mid, right, n } = frameOf(t.item)
+  const own = ([x, y]) => [(x - mid[0]) * right[0] + (y - mid[1]) * right[1], (x - mid[0]) * n[0] + (y - mid[1]) * n[1]]
+  const [front, strip] = [t.look('front', ['painted', 0xa39c90], 'painted'), t.look('strip', METAL)]
+  const level = t.plan || { items: [t.item] }
+  for (const { a, b, low, high } of facesOf(level.items, t.item, holesOf(level))) {
+    const [p, q] = [a, b].map(own)
+    const l = Math.hypot(q[0] - p[0], q[1] - p[1])
+    const [x, z] = [(q[0] - p[0]) / l * 0.01, (q[1] - p[1]) / l * 0.01]
+    bar(t, [p[0] - x, (low + high) / 2 - 0.002, p[1] - z], [q[0] + x, (low + high) / 2 - 0.002, q[1] + z], 0.02, high - low, front)
+    bar(t, [p[0] - x, high + 0.002, p[1] - z], [q[0] + x, high + 0.002, q[1] + z], 0.045, 0.01, strip)
+  }
+}
+
 export const CLIMBING = {
   stairs, escalator, lift, foodLift,
-  void(t) { for (const [a, b] of sidesOf([[-t.W / 2, -t.D / 2], [t.W / 2, -t.D / 2], [t.W / 2, t.D / 2], [-t.W / 2, t.D / 2]])) guard(t, a, b) },
+  void(t) { round(t, t.H) },
+  balustrade(t) { railing(t, [[-t.W / 2, t.z1, 0], [t.W / 2, t.z1, 0]], { ...madeFrom(t, t.o.design || 'glass'), high: t.H }) },
+  platform,
   doorway(t) { frame(t, 0) },
   hatch(t) { frame(t, 0.22, METAL) },
   window(t) {

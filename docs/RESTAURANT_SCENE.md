@@ -647,3 +647,22 @@ assets based on images", then "extend pepper functionality to be able to generat
   while it is between you and the room it takes no taps. The first view takes in how far it stands out.
 - **An upper floor from below** has a colour of its own if its room has `under`. A ceiling is as high as the walls that face into its room.
 - **The Arena**: the front on both its sides from the street to the roof, first floor at 4.75 m, ceilings at 4.3 m downstairs, 2.6 m in the kitchen and about 4.95 m upstairs, and the guests' two toilets. What is a guess is in outstanding 821.
+
+## 31. Balustrades, holes in floors and raised floors
+
+2 Jan 2027, no migration. The owner: "I still don't see ability to show only one side's balustrade, also need an option to not show next level balustrade, and then standalone balustrade item allowing to put
+them around manually. Also want an option to cut out holes in floors and have multilevel floors, i.e. raised slightly by a step or two."
+
+- **Stairs say which side has one**: `options.handrail` is 'left', 'right' or 'none' as one goes up, nothing for both (`stairRails()`, `shared/scene/rails.js`). A spiral has one on its outside or none.
+- **The hole above says so by itself**: `options.open`, the sides without one, on stairs, escalators and holes (`holeRails()`). The designer names the sides as they are on the plan (`planSides()`), whichever way the
+  thing is turned. By itself there is none where people step off, against a wall, past the floor's edge, or where another hole goes on from it. So the Arena's stairs lost the pair that hung in the air beside their own.
+- **Five designs** (`DESIGNS`, `sizes.js`; drawn by `three/rails.js`): posts and a hand rail (what stairs had), upright bars, rails along it, glass (what holes had) and a solid panel. The hand rail, the posts and the
+  panel are parts with a colour or a surface of their own.
+- **A balustrade by itself** is a thing (`balustrade`) as long and as high as it is typed. People go round it as round any thing.
+- **A hole in the floor** is the kind `void` there was, found under Rooms too, with sides to choose, a round one (`options.round`), and several that touch as one: that makes any other shape.
+- **A raised floor** is a thing (`platform`), not a level: its size is all it takes up, its height is its `z` (90 cm at most), a step is 19 cm at most, and its steps are inside its size on the sides in `options.stepsAt`.
+  One step high is walked onto from every side. Two beside each other at one height are one floor. `options.floor` is a finish of its own, else the room's.
+- **What stands on it keeps its own heights** and is lifted by what is under its middle, one step further for what stands on a counter: `onLevel()` gives each thing `raised`, in millimetres, and nothing of that is saved.
+  What is drawn, tapped, sat at, hit by who walks inside and shown on a screen reads it. Walls, doors, what hangs and stairs are not lifted.
+- **People** go up over a little floor and not at once (`raisedAt(..., true)`), and not at a side without steps: that edge is solid (`edgesUp()`, `solid.js`).
+- **Worth a look** says when a thing stands half on one, and when nobody can get up.

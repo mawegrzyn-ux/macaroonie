@@ -4,6 +4,7 @@
 
 import { footprintOf, frameOf } from './frame.js'
 import { groundOf, levelOf } from './levels.js'
+import { withRaised } from './raised.js'
 import { far } from './shape.js'
 import { spans, wayAt } from './ways.js'
 
@@ -11,14 +12,14 @@ import { spans, wayAt } from './ways.js'
 export const CUTS = new Set(['doorway', 'plainDoor', 'slidingDoors', 'glassDoor', 'swingDoor', 'stripCurtain', 'rollerShutter', 'window', 'shopFront', 'hatch'])
 export const PASSES = new Set(['doorway', 'plainDoor', 'slidingDoors', 'glassDoor', 'swingDoor', 'stripCurtain', 'rollerShutter'])
 
-/** A plan of one level only. `high` is its height in metres. A plan with no levels is one already. */
+/** A plan of one level only. `high` is its height in metres. What stands on a raised floor says how far up (`raised`). A plan with no levels is one already. */
 export function onLevel(plan, id = groundOf(plan)) {
   if (!plan.levels) return plan
   const here = list => (list || []).filter(i => i.level === id)
   return {
     ...plan, level: id, high: (levelOf(plan, id)?.high ?? 3000) / 1000,
     rooms: here(plan.rooms), walls: here(plan.walls), looks: here(plan.looks),
-    items: (plan.items || []).flatMap(i => { if (!spans(i)) return i.level === id ? [i] : []; const w = wayAt(plan, i, id); return w ? [w] : [] }),
+    items: withRaised((plan.items || []).flatMap(i => { if (!spans(i)) return i.level === id ? [i] : []; const w = wayAt(plan, i, id); return w ? [w] : [] })),
   }
 }
 

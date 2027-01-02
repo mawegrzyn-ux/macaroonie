@@ -91,8 +91,8 @@ function Look({ wall, plan, onPlan }) {
   )
 }
 
-/** What of the rooms is picked. onPart(part): another. */
-export function PickedPart({ plan, part, onPlan, onPart, onDone }) {
+/** What of the rooms is picked. onPart(part): another. onThing(key, room): a thing of the list goes in the middle of it. */
+export function PickedPart({ plan, part, onPlan, onPart, onThing, onDone }) {
   const done = <Btn onClick={onDone}>Done</Btn>
   if (part.kind === 'wall') return <PickedWall key={part.wall} plan={plan} wall={wallById(plan, part.wall)} onPlan={onPlan} onPart={onPart} done={done} />
   const room = roomOf(plan, part.room)
@@ -142,6 +142,9 @@ export function PickedPart({ plan, part, onPlan, onPart, onDone }) {
     <Section title={room.name || 'Room'} testid="designer-room" hint={`${(areaOf(outline) / 1e6).toFixed(1)} square metres, ${n} corners.`} actions={done}>
       <Field label="Name"><input value={room.name || ''} maxLength={60} placeholder="Kitchen, terrace..." onChange={e => onPlan(changeRoom(plan, room.id, { name: e.target.value }))} className={inputCls} /></Field>
       <FinishPick label="Floor" on="floor" value={room.floor || 'stone'} onChange={floor => onPlan(changeRoom(plan, room.id, { floor }))} testid="finish-floor" />
+      <Field label="A hole in it, or a part that is higher" group hint="Move it and change its size after.">
+        <div className="flex flex-wrap gap-2"><Btn onClick={() => onThing('void', room)} data-testid="room-hole">Cut a hole in this floor</Btn><Btn onClick={() => onThing('platform', room)} data-testid="room-raise">Raise part of this floor</Btn></div>
+      </Field>
       <Ceiling value={room.ceiling} onChange={ceiling => onPlan(changeRoom(plan, room.id, { ceiling }))} />
       <Styles plan={plan} level={room.level} room={room} onPlan={onPlan} />
       {own.length > 0 && <div className="border-t pt-4"><WallLook label="All its walls" walls={own} plan={plan} onPlan={onPlan} /></div>}
