@@ -21,5 +21,6 @@ export const answers = {
     'POST /api/work/own',
     'PUT /api/work/own/:workId',
     'DELETE /api/work/own/:workId',
+    'POST /api/ai/work/recipes/:recipeId/draft',
   ),
 }

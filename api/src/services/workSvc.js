@@ -146,6 +146,8 @@ function worksOf(b) {
     const problems = doc ? problemsOf(b, doc, recipe ? linesOf(recipe, b.recipes, b.items) : null).problems : []
     return { doc, row: {
       recipe_id: recipe?.id ?? null, work_id: !recipe ? work.id : null, name: recipe?.name ?? work.name, kind: kindOf(recipe), category: recipe?.category ?? null,
+      // What a first draft can be made from: a typed method, ingredients.
+      has_method: !!recipe?.method?.trim(), ingredients: recipe?.lines.length ?? 0,
       status: work && !head ? work.status : head ? 'head' : 'none', head: head?.name ?? null, draft: work?.status === 'draft',
       steps: doc ? allSteps(doc).length : 0, parts: doc ? doc.parts.length : 0, hands: t?.hands ?? null, clock: t?.clock ?? null,
       stations: t ? [...new Set(t.stations.map(s => s.station_id).filter(Boolean))] : [],

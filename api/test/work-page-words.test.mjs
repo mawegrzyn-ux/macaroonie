@@ -5,7 +5,7 @@
  */
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { atOnce, lanesOf, listSentence, partHint, startSays, stationTime, stepFacts, stepTime, takesSays, timeLine, totalSays } from '../../admin/src/components/work/workWords.js'
+import { atOnce, lanesOf, listSentence, partHint, startSays, stationTime, stepFacts, stepTime, takesSays, timeLine, totalSays, draftSays, draftable, pickSays } from '../../admin/src/components/work/workWords.js'
 import { statusNow, workMatches as matches } from '../../shared/work/steps.js'
 
 const known = secs => ({ secs, known: true }), atLeast = secs => ({ secs, known: false })
@@ -93,4 +93,17 @@ test('checked goes back to a draft only for what stops it', () => {
   assert.equal(statusNow('live', [{ stops: false }]), 'live')
   assert.equal(statusNow('live', [{ stops: false }, { stops: true }]), 'draft')
   assert.equal(statusNow('draft', []), 'draft')
+})
+
+test('first drafts: what there is to go on, those with a method first', () => {
+  const w = (name, o = {}) => ({ name, recipe_id: name, status: 'none', has_method: false, ingredients: 0, ...o })
+  const works = [w('Chips', { ingredients: 2 }), w('Burger', { has_method: true, ingredients: 1 }), w('Nothing'), w('Done', { status: 'live', has_method: true }), w('As head', { status: 'head', has_method: true }), { ...w('Own'), recipe_id: null, has_method: true }]
+  const { ready, nothing } = draftable(works)
+  assert.deepEqual([ready.map(x => x.name), nothing.map(x => x.name)], [['Burger', 'Chips'], ['Nothing']])
+  assert.equal(pickSays(ready[0]), 'A typed method and 1 ingredient')
+  assert.match(pickSays(ready[1]), /^2 ingredients and no typed method, so it would be a guess$/)
+  const draft = { doc: { parts: [{ id: 'p', steps: [{ id: 'a' }, { id: 'b' }] }] }, said: { a: { hands: 'x', wait: 'y' } } }
+  assert.equal(draftSays('here', draft), '2 steps, 2 times from the method')
+  assert.equal(draftSays('here', { ...draft, said: {} }), '2 steps, no times in the method')
+  assert.equal(draftSays('saved'), 'Saved as a draft')
 })

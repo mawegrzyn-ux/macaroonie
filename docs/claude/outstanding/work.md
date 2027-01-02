@@ -2,8 +2,8 @@
 
 What is not built, known limits and follow-ups in this area (`docs/claude/areas/work.md`). A new item takes the next number after the highest in any file of this folder. Check the live code before calling anything pending. The plan itself, step by step, is `docs/PROCESS_FLOWS.md` section 12.
 
-**880. Process flows: what comes after step 2** *(31 Dec 2026, changed 2 Jan 2027, `docs/PROCESS_FLOWS.md` 12)*
-- Steps 1 and 2 are built (the steps of a recipe and of processes of the group's own, on the page, by Pepper, on the phone and on paper, with pictures and a page for each station), and steps 0, 7, 8 and 9 by others. Steps 3, 4 and 5 wait for the owner's word.
+**880. Process flows: what comes after step 3** *(31 Dec 2026, changed 2 Jan 2027, `docs/PROCESS_FLOWS.md` 12)*
+- Steps 1 to 3 are built (the steps of a recipe and of processes of the group's own, on the page, by Pepper, on the phone and on paper, with pictures and a page for each station, and Pepper's first drafts of many recipes), and steps 0, 7, 8 and 9 by others. Steps 4 and 5 wait for the owner's word.
 - Waiting on the owner: whether the group's recipes have ingredients and typed methods, and which venue tries it first.
 - The plan was changed on 31 Dec 2026 after a real kitchen's documents were tried on it (section 15). They are the owner's and not in the repository.
 
@@ -46,3 +46,11 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - Nothing printed from the phone. Paper doesn't say when the sheet has become old: only the day it was printed.
 - A picture cropped or changed in Media keeps its old look on a step until it is picked again (as everywhere, 763).
 - Not tried on a real phone yet: the camera and the screen that stays on were tried in a browser's stand-in. What a tablet's print window makes of the A4 sheets wasn't either.
+
+**886. Pepper's first drafts: limits of step 3** *(2 Jan 2027)*
+- Not met the real model yet: tests and the browser check used a stand-in. How good the steps are on real methods is the first thing to look at.
+- Recipes without steps only. A process of the group's own, and steps that are there already, are Pepper's in the chat, one at a time.
+- Where a time came from ("the method says ...") and a figure the method doesn't have are shown before a draft is kept, and not after.
+- A time is matched to words of the method, not to the step: one read for the wrong step, or taken for hands when it is a wait, is for the person who checks.
+- Drafts not kept are gone when the page is left. 40 recipes at a time.
+- On the phone there is no drafting: the address opens the office.

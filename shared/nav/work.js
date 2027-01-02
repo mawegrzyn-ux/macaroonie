@@ -9,6 +9,6 @@ export const pages = [
     asks: ['process flow', 'process flows', 'steps of a recipe'],
     keywords: 'process processes steps step by step procedure sop standard operating manual how to make station stations time timing prep cook build pass hands on waiting photo picture print card kit tools',
     description: 'How each dish and batch is made, step by step: at which station, how long it takes, and what goes in. To read on the phone or print.',
-    accepts: ['tab'], tabs: ['steps', 'stations'],
+    accepts: ['tab'], tabs: ['steps', 'stations', 'draft'],
   },
 ]

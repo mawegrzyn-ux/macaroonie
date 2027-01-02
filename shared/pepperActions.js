@@ -46,6 +46,7 @@ export const USE_LABELS = {
   till_designer: ASSISTANT_NAME + ' in the till layout designer',
   website_designer: ASSISTANT_NAME + ' in the website page builder',
   store_designer: ASSISTANT_NAME + ' in the store designer',
+  process_writer: 'Drafting the steps of a recipe',
   other: 'Something else',
 }
 

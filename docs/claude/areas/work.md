@@ -23,13 +23,14 @@ Under **API**, `src/...` means `api/src/...`; under **Admin portal**, `src/...` 
 - `migrations/455_work_station_page.sql`: `work_stations.page`. A step's picture is in `work_processes.doc`.
 - `src/services/workSvc.js` (public): the only reader and writer of both tables. `loadStations()`, `saveStations()`, `kitchenNames()`, `loadStationPage()`, `saveStationPage()`, `loadWorks()`, `loadWork()`, `saveWork()`, `deleteWork()`, `lockWork()`.
 - `src/routes/work.js` (`/api/work`), `src/areas/work.js`, `src/venueAccess/work.js` (reads open, changes the group's), `src/reports/catalogue/work.js` (the reports area's file: a decision only, no report yet).
+- `src/routes/workDraft.js` (`POST /api/ai/work/recipes/:recipeId/draft`) and `src/services/workDraftAi.js` (step 3, 2 Jan 2027): Pepper's first draft of one recipe's steps, saved by nobody. `draftSteps()`, `toDraft()`, `secsSaid()`, `figuresNotSaid()`. Test: `api/test/work-draft.test.mjs`.
 - `src/ai/tools/work.js`: Pepper's `find_processes`, `process_steps`, `write_process`, `change_process`, `change_stations`, `station_page`, `change_station_page`, `delete_process`, all through the routes.
 - Tests: `api/test/work-recipe-steps.test.mjs`, `work-pepper.test.mjs`, `work-page-words.test.mjs`, `work-paper.test.mjs` (the printed sheets and the phone's words); the sweep's rows `api/test/support/fixtures/work.mjs`.
 
 ### Admin portal
 
 - `src/pages/HowWeWork.jsx`, `src/routes/work.jsx` (lazy). The address holds what is open: `?recipe=`, `?own=`, `?own=new`, `?tab=stations` (with `&station=` one's own page), and `?name=` for Pepper's links.
-- `src/components/work/`: `WorkList.jsx`, `WorkEditor.jsx` (the draft, Save, Undo, someone else's save), `StepList.jsx` (parts and steps, dragged), `StepPanel.jsx` (one step's or part's boxes), `Clock.jsx`, `Stations.jsx`, `StationPage.jsx` (written), `StationFacts.jsx` (read, on the phone too), `paper.js` (the printed sheets), `photo.js`, `parts.jsx`, `workWords.js` (what the page says, tested without a browser).
+- `src/components/work/`: `WorkList.jsx`, `WorkEditor.jsx` (the draft, Save, Undo, someone else's save), `StepList.jsx` (parts and steps, dragged), `StepPanel.jsx` (one step's or part's boxes), `Clock.jsx`, `Stations.jsx`, `StationPage.jsx` (written), `StationFacts.jsx` (read, on the phone too), `DraftMany.jsx` (`?tab=draft`: many recipes drafted in one go), `paper.js` (the printed sheets), `photo.js`, `parts.jsx`, `workWords.js` (what the page says, tested without a browser).
 - The phone: `src/pages/mobile/MobileHowWeWork.jsx` (the same query keys as the office page), `src/components/work/phone/`: `PhoneProcess.jsx` (all the steps), `Follow.jsx` (one at a time), `useStepSaves.js` (the stopwatch, and how a time or a photo is saved), `SaveBar.jsx`. Its tile is in `src/mobile/registry.js`, its address in `shared/phonePath.js`.
 - Help: `src/pages/help/how-we-work.jsx`. Docs: `src/pages/docs/how-we-work.jsx`.
 
@@ -63,3 +64,5 @@ Under **API**, `src/...` means `api/src/...`; under **Admin portal**, `src/...` 
 - **Opened from the phone's page, the way back is the phone's own Back** (`state.here`, `leaveTo()`): a Back of the page's own that adds to the history goes in circles with it.
 - **What goes into Media for a step is added for `recipes`**: Recipes Manage alone may upload there and nowhere else, and `pictureUrl()` looks for the same file in the scope it is given.
 - **Taking a station away takes its page.** The card and the page say so, and Pepper's Undo writes the page back on the new row.
+- **A time or a figure Pepper drafts is held to the method by code, never by the prompt alone** (`toDraft()`). A time counts only when the words it was read from are in the method and say that time (`secsSaid()`); a figure in a step that the method doesn't have is pointed at, and that draft isn't ticked until someone has looked. Both are lost once it is saved: the page is where they are seen.
+- **Many recipes are many requests, a few at a time**: one that fails takes none of the others with it, and a refusal that holds for all (the allowance, Pepper off) stops the rest.

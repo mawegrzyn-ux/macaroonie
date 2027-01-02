@@ -12,7 +12,7 @@ export function Section() {
     <section id="how-we-work" data-doc="">
       <H2>How we work</H2>
       <P>
-        Steps 1 and 2 of <Mono>docs/PROCESS_FLOWS.md</Mono> (migrations 444 and 455, 1 and 2 Jan 2027): the group&apos;s
+        Steps 1 to 3 of <Mono>docs/PROCESS_FLOWS.md</Mono> (migrations 444 and 455, 1 and 2 Jan 2027): the group&apos;s
         stations, each with a page of its own, and the steps of each recipe or of a process of the group&apos;s own, on
         the page <Mono>/how-we-work</Mono>, on the phone (<Mono>/mobile/how-we-work</Mono>), on paper and by Pepper. Area <Mono>work</Mono>, notes in <Mono>docs/claude/areas/work.md</Mono>. It lies beside the kitchen flow
         and sends no ticket anywhere.
@@ -56,6 +56,17 @@ export function Section() {
         <li><Mono>GET | PUT | DELETE /recipes/:recipeId</Mono>: one recipe&apos;s steps. A PUT sends the whole document, <Mono>status</Mono> and the <Mono>version</Mono> it was made from (null for the first). 409 <Mono>stale</Mono>; 422 <Mono>not_ready</Mono> when it can&apos;t be live.</li>
         <li><Mono>POST /own</Mono>, <Mono>GET | PUT | DELETE /own/:workId</Mono>: a process with no recipe. 409 <Mono>name_taken</Mono>.</li>
       </ul>
+      <H3>First drafts of many recipes</H3>
+      <P>
+        <Mono>POST /api/ai/work/recipes/:recipeId/draft</Mono> (<Mono>api/src/routes/workDraft.js</Mono>; Recipes Manage and Pepper):
+        one recipe with no steps, drafted by <Mono>draftSteps()</Mono> in <Mono>services/workDraftAi.js</Mono> (one{' '}
+        <Mono>askForJson()</Mono> call, use <Mono>process_writer</Mono>). It answers <Mono>{'{ doc, said, unsaid, guess, notes, names, problems }'}</Mono>{' '}
+        and saves nothing. The model gets refs for stations and ingredients. <Mono>toDraft()</Mono> keeps a time only when the
+        words it came from are in the method and say that time (<Mono>said</Mono>), and lists figures the method doesn&apos;t have (
+        <Mono>unsaid</Mono>). 409 <Mono>has_steps</Mono>; 422 <Mono>no_stations</Mono>, <Mono>nothing_to_go_on</Mono>,{' '}
+        <Mono>no_steps</Mono>. The page, <Mono>/how-we-work?tab=draft</Mono> (<Mono>DraftMany.jsx</Mono>), asks for up to 40
+        recipes, three at a time, and saves each one kept with the PUT above, as a draft.
+      </P>
       <P>
         Everything is read and written through <Mono>api/src/services/workSvc.js</Mono>, one change to a group at a time
         (an advisory lock). A variation without steps answers its head recipe&apos;s in <Mono>head_doc</Mono>. An item

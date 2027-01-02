@@ -51,7 +51,8 @@ export const promptLines = [
     'step number: a time, a station, the words, a step added, moved or taken out, or marked as checked), change_stations ' +
     '(the places steps happen at, such as Fry or Fridge), station_page and change_station_page (one station\'s own page: what it ' +
     'is for, its tools, what is always and never done there), delete_process. A picture sent in the chat can go on a step or a ' +
-    'station\'s page.',
+    'station\'s page. For many recipes at once, give the link /how-we-work?tab=draft (in the office): there the person ticks the ' +
+    'recipes, you draft their steps in one go, and they look at each before it is kept.',
 ]
 
 const KIND = { dish: 'dish', prep: 'prep recipe', own: 'process of your own' }
@@ -534,6 +535,8 @@ export const workTools = [
         })),
         ...(hits.length > 40 ? { note: 'The first 40 by name. Ask for words in the name to see others.' } : {}),
         page: '/how-we-work',
+        // The page that drafts them all in one go, for a person to look at and keep.
+        ...(works.filter(w => w.status === 'none' && (w.has_method || w.ingredients)).length > 1 ? { draft_many_at_once: '/how-we-work?tab=draft' } : {}),
       }
     },
   },

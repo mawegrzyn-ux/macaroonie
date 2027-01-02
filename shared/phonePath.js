@@ -37,8 +37,8 @@ const TABS = {
   '/cash-recon': { week: '/mobile/cash-up', wages: '/mobile/wages' },
   '/orders': { board: '/mobile/orders', report: null, transactions: null },
   '/food-safety': { today: '/mobile/hs-dashboard', deliveries: null, holds: null, cooking: null },
-  // The stations are read on the phone and written in the office.
-  '/how-we-work': { steps: '/mobile/how-we-work', stations: '/mobile/how-we-work' },
+  // The stations are read on the phone and written in the office, as the drafts are.
+  '/how-we-work': { steps: '/mobile/how-we-work', stations: '/mobile/how-we-work', draft: null },
   '/purchasing': { order: '/mobile/purchasing', deliveries: '/mobile/purchasing', returns: '/mobile/purchasing' },
 }
 

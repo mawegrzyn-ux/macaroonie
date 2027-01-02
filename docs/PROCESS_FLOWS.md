@@ -1,6 +1,6 @@
 # Process flows: how the restaurant works, from the supplier's van to the guest going home (a plan)
 
-Written 31 Dec 2026. **Steps 1 (12.1), 2, 7 and 8 are built (1 and 2 Jan 2027). The rest is a plan, and no step starts without the owner's word.**
+Written 31 Dec 2026. **Steps 1 (12.1), 2 (12.4), 3 (12.5), 7 and 8 are built (1 and 2 Jan 2027). The rest is a plan, and no step starts without the owner's word.**
 It was made from ten readings of the code by area, five pieces of research and three hard reviews, and then
 changed after a real kitchen's documents were put on it, outside this repository; section 15 says how far to trust it. The pictures and mock-ups are in `docs/mockups/process-flows/` and on a private page
 of the owner's, "Process flows plan". The research is in `docs/process-flows-research/`.
@@ -629,7 +629,7 @@ Sizes are minutes of building with tests, browser check and notes, on the scale 
 | | *The book* | | | | |
 | **1** | **The steps of a recipe** (built 1 Jan 2027) | The group's stations, and each recipe's steps with hands and clock, on one page; processes of the group's own; Pepper reads, writes and changes them | 60 to 85; 90 to 130 with Pepper | work (new), pepper | recipes |
 | **2** | **On the phone and on paper, with pictures** (built 2 Jan 2027, migration 455) | Staff open their station's page and read the steps; a stopwatch fills in times nobody knows; a card to print | 40 to 75 | work, shell | 1 |
-| **3** | **Pepper's first draft** (its typed-method part came with step 1) | What is left: a button that drafts many recipes in one go | 10 to 20 | work, pepper | 1 |
+| **3** | **Pepper's first draft** (its typed-method part came with step 1; built 2 Jan 2027) | A button that drafts many recipes in one go | 10 to 20 | work, pepper | 1 |
 | **4** | **Charts: one way for many products** | First: "fried from frozen" once, then a grid of figures, with products, choices or sizes as rows; a part made ahead and its long way. Then: steps get equipment, things to do during a cook, checks by figure or picture, how long a result may wait, and what to do when it goes wrong | 120 to 200, as three | work (a module of its own), core, recipes, menus | 1 |
 | **5** | **Publish, a venue's differences, read and signed** | Changes wait until published; staff see and sign what changed | 70 to 120, as two | work | 1, 4 |
 | **6** | **A manual's pages, read in** | A few pages at a time, the page beside the draft, every figure confirmed; pages that disagree side by side | 50 to 85 | work, pepper, scene (the page reader made public) | 3, 4 |
@@ -725,6 +725,15 @@ Built on 2 Jan 2027 (migration 455). The owner's yes was for: on the phone, staf
 - **Paper** is one A4 sheet layout for a process and one for a station, drawn in the browser.
 - **Pepper** reads and writes the station's page (`station_page`, `change_station_page`) and puts a picture from the chat or from Media on a step or a page.
 - Left out: what to do in an emergency and the phone without internet (outstanding 885), a countdown for a wait, printing from the phone.
+
+### 12.5 Step 3 as built
+
+Built on 2 Jan 2027 (no migration), on the owner's "Build step 3".
+
+- **Draft them**, on How we work: the recipes with no steps and something to go on, those with a typed method ticked. One with only ingredients can be ticked too, and says that it would be a guess.
+- **One model call a recipe**, three at a time, up to 40 in one go, from the method, the ingredients and the stations as refs (section 9). Nothing is saved until the person has looked and keeps it, and then as a draft.
+- **Times and figures are held to the method by code**: a time needs the method's own words that say it, or it stays empty; a figure of Pepper's own is pointed at and that draft isn't ticked.
+- In the chat Pepper writes one recipe a card, as before, and gives the link to the page for many.
 
 ## 13. Left out
 

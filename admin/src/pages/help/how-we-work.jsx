@@ -121,6 +121,23 @@ export function Section() {
         To have someone tick a list every day, use Checklists: this page says how a thing is done, not whether it was
         done today.
       </P>
+      <H3>Let Pepper draft many recipes in one go</H3>
+      <P>
+        When recipes have no steps yet, the page says how many, with <strong>Draft them</strong>. You need Manage on Recipes,
+        Pepper, and your stations named. Recipes with a typed method are ticked for you. One with only ingredients can be
+        ticked too, but then Pepper can only guess. Tap <strong>Draft</strong> and the drafts come in, a few at a time.
+      </P>
+      <P>
+        Tap <strong>Look at the steps</strong> on each. Beside a time you see the words of the method it was read from; a
+        time the method doesn&apos;t say stays empty. If Pepper used a figure that isn&apos;t in the method, such as a
+        temperature, the draft says so and isn&apos;t ticked: look before you keep it. Then tap <strong>Save</strong>. What
+        you keep is a draft until someone opens it and ticks <strong>Checked</strong>. What you don&apos;t keep is gone
+        when you leave the page.
+      </P>
+      <InfoBox type="tip">
+        The better the typed method on the recipe, the better the draft. A method that says &quot;fry for 5 minutes&quot; gives
+        a step with its time; &quot;fry&quot; gives a step without one.
+      </InfoBox>
       <H3>Let Pepper write or change the steps</H3>
       <P>
         Pepper can do everything this page does. Ask in your own words, on the page or in the chat:

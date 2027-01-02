@@ -2,7 +2,7 @@
 // tested (api/test/work-page-words.test.mjs). The times themselves are
 // shared/work/steps.js.
 
-import { LIMITS, kindLabel, stepTimeText, timeSays, timeWords } from '../../../../shared/work/steps.js'
+import { LIMITS, allSteps, kindLabel, stepTimeText, timeSays, timeWords } from '../../../../shared/work/steps.js'
 
 const count = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : many)
 
@@ -97,6 +97,25 @@ export function stepFacts(step, { station, names }) {
     ['Waiting, nobody needed', step.wait_secs == null ? 'Not known' : step.wait_secs ? timeWords(step.wait_secs) : 'None'],
     ...(step.takes.length ? [['What goes in', step.takes.map(k => names[k] || 'Something deleted since').join(', ')]] : []),
   ]
+}
+
+// ── First drafts by Pepper ─────────────────────────────────
+
+/** The most recipes drafted in one go: about two minutes, and as many as a person can look through. */
+export const MOST_DRAFTS = 40
+/** The recipes with no steps: what a first draft can be made from (`ready`, those with a typed method first), and those with nothing to go on. */
+export function draftable(works) {
+  const none = works.filter(w => w.recipe_id && w.status === 'none')
+  const ready = none.filter(w => w.has_method || w.ingredients > 0)
+  return { ready: [...ready.filter(w => w.has_method), ...ready.filter(w => !w.has_method)], nothing: none.filter(w => !w.has_method && !w.ingredients) }
+}
+/** What there is to draft one from. */
+export const pickSays = w => (w.has_method ? 'A typed method' + (w.ingredients ? ' and ' + count(w.ingredients, 'ingredient') : ', no ingredients') : count(w.ingredients, 'ingredient') + ' and no typed method, so it would be a guess')
+/** Where one stands, under its name. */
+export function draftSays(at, draft) {
+  if (at !== 'here') return { asked: 'Waiting for its turn', writing: 'Being written', saving: 'Being saved', saved: 'Saved as a draft' }[at] || ''
+  const times = Object.values(draft.said).reduce((n, s) => n + (s.hands ? 1 : 0) + (s.wait ? 1 : 0), 0)
+  return count(allSteps(draft.doc).length, 'step') + (times ? ', ' + count(times, 'time') + ' from the method' : ', no times in the method')
 }
 
 // ── On the phone ──────────────────────────────────────────
