@@ -57,8 +57,9 @@ export function Section() {
       <H3>A link to pay for a phone order</H3>
       <P>
         Staff can take an order over the phone at the till and text the guest a link to pay for it. It needs this account and a
-        switch under Online ordering setup. See Online Orders, <strong>Phone orders paid by a texted link</strong>. The
-        words of that text are fixed.
+        switch under Online ordering setup. See Online Orders, <strong>Phone orders paid by a texted link</strong>. You
+        write the words under <strong>Texts</strong>, <strong>Phone orders</strong>, for each venue: the guest&apos;s first name, the total and the time to
+        pay by can go in, and the link and your venue&apos;s name have to stay.
       </P>
 
       <H3>When a text doesn&apos;t go</H3>

@@ -271,21 +271,21 @@ export async function sendTest(tenantId, venue, to) {
 
 // ── What a venue sends ───────────────────────────────────────
 
-const VENUE_DEFAULTS = { made_on: false, made_to: 'everyone', made_words: null, day_on: false, day_at: '10:00', day_words: null }
+const VENUE_DEFAULTS = { made_on: false, made_to: 'everyone', made_words: null, day_on: false, day_at: '10:00', day_words: null, order_words: null }
 
 export async function venueTexts(tx, tenantId, venueId) {
   const [v] = await tx`
-    SELECT made_on, made_to, made_words, day_on, to_char(day_at, 'HH24:MI') AS day_at, day_words
+    SELECT made_on, made_to, made_words, day_on, to_char(day_at, 'HH24:MI') AS day_at, day_words, order_words
       FROM text_venue_settings WHERE venue_id = ${venueId} AND tenant_id = ${tenantId}`
   return v ?? { ...VENUE_DEFAULTS }
 }
 
 export async function saveVenueTexts(tx, tenantId, venueId, v, by) {
   await tx`
-    INSERT INTO text_venue_settings (venue_id, tenant_id, made_on, made_to, made_words, day_on, day_at, day_words, updated_by)
-    VALUES (${venueId}, ${tenantId}, ${v.made_on}, ${v.made_to}, ${v.made_words}, ${v.day_on}, ${v.day_at}, ${v.day_words}, ${by})
+    INSERT INTO text_venue_settings (venue_id, tenant_id, made_on, made_to, made_words, day_on, day_at, day_words, order_words, updated_by)
+    VALUES (${venueId}, ${tenantId}, ${v.made_on}, ${v.made_to}, ${v.made_words}, ${v.day_on}, ${v.day_at}, ${v.day_words}, ${v.order_words}, ${by})
     ON CONFLICT (venue_id) DO UPDATE SET made_on = EXCLUDED.made_on, made_to = EXCLUDED.made_to, made_words = EXCLUDED.made_words,
-      day_on = EXCLUDED.day_on, day_at = EXCLUDED.day_at, day_words = EXCLUDED.day_words, updated_by = EXCLUDED.updated_by, updated_at = now()`
+      day_on = EXCLUDED.day_on, day_at = EXCLUDED.day_at, day_words = EXCLUDED.day_words, order_words = EXCLUDED.order_words, updated_by = EXCLUDED.updated_by, updated_at = now()`
 }
 
 // ── Numbers that get none ────────────────────────────────────

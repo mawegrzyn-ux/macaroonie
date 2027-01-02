@@ -101,6 +101,7 @@
     "api/test/booking-deposits.test.mjs",
     "api/test/bookings-business-names.test.mjs",
     "api/test/bookings-holds-checks.test.mjs",
+    "api/test/bookings-real-times.test.mjs",
     "api/test/bookings-slots-midnight.test.mjs",
     "api/test/bookings-office-pages.test.mjs",
     "api/test/bookings-one-tap.test.mjs",

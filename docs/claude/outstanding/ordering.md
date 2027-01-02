@@ -95,7 +95,6 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - Never paid with a real Stripe card: the tests use the demo gateway and Stripe's stand-in. Before the first evening, take one small order, pay it on your own phone and refund it.
 - No text when the order is ready, sent out or cancelled after payment: staff ring. The guest gave no email.
 - No gift voucher or loyalty number can be put on one, and a practice location's link opens only for whoever is at the till.
-- The words of the text are fixed, and it says pounds and pence as the order's own total then was.
 - An order for as soon as possible taken just before closing may be paid after it: it is accepted with the time worked out afresh.
 - An unpaid phone order isn't on the Online orders board, only on the tills.
 - A new venue opened like another doesn't get phone orders switched on.

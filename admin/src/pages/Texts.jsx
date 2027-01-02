@@ -17,7 +17,7 @@ import { SentTexts } from '@/components/texts/SentTexts'
 import { ACCOUNT, Account } from '@/components/texts/Account'
 import { pageSays } from '@/components/texts/textWords'
 
-const TABS = [{ key: 'bookings', label: 'Bookings' }, { key: 'sent', label: 'Sent' }, { key: 'setup', label: 'Set up' }]
+const TABS = [{ key: 'bookings', label: 'Bookings' }, { key: 'orders', label: 'Phone orders' }, { key: 'sent', label: 'Sent' }, { key: 'setup', label: 'Set up' }]
 
 function Texts() {
   const api = useApi()
@@ -43,7 +43,7 @@ function Texts() {
           <Tabs value={tab} tabs={TABS} label="Texts" onChange={t => { if (t !== tab) leave(() => setParams({ tab: t }, { replace: true })) }} />
           <ErrorNote error={venuesError || account.error} />
           {(!a || !venue) && !venuesError && !account.error && <Loader2 className="w-5 h-5 animate-spin text-muted-foreground" aria-label="Loading" />}
-          {a && venue && tab === 'bookings' && <VenueTexts key={venueId} venueId={venueId} venueName={venue.name} canManage={perm.canManage} account={a} />}
+          {a && venue && (tab === 'bookings' || tab === 'orders') && <VenueTexts key={venueId + tab} part={tab} venueId={venueId} venueName={venue.name} canManage={perm.canManage} account={a} />}
           {a && venue && tab === 'sent' && <SentTexts key={venueId} venueId={venueId} />}
           {a && venue && tab === 'setup' && <Account account={a} canManage={perm.canManage} venueId={venueId} venueName={venue.name} />}
         </div>
