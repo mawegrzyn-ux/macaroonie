@@ -39,9 +39,13 @@ export function filterTabs(stats) {
   ]
 }
 
+/** Sent with a delivery app's report with no words: nobody had to look at it, and nobody did. */
+const starsOnly = r => r.source === 'push' && !r.review_text && !r.checked_by
+
 /** How a review stands: its chip. */
 export function reviewState(r) {
   if (r.is_approved) return { label: 'On the website', tone: 'done' }
+  if (starsOnly(r)) return { label: 'Stars only', tone: 'plain' }
   return r.checked_at ? { label: 'Kept off', tone: 'plain' } : { label: 'To check', tone: 'due' }
 }
 
@@ -49,10 +53,11 @@ export function reviewState(r) {
 export function putAllQuestion(reviews) {
   const off = reviews.filter(r => !r.is_approved)
   if (!off.length) return null
-  const kept = off.filter(r => r.checked_at).length, low = off.filter(r => r.rating && r.rating <= 3).length
+  const kept = off.filter(r => r.checked_at && !starsOnly(r)).length, low = off.filter(r => r.rating && r.rating <= 3).length, sent = off.filter(r => r.source === 'push').length
   const each = off.length === 1 ? 'this review' : 'these ' + off.length + ' reviews'
   const also = [
     kept && (kept === off.length ? 'Someone chose to keep ' + (kept === 1 ? 'it' : 'them') + ' off.' : kept + ' of them someone chose to keep off.'),
+    sent && (sent === off.length ? (sent === 1 ? 'It was' : 'They were') : sent + (sent === 1 ? ' was' : ' were')) + ' sent by a delivery app\'s report: check that Deliveroo and Just Eat let you show their reviews.',
     low && (low === off.length ? (low === 1 ? 'It has' : 'They have') : low + (low === 1 ? ' has' : ' have')) + ' 3 stars or fewer.',
   ].filter(Boolean)
   return {

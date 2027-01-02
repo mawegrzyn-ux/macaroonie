@@ -39,6 +39,7 @@ export function Section() {
           ['Type one in', 'For what a guest told you or wrote in a card: the stars, the words, who and when. It is on the website at once unless you untick that.'],
           ['From Google', 'Fetches the newest reviews of a venue, in a minute or two, while you carry on. The venue needs its Google place first, on the Venues page.'],
           ['From a file', 'A spreadsheet saved as CSV, with the titles reviewer_name, rating, review_text and review_date in its first row. The reviews wait under To check. Add a file once: a second time, its reviews are in the list twice.'],
+          ['Deliveroo and Just Eat\'s daily report', 'When another tool sends your delivery app orders (Cash-up settings, Deliveroo and Just Eat), the reviews in it come here by themselves, under To check, each one once. What the guest picked, such as Late delivery, is shown as About. One with stars and no words counts in the average and has nothing to check. Before you put one on the website, check that the app lets you show its reviews.'],
           ['Claude in Chrome', 'Connect Claude to Macaroonie (Pepper page, Connect tab), open your venue\'s reviews on Google, TripAdvisor, Deliveroo or Just Eat, and ask Claude to record the latest ones. Reviews you have already are skipped, so asking again is safe.'],
         ]}
       />

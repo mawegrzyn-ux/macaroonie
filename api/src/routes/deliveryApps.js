@@ -9,6 +9,8 @@
 //   POST /venues/:venueId/key           a new key, in the answer once; the one before stops working
 //   GET  /venues/:venueId/arrivals      the last days: did each app's report come in, and what it holds
 //   GET  /venues/:venueId/day?date=     one trading day's orders and refunds, with the day's figures
+//   GET  /venues/:venueId/payouts       the weekly invoices, each payout against the bank
+//   PUT  /venues/:venueId/payouts/:payoutId   { in_bank: { amount, date } | null } what arrived in the bank
 //   POST /venues/:venueId/preview       { from, to } the figures next to what the cash-up has
 //   POST /venues/:venueId/apply         { dates } write the mapped lines for those days
 //   POST /webhooks/delivery-apps        the other tool's daily push (Authorization: Bearer <the venue's key>)
@@ -28,9 +30,10 @@ import { fillReconDay, reconFields } from '../services/reconFill.js'
 import { markUsageDirty } from '../services/stockUsageSvc.js'
 import { mappedFields, cleanMappings, currentValues } from '../services/reconMapping.js'
 import {
-  newKey, hashKey, linkOfKey, takePush, loadLink, readDays, dayOrders, sentInDifferent, tradingDayOf, NAMES_DAYS, PUSH_DAYS,
+  newKey, hashKey, linkOfKey, takePush, payouts, loadLink, readDays, dayOrders, sentInDifferent, tradingDayOf, NAMES_DAYS, PUSH_DAYS,
 } from '../services/deliveryAppsSvc.js'
-import { APP_KEYS, appLabel, isValidTerm, sumTerms, termValue } from '../../../shared/deliveryApps.js'
+import { APP_KEYS, appLabel, isValidTerm, moneyPence, sumTerms, termValue } from '../../../shared/deliveryApps.js'
+import { fireReviewRules } from '../services/reviewsSvc.js'
 
 const DATE = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
 const MAX_DAYS = 31
@@ -185,6 +188,27 @@ export default async function deliveryAppsRoutes(app) {
     })
   })
 
+  const payoutList = async (tx, req) => {
+    const [v] = await tx`SELECT timezone, currency FROM venues WHERE id = ${req.params.venueId} AND tenant_id = ${req.tenantId}`
+    const today = tradingDayOf(new Date(), v.timezone || 'Europe/London', '00:00')
+    return { currency: v.currency || 'GBP', today, payouts: await payouts(tx, { tenantId: req.tenantId, venueId: req.params.venueId, today }) }
+  }
+  app.get('/venues/:venueId/payouts', { preHandler: canView }, async req => withTenant(req.tenantId, tx => payoutList(tx, req)))
+
+  app.put('/venues/:venueId/payouts/:payoutId', { preHandler: canFill }, async req => {
+    const { venueId, payoutId } = z.object({ venueId: z.string().uuid(), payoutId: z.string().uuid() }).parse(req.params)
+    const { in_bank } = z.object({ in_bank: z.object({ amount: z.number().min(0).max(1_000_000), date: z.string().date() }).strict().nullable() }).strict().parse(req.body)
+    return withTenant(req.tenantId, async tx => {
+      const rows = await tx`
+        UPDATE delivery_app_invoices
+           SET in_bank_pence = ${in_bank ? moneyPence(in_bank.amount) : null}, in_bank_on = ${in_bank?.date ?? null},
+               in_bank_by = ${in_bank ? by(req) : null}, in_bank_at = ${in_bank ? new Date() : null}, updated_at = now()
+         WHERE id = ${payoutId} AND venue_id = ${venueId} AND tenant_id = ${req.tenantId} RETURNING id`
+      if (!rows.length) throw httpError(404, 'That payout isn\'t here any more')
+      return payoutList(tx, req)
+    })
+  })
+
   app.post('/venues/:venueId/preview', { preHandler: canView }, async req => {
     const { venueId } = req.params
     const body = z.object({ from: DATE, to: DATE }).parse(req.body)
@@ -259,6 +283,7 @@ export async function applyDeliveryAppDays(tenantId, venueId, dates, { by: who =
 // One address for every venue: the key says which. It is checked before the
 // body is read, so nobody without a key makes us read anything.
 const MAX_BODY = 4 * 1024 * 1024
+const RULE_DAYS = 14
 
 export async function deliveryAppsWebhookRoutes(app) {
   app.decorateRequest('deliveryLink', null)
@@ -271,5 +296,10 @@ export async function deliveryAppsWebhookRoutes(app) {
       if (!req.deliveryLink) throw httpError(401, 'The key is missing, wrong, replaced or switched off. Send it as: Authorization: Bearer <key>')
       return payload
     },
-  }, async req => takePush(req.deliveryLink, req.body))
+  }, async req => takePush(req.deliveryLink, req.body, {
+    log: req.log,
+    // A rule on low reviews is for news: not for the older ones a first report brings.
+    onReviews: rows => fireReviewRules(app, req.deliveryLink.tenant_id, rows.filter(r => r.review_date && Date.now() - new Date(r.review_date).getTime() < RULE_DAYS * 86_400_000), req.log)
+      .catch(err => req.log.warn({ err: err?.message }, 'Review rules failed')),
+  }))
 }

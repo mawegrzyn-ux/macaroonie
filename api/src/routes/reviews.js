@@ -12,8 +12,7 @@ import { httpError }  from '../middleware/error.js'
 import { env }        from '../config/env.js'
 import { reviewScrapeQueue } from '../jobs/queues.js'
 import { webLink }    from '../../../shared/links.js'
-import { fireRulesLater } from '../ai/ruleRunner.js'
-import { nowAt } from '../../../shared/procurement.js'
+import { alreadyHeld, fireReviewRules, rememberRemoved } from '../services/reviewsSvc.js'
 
 // Reviews belong to the website: view reads, manage changes.
 const PERM = {
@@ -242,27 +241,9 @@ export default async function reviewsRoutes(app) {
          now(), ${req.user?.email ?? null})
       RETURNING *
     `)
-    await reviewRules(app, req, rows)
+    await fireReviewRules(app, req.tenantId, rows, req.log)
     return rows[0]
   })
-
-  // The group's rules on new reviews (Pepper-first step 8B2): each new
-  // review at a venue, after it is saved, never waited for.
-  async function reviewRules(app, req, rows) {
-    const withVenue = rows.filter(r => r.venue_id)
-    if (!withVenue.length) return
-    const venues = await withTenant(req.tenantId, tx => tx`
-      SELECT id, name, timezone FROM venues WHERE tenant_id = ${req.tenantId} AND id = ANY(${withVenue.map(r => r.venue_id)}::uuid[])`)
-    for (const r of withVenue) {
-      const v = venues.find(x => x.id === r.venue_id)
-      if (!v) continue
-      fireRulesLater(app, req.tenantId, {
-        trigger: 'review_low', key: r.id, day: nowAt(v.timezone).date,
-        venue_id: v.id, venue: v.name, stars: r.rating == null ? null : Number(r.rating),
-        platform: r.platform, reviewer: r.reviewer_name || '',
-      }, req.log)
-    }
-  }
 
   // ── POST /reviews/record ──────────────────────────────────
   // Reviews read off a review site's page (Google, TripAdvisor, Just Eat,
@@ -287,6 +268,15 @@ export default async function reviewsRoutes(app) {
         const author = squash(r.author) || null
         const text   = String(r.text ?? '').trim() || null
         if (!author && !text) { unusable++; continue }
+
+        // One a delivery app's daily report brought already (services/reviewsSvc.js).
+        const sentId = await alreadyHeld(tx, { tenantId: req.tenantId, venueId: body.venue_id, platform: body.platform, text, date: recordDate(r.date), sent: true })
+        if (sentId) {
+          const reply = String(r.reply ?? '').trim()
+          if (reply) await tx`UPDATE reviews SET reply_text = COALESCE(reply_text, ${reply}), updated_at = now() WHERE id = ${sentId} AND tenant_id = ${req.tenantId}`
+          already++
+          continue
+        }
 
         const key  = recordKey(body.venue_id, body.platform, r)
         const raw  = {
@@ -327,7 +317,7 @@ export default async function reviewsRoutes(app) {
         to_check: st.to_check, newest_review: st.newest_review,
       }
     })
-    await reviewRules(app, req, fresh)
+    await fireReviewRules(app, req.tenantId, fresh, req.log)
     return out
   })
 
@@ -360,12 +350,15 @@ export default async function reviewsRoutes(app) {
 
   // ── DELETE /reviews/:id ───────────────────────────────────
   app.delete('/:id', { preHandler: PERM.manage}, async (req) => {
-    const rows = await withTenant(req.tenantId, tx => tx`
-      DELETE FROM reviews
-       WHERE id = ${req.params.id}
-         AND tenant_id = ${req.tenantId}
-       RETURNING id
-    `)
+    const rows = await withTenant(req.tenantId, async tx => {
+      const gone = await tx`
+        DELETE FROM reviews
+         WHERE id = ${req.params.id}
+           AND tenant_id = ${req.tenantId}
+         RETURNING id, source, external_id, venue_id`
+      if (gone.length) await rememberRemoved(tx, { tenantId: req.tenantId, review: gone[0] })
+      return gone
+    })
     if (!rows.length) throw httpError(404, 'Review not found')
     return { deleted: true }
   })

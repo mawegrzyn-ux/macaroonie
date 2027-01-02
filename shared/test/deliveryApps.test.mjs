@@ -5,7 +5,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   moneyPence, momentOf, statusKind, refundCounts, orderFromPush, refundFromPush, dayFromPush, summariseDay,
-  isValidTerm, termLabel, sumTerms, withoutPeople,
+  isValidTerm, termLabel, sumTerms, withoutPeople, invoiceFromPush, payoutState, reviewFromPush,
 } from '../deliveryApps.js'
 
 const now = new Date('2027-03-10T09:00:00Z')
@@ -122,4 +122,22 @@ test('sales are the food after discounts, and a week sent at once is not a day',
   assert.deepEqual([appTakes({ rung_up_on_till: null }), appTakes(undefined), appTakes({ rung_up_on_till: false }), appTakes({ rung_up_on_till: true })], ['ask', 'ask', 'yes', 'no'])
   assert.equal(asNamedOrder('deliveroo', { subtotal_pence: null, items: [{ name: 'A', qty: 1, total_pence: 300 }, { name: 'B', qty: 1, total_pence: null }] }).subtotal_pence, 300)
   assert.deepEqual([serviceType('Collection'), serviceType('Delivery'), serviceType(null)], ['pickup', 'delivery', 'delivery'])
+})
+
+test('a payout against the bank, and when to look for it', () => {
+  const i = { payout_pence: 5000, payout_on: '2026-03-05', in_bank_pence: null }
+  assert.equal(payoutState(i, '2026-03-08').state, 'coming')
+  assert.equal(payoutState(i, '2026-03-09').state, 'check')
+  assert.equal(payoutState({ ...i, payout_on: null, period_end: '2026-03-01' }, '2026-03-11').state, 'coming')
+  assert.deepEqual(payoutState({ ...i, in_bank_pence: 4900 }, '2026-03-09'), { state: 'short', diff_pence: 100 })
+  assert.equal(payoutState({ ...i, in_bank_pence: 5100 }, '2026-03-09').state, 'over')
+  assert.equal(payoutState({ ...i, payout_pence: 0 }, '2026-03-09').state, 'none')
+  assert.equal(payoutState({ ...i, payout_pence: null }, '2026-03-09').state, 'unknown', 'not shown is never nought')
+})
+
+test('an invoice and a review as sent: what isn\'t shown is null', () => {
+  const r = invoiceFromPush('deliveroo', { invoice_number: 'zq-1', period_start: '2026-02-30', payout: 12.345 })
+  assert.deepEqual([r.invoice.period_start, r.invoice.payout_pence, r.invoice.sales_pence], [null, 1235, null])
+  assert.equal(invoiceFromPush('deliveroo', undefined), null)
+  assert.deepEqual([0, 6, null, '4', 4.6].map(rating => reviewFromPush({ source: 'deliveroo', rating, comment: 'zqx' }).review.rating), [null, null, null, 4, 5])
 })

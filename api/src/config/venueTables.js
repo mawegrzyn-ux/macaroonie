@@ -33,7 +33,7 @@ export const VENUE_TABLES = Object.fromEntries([
     cash_payment_channels cash_sc_sources cash_staff cash_venue_settings cash_wage_defaults cash_wage_reports
     checklist_instances checklist_templates cost_alerts cost_target_states deliveroo_item_links deliveroo_settings
     display_entries display_now
-    delivery_app_days delivery_app_links delivery_app_orders delivery_app_pushes delivery_app_refunds
+    delivery_app_days delivery_app_invoices delivery_app_links delivery_app_orders delivery_app_pushes delivery_app_refunds
     deposit_requests deposit_rules disallowed_table_pairs dish_cost_days exception_day_templates
     exception_sitting_slot_caps exception_sittings ext_checks floor_areas forecast_day_marks forecast_day_parts
     forecast_venue_settings form_drafts fs_capture_times fs_cooking_checks fs_cooking_items fs_cooking_sessions

@@ -565,6 +565,17 @@ export function Section() {
         The other tool must send <strong>one report for each day</strong>. When a week comes as one report, its orders are
         kept on their own days, but its totals are not used and the other days still wait for a report of their own.
       </P>
+      <P>
+        <strong>Payouts</strong> shows on the week once an app&apos;s weekly invoice has come with a report. It lists what each app
+        says it paid you for each week. Look for the money in your bank, tap <strong>It arrived</strong>, put in the amount and the
+        day, and Save. A smaller amount is marked as short, and a payout nobody has noted three days after its date
+        says <strong>Check the bank</strong>. <strong>The invoice</strong> under each one has the sales, commission, advertising and VAT
+        the app shows, and the orders held here for the same days once every one of those days has come in. Those two can differ: the apps
+        count some things their own way. Macaroonie doesn&apos;t read your bank, so nothing is ticked off by itself.
+      </P>
+      <P>
+        The reviews in a report go to <strong>Reviews</strong>, under To check. None goes on the website until someone puts it there.
+      </P>
       <InfoBox type="warn">
         If you also ring these orders up on a till that fills the cash-up, map them only once, or the day counts them twice.
       </InfoBox>

@@ -13,7 +13,7 @@ import { remapConnection } from '../../../src/services/itemMappingSvc.js'
 
 export const order = 50
 
-export const kinds = { expenseId: ['cash_expenses'], connectionId: ['pos_connections'], ruleId: ['ext_map_rules'], gloriaRuleId: ['gloriafood_map_rules'] }
+export const kinds = { expenseId: ['cash_expenses'], connectionId: ['pos_connections'], ruleId: ['ext_map_rules'], gloriaRuleId: ['gloriafood_map_rules'], payoutId: ['delivery_app_invoices'] }
 
 export async function fill(ctx) {
   const { V, mark, made, step, post, put, patch } = ctx
@@ -58,7 +58,8 @@ export async function fill(ctx) {
           status: 'ok', sales: { gross_sales: 12, net_sales: 10, orders: 1 },
           orders: [{ order_number: '4001', placed_at: at, status: 'Delivered at the door', subtotal: 12, items: [{ name: mark + ' Coffee', quantity: 1, price: 12, subtotal: 12 }] }],
           refunds: [{ order_number: '4001', date: at, status: 'Refunded in part', order_total: 12, partner_refund_value: 2, reason: mark + ' missing' }],
-        } } }),
+          latest_invoice: { invoice_number: mark + '-1', period_start: MONDAY, period_end: MONDAY, issued: MONDAY, payout: 9 },
+        } }, reviews: [{ id: 'deliveroo-1', source: 'deliveroo', date: MONDAY, rating: 4, comment: mark + ' said the noodles were good.' }] }),
       })
       if (r.statusCode !== 200) throw new Error(r.body)
     })

@@ -479,6 +479,18 @@ export const lines = [
     check: 'second',
   },
   {
+    id: 'cash.delivery-apps-payouts', page: '/cash-recon', where: 'Cash-up, the week, Payouts', kind: 'change',
+    what: 'See what Deliveroo and Just Eat say they paid out each week, and note what arrived in the bank',
+    pepper: 'page', tools: [],
+    routes: ['GET /api/delivery-apps/venues/:venueId/payouts', 'PUT /api/delivery-apps/venues/:venueId/payouts/:payoutId'],
+    says: 'Has last week\'s Just Eat money come in?',
+    buildOn: 'GET /api/delivery-apps/venues/:venueId/payouts gives each invoice with its state (shared/deliveryApps.js payoutState()); PUT .../payouts/:payoutId takes in_bank { amount, date } or null (Cash-up Use).',
+    size: 'small', worth: 'medium', who: 'Owners and whoever does the books, weekly',
+    risk: ['money'], riskNote: 'A payout noted as in the bank is no longer chased.',
+    proof: 'DeliveryAppsPayouts.jsx reads and saves both routes; no tool calls them, and delivery_app_invoices is in no report subject.',
+    check: 'second',
+  },
+  {
     id: 'cash.delivery-apps-key', page: '/cash-recon', where: 'Cash-up settings, Deliveroo and Just Eat', kind: 'setup',
     what: 'Make or replace the key another tool sends Deliveroo and Just Eat orders with',
     pepper: 'page', tools: [],

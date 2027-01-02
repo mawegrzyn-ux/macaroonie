@@ -584,6 +584,16 @@ export function Section() {
         later that day. <Mono>delivery_app_days.several_days</Mono>: the report held other days&apos; orders, so its totals
         are not known.
       </P>
+      <P>
+        Migration 452 reads the report&apos;s reviews and weekly invoices, in <Mono>readExtras()</Mono>, a transaction apart from the
+        orders. Reviews go to <Mono>reviews</Mono> with <Mono>source = &apos;push&apos;</Mono> through{' '}
+        <Mono>keepSentReviews()</Mono> (<Mono>services/reviewsSvc.js</Mono>): unapproved, once each, and never beside the same words
+        recorded off the site&apos;s page. <Mono>delivery_app_invoices</Mono> holds one row per venue, app and number;{' '}
+        <Mono>GET /api/delivery-apps/venues/:venueId/payouts</Mono> (View) gives each with <Mono>payoutState()</Mono> and the orders held
+        for its days, and <Mono>PUT .../payouts/:payoutId</Mono> (Use) takes <Mono>{'{ in_bank: { amount, date } | null }'}</Mono>.{' '}
+        <Mono>delivery_app_pushes.extras_read_at</Mono> is null until both are read: the job delivery-apps-clear
+        reads the ones left, without setting off rules.
+      </P>
       <H3>GloriaFood: importing past orders (migration 162)</H3>
       <P>
         The API has no history, so days before the link come from the order list GloriaFood&apos;s
