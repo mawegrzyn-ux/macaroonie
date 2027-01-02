@@ -27,7 +27,7 @@ import { answersNow } from '@/components/kit/rules'
 import { TempKeypadModal } from '@/components/foodSafety/shared'
 import { useAiStatus } from '@/components/ai/ChatView'
 import { QtyStepper, NumInput, StorageBadge, money, fmtDate, IS_TOUCH, CodeTag } from '@/components/purchasing/shared'
-import { orderTotals, fmtNum, receiveStatusFor, RECEIVE_STATUSES, addDays, nowAt, arrivedQty, withArrived } from '@shared/procurement.js'
+import { orderTotals, fmtNum, receiveStatusFor, RECEIVE_STATUSES, addDays, nowAt, arrivedQty, tempsOf, withArrived } from '@shared/procurement.js'
 import { leaveGuarded } from '@shared/signIn.js'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 import {
