@@ -9,10 +9,12 @@ import { footprintOf, frameOf, heightsOf, leanOf, slotsOf, solidsOf } from '@sha
 import { TRIMS, layersOf } from '@shared/scene/finishes.js'
 import { holesOf, wallPieces } from '@shared/scene/floor.js'
 import { onLegs } from '@shared/scene/made.js'
+import { isWallPiece } from '@shared/scene/piece.js'
 import { isPlatform, platformOf, raisedAt } from '@shared/scene/raised.js'
 import { along, cutOut, far, inside, rightWay, sidesOf, toLine } from '@shared/scene/shape.js'
 import { standsOn } from '@shared/scene/things.js'
 import { SOLID } from './lens.js'
+import { wallPiece } from './piece.js'
 import { makeAir } from './air.js'
 import { builderOf, toolsFor } from './kinds.js'
 
@@ -20,7 +22,7 @@ const WHITE = new THREE.Color(1, 1, 1)
 const ON_LEGS = new Set(['roundTable', 'slatStool', 'rack', 'drinksTower', 'paddedChair', 'woodenChair', 'plasticChair', 'armchair', 'highStool', 'roundStool', 'metalChair', 'mouldedChair', 'childChair', 'diningTable', 'highTable', 'windowBar', 'lowTable', 'picnicTable', 'patioHeater', 'wireShelving', 'storeShelves', 'rinseSink', 'hoodWasher', 'butcherBlock', 'barrier', 'bikeRack', 'parkBench', 'pavementSign', 'wetFloor', 'washBasins', 'toiletRails'])
 // Flat things that hang on a wall, and go when it goes.
 const ON_WALLS = new Set(['accentPanel', 'logo', 'picture', 'wallSign', 'wallLamp', 'wineRack', 'potRail', 'soapTowels', 'glassDoor', 'swingDoor', 'stripCurtain', 'shopFront', 'rollerShutter', 'awning', 'radiator', 'airCon', 'urinal', 'babyTable', 'handDryer', 'mirror', 'toiletSign', 'neonSign', 'neonPicture', 'hangingSign', 'menuBoard', 'wallClock', 'greenWall', 'lightStrip', 'fireExtinguisher', 'fireBlanket', 'alarmButton', 'exitSign', 'firstAid', 'handNotice', 'securityCamera', 'videoWall', 'insectKiller', 'plainDoor', 'electricCupboard', 'doorway', 'window', 'hatch'])
-const CUT = 1.1 // a wall between two rooms is cut to this height, or it would hide the room behind it
+export const CUT = 1.1 // a wall between two rooms is cut to this height, or it would hide the room behind it
 const POSTS = 2.1 // metres between a window's posts
 const RAILS = 3 // and between the rails across a high one
 const FOOT = 0.55 // metres of floor in a wall's shade
@@ -100,7 +102,7 @@ export function bake(group, { cast = true } = {}) {
 
 const outlineShape = pts => new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, -y)))
 /** Lays a finish made of numbers on a shape that says where each point is on it in metres: whole tiles from `start`, `turn`ed. */
-function layLook(g, { wide, tall, stands, turn }, start = [0, 0]) {
+export function layLook(g, { wide, tall, stands, turn }, start = [0, 0]) {
   const uv = g.attributes.uv
   const [c, s] = [Math.cos(turn), Math.sin(turn)]
   for (let i = 0; i < uv.count; i += 1) {
@@ -110,15 +112,15 @@ function layLook(g, { wide, tall, stands, turn }, start = [0, 0]) {
   }
   return g
 }
-const scaleUv = (g, x, y) => { const uv = g.attributes.uv; for (let i = 0; i < uv.count; i += 1) uv.setXY(i, uv.getX(i) * x, uv.getY(i) * y); return g }
-function mesh(parent, geometry, material, tint) {
+export const scaleUv = (g, x, y) => { const uv = g.attributes.uv; for (let i = 0; i < uv.count; i += 1) uv.setXY(i, uv.getX(i) * x, uv.getY(i) * y); return g }
+export function mesh(parent, geometry, material, tint) {
   const m = new THREE.Mesh(geometry, material)
   m.userData.tint = tint
   parent.add(m)
   return m
 }
 /** An outline standing from one height to another, in the plan's own metres. */
-function block(pts, bottom, top, grow = 0) {
+export function block(pts, bottom, top, grow = 0) {
   const g = new THREE.ExtrudeGeometry(outlineShape(pts), { depth: Math.max(0.002, top - bottom - (grow ? 0.02 : 0)), bevelEnabled: grow > 0, bevelSize: grow, bevelThickness: 0.01, bevelSegments: 2 })
   g.rotateX(-Math.PI / 2)
   g.translate(0, bottom + (grow ? 0.01 : 0), 0)
@@ -238,6 +240,25 @@ function ceilings(plan, mats) {
   return bake(into, { cast: false })
 }
 
+/** A straight piece of a wall's trim, or of its dark wood for none. */
+export function plank(g, mats, trim, w, h, d, x, y, z) {
+  const look = trim === TRIMS.none ? 'darkWood' : trim.metal ? 'metal' : trim.colour == null ? 'wood' : 'satin'
+  mesh(g, new THREE.BoxGeometry(w, h, d), mats.finish(look), trim.colour ?? undefined).position.set(x, y, z)
+}
+/** What runs along the foot of a face of a wall, `w` wide with its middle at `x`: on its front at `z`, or its back (`by` -1). `high(x)`: how high the wall is there. */
+export function footing(g, mats, wall, { x, w, low, z, by, high }) {
+  // What was picked for its foot, or what goes with what it is made of there. Plastered walls have boards, the others a skirting.
+  const foot = wall.foot || (wall.band?.from === 0 ? 'none' : plainFoot(wall.finish))
+  if (foot) { if (foot !== 'none') plank(g, mats, TRIMS[foot], w, 0.1, 0.02, x, low + 0.05, z + 0.01 * by); return }
+  if (['tile', 'green', 'panel', 'brick'].includes(wall.finish)) { mesh(g, new THREE.BoxGeometry(w, 0.1, 0.02), mats.finish('metal'), 0x5c6267).position.set(x, low + 0.05, z + 0.01 * by); return }
+  const k = Math.max(1, Math.round(w / 0.32))
+  const at = Array.from({ length: k }, (_, i) => x - w / 2 + (i + 0.5) * w / k)
+  const ups = at.map(v => Math.min(1, Math.min(...[-1, 0, 1].map(s => high(v + s * (w / k / 2 - 0.001)))) - low - 0.06))
+  ups.forEach((up, i) => { if (up > 0.05) plank(g, mats, TRIMS.none, w / k - 0.015, up, 0.022, at[i], low + up / 2, z + 0.011 * by) })
+  const least = Math.min(...ups)
+  if (least > 0.05) plank(g, mats, TRIMS.none, w, 0.05, 0.05, x, low + least + 0.02, z + 0.025 * by)
+}
+
 /**
  * One wall, less its doors and windows, with the way its inside looks: it is left out while the camera is
  * behind it, unless it stands in a room (`inner`). One with another room behind it is cut low while it is seen
@@ -267,8 +288,8 @@ function wallOf(wall, mats, rooms, foot, items) {
     const g = new THREE.Group()
     g.position.set(mid[0], 0, mid[1])
     g.rotation.y = Math.atan2(n[0], n[1])
-    const wood = (w, h, d, x, y, z) => mesh(g, new THREE.BoxGeometry(w, h, d), mats.finish('darkWood')).position.set(x, y, z)
-    const strip = (trim, w, h, d, x, y, z) => mesh(g, new THREE.BoxGeometry(w, h, d), mats.finish(trim.metal ? 'metal' : trim.colour == null ? 'wood' : 'satin'), trim.colour ?? undefined).position.set(x, y, z)
+    const wood = (...at) => plank(g, mats, TRIMS.none, ...at)
+    const strip = (trim, ...at) => plank(g, mats, trim, ...at)
     for (const { from, to, low, high } of pieces) {
       const hi = Math.min(high, top)
       const [w, x] = [to - from, (from + to) / 2 - long / 2]
@@ -305,23 +326,7 @@ function wallOf(wall, mats, rooms, foot, items) {
       }
       // A board along its top, as over a wall cut low; not under a window or a door's lintel's own frame.
       if (hi >= Math.min(full, top) - 0.01) wood(w + (pieces.length > 1 ? 0 : 0.04), 0.07, thick + 0.06, x, hi + 0.035, -thick / 2)
-      if (low < 0.1 && top > 1.8) {
-        // Plastered walls have boards along the foot, the others a skirting.
-        const faces = out.inner ? [0, -thick] : [0]
-        for (const z of faces) {
-          const by = z ? -1 : 1
-          // What was picked for its foot, or what goes with what it is made of there.
-          const foot = wall.foot || (wall.band?.from === 0 ? 'none' : plainFoot(wall.finish))
-          if (foot) { if (foot !== 'none') strip(TRIMS[foot], w, 0.1, 0.02, x, low + 0.05, z + 0.01 * by) }
-          else if (['tile', 'green', 'panel', 'brick'].includes(wall.finish)) mesh(g, new THREE.BoxGeometry(w, 0.1, 0.02), mats.finish('metal'), 0x5c6267).position.set(x, low + 0.05, z + 0.01 * by)
-          else {
-            const up = Math.min(1, hi - low - 0.06)
-            const k = Math.max(1, Math.round(w / 0.32))
-            for (let i = 0; i < k; i += 1) wood(w / k - 0.015, up, 0.022, x - w / 2 + (i + 0.5) * w / k, low + up / 2, z + 0.011 * by)
-            wood(w, 0.05, 0.05, x, low + up + 0.02, z + 0.025 * by)
-          }
-        }
-      }
+      if (low < 0.1 && top > 1.8) for (const z of out.inner ? [0, -thick] : [0]) footing(g, mats, wall, { x, w, low, z, by: z ? -1 : 1, high: () => hi })
     }
     return leant(bake(g))
   }
@@ -443,6 +448,13 @@ export function buildRoom(plan, mats, skip = null) {
     const laid = (lies || item.raised) && standing(item).multiply(standing({ ...item, lean: 0, tip: 0, raised: 0 }).invert())
     const base = laid ? new THREE.Group() : fixed
     if (laid) { base.applyMatrix4(laid); fixed.add(base) }
+    if (isWallPiece(item)) {
+      const made = wallPiece(item, mats, outlines)
+      walls.push(made)
+      // Cut low it is tapped as far as it is seen.
+      for (const [low, high, wall] of made.between ? [[z1, Math.min(z2, CUT), null], [Math.max(z1, CUT), z2, made]] : [[z1, z2, made]]) { const g = made.solid(low, high); if (g) pick(g, { item: item.id, wall }) }
+      continue
+    }
     const wall = (ON_WALLS.has(item.kind) || (['made', 'model'].includes(item.kind) && standsOn(item) === 'wall')) && item.solid === false ? walls.find(w => w.hangs(f)) : null
     ;(wall ? wall.things : fixed).add(own)
     const tools = () => Object.assign(toolsFor(own, mats, item, f, [z1, Math.min(z2, item.kind === 'staircase' ? plan.high || 3 : z2)], accent), { level: plan.level, plan, worked: !!plan.spots?.cooks?.some(round => round.includes(item.id)) })

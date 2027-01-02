@@ -268,3 +268,14 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - On a worktop with too little room for a board they wipe it; the store designer doesn't say so.
 - Staff who walk about in the store designer's 3D room stand still and have no tools.
 - Measured in software 3D only, not on a real tablet.
+
+**935. Pieces of wall with a shape of their own: what isn't there** *(2 Jan 2027)*
+- No doors or windows in one, and nothing hangs on one: a picture or a menu screen looks for a plain wall. An opening can be drawn as part of its shape from the front.
+- It doesn't go along when a side of its room is pushed or a corner moved, as a wall does. It does when the whole room is moved.
+- A gap is closed as the walls are then: after the leaning wall is moved, its piece is moved or fitted by hand.
+- Tiles begin again at a piece: their joints don't go on from the wall beside it, but rows do line up by height.
+- A balustrade round a hole doesn't know that it stands against one, and a raised floor doesn't lift one.
+- Its shape from the front is changed in the panel only, not on the 3D picture.
+- Pepper names one when it compares a practice layout, and puts none on a plan it reads off a drawing.
+- A leaning wall still has no control for its lean (844).
+- Which gap the owner meant isn't confirmed: read as the one beside the entrance, where the glass front leans away from the door. Not tried on a real tablet.

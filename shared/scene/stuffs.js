@@ -6,6 +6,8 @@
 // 'brand:logo'. Pure.
 
 /** Each: name; across: millimetres one repeat covers, along and up; colour: what it looks like from far; dye: takes any colour, `colour` until one is picked. */
+import { isWallPiece } from './piece.js'
+
 export const STUFFS = {
   oak: { name: 'Oak', across: [1830, 1830], colour: 0xb58a55 },
   walnut: { name: 'Walnut', across: [1000, 1000], colour: 0x74543f },
@@ -46,5 +48,5 @@ export const isPicture = v => v === LOGO || (typeof v === 'string' && v.length <
 /** Every picture on a plan, each once. */
 export function picturesOn(plan) {
   const of = f => (f && typeof f === 'object' && f.sort === 'picture' ? [f.image] : [])
-  return [...new Set([...plan.items.flatMap(i => [...(i.options?.image ? [i.options.image] : []), ...of(i.options?.floor)]), ...plan.rooms.flatMap(r => [...of(r.floor), ...(r.zones || []).flatMap(z => of(z.floor))]), ...plan.walls.flatMap(w => [...of(w.finish), ...of(w.band?.finish)])])]
+  return [...new Set([...plan.items.flatMap(i => [...(i.options?.image ? [i.options.image] : []), ...of(i.options?.floor), ...(isWallPiece(i) ? [...of(i.options?.finish), ...of(i.options?.band?.finish)] : [])]), ...plan.rooms.flatMap(r => [...of(r.floor), ...(r.zones || []).flatMap(z => of(z.floor))]), ...plan.walls.flatMap(w => [...of(w.finish), ...of(w.band?.finish)])])]
 }

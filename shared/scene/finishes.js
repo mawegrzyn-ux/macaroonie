@@ -20,6 +20,7 @@
 //
 // Pure: three/looks.js paints them, checkPlan() refuses what can't be painted.
 
+import { isWallPiece } from './piece.js'
 import { LAID, STUFFS, WOODS, isPicture, isStuff, isWood } from './stuffs.js'
 
 export const MAX_LOOKS = 16 // different ones made of numbers a plan may have: each is pictures on the graphics card
@@ -122,7 +123,7 @@ export const isDressed = w => (w.band == null || (typeof w.band === 'object' && 
 
 /** How many different finishes made of numbers a plan has. */
 export function looksOn(plan) {
-  const all = [...plan.rooms.flatMap(r => [r.floor, ...(r.zones || []).map(z => z.floor)]), ...plan.walls.flatMap(w => [w.finish, w.band?.finish]), ...plan.items.map(i => i.options?.floor)]
+  const all = [...plan.rooms.flatMap(r => [r.floor, ...(r.zones || []).map(z => z.floor)]), ...plan.walls.flatMap(w => [w.finish, w.band?.finish]), ...plan.items.flatMap(i => [i.options?.floor, ...(isWallPiece(i) ? [i.options?.finish, i.options?.band?.finish] : [])])]
   return new Set(all.filter(f => f && typeof f === 'object').map(f => JSON.stringify(f))).size
 }
 

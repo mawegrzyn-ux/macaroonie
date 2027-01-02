@@ -17,6 +17,7 @@ import { frameOf } from '@shared/scene/frame.js'
 import { isPlatform, shapesFloor } from '@shared/scene/raised.js'
 import { COLDEST, WARMEST } from '@shared/scene/sizes.js'
 import { levelOf } from '@shared/scene/levels.js'
+import { fromFront, isWallPiece } from '@shared/scene/piece.js'
 import { chairOf, chairsFor, mostSeats, takesSeats } from '@shared/scene/seats.js'
 import { NEON_KIND } from '@shared/scene/neon.js'
 import { cabinOf, escalatorOf, hoistOf, isHoist, isWay, riseOf, shapeOf, sillOf, spans, stairsOf } from '@shared/scene/ways.js'
@@ -28,6 +29,7 @@ import { MAX_IN_A_ROW } from '@shared/scene/plan.js'
 import { PicturePick } from '@/components/media/PicturePick'
 import { Brand } from './finishes'
 import { Balustrades, Raised } from './floors'
+import { PieceShape } from './pieces'
 import { PartColours } from './things'
 
 const Cm = ({ label, value, min = 1, max = 2000, onChange }) => <Field label={label}><NumberBox value={Math.round(value) / 10} decimals={1} min={min} max={max} className="w-full" onChange={v => v != null && onChange(Math.round(v * 10))} /></Field>
@@ -201,7 +203,7 @@ export function Picked({ plan, item, group = 0, onPlan, onCopy, onRemove, onDone
   const { mid, wide, deep } = boxOf(item)
   const [z1, z2] = item.z || [0, 900]
   const turn = degrees(item)
-  const hangs = standsOn(item) === 'wall' || z1 > 0 || item.kind === 'balustrade'
+  const hangs = standsOn(item) === 'wall' || z1 > 0 || item.kind === 'balustrade' || isWallPiece(item)
   const nudge = (dx, dy) => onPlan(moveTo(plan, id, [mid[0] + dx, mid[1] + dy], 0).plan)
   const sorts = sortsOf(item.kind)
   const limits = limitsOf(item)
@@ -217,6 +219,7 @@ export function Picked({ plan, item, group = 0, onPlan, onCopy, onRemove, onDone
       <Field label="Name"><input value={item.name || ''} maxLength={120} onChange={e => onPlan(change(plan, id, { name: e.target.value }))} className={inputCls} /></Field>
       {isHoist(item) && <Hoist plan={plan} item={item} onPlan={onPlan} />}
       {['void', 'balustrade'].includes(item.kind) && <Balustrades plan={plan} item={item} onPlan={onPlan} />}
+      {isWallPiece(item) && <PieceShape plan={plan} item={item} onPlan={onPlan} />}
       {isPlatform(item) && <Raised plan={plan} item={item} onPlan={onPlan} />}
       {item.kind === 'coldRoom' && <Cold item={item} onChange={opt} onFreezer={onFreezer && !item.lean && !item.tip ? onFreezer : null} />}
       {item.kind === 'till' && <Field label="Its stand" group><Segmented label="Its stand" value={item.options?.stand || 'low'} onChange={v => opt({ stand: v === 'low' ? null : v })} options={[{ value: 'low', label: 'Low' }, { value: 'tall', label: 'Tall' }]} /></Field>}
@@ -251,7 +254,7 @@ export function Picked({ plan, item, group = 0, onPlan, onCopy, onRemove, onDone
       {isWay(item) && <Way plan={plan} item={item} onPlan={onPlan} />}
       {!spans(item) && <div className="grid grid-cols-2 gap-3">
         <Cm label={item.kind === 'balustrade' ? 'Length, cm' : 'Width, cm'} value={wide} {...cm(limits.wide)} onChange={v => onPlan(sizeTo(plan, id, { wide: v }))} />
-        <Cm label={item.kind === 'balustrade' ? 'Thickness, cm' : 'Depth, cm'} value={deep} {...cm(limits.deep)} onChange={v => onPlan(sizeTo(plan, id, { deep: v }))} />
+        <Cm label={item.kind === 'balustrade' || (isWallPiece(item) && fromFront(item)) ? 'Thickness, cm' : 'Depth, cm'} value={deep} {...cm(limits.deep)} onChange={v => onPlan(sizeTo(plan, id, { deep: v }))} />
         <Cm label={item.kind === 'void' ? 'Balustrade height, cm' : 'Height, cm'} value={z2 - z1} {...cm(limits.high)} onChange={v => onPlan(sizeTo(plan, id, { z: [z1, z1 + v] }))} />
         {hangs && <Cm label="Off the floor, cm" value={z1} min={0} max={1000} onChange={v => onPlan(sizeTo(plan, id, { z: [v, v + z2 - z1] }))} />}
       </div>}

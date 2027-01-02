@@ -77,7 +77,7 @@ export function makeHouse(first, mats) {
   const keyOf = item => {
     const f = frameOf(item)
     const cm = v => Math.round(v * 1000)
-    return JSON.stringify([item.kind, item.level, item.solid, item.options, plan.accent, item.z && item.z[1] - item.z[0], f.size.map(cm), item.outline && [item.faces, f.outline.map(p => p.map((v, i) => cm(v - f.mid[i])))]])
+    return JSON.stringify([item.kind, item.level, item.solid, item.options, plan.accent, item.z && item.z[1] - item.z[0], item.options?.band && item.z, f.size.map(cm), item.outline && [item.faces, f.outline.map(p => p.map((v, i) => cm(v - f.mid[i])))]])
   }
   /** Puts it where its thing is now. */
   function lay() {

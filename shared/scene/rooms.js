@@ -16,7 +16,8 @@
 import { footprintOf, frameOf } from './frame.js'
 import { levelOf } from './levels.js'
 import { CUTS, onLevel } from './floor.js'
-import { along, areaOf, crossesItself, cutOut, far, inside, rightWay, sidesOf, toLine } from './shape.js'
+import { along, areaOf, bowed, crossesItself, cutOut, far, inside, rightWay, roundedOff, sidesOf, toLine } from './shape.js'
+import { isWallPiece } from './piece.js'
 import { MAX_CORNERS, MAX_ROOMS, MAX_WALLS, holds } from './sizes.js'
 import { standsOn } from './things.js'
 
@@ -29,7 +30,6 @@ const EDGE = 300 // floor kept round the rooms in the plan's view
 const ON = 12    // a wall this near a side lies on it
 const SAME = 6   // two corners this near are one
 const HUNG = 420 // a thing on a wall is this near its line
-const PIECE = 500 // the length of a curve's pieces
 
 const round = Math.round
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
@@ -240,22 +240,8 @@ export function roundCorner(plan, id, i, radius) {
   const room = roomOf(plan, id)
   const n = room.outline.length
   const [a, b, c] = [-1, 0, 1].map(k => room.outline[(i + k + n) % n])
-  const [p, q] = [a, c].map(e => { const l = far(b, e) || 1; return [(e[0] - b[0]) / l, (e[1] - b[1]) / l] })
-  const half = Math.acos(clamp(p[0] * q[0] + p[1] * q[1], -1, 1)) / 2
-  if (half > 1.55 || half < 0.05) return plan
-  const cut = Math.min(radius / Math.tan(half), far(a, b) * 0.48, far(b, c) * 0.48)
-  const r = cut * Math.tan(half)
-  if (cut < 50) return plan
-  const mid = [p[0] + q[0], p[1] + q[1]]
-  const l = Math.hypot(...mid)
-  const centre = [b[0] + mid[0] / l * r / Math.sin(half), b[1] + mid[1] / l * r / Math.sin(half)]
-  const [from, to] = [p, q].map(v => [b[0] + v[0] * cut, b[1] + v[1] * cut])
-  const start = Math.atan2(from[1] - centre[1], from[0] - centre[0])
-  const end = Math.atan2(to[1] - centre[1], to[0] - centre[0])
-  const turn = Math.atan2(Math.sin(end - start), Math.cos(end - start))
-  const pieces = clamp(Math.ceil(Math.abs(turn) / (Math.PI / 12)), 2, 12)
-  if (n + pieces > MAX_CORNERS) return plan
-  const arc = Array.from({ length: pieces + 1 }, (_, k) => whole([centre[0] + Math.cos(start + turn * k / pieces) * r, centre[1] + Math.sin(start + turn * k / pieces) * r]))
+  const arc = roundedOff(room.outline, i, radius)
+  if (!arc || n + arc.length - 1 > MAX_CORNERS) return plan
   let next = swapRooms(plan, x => (x.id === id ? { ...x, outline: [...x.outline.slice(0, i), ...arc, ...x.outline.slice(i + 1)] } : x))
   // The walls that met at the corner end where the curve starts, and go round it as they were.
   const own = plan.walls.filter(w => w.level === room.level && liesOn(w.line, [a, b]) && w.line.some(v => same(v, b)))
@@ -268,23 +254,8 @@ export function roundCorner(plan, id, i, radius) {
 export function bowSide(plan, id, i, bow) {
   const room = roomOf(plan, id)
   const [a, b] = sidesOf(room.outline)[i]
-  const long = far(a, b)
-  const h = clamp(bow, -long / 2, long / 2)
-  if (Math.abs(h) < 20 || long < 300) return plan
-  const r = (long * long / 4 + h * h) / (2 * Math.abs(h))
-  const half = 2 * Math.atan(2 * Math.abs(h) / long)
-  const pieces = 2 * clamp(Math.ceil(half * r / PIECE), 2, 12)
-  if (room.outline.length + pieces > MAX_CORNERS) return plan
-  const e = [(b[0] - a[0]) / long, (b[1] - a[1]) / long]
-  const out = [e[1] * Math.sign(h), -e[0] * Math.sign(h)] // away from the room: its inside is on the right
-  const m = along(a, b, 0.5)
-  const arc = Array.from({ length: pieces + 1 }, (_, k) => {
-    if (!k) return a
-    if (k === pieces) return b
-    const t = -half + 2 * half * k / pieces
-    const [x, y] = [Math.sin(t) * r, Math.cos(t) * r - (r - Math.abs(h))]
-    return whole([m[0] + e[0] * x + out[0] * y, m[1] + e[1] * x + out[1] * y])
-  })
+  const arc = bowed(a, b, bow)
+  if (!arc || room.outline.length + arc.length - 1 > MAX_CORNERS) return plan
   const next = swapRooms(plan, x => {
     if (x.level !== room.level) return x
     const sides = sidesOf(x.outline)
@@ -355,6 +326,8 @@ export function thingsIn(plan, room) {
     const f = frameOf(i)
     const mid = f.mid.map(v => v * 1000)
     if (inside(room.outline, mid)) return true
+    // A piece of wall just outside the edge, as where a glass front leans out of it.
+    if (isWallPiece(i) && cornersOf(i).some(p => sidesOf(room.outline).some(l => toLine(p, l).far < 250))) return !on(plan, room.level).some(r => r.id !== room.id && inside(r.outline, mid))
     return (standsOn(i) === 'wall' || CUTS.has(i.kind)) && walls.some(w => toLine(mid, w.line).far < HUNG)
   })
 }

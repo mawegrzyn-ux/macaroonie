@@ -684,3 +684,19 @@ baskets never moved, tools came and went in their hands, they turned on the spot
 - **An apron** hangs from the hips by two bones of its own, a side each. A leg that comes forward pushes its side out, and it falls back a moment later (`hang()` in `people/folk.js`; `people.bin` is as it was).
 - **Only what somebody works at** (`spots.cooks`) is drawn in parts that move; the rest is joined as before. On the Arena's ground floor that is 55 more draw calls (258 to 313), with no measurable change in the time a
   picture takes in software 3D. The store designer draws its people standing, with no tools.
+
+## 33. Pieces of wall with a shape of their own
+
+2 Jan 2027, no migration. The owner: "while the wall and doors render great, i do have a gap, in real life there is a bit of wall there, is there a possibility to introduce custom shape walls, similar to floors".
+
+- **It is a thing on the plan (`wallPiece`), not a wall with more options.** A wall is a line: sides of rooms, doors, what hangs on it and who walks by all read that line, and a shape with no line would be an exception in each.
+  Moving, turning, copying, grouping, removing, undoing, a practice copy and its comparison work on things already, so a piece has them all. What makes it a wall is how it is drawn and that it takes a wall's finish, band and foot.
+- **Two ways to draw one** (`options.from`): from `above`, an outline as high as its z, for infills, thick corners and odd pillars; from its `front`, a shape on its face, as thick as it is deep, for sloping tops, triangles and slanted ends.
+- **Its corners are shares of its own box** (`options.shape`, 0 to 1). So typing a width stretches it and a turn leaves it alone, without any code that changes things knowing of shapes. `pointsOf()` gives them in millimetres; 60 corners at most.
+- **The gap beside a leaning wall** (`gapsOf()`, `closeGap()`): at an end of it, square to it, from straight up over its foot out to where it leans; where another leaning wall goes on over a door it stops there. Over the door, the flat piece
+  between that wall's foot and the line of the walls beside it. And from an upright wall's end on to the leaning wall it stops before. Each is made of the nearest upright wall that isn't glass. A piece that is there has Fit its left or right end.
+- **Drawn** by `three/piece.js` as one of the room's walls: cut low in a room, gone while the camera is behind it where it is against an outer wall, whole outside the rooms and while it is picked.
+- **People** go round what stands on the floor and under what starts over their heads: one drawn from its front is taken in upright slices (`slicesOf()`).
+- **No doors or windows** in one: nothing is cut out of it. The panel says so, and Worth a look does when a door is put on one.
+- **Measured** on the Arena's ground floor in software 3D, with three pieces at its entrance: 263 draw calls before and 269 after (395 and 401 with All walls), 595 and 609 ms a picture with All walls, which is within what it varies by.
+- **The Arena plan itself isn't changed**: the owner closes the gap with the tool.

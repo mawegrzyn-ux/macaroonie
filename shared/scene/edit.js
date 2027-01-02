@@ -21,6 +21,7 @@
 import { coldWays } from './cold.js'
 import { coldRoomOf, degreesOf, footprintOf, frameOf, leanOf, reachesOf, solidsOf } from './frame.js'
 import { CUTS, PASSES, onLevel } from './floor.js'
+import { isWallPiece } from './piece.js'
 import { GROUND, groundOf, levelOf, nextTo } from './levels.js'
 import { MAX_IN_A_ROW } from './plan.js'
 import { addRoom, outlineOf, roomProblems } from './rooms.js'
@@ -40,7 +41,7 @@ const SAYS = { 0: 'south', 90: 'east', 180: 'north', 270: 'west' }
 
 const round = Math.round
 const grid = v => round(v / GRID) * GRID
-const turnOf = d => { const v = ((round(d * 10) / 10) % 360 + 360) % 360; return SAYS[v] ?? v }
+export const turnOf = d => { const v = ((round(d * 10) / 10) % 360 + 360) % 360; return SAYS[v] ?? round(v * 10) / 10 }
 export const degrees = item => ((degreesOf(item.faces) % 360) + 360) % 360
 const swap = (plan, id, change) => ({ ...plan, items: plan.items.map(i => (i.id === id ? change(i) : i)) })
 export const find = (plan, id) => plan.items.find(i => i.id === id) || null
@@ -252,6 +253,7 @@ export function sizeTo(plan, id, { wide, deep, z }) {
 export function limitsOf(item) {
   const thing = thingOf(item)
   if (isPlatform(item)) return { wide: [500, 20000], deep: [500, 20000], high: [50, MAX_RAISED] }
+  if (isWallPiece(item)) return { wide: [50, 20000], deep: [20, 20000], high: [50, 12000] }
   if (item.kind === 'void') return { wide: [200, 20000], deep: [200, 20000], high: [300, 2500] }
   const near = v => [Math.ceil(v * (1 - FLEX)), Math.floor(v * (1 + FLEX))]
   return thing?.file ? { wide: near(thing.size[0]), deep: near(thing.size[1]), high: near(thing.z[1] - thing.z[0]) } : { wide: [20, 20000], deep: [10, 20000], high: [5, 12000] }
@@ -456,6 +458,7 @@ export function addThing(whole, thing, at, level = groundOf(whole)) {
   const to = (thing.on === 'wall' ? onFreeWall : thing.on === 'top' ? onCounter : isPlatform(thing) ? underAll : thing.solid === false ? () => null : onFloor)(plan, item, mid)
   // From the ceiling of its own level, however high that is.
   if (thing.on === 'ceiling') item.z = hangFrom(thing, thing.z, round(plan.high * MM))
+  if (isWallPiece(item)) item.z = [0, round(plan.high * MM)] // as high as a wall
   const put = { ...item, ...(to ? { spot: to.mid.map(round) } : {}), ...(to?.faces != null ? { faces: typeof to.faces === 'string' ? to.faces : turnOf(to.faces) } : {}) }
   return { plan: { ...whole, items: [...whole.items, settled(plan, put)] }, id }
 }
@@ -572,6 +575,7 @@ function onTop(a, b) {
 function drawnIn(item, by) {
   if (leanOf(item)) return drawnIn(solidsOf(item)[0], by)
   const box = boxOf(item)
+  if (frameOf(item).outline && !item.outline) return cornersOf(item).map(([x, y]) => [x + Math.sign(box.mid[0] - x) * by, y + Math.sign(box.mid[1] - y) * by])
   if (item.outline) return cornersOf({ ...item, outline: item.outline.map(([x, y]) => [x + Math.sign(box.mid[0] - x) * by, y + Math.sign(box.mid[1] - y) * by]) })
   // From its corners as they are: a table's seats are in them.
   const pts = cornersOf(item)
@@ -621,6 +625,8 @@ function waysWrong(plan, walk) {
   return out
 }
 
+// What may run into one another: walls do.
+const builds = i => isWallPiece(i) || i.kind === 'plainColumn' || i.kind === 'roundColumn'
 /** One level's things (onLevel()). */
 function problemsOn(plan, walk) {
   const out = []
@@ -633,13 +639,19 @@ function problemsOn(plan, walk) {
   const small = new Map(solids.map(i => [i.id, solidsOf(i).map(p => drawnIn(p, TOUCH))]))
   const high = new Map(solids.map(i => [i.id, reachesOf(i)]))
   solids.forEach((a, n) => {
-    if (!spans(a) && !cornersOf(a).every(indoors)) return say(a, called(a) + ' is outside the room.')
-    const other = solids.slice(0, n).find(b => beside(high.get(a.id), high.get(b.id)) && small.get(a.id).some(p => small.get(b.id).some(q => onTop(p, q))))
+    // A piece of wall may stand out of the room, as a wall does; not all of it.
+    if (!spans(a) && !(isWallPiece(a) ? cornersOf(a).some(indoors) : cornersOf(a).every(indoors))) return say(a, called(a) + ' is outside the room.')
+    const other = solids.slice(0, n).find(b => !(builds(a) && builds(b)) && beside(high.get(a.id), high.get(b.id)) && small.get(a.id).some(p => small.get(b.id).some(q => onTop(p, q))))
     if (other) say(a, called(a) + ' and ' + called(other) + ' are on top of each other.')
     return undefined
   })
   const canStand = ({ at }) => { const near = walk.near(at); return near && Math.hypot(near[0] - at[0], near[1] - at[1]) < 0.45 }
   for (const i of plan.items) {
+    // Nothing is cut out of a piece of wall.
+    if (CUTS.has(i.kind) && !(plan.walls || []).some(w => toLine(boxOf(i).mid, w.line).far < 420)) {
+      const p = solids.find(s => isWallPiece(s) && beside(reachesOf(i), reachesOf(s)) && (inside(cornersOf(s), boxOf(i).mid) || cornersSides(cornersOf(s)).some(l => toLine(boxOf(i).mid, l).far < 150)))
+      if (p) say(i, `${called(i)} is on ${called(p)}, which can't have a door or a window in it: put a plain wall there for it.`)
+    }
     if (i.solid === false && !rooms.some(r => inside(r, boxOf(i).mid)) && !lines.some(l => toLine(boxOf(i).mid, l).far < 400)) say(i, called(i) + ' is outside the room.')
     // On a raised floor with a foot over its edge.
     if (!standsOn(i) && !spans(i) && !shapesFloor(i) && (i.z?.[0] ?? 0) < 300 && i.kind !== 'balustrade') {

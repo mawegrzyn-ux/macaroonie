@@ -6,6 +6,7 @@
 
 import { MAX_LOOKS, isCeiling, isDressed, isFinish, isPart, looksOn } from './finishes.js'
 import { MAX_LEVELS } from './levels.js'
+import { isShape, isWallPiece } from './piece.js'
 import { isMade, tooMuchMade } from './made.js'
 import { PLAN_MODELS, isOwnModel, modelsOn } from './model.js'
 import { CHAIRS } from './seats.js'
@@ -101,6 +102,8 @@ export function checkPlan(plan) {
     if (['stairs', 'escalator', 'void', 'balustrade'].includes(i.kind) && !(plain(i.options) && checkRails(i.options) && oneOf(i.options?.round, [true]))) return what + ' has a balustrade that can\'t be drawn.'
     if (i.kind === 'platform' && !(Array.isArray(i.z) && i.z[0] === 0 && from(i.z[1], 20, MAX_RAISED) && !i.lean && !i.tip && plain(i.options) && sides(i.options?.stepsAt) && (i.options?.floor == null || isFinish(i.options.floor)))) return what + ' must be a floor at most ' + MAX_RAISED / 10 + ' cm higher, with steps on its own sides.'
     if (!heights(i.z)) return what + ' has no proper height.'
+    if (isWallPiece(i) && !(pair(i.spot) && pair(i.size) && i.size.every(v => v >= 1) && !i.at && Array.isArray(i.z) && plain(i.options) && isShape(i.options?.shape) && oneOf(i.options?.from, ['above', 'front']))) return what + ' has a shape that can\'t be drawn.'
+    if (isWallPiece(i) && !(isFinish(i.options.finish) && isDressed(i.options))) return what + ' is made of something that can\'t be drawn.'
     if (![i.lean, i.tip].every(v => from(v, -180, 180))) return what + ' leans or lies in a way that can\'t be drawn.'
     if (!plain(i.options) || !list(i.options?.bowls, 20, () => true)) return what + ' has options that can\'t be read.'
     if (!plain(i.options?.look) || Object.keys(i.options?.look || {}).length > MAX_PARTS || !Object.values(i.options?.look || {}).every(isPart)) return what + ' has a colour that isn\'t one.'

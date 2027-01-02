@@ -3,6 +3,7 @@
 // they are; one that goes in or changes places moves those over it (or under
 // it, below the street) so that no two are in each other.
 
+import { isWallPiece } from './piece.js'
 import { GROUND, MAX_LEVELS, SLAB, groundOf, levelOf } from './levels.js'
 import { holds } from './sizes.js'
 import { freshGroups } from './several.js'
@@ -89,7 +90,8 @@ export function growLevel(plan, id, high) {
   const levels = plan.levels.map(l => (l.id === id ? { ...l, high, up: was.up < 0 ? l.up - by : l.up } : was.up < 0 ? (l.up < was.up ? { ...l, up: l.up - by } : l) : l.up > was.up ? { ...l, up: l.up + by } : l))
   if (levels.some((l, i) => i && l.up - levels[i - 1].up < 300)) return plan
   const walls = plan.walls.map(w => (w.level === id && w.z?.[1] > high ? { ...w, z: [w.z[0], Math.max(w.z[0], high)] } : w))
-  return settleWays(hungAgain({ ...plan, levels, walls }, plan))
+  const items = plan.items.map(i => (isWallPiece(i) && i.level === id && i.z[1] > high && i.z[0] < high - 50 ? { ...i, z: [i.z[0], high] } : i))
+  return settleWays(hungAgain({ ...plan, levels, walls, items }, plan))
 }
 
 /** The levels in another order, from the bottom up: stacked again, the place at the street staying at 0. */

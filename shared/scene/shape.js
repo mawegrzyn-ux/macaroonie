@@ -89,8 +89,8 @@ export function triangles(outline) {
   return out
 }
 
-/** The part of a piece with no dents that is on one side of the line a to b: `side` 1 its right on the sheet, -1 its left. */
-function half(piece, a, b, side) {
+/** The part of a piece with no dents that is on one side of the line a to b: `side` 1 its right on the sheet, -1 its left. Null for none of it. */
+export function half(piece, a, b, side) {
   const out = []
   piece.forEach((p, i) => {
     const q = piece[(i + 1) % piece.length]
@@ -123,6 +123,47 @@ export function cutOut(outline, holes) {
     })
   }
   return pieces
+}
+
+/** What a corner of an outline becomes when it is rounded off by a radius, as far as its sides are long enough: short straight pieces. Null where nothing can be. */
+export function roundedOff(outline, i, radius) {
+  const n = outline.length
+  const [a, b, c] = [-1, 0, 1].map(k => outline[(i + k + n) % n])
+  const [p, q] = [a, c].map(e => { const l = far(b, e) || 1; return [(e[0] - b[0]) / l, (e[1] - b[1]) / l] })
+  const turn = Math.acos(Math.max(-1, Math.min(1, p[0] * q[0] + p[1] * q[1]))) / 2
+  if (turn > 1.55 || turn < 0.05) return null
+  const cut = Math.min(radius / Math.tan(turn), far(a, b) * 0.48, far(b, c) * 0.48)
+  const r = cut * Math.tan(turn)
+  if (cut < 50) return null
+  const mid = [p[0] + q[0], p[1] + q[1]]
+  const l = Math.hypot(...mid)
+  const centre = [b[0] + mid[0] / l * r / Math.sin(turn), b[1] + mid[1] / l * r / Math.sin(turn)]
+  const [from, to] = [p, q].map(v => [b[0] + v[0] * cut, b[1] + v[1] * cut])
+  const start = Math.atan2(from[1] - centre[1], from[0] - centre[0])
+  const end = Math.atan2(to[1] - centre[1], to[0] - centre[0])
+  const way = Math.atan2(Math.sin(end - start), Math.cos(end - start))
+  const pieces = Math.max(2, Math.min(12, Math.ceil(Math.abs(way) / (Math.PI / 12))))
+  return Array.from({ length: pieces + 1 }, (_, k) => [centre[0] + Math.cos(start + way * k / pieces) * r, centre[1] + Math.sin(start + way * k / pieces) * r].map(Math.round))
+}
+
+/** A side a to b bowed out by `bow` at its middle (in, under 0), its inside being on its right: both ends and what is between, pieces of about `piece`. Null where nothing can be. */
+export function bowed(a, b, bow, piece = 500) {
+  const long = far(a, b)
+  const h = Math.max(-long / 2, Math.min(long / 2, bow))
+  if (Math.abs(h) < 20 || long < 300) return null
+  const r = (long * long / 4 + h * h) / (2 * Math.abs(h))
+  const turn = 2 * Math.atan(2 * Math.abs(h) / long)
+  const pieces = 2 * Math.max(2, Math.min(12, Math.ceil(turn * r / piece)))
+  const e = [(b[0] - a[0]) / long, (b[1] - a[1]) / long]
+  const out = [e[1] * Math.sign(h), -e[0] * Math.sign(h)]
+  const m = along(a, b, 0.5)
+  return Array.from({ length: pieces + 1 }, (_, k) => {
+    if (!k) return a
+    if (k === pieces) return b
+    const t = -turn + 2 * turn * k / pieces
+    const [x, y] = [Math.sin(t) * r, Math.cos(t) * r - (r - Math.abs(h))]
+    return [m[0] + e[0] * x + out[0] * y, m[1] + e[1] * x + out[1] * y].map(Math.round)
+  })
 }
 
 /** The smallest outline without a hollow round some points. */

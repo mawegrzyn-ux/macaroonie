@@ -3,6 +3,7 @@
 // How it is drawn). Plain arithmetic in metres with no 3D library, so it is
 // tested in Node: x to the right on the plan, y down the sheet, z up.
 
+import { footOf, isWallPiece, slicesOf } from './piece.js'
 import { MAX_IN_A_ROW } from './plan.js'
 import { chairOf, reachWith, seatsOf, thingFor } from './seats.js'
 import { hull } from './shape.js'
@@ -24,7 +25,11 @@ export function frameOf(item) {
     const across = Math.abs(n[1]) > 0.7
     return { mid: [(x1 + x2) / 2, (y1 + y2) / 2], size: across ? [x2 - x1, y2 - y1] : [y2 - y1, x2 - x1], n, right }
   }
-  if (item.spot) return { mid: item.spot.map(v => v * M), size: item.size.map(v => v * M), n, right }
+  if (item.spot) {
+    const f = { mid: item.spot.map(v => v * M), size: item.size.map(v => v * M), n, right }
+    // A piece of wall drawn from above covers its own shape, not the oblong round it.
+    return isWallPiece(item) ? { ...f, ...footOf(item, f) } : f
+  }
   const pts = item.outline.map(p => p.map(v => v * M))
   const [lo, hi] = [Math.min, Math.max].map(f => [0, 1].map(k => f(...pts.map(p => p[k]))))
   return { mid: [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2], size: [hi[0] - lo[0], hi[1] - lo[1]], n, right, outline: pts }
@@ -111,6 +116,7 @@ export function coldRoomOf(item) {
 export function solidsOf(item) {
   const lies = leanOf(item)
   if (lies) return [{ level: item.level, z: lies.z.map(v => v / M), faces: degreesOf(item.faces), outline: lies.outline.map(p => p.map(v => v / M)) }]
+  if (isWallPiece(item)) return slicesOf(item)
   if (item.kind !== 'coldRoom' || item.outline || !coldRoomOf(item).open) return [item]
   const f = frameOf(item)
   return coldRoomOf(item).walls.map(({ mid: [a, b], size }) => ({ level: item.level, z: item.z, faces: degreesOf(item.faces), spot: [0, 1].map(k => (f.mid[k] + f.right[k] * a + f.n[k] * b) / M), size: size.map(v => v / M) }))

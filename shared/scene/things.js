@@ -245,6 +245,8 @@ export const GROUPS = [
     { key: 'panel', kind: 'accentPanel', words: 'accent board', name: 'Coloured panel', size: [1200, 40], z: [0, 2600], parts: { all: ['Colour'] }, ...wall },
     { key: 'column', kind: 'plainColumn', words: 'pillar post', name: 'Column', size: [300, 300], z: [0, 3000], parts: { all: ['Colour'] } },
     { key: 'round-column', kind: 'roundColumn', words: 'pillar post', name: 'Round column', size: [400, 400], z: [0, 3000] },
+    { key: 'wall-above', kind: 'wallPiece', called: 'Wall piece', name: 'Wall, shaped from above', words: 'infill wedge corner pillar odd custom shape fill gap', size: [800, 800], z: [0, 2600], options: { from: 'above', shape: [[0, 0], [1, 0], [0, 1]] } },
+    { key: 'wall-front', kind: 'wallPiece', called: 'Wall piece', name: 'Wall, shaped from the front', words: 'infill wedge slope slanted triangle odd custom shape fill gap', size: [1500, 100], z: [0, 2600], options: { from: 'front', shape: [[0, 1], [1, 0.55], [1, 0], [0, 0]] } },
     { key: 'divider', kind: 'divider', name: 'Divider with glass', words: 'partition low wall screen', size: [1500, 150], z: [0, 1300], parts: { front: ['Front', 'wood'], top: ['Top', 'wood'] } },
     { key: 'slat-screen', kind: 'slatScreen', name: 'Slatted screen', words: 'partition room divider wood', size: [1200, 60], z: [0, 2200], parts: { all: ['Wood', 'wood'] } },
     { key: 'book-shelf', kind: 'bookShelf', name: 'Shelf with books', words: 'library jars bookcase', size: [1000, 250], z: [0, 2000], parts: { frame: ['Wood', 'wood'] } },

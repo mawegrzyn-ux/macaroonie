@@ -5,6 +5,7 @@ export const MAX_ROOMS = 60
 export const MAX_WALLS = 400
 export const MAX_THINGS = 400
 export const MAX_CORNERS = 200 // of one room
+export const MAX_POINTS = 60 // corners of one piece of wall
 export const MAX_PARTS = 8 // of one thing, each in a colour of its own
 
 /** A plan that holds no more than may be saved. */

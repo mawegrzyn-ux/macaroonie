@@ -7,6 +7,8 @@
 // `picked` are the ids of what is picked. With `several`, or Shift or Ctrl held, a tap adds one
 // or takes it out, and a drag draws a box round more (onTap(hits, adds), onPick(ids): shared/scene/several.js).
 //
+// A piece of wall drawn from above (shared/scene/piece.js) has its corners to drag while it is picked.
+//
 // One level is on the sheet, the one under it faint below. With `mode` 'rooms' the
 // rooms are changed instead (shared/scene/rooms.js): a corner, a side, a wall or
 // a whole room is picked (`part`) and dragged. With `draw`, a list of corners,
@@ -24,6 +26,8 @@ import { boxOf, find, moveTo } from '@shared/scene/edit.js'
 import { boxed, moveAll, withGroup } from '@shared/scene/several.js'
 import { onLevel, wallPieces } from '@shared/scene/floor.js'
 import { nextTo } from '@shared/scene/levels.js'
+import { fromFront, isWallPiece } from '@shared/scene/piece.js'
+import { addPoint, movePoint } from '@shared/scene/pieceEdit.js'
 import { addCorner, moveCorner, moveRoom, moveSide, moveWall, moveWallEnd, roomOf, stickTo, wallById } from '@shared/scene/rooms.js'
 import { along, areaOf as sizeOf, far, inside, sidesOf, toLine } from '@shared/scene/shape.js'
 import { isWay, placer, shapeOf, spans } from '@shared/scene/ways.js'
@@ -100,6 +104,11 @@ function ColdMarks({ item, px }) {
       <path d={`M${put(hinge, out)}L${put(hinge, out + door)}`} stroke="#1b2026" strokeWidth={3 * px} strokeLinecap="round" />
     </g>
   )
+}
+/** A piece of wall as the walls are drawn: paler where it starts over people's heads. */
+function WallMarks({ item, px, wrong }) {
+  const glass = item.options?.finish === 'glass'
+  return solidsOf(item).map((p, k) => <polygon key={k} points={pointsOf(cornersOf(p))} fill={glass ? '#9fc4d4' : '#4b4f57'} fillOpacity={(p.z?.[0] ?? 0) > 1200 ? 0.3 : 1} stroke={wrong ? '#b3261e' : 'none'} strokeWidth={2.5 * px} data-testid="plan-wall-piece" />)
 }
 function WayMarks({ item, px }) {
   const s = shapeOf(item, item.rise)
@@ -215,6 +224,29 @@ export default function PlanSheet({ plan, level, picked, several = false, onSeve
     return { plan: moveRoom(plan, p.room, [at[0] - first[0], at[1] - first[1]]), lines }
   }
 
+  // The corners of a picked piece of wall, as a room's: once it is seen large enough to be moved without them.
+  const one = !rooms && !locked && !several && !draw && !moving && picked.length === 1 ? shown.items.find(i => i.id === picked[0] && isWallPiece(i) && !fromFront(i) && !leanOf(i)) : null
+  const all = one && cornersOf(one)
+  const piece = one && view && Math.hypot(...[0, 1].map(k => Math.max(...all.map(p => p[k])) - Math.min(...all.map(p => p[k])))) / view.mm > HANDLE * 5 ? one : null
+  const edges = piece && all
+  function pieceAt(p) {
+    if (!piece) return null
+    const near = HANDLE * view.mm
+    const i = edges.reduce((b, q, k) => (far(q, p) < Math.min(near, b < 0 ? Infinity : far(edges[b], p)) ? k : b), -1)
+    if (i >= 0) return { i }
+    const plus = sidesOf(edges).findIndex(([a, b]) => far(a, b) > near * 4 && far(along(a, b, 0.5), p) < near)
+    return plus < 0 ? null : { plus }
+  }
+  /** Its corner i put at a spot of the plan. */
+  function pulled(i, to) {
+    const item = find(plan, piece.id)
+    const was = cornersOf(item)[i]
+    const { at, lines } = stickTo(plan, level, [was[0] + to[0], was[1] + to[1]], STICK * view.mm, { below: under })
+    const f = frameOf(item)
+    const d = at.map((v, k) => v - f.mid[k] * 1000)
+    return { plan: movePoint(plan, item.id, i, [d[0] * f.right[0] + d[1] * f.right[1], d[0] * f.n[0] + d[1] * f.n[1]]), lines }
+  }
+
   const fingers = useRef(new Map())
   const act = useRef(null)
   function down(e) {
@@ -234,6 +266,8 @@ export default function PlanSheet({ plan, level, picked, several = false, onSeve
       act.current = { kind: mine ? 'part' : 'sheet', p, from: at, view, far: 0 }
       return
     }
+    const corner = pieceAt(onFloor(at))
+    if (corner) { act.current = { kind: 'corner', ...corner, from: at, view, far: 0 }; return }
     const hits = finds(onFloor(at))
     const adds = several || e.shiftKey || e.ctrlKey || e.metaKey
     const mine = hits.some(h => picked.includes(h))
@@ -261,6 +295,7 @@ export default function PlanSheet({ plan, level, picked, several = false, onSeve
     if (a.far <= DRAG) return
     if (a.kind === 'sheet') { setView({ ...a.view, x: a.view.x - dx * a.view.mm, y: a.view.y - dy * a.view.mm }); return }
     if (a.kind === 'drawing') { a.now = { x: Math.round(drawing.x + dx * view.mm), y: Math.round(drawing.y + dy * view.mm) }; setSlid(a.now); return }
+    if (a.kind === 'corner') { if (a.i != null) { a.now = pulled(a.i, [dx * view.mm, dy * view.mm]); setDrag(a.now) } return }
     if (a.kind === 'part') { a.now = dragged(a, [dx * view.mm, dy * view.mm]); setDrag(a.now); return }
     if (a.kind === 'box') { a.now = [...onFloor(a.from), ...onFloor(at)]; setRound(a.now); return }
     if (picked !== a.ids) onPick(a.ids)
@@ -291,6 +326,7 @@ export default function PlanSheet({ plan, level, picked, several = false, onSeve
       if (a.p?.kind === 'plus' && !locked) { onPlan(addCorner(plan, a.p.room, a.p.i)); onPart({ kind: 'corner', room: a.p.room, i: a.p.i + 1 }) } else onPart(a.p && { ...(a.p.kind === 'plus' ? { ...a.p, kind: 'side' } : a.p), end: undefined })
       return
     }
+    if (a.kind === 'corner') { if (a.plus != null && a.far <= DRAG) onPlan(addPoint(plan, piece.id, a.plus)); else if (a.now && a.now.plan !== plan) onPlan(a.now.plan); return }
     if (a.far <= DRAG) onTap(a.hits, a.adds)
     else if (a.kind === 'box') onPick([...new Set([...picked, ...boxed(plan, level, a.now)])])
     else if (a.now) onPlan(a.now.plan)
@@ -350,13 +386,13 @@ export default function PlanSheet({ plan, level, picked, several = false, onSeve
               const drawn = cold && !item.outline && !leanOf(item) && coldRoomOf(item).open
               return (
                 <g key={item.id} data-item={item.id}>
-                  <polygon points={pointsOf(pts)} fill={cold?.freezer ? '#a9cdea' : COLOURS[thingOf(item)?.group] || '#dedbd4'} fillOpacity={tableOf(item) ? 0.15 : over ? 0.45 : 1}
-                    stroke={wrong.has(item.id) ? '#b3261e' : '#1b2026'} strokeOpacity={wrong.has(item.id) ? 1 : 0.55} strokeWidth={(wrong.has(item.id) ? 2.5 : 1) * px} strokeDasharray={over ? `${5 * px} ${4 * px}` : undefined} />
+                  {isWallPiece(item) ? <WallMarks item={item} px={px} wrong={wrong.has(item.id)} /> : <polygon points={pointsOf(pts)} fill={cold?.freezer ? '#a9cdea' : COLOURS[thingOf(item)?.group] || '#dedbd4'} fillOpacity={tableOf(item) ? 0.15 : over ? 0.45 : 1}
+                    stroke={wrong.has(item.id) ? '#b3261e' : '#1b2026'} strokeOpacity={wrong.has(item.id) ? 1 : 0.55} strokeWidth={(wrong.has(item.id) ? 2.5 : 1) * px} strokeDasharray={over ? `${5 * px} ${4 * px}` : undefined} />}
                   {tableOf(item) && (({ seats, table }) => [...seats, table].map((c, k) => <polygon key={'s' + k} points={pointsOf(c.map(p => p.map(v => v * 1000)))} fill={COLOURS[k < seats.length ? 'Seating' : 'Tables']} stroke="#1b2026" strokeOpacity="0.55" strokeWidth={px} />))(tableOf(item))}
                   {spans(item) && <WayMarks item={item} px={px} />}
                   {drawn && <ColdMarks item={item} px={px} />}
                   {shapesFloor(item) && <FloorMarks here={shown} item={item} px={px} />}
-                  {front && !drawn && !isWay(item) && !shapesFloor(item) && item.kind !== 'balustrade' && <line x1={front[0][0]} y1={front[0][1]} x2={front[1][0]} y2={front[1][1]} stroke="#1b2026" strokeWidth={3 * px} strokeLinecap="round" />}
+                  {front && !drawn && !isWay(item) && !shapesFloor(item) && item.kind !== 'balustrade' && !isWallPiece(item) && <line x1={front[0][0]} y1={front[0][1]} x2={front[1][0]} y2={front[1][1]} stroke="#1b2026" strokeWidth={3 * px} strokeLinecap="round" />}
                   {named && (
                     <text x={mid[0]} y={mid[1]} fontSize={13 * px} fontWeight={on ? 700 : 500} fill="#1b2026" textAnchor="middle" dominantBaseline="central"
                       transform={upright && !on ? `rotate(-90 ${mid[0]} ${mid[1]})` : undefined} stroke="#ffffff" strokeOpacity="0.75" strokeWidth={3 * px} paintOrder="stroke">{name}</text>
@@ -383,6 +419,7 @@ export default function PlanSheet({ plan, level, picked, several = false, onSeve
               </g>
             )}
             {!rooms && parts.filter(p => picked.includes(p.item.id)).map(({ item, pts }) => <polygon key={item.id} points={pointsOf(pts)} fill="#0b6bcb" fillOpacity={picked.length > 1 ? 0.14 : 0} stroke="#0b6bcb" strokeWidth={3 * px} data-testid="designer-picked" />)}
+            {piece && <OutlineMarks outline={edges} px={px} outside testid="designer-piece-corners" />}
             {round && <rect x={Math.min(round[0], round[2])} y={Math.min(round[1], round[3])} width={Math.abs(round[2] - round[0])} height={Math.abs(round[3] - round[1])} fill="#0b6bcb" fillOpacity="0.08" stroke="#0b6bcb" strokeWidth={2 * px} strokeDasharray={`${8 * px} ${5 * px}`} data-testid="designer-box" />}
           </svg>
         )}
@@ -413,17 +450,20 @@ function RoomMarks({ here, part, px }) {
       </g>
     )
   }
-  if (!room) return null
-  const sides = sidesOf(room.outline)
+  return room ? <OutlineMarks outline={room.outline} part={part} px={px} /> : null
+}
+/** An outline to change: a handle at each corner, a + in each side and how long it is, written in it or `outside`. `part`: what of it is picked. */
+function OutlineMarks({ outline, part = {}, px, outside = false, testid = 'designer-part' }) {
+  const sides = sidesOf(outline)
   return (
-    <g data-testid="designer-part">
-      <polygon points={pointsOf(room.outline)} fill="#0b6bcb" fillOpacity={part.kind === 'room' ? 0.12 : 0.04} stroke="#0b6bcb" strokeWidth={2 * px} />
+    <g data-testid={testid}>
+      <polygon points={pointsOf(outline)} fill="#0b6bcb" fillOpacity={part.kind === 'room' ? 0.12 : 0.04} stroke="#0b6bcb" strokeWidth={2 * px} />
       {part.kind === 'side' && sides[part.i] && <line x1={sides[part.i][0][0]} y1={sides[part.i][0][1]} x2={sides[part.i][1][0]} y2={sides[part.i][1][1]} stroke="#0b6bcb" strokeWidth={7 * px} strokeLinecap="round" />}
       {sides.map(([a, b], i) => {
         const long = far(a, b)
         if (long / px < 64) return null
         const m = along(a, b, 0.5)
-        const n = [-(b[1] - a[1]) / long, (b[0] - a[0]) / long]
+        const n = [-(b[1] - a[1]) / long, (b[0] - a[0]) / long].map(v => (outside ? -v : v))
         return (
           <g key={i}>
             {long / px > HANDLE * 4 && <><circle cx={m[0]} cy={m[1]} r={11 * px} fill="#0b6bcb" /><path d={`M${m[0] - 5 * px} ${m[1]}h${10 * px}M${m[0]} ${m[1] - 5 * px}v${10 * px}`} stroke="#ffffff" strokeWidth={2 * px} /></>}
@@ -431,7 +471,7 @@ function RoomMarks({ here, part, px }) {
           </g>
         )
       })}
-      {room.outline.map((p, i) => <circle key={i} cx={p[0]} cy={p[1]} r={(part.kind === 'corner' && part.i === i ? 13 : 10) * px} fill={part.kind === 'corner' && part.i === i ? '#0b6bcb' : '#ffffff'} stroke="#0b6bcb" strokeWidth={3 * px} />)}
+      {outline.map((p, i) => <circle key={i} cx={p[0]} cy={p[1]} r={(part.kind === 'corner' && part.i === i ? 13 : 10) * px} fill={part.kind === 'corner' && part.i === i ? '#0b6bcb' : '#ffffff'} stroke="#0b6bcb" strokeWidth={3 * px} />)}
     </g>
   )
 }

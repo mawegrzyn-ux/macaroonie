@@ -306,6 +306,31 @@ export function Section() {
         type its length and height. Use <strong>Copy</strong> for the next piece. People walk round it. On the edge of a raised floor it stands on that floor.
       </P>
 
+      <H3>Make a wall of any shape</H3>
+      <P>Tap <strong>Rooms</strong>, then one of these. They are also under <strong>Things</strong>, <strong>Signs, pictures and dividers</strong>.</P>
+      <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li><strong>A wall shaped from above</strong>: for a filled in corner, a thick corner or an odd pillar. You draw what it covers of the floor.</li>
+        <li><strong>A wall shaped from its front</strong>: for a sloping top, a triangle or a slanted end. You draw its face, and say how thick it is.</li>
+      </ul>
+      <P>On the right is its shape.</P>
+      <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li>Drag a corner. The + in a side adds one.</li>
+        <li>Tap a corner to type its place, round it off or take it out. Tap a side to curve it.</li>
+        <li>On the plan, a wall shaped from above has the same corners to drag once you look from close enough.</li>
+        <li><strong>Height</strong> and <strong>Off the floor</strong> are below, and what it is made of: the same finishes, bands and pictures as any wall.</li>
+        <li>Move, turn, copy, group and remove it as any other thing. It is cut low with the other walls, and <strong>All walls</strong> shows it whole.</li>
+        <li>It can&apos;t have a door or a window in it. Use a plain wall for that.</li>
+      </ul>
+
+      <H3>Close the gap beside a wall that leans</H3>
+      <P>Where a leaning glass front ends beside a door or a straight wall, a gap stays open: nothing at the floor and wide at the top.</P>
+      <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li>Tap the leaning wall. Under <strong>Close the gap this leaning wall leaves</strong>, tap the end you mean: left and right are as you see it from inside. <strong>Over the opening beside it</strong> closes the gap above a door.</li>
+        <li>Or tap a straight wall that stops just before the leaning one, then <strong>Close the gap to the leaning wall</strong>.</li>
+        <li>What it adds is made of the wall beside it. Tap it to change that, or its shape.</li>
+        <li>A wall shaped from its front that you placed yourself has <strong>Fit its left end</strong> or <strong>Fit its right end</strong> when it faces a leaning wall.</li>
+      </ul>
+
       <H3>Cut a hole in a floor</H3>
       <P>Tap <strong>Rooms</strong>, then the room, then <strong>Cut a hole in this floor</strong>. It is also in the list as <strong>Hole in the floor</strong>.</P>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">

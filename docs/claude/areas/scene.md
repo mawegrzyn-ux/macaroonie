@@ -48,6 +48,8 @@ Key files and mistakes to avoid for this area: read it before changing code here
 
 - Walls that lean (section 30): `lean` on a wall, drawn by `leant()` in `three/room.js`, kept by `leanOn()` in `rooms.js`; `under` on a room, the colour of an upper floor from below. Tests `shared/test/scene-leaning-walls.test.mjs`.
 
+- Pieces of wall with a shape of their own (section 33): `shared/scene/piece.js` (`isWallPiece()`, `pointsOf()`, `slicesOf()`, `isShape()`), `pieceEdit.js` (`movePoint()` and the rest, `gapsOf()`, `closeGap()`, `fitsOf()`), `three/piece.js` (`wallPiece()`), `designer/pieces.jsx` (`PieceShape`), `Gaps` in `designer/rooms.jsx`, `Dressing` in `designer/finishes.jsx` (a wall's finish, band and foot, for a wall or a piece). Rounding and bowing an outline is `roundedOff()` and `bowed()` in `shape.js`, for rooms too. Tests `shared/test/scene-wall-pieces.test.mjs`.
+
 - What hands do (section 32): `shared/scene/chores.js` (`stationOf()` what is done at a thing and where there is room, `momentOf()` where each tool and hand is at a moment, `secsOf()`, `toolsOf()`, `trayAt()`, `handled()`, `tapping()`), `p.task` and `cast.stations` in `people.js`, `three/station.js` (`makeStation()`, `makeTray()`: the tools, drawn), `t.tool()` in `three/kinds.js` (a part of a thing that moves with a hand), `handle()` in `three/world.js`, and the limbs in `three/person.js`. Tests `shared/test/scene-chores.test.mjs`.
 
 ## Mistakes to avoid
@@ -198,3 +200,6 @@ Key files and mistakes to avoid for this area: read it before changing code here
 - **A part that moves is made with `t.tool()`, only when `t.worked`** — everything else of a level is joined by material into a few draws. A thing nobody works at keeps its baskets and pans joined.
 - **A thigh's angle is measured from how the shape was made**, which has it a little forward: count that in and an apron stands out by itself (`lay` in `person.js`).
 - **Don't make the designer's pictures while a browser check runs** (2 Jan 2027) — `things/make/pictures.mjs` and the harness's Vite share `admin/node_modules/.vite`, and the page answers 504 and "Failed to fetch dynamically imported module". Start the harness again afterwards.
+- **A piece of wall is in `house.walls` but isn't on `plan.walls`** (2 Jan 2027): it has `piece: true` and a thing's id. What looks a wall up by the id it was given (`wallAt()`, `roomAt()`) leaves those out, or the page looks for a wall that isn't there.
+- **A piece's shape is in shares of its box**: never write `options.shape` by hand, go through `withPoints()` (`pieceEdit.js`), which moves the box with it. `frameOf()` gives one drawn from above an `outline`, though the item has none: what asks for a shape on the floor asks `footprintOf()` or the frame, not `item.outline`.
+- **`piece.js` is read by `frame.js` and `plan.js`**, so it takes nothing but `shape.js` and `sizes.js`; what changes a piece is in `pieceEdit.js`.

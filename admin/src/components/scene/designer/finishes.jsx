@@ -216,14 +216,16 @@ function OwnPicture({ look, set, long }) {
   )
 }
 
-/** What one wall, or some at once, are made of: all of it, a band of something else, and its foot. */
-export function WallLook({ walls, plan, onPlan, label = 'What it is made of' }) {
+/** What one wall, or some at once, are made of. */
+export function WallLook({ walls, plan, onPlan, label }) {
   const [first] = walls
+  const mixed = walls.some(w => JSON.stringify([w.finish || 'cream', w.band, w.foot]) !== JSON.stringify([first.finish || 'cream', first.band, first.foot]))
+  return <Dressing first={first} mixed={mixed} label={label} long={Math.hypot(...[0, 1].map(k => first.line[1][k] - first.line[0][k]))} set={patch => onPlan(walls.reduce((p, w) => changeWall(p, w.id, patch), plan))} />
+}
+/** All of a wall, a band of something else, and its foot: `first` has them, set(patch) changes them. `long`: how long it is. */
+export function Dressing({ first, mixed = false, label = 'What it is made of', long, set }) {
   const { band } = first
-  const set = patch => onPlan(walls.reduce((p, w) => changeWall(p, w.id, patch), plan))
   const setBand = more => set({ band: { ...band, ...more } })
-  const long = Math.hypot(...[0, 1].map(k => first.line[1][k] - first.line[0][k]))
-  const mixed = walls.some(w => JSON.stringify([w.finish || 'cream', w.band, w.foot]) !== JSON.stringify([first.finish || 'cream', band, first.foot]))
   return (
     <div className="space-y-4">
       {mixed && <p className="text-sm">These walls aren&apos;t all the same now. What you pick goes on all of them.</p>}

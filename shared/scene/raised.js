@@ -7,6 +7,7 @@
 // counted from the floor it stands on, and onLevel() says how far that is up
 // (`raised`, in millimetres). Plain arithmetic, in metres.
 
+import { isWallPiece } from './piece.js'
 import { footprintOf, frameOf } from './frame.js'
 import { inside, piecesOf, sidesOf, toLine } from './shape.js'
 import { SIDES } from './sizes.js'
@@ -67,7 +68,7 @@ export function raisedAt(items, p, soft = false) {
 }
 
 /** Whether a raised floor lifts it: what stands on the floor, or on something that does. */
-const lifted = item => !shapesFloor(item) && !item.joins && (standsOn(item) === 'top' || (!standsOn(item) && (item.z?.[0] ?? 0) < HANGS))
+const lifted = item => !shapesFloor(item) && !isWallPiece(item) && !item.joins && (standsOn(item) === 'top' || (!standsOn(item) && (item.z?.[0] ?? 0) < HANGS))
 /** How far one thing of a level is lifted, in millimetres, by where its middle is: what stands on a counter goes up with that. */
 export function raiseOf(items, item) {
   if (!lifted(item) || !items.some(isPlatform)) return 0

@@ -9,6 +9,7 @@ import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Copy, FileUp, Layers, Plus, 
 import { Btn, ConfirmDelete, Field, IconBtn, NumberBox, Pick, Section, SortableRows, inputCls } from '@/components/kit'
 import { GRID } from '@shared/scene/edit.js'
 import { addLevel, changeLevel, copyLevel, growLevel, orderLevels, removeLevel, whatIsOn } from '@shared/scene/levelEdit.js'
+import { closeGap, gapsOf } from '@shared/scene/pieceEdit.js'
 import { MAX_LEVELS, groundOf, levelOf } from '@shared/scene/levels.js'
 import { ROOM_SHAPES, addCorner, addRoom, addWall, bowSide, changeRoom, changeWall, insideAngle, longSide, moveCorner, moveRoom, moveSide, moveWallEnd, outlineOf, removeCorner, removeRoom, removeWall, roomOf, roundCorner, slantOf, splitWall, thingsIn, turnSide, wallById, wallOff, wallsAlong, wallsOf } from '@shared/scene/rooms.js'
 import { areaOf, far, sidesOf } from '@shared/scene/shape.js'
@@ -31,7 +32,7 @@ function Ceiling({ value, onChange }) {
 export const ROOM_FULL = 'That doesn\'t fit. A floor can be 40 metres across at most, with 60 rooms, 400 walls and 400 things, and a side or a wall needs room for what you asked. Nothing was changed.'
 
 /** A number taken when it is finished: `per` is how many millimetres one of it is. */
-function Typed({ label, hint, value, per = 10, decimals = 0, min = 0, max = 2000, act, onSet }) {
+export function Typed({ label, hint, value, per = 10, decimals = 0, min = 0, max = 2000, act, onSet }) {
   const now = Math.round(value / per * 10 ** decimals) / 10 ** decimals
   const [typed, setTyped] = useState(null)
   const take = () => { if (typed != null && typed !== now) onSet(typed * per); setTyped(null) }
@@ -53,8 +54,10 @@ const Nudge = ({ onMove }) => (
   </Field>
 )
 
-/** Rooms and walls to add to a level. onDraw(): corner by corner on the plan. */
-export function AddRooms({ plan, level, busy, onAdded, onDraw, onDrawing, onFull }) {
+// Pieces of wall with a shape of their own, which are things on the plan (things.js).
+const PIECES = [['wall-above', 'A wall shaped from above'], ['wall-front', 'A wall shaped from its front']]
+/** Rooms and walls to add to a level. onThing(key): a thing of the list. onDraw(): corner by corner on the plan. */
+export function AddRooms({ plan, level, busy, onAdded, onDraw, onDrawing, onFull, onThing }) {
   const sizes = { wide: 5000, deep: 4000 }
   const room = shape => { const { plan: next, id } = addRoom(plan, level, outlineOf(shape, shape === 'round' || shape === 'many' ? { wide: 5000, deep: 5000 } : sizes)); if (id) onAdded(next, { kind: 'room', room: id }); else onFull() }
   function wall() {
@@ -72,7 +75,19 @@ export function AddRooms({ plan, level, busy, onAdded, onDraw, onDrawing, onFull
       <Btn disabled={busy} onClick={onDrawing} className="justify-start text-left" data-testid="rooms-from-drawing"><FileUp className="w-4 h-4" /> From a drawing</Btn>
       {ROOM_SHAPES.map(s => <Btn key={s.value} disabled={busy} onClick={() => room(s.value)} className="justify-start text-left"><Plus className="w-4 h-4" /> {s.label}</Btn>)}
       <Btn onClick={wall} disabled={busy || !plan.rooms.some(r => r.level === level)} className="justify-start text-left"><Plus className="w-4 h-4" /> A wall in a room</Btn>
+      {PIECES.map(([key, label]) => <Btn key={key} onClick={() => onThing(key)} disabled={busy || !plan.rooms.some(r => r.level === level)} className="justify-start text-left" data-testid={'add-' + key}><Plus className="w-4 h-4" /> {label}</Btn>)}
     </div>
+  )
+}
+
+/** What would close a gap beside a wall that leans: a piece of wall each. */
+function Gaps({ wall, plan, onPlan }) {
+  const gaps = gapsOf(plan, wall.id)
+  if (!gaps.length) return null
+  return (
+    <Field label={wall.lean ? 'Close the gap this leaning wall leaves' : 'Close the gap to the leaning wall'} group hint="Left and right are as seen from inside. It adds a piece of wall, made of what stands beside it: tap that to change it.">
+      <div className="flex flex-wrap gap-2" data-testid="wall-gaps">{gaps.map(g => <Btn key={g.key} onClick={() => onPlan(closeGap(plan, wall.id, g.key).plan)} data-testid={'gap-' + g.key}>{g.label}</Btn>)}</div>
+    </Field>
   )
 }
 
@@ -81,6 +96,7 @@ function Look({ wall, plan, onPlan }) {
   const set = patch => onPlan(changeWall(plan, wall.id, patch))
   return (
     <>
+      <Gaps wall={wall} plan={plan} onPlan={onPlan} />
       <WallLook walls={[wall]} plan={plan} onPlan={onPlan} />
       <div className="grid grid-cols-2 gap-3">
         <Typed label="From the floor, cm" value={low} max={1900} onSet={v => set({ z: [Math.min(v, high - 50), high] })} />

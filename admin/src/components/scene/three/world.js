@@ -428,7 +428,7 @@ export function makeWorld(canvas, first, brand = null) {
     wallAt(x, y) {
       aimRay(x, y)
       let best = null
-      for (const w of house.walls) if (w.group.visible && !w.near) { const hit = ray.intersectObject(w.group, true)[0]; if (hit && (!best || hit.distance < best.far)) best = { id: w.id, inner: w.inner, far: hit.distance, at: [hit.point.x, hit.point.z, hit.point.y], n: w.n } }
+      for (const w of house.walls) if (w.group.visible && !w.near && !w.piece) { const hit = ray.intersectObject(w.group, true)[0]; if (hit && (!best || hit.distance < best.far)) best = { id: w.id, inner: w.inner, far: hit.distance, at: [hit.point.x, hit.point.z, hit.point.y], n: w.n } }
       return best
     },
     /** The spot at height z seen at a spot of the picture: [x, y], or null in the sky. */

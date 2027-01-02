@@ -11,6 +11,7 @@
 //
 // ACCENT is the style's own strong colour, or the brand's when that is asked for.
 
+import { isWallPiece } from './piece.js'
 import { FRESH } from './finishes.js'
 import { onLevel } from './floor.js'
 import { changeRoom, changeWall, thingsIn, wallsOf } from './rooms.js'
@@ -93,6 +94,7 @@ function partIn(style, item, key, wood) {
   return v.colour ?? STUFFS[v.of].colour
 }
 function dressed(item, style) {
+  if (isWallPiece(item)) { if (item.options.finish === 'glass') return item; const { band: _, foot: __, ...rest } = item.options; return { ...item, options: { ...rest, finish: style.wall, ...(style.band ? { band: style.band } : {}), ...(style.foot ? { foot: style.foot } : {}) } } }
   if (!(DRESSED.has(groupOf(item)) || ALSO.has(item.kind))) return item
   const chair = takesSeats(item) && item.options?.seats && chairsFor(item).some(c => c.value === style.chair) ? { chair: style.chair } : {}
   const now = { ...item, options: { ...item.options, ...chair } }

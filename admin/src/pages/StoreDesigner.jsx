@@ -223,6 +223,12 @@ function Designer({ venueId, venue, live, saved, drawn }) {
     setSeveral(false)
     setPicked([id])
   }
+  /** A thing of the list that is added from the rooms' side: a piece of wall. */
+  function addThere(key) {
+    if (plan.items.length >= MAX_THINGS) return setSays(FULL)
+    setMode('things'); setPart(null)
+    add(GROUPS.flatMap(g => g.things).find(t => t.key === key))
+  }
   /** A hole in a room's floor, or a part of it that is higher: in its middle, and picked. */
   function addIn(key, { outline }) {
     if (plan.items.length >= MAX_THINGS) return setSays(FULL)
@@ -311,7 +317,7 @@ function Designer({ venueId, venue, live, saved, drawn }) {
           {!locked && (
             <div className={cn('min-[960px]:w-40 shrink-0 flex flex-col gap-3 min-h-0', seen === '3d' ? 'xl:w-60' : 'lg:w-48 xl:w-60')}>
               <Segmented label="What to change" className="shrink-0" value={mode} onChange={change} disabled={!!drawing || moving} testid="designer-mode" options={[{ value: 'things', label: 'Things' }, { value: 'rooms', label: 'Rooms' }]} />
-              {mode === 'rooms' ? <AddRooms plan={page} level={level} busy={!!drawing || moving} onDrawing={() => setReading({})} onFull={() => setSays(ROOM_FULL)} onAdded={(next, p) => { put(next); setPart(p); setFit(n => n + 1) }} onDraw={() => { setPart(null); setDrawing([]) }} />
+              {mode === 'rooms' ? <AddRooms plan={page} level={level} busy={!!drawing || moving} onDrawing={() => setReading({})} onFull={() => setSays(ROOM_FULL)} onAdded={(next, p) => { put(next); setPart(p); setFit(n => n + 1) }} onDraw={() => { setPart(null); setDrawing([]) }} onThing={addThere} />
                 : full && !blank ? <Note>{FULL}</Note> : <AddThings key={group} plan={page} first={group} onAdd={add} onLevels={letGo} alone={page.levels.length < 2} />}
             </div>
           )}
