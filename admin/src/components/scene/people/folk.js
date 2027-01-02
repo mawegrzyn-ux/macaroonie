@@ -19,10 +19,29 @@ async function unpack(url) {
   return new Response(answer.body.pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()
 }
 
+const APRON = 5 // its dye (DYES in make.py)
+const SKIRTS = ['skirtL', 'skirtR']
+/** Below the hips an apron hangs from two bones of its own (person.js), a side each: on the thighs themselves it let them through. */
+function hang({ points, at }, place, mark, bones, shares, names) {
+  const waist = at.thighL[1] + 0.05
+  const [pelvis, left, right] = ['pelvis', ...SKIRTS].map(b => names.indexOf(b))
+  for (let i = 0; i < points; i += 1) {
+    const [x, y] = [place[i * 3], place[i * 3 + 1]]
+    if (mark[i * 4 + 1] !== APRON || y > waist) continue
+    const k = Math.max(0, Math.min(1, x / 0.16 + 0.5))
+    const side = k * k * (3 - 2 * k)
+    const low = Math.min(1, (waist - y) / 0.05)
+    const [a, b] = [Math.round(255 * low * side), Math.round(255 * low * (1 - side))]
+    bones.set([pelvis, left, right, 0], i * 4)
+    shares.set([255 - a - b, a, b, 0], i * 4)
+  }
+}
+
 function read(buffer) {
   const long = new DataView(buffer).getUint32(0, true)
   const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 4, long)))
   const from = 4 + long
+  const names = [...head.bones, ...SKIRTS]
   const people = head.people.map(p => {
     let at = from + p.start
     // Each figure of a point lies apart from the others: they are put side by side again.
@@ -48,13 +67,15 @@ function read(buffer) {
       const l = Math.hypot(x, y, z) || 1
       normal.set([x / l, y / l, z / l], i * 3)
     }
+    for (const [b, x] of [[SKIRTS[0], 0.09], [SKIRTS[1], -0.09]]) { p.at[b] = [x, p.at.thighL[1] + 0.05, p.at.pelvis[2] + 0.07]; p.way[b] = [1, 0, 0, 0, 1, 0, 0, 0, 1] }
+    hang(p, place, mark, bones, shares, names)
     const attributes = {
       position: new THREE.BufferAttribute(place, 3), normal: new THREE.BufferAttribute(normal, 3), uv: new THREE.BufferAttribute(uv, 2, true),
       skinIndex: new THREE.BufferAttribute(bones, 4), skinWeight: new THREE.BufferAttribute(shares, 4, true), mark: new THREE.BufferAttribute(mark, 4),
     }
     return { ...p, attributes, mark, rough, faces, worn: new Map() }
   })
-  return { bones: head.bones, people }
+  return { bones: names, people }
 }
 
 const image = src => new Promise((done, fail) => { const i = new Image(); i.onload = () => done(i); i.onerror = () => fail(new Error('people: a picture is missing')); i.src = src })

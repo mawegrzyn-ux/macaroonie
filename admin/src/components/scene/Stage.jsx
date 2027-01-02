@@ -179,7 +179,7 @@ export default function Stage({ plan, brand, level, onLevel, orders, taken, aski
       if (calm) for (let i = 0; i < 40; i += 1) cast.tick(0.25)
       else cast.tick(dt)
       w.ways(cast.ways)
-      w.cast(cast.people, cast.clock, calm ? 0 : dt)
+      w.cast(cast.people, cast.clock, calm ? 0 : dt, cast.stations)
       w.draw(drawn ? gap : 0, calm ? 0 : cast.clock)
       place()
       numbers()

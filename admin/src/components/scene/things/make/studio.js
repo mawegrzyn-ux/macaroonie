@@ -39,7 +39,7 @@ window.shoot = async columns => {
   await fetchModels(['picture:' + logo, 'picture:' + photo])
   await fetchModels(things.flatMap(t => (t.file || t.kind === 'globeLamp' ? [t.kind] : [])))
   for (const [i, thing] of things.entries()) {
-    const { plan: next, id } = addThing(isWay(thing) || thing.kind === 'void' ? above : plan, thing, [12000, 12000])
+    const { plan: next, id } = addThing(isWay(thing) ? above : plan, thing, [12000, 12000])
     // Standing by itself, facing the camera, whatever wall it went to; a lamp as if the room were low.
     const item = { ...find(next, id), ...(thing.kind === 'picture' ? { options: { image: photo } } : {}), ...(isWay(thing) ? {} : { faces: 'south' }), ...(thing.on === 'ceiling' && !thing.flush ? { z: [1900, 2600] } : {}) }
     const level = onLevel({ ...next, items: [item] }, item.level)

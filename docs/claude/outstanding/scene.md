@@ -213,6 +213,15 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - Pepper sees the thing from its front, right side, above and at an angle: what is wrong at its back or left only shows in the pictures, not on the sheet.
 - The rounds run in the page: closing the window or losing the connection ends them, and what was built is gone unless it was added.
 
+**823. Balustrades, holes and raised floors: what isn't there** *(2 Jan 2027)*
+- A raised floor and a hole are rectangles (a hole also round): other shapes are made of several. A raised floor can't be round, and two at different heights have no steps between them but their own.
+- No ramp: a raised floor is got onto by steps only, and nothing says that a wheelchair can't.
+- Stairs, lifts and doors start at the room's own floor, also where they stand on a raised one. What is a little over it (a door's sill, a skirting) is hidden behind it.
+- One choice a side for the whole side: a gap in the middle of one is made with none there and two balustrades by hand.
+- The designer's 3D room draws the rooms again while a hole or a raised floor is moved, so it follows the hand a moment later.
+- Pepper puts none of these on a plan it reads off a drawing.
+- Not tried on a real tablet.
+
 **824. Several things at once: what can't be done yet** *(30 Dec 2026)*
 - No lining up (left sides, middles) and no even spacing, no colour or size for all of them at once.
 - No groups in groups, and a group has no name.
@@ -250,3 +259,12 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - The plan (from above) shows a leaning wall's foot only, not how far its top stands out.
 - What hangs on a leaning wall hangs straight, at its foot. Doors and windows in one go up with it but were tried only in the Arena's front.
 - A plan made by Pepper from a drawing has straight walls.
+
+**930. What people do with their hands: what isn't there** *(2 Jan 2027)*
+- A cook's work isn't the order's: what they chop, fry or pack is always the same, whatever the kitchen is making. That waits for How we work's steps (`docs/PROCESS_FLOWS.md`).
+- Nothing goes from one station to the next but a tray, and what is on it isn't what was made. The bags on the counter come by themselves.
+- Ovens, fridges, warmers and cold rooms are looked at, not opened. A sink has no depth, so a plate goes through its rim.
+- A pan's handle touches the apron as the cook comes up to a hob, and at the end of a long step an apron can reach the counter's edge.
+- On a worktop with too little room for a board they wipe it; the store designer doesn't say so.
+- Staff who walk about in the store designer's 3D room stand still and have no tools.
+- Measured in software 3D only, not on a real tablet.

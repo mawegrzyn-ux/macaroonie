@@ -35,7 +35,7 @@ export function toolsFor(group, mats, item, f, [z1, z2], accent) {
     return m
   }
   const t = {
-    W: f.size[0], D: f.size[1], z1, z2, H: z2 - z1, o: item.options || {}, item, accent, faces: [], lights: [], lamps: [], airs: [], moves: [], parts: [], level: null,
+    W: f.size[0], D: f.size[1], z1, z2, H: z2 - z1, o: item.options || {}, item, accent, faces: [], lights: [], lamps: [], airs: [], moves: [], parts: [], tools: [], level: null, plan: null, worked: false,
     box(w, h, d, [finish, tint], x = 0, y = 0, z = 0, r = 0.012) {
       // Too thin to see: nothing is drawn, and what turns it afterwards still has something to turn.
       if (!(w > 0.001 && h > 0.001 && d > 0.001)) return new THREE.Object3D()
@@ -53,6 +53,11 @@ export function toolsFor(group, mats, item, f, [z1, z2], accent) {
   // For what moves or is not always seen (climbing.js): made in a group of its own, joined by room.js.
   /** Shapes that move together: gives the group to move. */
   t.apart = make => { const was = group; const own = new THREE.Group(); group = own; make(); group = was; const holder = new THREE.Group(); was.add(holder); t.parts.push({ own, holder }); return holder }
+  /** A part of it a cook takes in hand, where they hold it: one with the rest of it where nobody cooks. `more`: { middle, r, moves } for what is stirred or tossed in. */
+  t.tool = (name, grip, make, more) => {
+    if (!t.worked) { make(); return }
+    t.tools.push({ id: name + t.tools.length, name, grip, ...more, holder: t.apart(make) })
+  }
   /** Shapes shown only at times: `peek`, from above, while this level is shown alone; `roof`, while someone is inside. */
   let inside = null
   t.within = (name, make) => { inside = name; const was = group; const own = new THREE.Group(); const holder = new THREE.Group(); group = own; make(); group = was; inside = null; was.add(holder); t.parts.push({ own, holder, name }) }
@@ -256,7 +261,7 @@ const KINDS = {
   sauceTable(t) {
     t.bench(Math.max(2, Math.round(t.W / 0.55)), 1)
     t.pans(t.W - 0.1, t.z2 + 0.01, -t.D / 2 + 0.2, Math.max(2, Math.floor(t.W / 0.3)))
-    for (let x = -t.W / 2 + 0.4; x < t.W / 2 - 0.2; x += 0.7) t.can(0.13, 0.1, 0.07, STEEL, x, t.z2 + 0.035, 0.14)
+    for (let x = -t.W / 2 + 0.4; x < t.W / 2 - 0.2; x += 0.7) if (!t.worked || Math.abs(x) > 0.68) t.can(0.13, 0.1, 0.07, STEEL, x, t.z2 + 0.035, 0.14)
   },
   fryer(t) {
     t.bench(Math.max(1, Math.round(t.W / 0.45)), 1)
@@ -271,20 +276,22 @@ const KINDS = {
       const [bw, bd, up] = [w - 0.17, t.D * 0.36, i % 2 ? 0.075 : 0]
       const [y, z] = [t.z2 + 0.012 + up, i % 2 ? -t.D * 0.12 : 0]
       const wire = ['wire', 0xb4b8bd]
-      for (const s of [-1, 1]) {
-        t.box(bw, 0.1, 0.002, wire, x, y + 0.05, z + s * bd / 2, 0)
-        t.box(0.002, 0.1, bd, wire, x + s * bw / 2, y + 0.05, z, 0)
-        t.pipe([[x - bw / 2, y + 0.1, z + s * bd / 2], [x + bw / 2, y + 0.1, z + s * bd / 2]], 0.004, METAL, 2)
-        t.pipe([[x + s * bw / 2, y + 0.1, z - bd / 2], [x + s * bw / 2, y + 0.1, z + bd / 2]], 0.004, METAL, 2)
-      }
-      if (up) t.box(bw, 0.002, bd, wire, x, y + 0.004, z, 0)
-      for (let k = 0; k < 34; k += 1) {
-        const m = t.box(0.011, 0.011, 0.055 + luck(k, 9) * 0.025, ['food', k % 5 ? C.fries : 0xd1892c], x + (luck(k, i) - 0.5) * (bw - 0.05), y + 0.02 + luck(k, i + 3) * 0.045, z + (luck(k, i + 5) - 0.5) * (bd - 0.06), 0)
-        m.rotation.set((luck(k, 12) - 0.5) * 0.8, luck(k, i + 7) * 3, 0)
-      }
+      t.tool('basket', [x, y + 0.132, z + bd / 2 + 0.2], () => {
+        for (const s of [-1, 1]) {
+          t.box(bw, 0.1, 0.002, wire, x, y + 0.05, z + s * bd / 2, 0)
+          t.box(0.002, 0.1, bd, wire, x + s * bw / 2, y + 0.05, z, 0)
+          t.pipe([[x - bw / 2, y + 0.1, z + s * bd / 2], [x + bw / 2, y + 0.1, z + s * bd / 2]], 0.004, METAL, 2)
+          t.pipe([[x + s * bw / 2, y + 0.1, z - bd / 2], [x + s * bw / 2, y + 0.1, z + bd / 2]], 0.004, METAL, 2)
+        }
+        t.box(bw, 0.002, bd, wire, x, y + 0.004, z, 0)
+        for (let k = 0; k < 34; k += 1) {
+          const m = t.box(0.011, 0.011, 0.055 + luck(k, 9) * 0.025, ['food', k % 5 ? C.fries : 0xd1892c], x + (luck(k, i) - 0.5) * (bw - 0.05), y + 0.02 + luck(k, i + 3) * 0.045, z + (luck(k, i + 5) - 0.5) * (bd - 0.06), 0)
+          m.rotation.set((luck(k, 12) - 0.5) * 0.8, luck(k, i + 7) * 3, 0)
+        }
+        t.pipe([[x, y + 0.095, z + bd / 2], [x, y + 0.115, z + bd / 2 + 0.05], [x, y + 0.13, z + bd / 2 + 0.23]], 0.008, METAL)
+        t.pipe([[x, y + 0.125, z + bd / 2 + 0.15], [x, y + 0.132, z + bd / 2 + 0.25]], 0.013, BLACK, 4)
+      })
       if (!up) for (let k = 0; k < 18; k += 1) t.ball(0.004 + luck(k, i) * 0.006, ['gloss', 0xf3cf7a], x + (luck(k, i + 21) - 0.5) * (w - 0.14), t.z2 + 0.017, (luck(k, i + 25) - 0.5) * t.D * 0.5)
-      t.pipe([[x, y + 0.095, z + bd / 2], [x, y + 0.115, z + bd / 2 + 0.05], [x, y + 0.13, z + bd / 2 + 0.23]], 0.008, METAL)
-      t.pipe([[x, y + 0.125, z + bd / 2 + 0.15], [x, y + 0.132, z + bd / 2 + 0.25]], 0.013, BLACK, 4)
       t.box(0.03, 0.03, 0.02, glow(0xff5a2a), x, t.z2 - 0.09, t.D / 2, 0)
       t.glow(x, t.z2 - 0.09, t.D / 2 + 0.03, 0.16, 0xff5a2a, 0.5)
       // The oil boils round what is in it.

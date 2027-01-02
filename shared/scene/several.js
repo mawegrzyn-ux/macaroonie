@@ -16,6 +16,7 @@
 
 import { againAt, boxOf, degrees, edgesOf, find, inTheWay, settled, shifted, stuck, turnTo, without } from './edit.js'
 import { CUTS, onLevel } from './floor.js'
+import { shapesFloor } from './raised.js'
 import { MAX_THINGS } from './sizes.js'
 import { spans } from './ways.js'
 
@@ -54,7 +55,7 @@ export function toggled(plan, picked, id) {
 }
 
 /** What shapes the building: a box round some tables doesn't take the door behind them. */
-const building = item => CUTS.has(item.kind) || spans(item) || item.kind === 'void'
+const building = item => CUTS.has(item.kind) || spans(item) || shapesFloor(item)
 /** The things of a level with their middle in a box [x1, y1, x2, y2], with their groups: doors, windows, stairs and lifts only when there is nothing else in it. */
 export function boxed(plan, level, [x1, y1, x2, y2]) {
   const found = onLevel(plan, level).items.filter(i => { const [x, y] = boxOf(i).mid; return x >= Math.min(x1, x2) && x <= Math.max(x1, x2) && y >= Math.min(y1, y2) && y <= Math.max(y1, y2) })

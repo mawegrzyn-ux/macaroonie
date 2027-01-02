@@ -59,4 +59,5 @@ another way round. Running `deploy.sh`, a forced push and changing the live serv
 
 ## Before real customers
 
-Outstanding infra 797: daily snapshots on, and this route tried once on something harmless.
+Outstanding infra 797: daily snapshots on. The route was timed on 2 Jan 2027 (#856): about six minutes from the owner's photo
+to six green quick checks, and three from the yes to live.
