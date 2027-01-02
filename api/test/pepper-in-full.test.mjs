@@ -142,7 +142,9 @@ test('devices_status: what needs a look and what to do about it; every venue in 
   const { boardSentence } = await import('../../shared/deviceWords.js')
   const model = techModel(techTiles(fresh))
   const out = await run('devices_status', { venue: V })
-  assert.equal(out.answer, boardSentence(model), 'the page\'s own sentence')
+  // A busy test machine answers slowly, and the page says so first.
+  const said = s => s.replace(/^Macaroonie is running slowly\. /, '')
+  assert.equal(said(out.answer), said(boardSentence(model)), 'the page\'s own sentence')
   assert.equal(out.needs_a_look.length, model.attention.length)
   assert.ok(out.needs_a_look.some(n => n.device === printer.name && n.problem === 'is out of paper' && /^Put a new roll in\./.test(n.what_to_do)), JSON.stringify(out.needs_a_look))
   for (const n of out.needs_a_look) assert.ok(n.device && n.problem && n.what_to_do, JSON.stringify(n))

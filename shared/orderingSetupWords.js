@@ -1,8 +1,9 @@
-import { areasProblem, areaName, readPostcodes } from '../../../../shared/delivery.js'
+import { areasProblem, areaName, readPostcodes } from './delivery.js'
 
 // Online ordering setup in words: whether guests can order at a venue, what
-// still stops them, and what a Save would be refused for. Relative imports
-// only: api/test reads this file (ordering-setup-words.test.mjs).
+// still stops them, and what a Save would be refused for. For the Online ordering
+// setup page (admin/src/pages/OrderingSettings.jsx) and Pepper's tools for it
+// (api/src/ai/tools/orderingSetup.js).
 
 const count = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : many)
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b)
@@ -12,14 +13,16 @@ export const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday'
 export const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0]
 /** A day takes six windows at most (routes/orders.js). */
 export const MOST_WINDOWS = 6
+/** The dates with times of their own a venue keeps at most, those gone by with them (routes/orders.js). */
+export const MOST_DATES = 60
 
 export const windowsOf = (settings, day) => (settings.hours || []).find(h => h.day === day)?.windows || []
 /** The whole week with one day's windows changed: every day goes back with a save. */
 export const withDay = (settings, day, windows) => DAY_ORDER.map(d => ({ day: d, windows: d === day ? windows : windowsOf(settings, d) }))
 /** The days guests can collect on, in the week's order. */
 export const openDays = settings => DAY_ORDER.filter(d => windowsOf(settings, d).length)
-/** The dates with times of their own that guests can order for. */
-export const extraDays = settings => (settings.special_days || []).filter(d => d.windows?.length)
+/** The dates with times of their own that guests can order for, today and on: one gone by stays saved until the next save. */
+export const extraDays = (settings, today = new Date().toISOString().slice(0, 10)) => (settings.special_days || []).filter(d => d.windows?.length && d.date >= today)
 
 // ── Collection, delivery or both ──
 
@@ -42,11 +45,11 @@ export const HOURS_TITLE = { collection: 'When guests can collect', delivery: 'W
  * when it isn't known; stripeReady: null when it isn't known; gateways: the
  * ways to pay there are, [{ key, online }].
  */
-export function whatStops({ settings, menus, site, stripeReady, gateways }) {
+export function whatStops({ settings, menus, site, stripeReady, gateways, today }) {
   const out = []
   if (site && !site.is_published) out.push({ key: 'site', text: 'Your website is switched off, and guests order on it.', to: '/website', go: 'Open Website' })
   if (!menus.length) out.push({ key: 'menus', text: 'No menu is on the website here, so there is nothing to order.', to: '/menus/times', go: 'Open Menu times' })
-  if (!openDays(settings).length && !extraDays(settings).length) out.push({ key: 'hours', text: 'There are no ordering hours, so there is no time to order for.', part: 'hours', go: 'Set the hours' })
+  if (!openDays(settings).length && !extraDays(settings, today).length) out.push({ key: 'hours', text: 'There are no ordering hours, so there is no time to order for.', part: 'hours', go: 'Set the hours' })
   const pays = settings.payment_methods || []
   if (waysOf(settings) === 'delivery') {
     // Delivery is all there is: what keeps it off the page stops every order.
@@ -61,12 +64,12 @@ export function whatStops({ settings, menus, site, stripeReady, gateways }) {
 }
 
 /** The sentence under the page's name, about what is saved. */
-export function setupSentence({ venue, settings, stops }) {
+export function setupSentence({ venue, settings, stops, today }) {
   if (!settings.is_enabled) return 'Online ordering is off at ' + venue + '.'
   if (stops.length) return 'Online ordering is on at ' + venue + ', but guests can\'t order yet: ' + count(stops.length, 'thing') + ' to put right.'
   if (settings.is_paused) return 'Online ordering is paused at ' + venue + ': guests see the menu and can\'t order.'
   const days = openDays(settings)
-  const when = !days.length ? 'on ' + list(extraDays(settings).map(d => d.name || d.date)) : days.length === 7 ? 'every day' : days.length > 3 ? count(days.length, 'day') + ' a week' : 'on ' + list(days.map(d => DAY_NAMES[d]))
+  const when = !days.length ? 'on ' + list(extraDays(settings, today).map(d => d.name || d.date)) : days.length === 7 ? 'every day' : days.length > 3 ? count(days.length, 'day') + ' a week' : 'on ' + list(days.map(d => DAY_NAMES[d]))
   const areas = settings.delivery_enabled ? (settings.delivery_areas || []).length : 0
   if (waysOf(settings) === 'delivery') return 'Guests can order from ' + venue + ' for delivery ' + when + ', to ' + count(areas, 'area') + '.'
   return 'Guests can order from ' + venue + ', to collect ' + when + '.' + (areas ? ' You deliver to ' + count(areas, 'area') + '.' : '')

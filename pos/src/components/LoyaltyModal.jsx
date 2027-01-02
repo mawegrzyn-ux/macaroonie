@@ -183,7 +183,7 @@ function Join({ cfg, account, onJoined, onBack, setError }) {
         <button className="btn" onClick={onBack}>Back</button>
         <button className="btn btn-primary min-w-[180px]" disabled={busy || !f.name.trim() || !f.email.trim() || !f.agreed} onClick={go} data-testid="loy-join-go">Join and add to the check</button>
       </div>
-      <div className="text-xs text-muted">They get an email with their card. Read the words above to them: they need to say yes.</div>
+      <div className="text-xs text-muted">They see their card on the loyalty page, signed in with this email. Read the words above to them: they need to say yes.</div>
     </div>
   )
 }

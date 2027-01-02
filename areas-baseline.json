@@ -72,7 +72,6 @@
     "api/src/ai/tools/reports.js -> api/src/reports/smart.js",
     "api/src/reports/catalogue/online.js -> api/src/services/paymentGateways/index.js",
     "api/src/reports/catalogue/till.js -> api/src/services/cardMachines/index.js",
-    "api/src/routes/customers.js -> api/src/ai/erase.js",
     "api/src/routes/customers.js -> api/src/reports/fileErasure.js",
     "api/src/routes/gloriafood.js -> api/src/routes/deliveroo.js",
     "api/src/routes/installer.js -> api/src/routes/screens.js",

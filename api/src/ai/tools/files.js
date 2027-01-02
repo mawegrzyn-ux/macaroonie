@@ -15,18 +15,23 @@ import * as briefing_ from './briefing.js'
 import * as cash_ from './cash.js'
 import * as costingChanges_ from './costingChanges.js'
 import * as devices_ from './devices.js'
+import * as done_ from './done.js'
 import * as forecast_ from './forecast.js'
 import * as forms_ from './forms.js'
 import * as general_ from './general.js'
 import * as hs_ from './hs.js'
 import * as kitchen_ from './kitchen.js'
+import * as kitchenNow_ from './kitchenNow.js'
 import * as localInfo_ from './localInfo.js'
 import * as locations_ from './locations.js'
+import * as logins_ from './logins.js'
 import * as loyalty_ from './loyalty.js'
 import * as menus_ from './menus.js'
+import * as orderingSetup_ from './orderingSetup.js'
 import * as orders_ from './orders.js'
 import * as purchasing_ from './purchasing.js'
 import * as purchasingReturns_ from './purchasingReturns.js'
+import * as recipeChanges_ from './recipeChanges.js'
 import * as recipes_ from './recipes.js'
 import * as reportSchedules_ from './reportSchedules.js'
 import * as reports_ from './reports.js'
@@ -34,6 +39,7 @@ import * as roles_ from './roles.js'
 import * as rota_ from './rota.js'
 import * as rules_ from './rules.js'
 import * as scene_ from './scene.js'
+import * as screens_ from './screens.js'
 import * as site_ from './site.js'
 import * as staff_ from './staff.js'
 import * as stock_ from './stock.js'
@@ -52,18 +58,23 @@ export const FILES = [
   ['cash.js', cash_],
   ['costingChanges.js', costingChanges_],
   ['devices.js', devices_],
+  ['done.js', done_],
   ['forecast.js', forecast_],
   ['forms.js', forms_],
   ['general.js', general_],
   ['hs.js', hs_],
   ['kitchen.js', kitchen_],
+  ['kitchenNow.js', kitchenNow_],
   ['localInfo.js', localInfo_],
   ['locations.js', locations_],
+  ['logins.js', logins_],
   ['loyalty.js', loyalty_],
   ['menus.js', menus_],
+  ['orderingSetup.js', orderingSetup_],
   ['orders.js', orders_],
   ['purchasing.js', purchasing_],
   ['purchasingReturns.js', purchasingReturns_],
+  ['recipeChanges.js', recipeChanges_],
   ['recipes.js', recipes_],
   ['reportSchedules.js', reportSchedules_],
   ['reports.js', reports_],
@@ -71,6 +82,7 @@ export const FILES = [
   ['rota.js', rota_],
   ['rules.js', rules_],
   ['scene.js', scene_],
+  ['screens.js', screens_],
   ['site.js', site_],
   ['staff.js', staff_],
   ['stock.js', stock_],

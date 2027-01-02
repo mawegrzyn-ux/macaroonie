@@ -41,7 +41,7 @@ import { env } from '../config/env.js'
 import { httpError } from '../middleware/error.js'
 import {
   normaliseProgramme, normaliseReward, normaliseStampCard, pointsFor, stampsFor, stampProgress,
-  memberNo, parseCardCode, cardCode, channelOn, rewardSummary, earnText, LOYALTY_CHANNELS, cardTheme,
+  memberNo, formatMemberNo, parseCardCode, cardCode, channelOn, rewardSummary, earnText, LOYALTY_CHANNELS, cardTheme,
   accountsOpen, inProgramme, signupWords,
 } from '../../../shared/loyalty.js'
 import { loadBusinessNames } from './businessNamesSvc.js'
@@ -1044,6 +1044,9 @@ export async function exportMember(tx, member) {
   }
 }
 
+// Pepper's tools about one member (ai/tools/loyalty.js): notes, reasons and details are their input.
+const MEMBER_TOOLS = ['loyalty_member', 'change_points', 'give_reward', 'take_back_reward', 'add_loyalty_member', 'update_loyalty_member']
+
 /**
  * Erase a member: name, email, phone, notes, tags, consents, the
  * cross-group link and wallet cleared; sessions, codes and wallet devices
@@ -1057,6 +1060,8 @@ export async function exportMember(tx, member) {
  * voucher keeps theirs and a gift still works.
  */
 export async function eraseMember(tx, tenantId, memberId) {
+  const { eraseFromAi, lockErasing } = await import('../ai/erase.js')
+  await lockErasing(tx, tenantId)
   const m = await loadMember(tx, tenantId, memberId, { lock: true })
   if (!m) throw httpError(404, 'Member not found')
   if (m.status === 'erased') return m
@@ -1066,6 +1071,12 @@ export async function eraseMember(tx, tenantId, memberId) {
   for (const role of ['buyer', 'recipient']) {
     await forgetVoucherPerson(tx, tenantId, { role, email_hash: m.email_hash || null, account_id: m.id })
   }
+  // Pepper's chats and its record of what it did, where staff looked them up or changed their
+  // points: the ones with the email they proved or their member number. Guests press this
+  // themselves and can type any name or phone, so those never find a chat, and come out of these
+  // only. Their WhatsApp chats are about bookings and orders, and go with the customer
+  // (routes/customers.js).
+  await eraseFromAi(tx, tenantId, [m.email, m.member_no, formatMemberNo(m.member_no)], { whatsapp: false, also: [m.name, m.phone, m.notes], empty: MEMBER_TOOLS })
   for (const r of await tx`SELECT * FROM loyalty_redemptions WHERE tenant_id = ${tenantId} AND member_id = ${m.id} AND status = 'reserved'`) {
     await releaseRedemption(tx, r, 'Member erased')
   }

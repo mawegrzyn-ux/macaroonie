@@ -450,7 +450,8 @@ export function Section() {
         redemptions. <Mono>eraseMember()</Mono>: releases reserved rewards, deletes sessions, codes and wallet
         devices, cancels held rewards, clears staff notes on the ledger and the member&apos;s name, email,
         email_hash, phone, notes, tags, consents, newsletter, customer and identity links; a new random card
-        token stops the card; status <Mono>erased</Mono>. The ledger keeps its numbers. The minute sweep deletes
+        token stops the card; status <Mono>erased</Mono>. Pepper&apos;s chats and its record of changes that hold their email or member
+        number lose those, their name, phone and notes too (<Mono>eraseFromAi()</Mono>; WhatsApp chats go with the customer). The ledger keeps its numbers. The minute sweep deletes
         a cross-group identity no member uses (none exist while cross-group loyalty is off; before migration 369
         the erase&apos;s own delete ran on a second connection before its transaction committed, so it never
         deleted one). A staff email change clears <Mono>identity_id</Mono> too. Customers → Anonymise calls <Mono>eraseMembersOfCustomer()</Mono> in the same

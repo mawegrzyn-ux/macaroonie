@@ -41,7 +41,7 @@ import { changeLine, dishWords, flowChanges, flowReaches, lookupsOf, screensOf, 
 
 export const order = 61
 export const sections = {
-  kitchen: { label: 'Kitchen flows: which station and kitchen screen each dish goes to', modules: ['pos_setup'] },
+  kitchen: { label: 'The kitchen: what is on its screens now, stations closed and opened, lost tickets, and which station each dish goes to', modules: ['pos_setup'] },
 }
 export const promptLines = [
   'Kitchen flows (/pos/kitchen-flow), which station each dish goes to: kitchen_flows (the flows, the one in use, one in words, ' +
@@ -61,8 +61,8 @@ const IN = 'Orders in'
 
 // ── Reading ───────────────────────────────────────────────
 
-const loadSetup = (ctx, venue) => callApi(ctx, 'GET', '/api/pos/venues/' + venue.id + '/setup')
-const activeOf = setup => setup.kds_flows.find(f => f.id === setup.kds_active_flow_id) || setup.kds_flows[0]
+export const loadSetup = (ctx, venue) => callApi(ctx, 'GET', '/api/pos/venues/' + venue.id + '/setup')
+export const activeOf = setup => setup.kds_flows.find(f => f.id === setup.kds_active_flow_id) || setup.kds_flows[0]
 const flowTitle = f => f.name + (f.shared ? ' (shared by every venue)' : '')
 
 /** The venue, its setup and the flow meant: the one named, else the one in use. */
@@ -86,8 +86,8 @@ const usedAt = (flow, setup) => (flow.shared ? (setup.kds_locations || []).filte
 const namesOf = venues => listWords(venues.map(v => v.name))
 
 /** The live menus of every venue; menusAt() a venue's own, as its tills get them. */
-const liveMenus = ctx => withTenant(ctx.tenantId, tx => loadMenuVersions(tx, ctx.tenantId))
-const soldAt = (setup, menus) => withSoldMenu(setup, menus.filter(m => !m.venue_id || m.venue_id === setup.venue.id))
+export const liveMenus = ctx => withTenant(ctx.tenantId, tx => loadMenuVersions(tx, ctx.tenantId))
+export const soldAt = (setup, menus) => withSoldMenu(setup, menus.filter(m => !m.venue_id || m.venue_id === setup.venue.id))
 
 function steps(flow, setup) {
   const boxes = boxesOf(flow, setup), lk = lookupsOf(setup)

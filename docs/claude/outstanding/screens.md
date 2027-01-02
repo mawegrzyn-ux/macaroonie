@@ -49,7 +49,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 
 **831. Messages: what they don't do** *(30 Dec 2026)*
 - A screen with no internet doesn't get one (it isn't passed on by the venue hub). Two at once: the newer one shows. No sound, no picture, no set times ahead, and no ready-made messages to pick from.
-- Pepper can't send one, and the phone app has no page for it.
+- The phone app has no page for it (Pepper sends one and takes one off since 1 Jan 2027, on the phone too).
 - What was sent stays in `screen_messages`; no page or report lists the old ones.
 
 **832. Parts that fill themselves in: limits** *(30 Dec 2026)*

@@ -1,11 +1,11 @@
 // Online ordering setup, redrawn (Counter step 8):
-// admin/src/components/orders/setupWords.js.
+// shared/orderingSetupWords.js.
 //   1  whether guests can order, and what still stops them
 //   2  what a save would be refused for, said before it is sent
 //   3  a save keeps what changed elsewhere since the page was opened
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import * as w from '../../admin/src/components/orders/setupWords.js'
+import * as w from '../../shared/orderingSetupWords.js'
 
 const week = (days, windows = [{ open: '11:00', close: '22:00' }]) => w.DAY_ORDER.map(day => ({ day, windows: days.includes(day) ? windows : [] }))
 const settings = (o = {}) => ({ is_enabled: true, is_paused: false, hours: week([0, 1, 2, 3, 4, 5, 6]), payment_methods: ['pay_at_venue'], ...o })
@@ -71,8 +71,10 @@ test('2: delivery areas and special days are checked before they are sent', () =
   assert.deepEqual(w.moveDay(usual, added, '2027-01-01').windows, [], 'a Friday: closed as usual')
   assert.deepEqual(w.moveDay(usual, eve, '2026-12-30').windows, eve.windows, 'times of its own stay')
   // Only that day: guests can order, for it.
-  assert.deepEqual(keys(facts(settings({ hours: week([]), special_days: [eve] }))), [])
-  assert.equal(w.setupSentence({ venue: 'Soho', settings: settings({ hours: week([]), special_days: [eve], delivery_enabled: true, delivery_areas: [area()] }), stops: [] }), "Guests can order from Soho, to collect on New Year's Eve. You deliver to 1 area.")
+  assert.deepEqual(keys(facts(settings({ hours: week([]), special_days: [eve] }), { today: '2026-12-30' })), [])
+  // Gone by, it stays saved until the next save, and is no time to order for.
+  assert.deepEqual(keys(facts(settings({ hours: week([]), special_days: [eve] }), { today: '2027-01-01' })), ['hours'])
+  assert.equal(w.setupSentence({ venue: 'Soho', settings: settings({ hours: week([]), special_days: [eve], delivery_enabled: true, delivery_areas: [area()] }), stops: [], today: '2026-12-31' }), "Guests can order from Soho, to collect on New Year's Eve. You deliver to 1 area.")
   // Switched on with no way to pay for it.
   const gateways = [{ key: 'stripe', online: true }, { key: 'pay_at_venue', online: false }]
   const unpaid = o => w.deliveryUnpaid({ settings: settings({ delivery_enabled: true, ...o }), gateways, stripeReady: false })

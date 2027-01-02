@@ -99,15 +99,20 @@ export function Section() {
           ['Cash up and wages', '"How did yesterday\'s cash up come out?", "The card machine was £1,240", "Add £12 for milk", "Mark Jo\'s wages paid", "Fill this week from Loyverse"', 'Cash-up'],
           ['Online orders and sold out', '"Any orders waiting?", "What did order 12 ask for, and what\'s their number?", "Accept 12, ready in 20 minutes", "Refund order 7", "Pause online orders", "Pad Thai is sold out"', 'Online orders'],
           ['Gift vouchers', '"Did the email for voucher V10000234 go?", "What is left on Sam\'s voucher?", "Send it again", "Extend it to June"', 'Gift vouchers'],
-          ['Loyalty', '"How many points does Sam Patel have?", "What rewards does she hold?", "When did she join?"', 'Loyalty members'],
+          ['Recipes', '"Put 40 g of cheddar in the burger, not 30, and take the gherkin out", "The curry sauce makes 5 litres now", "I have checked the garlic butter: make it live", "What does the burger cost?"', 'Recipes; Costing for what things cost'],
+          ['Loyalty', '"How many points does Sam Patel have?", "Give Sam 50 points, we missed them on Friday", "Give them a free coffee to say sorry", "Add Jo Bell, jo@example.com, they agreed to join", "How do our points work?"', 'Loyalty members; Loyalty too for rewards, adding someone and how it works'],
           ['Devices', '"Is everything working at Ware?", "Is the kitchen printer out of paper?", "Which venues have something offline?"', 'Store tech, Digital signage'],
           ['Till and kitchen', '"What did the till take yesterday?", "Any checks still open?", "How fast was the kitchen on Saturday?"', 'Till reports'],
+          ['The kitchen now', '"How many tickets are late?", "What is on order at the grill?", "The fryer is broken, close it", "Print the bar\'s lost tickets again"', 'Store tech; Till reports too for lost tickets'],
+          ['Several venues', '"Which of my places needs me most right now?"', 'Venues manage'],
+          ['What Pepper did', '"What did you change for me yesterday?", "Is anything waiting for me?"', 'Everyone: your own. Everyone\'s changes for a manager of Pepper'],
           ['Kitchen flow', '"Where does the cheesecake go in the kitchen?", "Switch the kitchen to Grill down", "Send desserts to Cold"', 'Store tech'],
           ['Reports and figures', '"What were net sales by server last week?", "Which dishes sold most on Fridays?", "Run Sales by day for October", "Save that as a report", "Share it with the managers"', 'Reports, and the area a report is about'],
           ['Menus', '"Which dishes are free from peanuts?", "Pad Thai is £11.75 now", "Publish the menu on Monday at 9am"', 'Menus'],
           ['Supplier orders', '"Order 3 boxes of tomatoes and fill in the usual amounts of the rest", "Which deliveries are due today?"', 'Supplier orders, Supplier orders setup'],
           ['Website and marketing', '"Is the website up to date?", "Publish the website", "Put a banner up: closed today", "Switch off the lunch deal", "Any new reviews?", "Make our main colour a darker red", "Which signage screens are offline?"', 'Website, Promotions, Digital signage, Guest emails'],
           ['Support', '"Log an issue: the card machine keeps disconnecting", "Ask for a feature: split bills by seat"', 'Reported problems, Feature requests'],
+          ['Logins', '"Sam has left, stop his login", "Let Jo sign in again"', 'The owner only'],
           ['Finding a page', '"Where do I change the opening times?"', 'The pages you can open'],
           ['How the app works', '"How do I set up tip pots?", "Where do I add a fridge?", "What does variance mean?"', 'Everyone who can use Pepper'],
           ['Your day in one go', '"Brief me on today", "What\'s on at Ware tomorrow?"', 'Each part follows its own area'],
@@ -599,8 +604,14 @@ export function Section() {
           ['Move an order on', 'Online orders manage', 'Accept (with the minutes it takes), preparing, ready, collected, a new collection time, or paid at the counter. An order is its number that day ("12", "GF 3"), or the guest\'s name.'],
           ['Turn down, cancel or refund', 'Online orders manage', 'A reason is needed and the guest is told; a paid order is refunded. A refund can be all that is left or an amount.'],
           ['Pause online orders', 'Online orders manage', 'With an optional message for guests; start again the same way.'],
+          ['Take orders later tonight', 'Online orders manage', '"Keep online ordering open until 11 tonight." Today only. Undo, or "back to the usual hours".'],
+          ['See how a venue takes orders', 'Online ordering setup view', 'Whether guests can order and what stops them, the hours each day, dates with their own times, how long an order takes, the smallest order, and where you deliver: "Do we deliver to SG12 9DP, and what does it cost?"'],
+          ['Change how a venue takes orders', 'Online ordering setup manage', 'Collection, delivery or both; a weekday\'s hours; a date closed or with its own times ("12 to 9 on New Year\'s Eve"); how long an order takes, how many for each time, days ahead, the smallest order. The card shows before and after, and Undo puts it back. Table bookings have their own closed days: say so if you mean both.'],
           ['See the report', 'Online orders view', 'Orders, sales, tips, discounts, VAT, refunds, by day and payment, top dishes and promotions used.'],
           ['Sold out', 'Online orders view, manage to change', 'What is sold out and until when; mark a dish sold out for today or until it is put back, or back on. The tills, online ordering, the orders board and the signage screens all show it straight away.'],
+          ['The kitchen now', 'Store tech view', 'Each station\'s tickets as its screen has them: how many, which are late and what is on them, how many of each dish are on order, orders ready to collect and orders for later.'],
+          ['Close a station', 'Store tech manage', '"The fryer is down, close it." The card says where its dishes go instead and how many tickets are on its screen. Undo opens it; "open the fryer again" does too. It never leaves the kitchen with no dish coming in.'],
+          ['Print lost tickets', 'Store tech manage and Till reports view', 'Tickets of the last day that didn\'t print: all, one printer\'s, or one by its number. Put the printer right first. The card warns when a kitchen ticket is old enough to have been made already.'],
           ['The kitchen flow', 'Store tech view, manage to change', 'Where dishes go, another flow put in use, a flow made, copied, changed or deleted. The card says which dishes go another way; see Kitchen screens in Help.'],
           ['Till and kitchen figures', 'Till reports view', 'A trading day\'s figures (live while it is open, else its Z report), the day\'s checks, and kitchen speed by station.'],
         ]}
@@ -626,6 +637,51 @@ export function Section() {
         Changing a sitting&apos;s times or covers, and adding or changing tables and which ones join, is done on the
         Booking hours and Tables pages; Pepper gives you the link.
       </P>
+      <H3>Changing a recipe by chat</H3>
+      <P>
+        Say what changes: an ingredient added, taken out or its amount changed, how much the recipe makes, what cooking
+        loses, its name, category, how long it keeps, or a new method. The card shows each thing before and after, and the
+        cost of a portion before and after if you see costs. Name an ingredient as it is on Items and prices; one Pepper
+        can&apos;t find is said, never guessed. Undo puts the whole recipe back, unless someone changed it since.
+      </P>
+      <P>
+        When you have checked a draft, say <em>&quot;make the garlic butter live&quot;</em>. The card shows the whole recipe
+        and any line that was read but not matched, one recipe at a time. Until then it counts as not checked.
+      </P>
+      <H3>What Pepper did, and what waits for you</H3>
+      <P>
+        Ask <em>&quot;what did you change yesterday?&quot;</em> and Pepper lists the changes made through it in any chat, with
+        the before and after: your own, or everyone&apos;s when you manage Pepper. Ask <em>&quot;is anything waiting for
+        me?&quot;</em> for the cards you left unanswered, supplier orders to approve, invoices read and not booked in, and
+        photos and notes you saved for later. Undo and the answers are on the cards, on Done by Pepper and on For review.
+      </P>
+      <H3>Loyalty by chat</H3>
+      <P>
+        Name the member by name, email, phone or member number; when two match, Pepper asks which.
+      </P>
+      <DataTable
+        head={['What you can ask', 'What happens']}
+        rows={[
+          ['"Give Sam Patel 50 points, missed on Friday"', 'The card shows the balance before and after and your reason, which stays in their history. Undo takes them back. "Take 50 points off" works too, never below nothing.'],
+          ['"Give Sam the five pounds off reward"', 'It is on their card at once and costs them nothing. The card says how long it lasts and whether they hold one already. Undo takes it off.'],
+          ['"Take that reward back"', 'For one given by mistake and not used yet.'],
+          ['"Add Jo Bell, jo@example.com"', 'Pepper gives you the joining words to read out first. Say they agreed and the card adds them; they see their card by signing in with that email. The newsletter is only for a guest who asks for it.'],
+          ['"Sam\'s email is now sam@example.com, and tag them as a regular"', 'Shows the old and the new and asks for their surname to be typed. Their sign-in code goes to the new address.'],
+          ['"Take Sam off the newsletter"', 'Only they can ask for it again.'],
+          ['"How do our points work?", "Which rewards do we have?"', 'The rules, rewards and stamp cards as they are set, and anything that needs sorting out.'],
+        ]}
+      />
+      <P>
+        Closing or erasing a membership, and changing the programme, are on the Loyalty page. Erasing a member takes them
+        out of Pepper&apos;s chats as well.
+      </P>
+      <H3>Stopping a login by chat</H3>
+      <P>
+        When someone leaves, the group&apos;s owner can say <em>&quot;stop Sam&apos;s login&quot;</em>. The card says who it is,
+        their role and when they last signed in, and asks for their surname to be typed. Nothing they did is deleted, and the
+        owner can let them back in the same way. It is never your own login, and a connected AI app can&apos;t do it. Their
+        shifts and till PIN are apart: give them a last working day too.
+      </P>
       <H3>Website, promotions, reviews, screens and support by chat</H3>
       <P>
         Ask things like <em>"Is the website up to date?"</em>, <em>"Publish the
@@ -642,7 +698,9 @@ export function Section() {
           ['Brand, theme and layout', 'Website view, manage to change', 'What the brand looks like now and which colours are hard to read; change the name, logo and other pictures, colours, fonts, corners, page width and spaces, for the group or for a venue with its own look. A card shows it before and after, and the website shows it once you publish. More in Brand & Theme.'],
           ['Promotions', 'Promotions view, manage to switch', 'What each gives, when, uses and discount given; turn one on or off.'],
           ['Reviews', 'Website view, manage to change', 'Recent reviews with the average; the newest held per review site; put one on the website, take it off, put it before the others, or save your answer to it. With Claude in Chrome connected, record the reviews a venue\'s Google, TripAdvisor, Deliveroo or Just Eat page shows: they wait under To check.'],
-          ['Signage screens', 'Digital signage view, manage to reload', 'Which screens are online and what they show; reload one that looks stuck.'],
+          ['Signage screens', 'Digital signage view, manage to reload', 'Which screens are online, what they show and the messages on them; reload one that looks stuck.'],
+          ['A message on the screens', 'Digital signage use', '"Put: the kitchen closes at 21:30 tonight, on every screen for an hour." The card shows the words, which screens and for how long, and names any that are offline. Undo takes it off; "take that message off the screens" does too.'],
+          ['What a screen shows', 'Digital signage use', '"Put the lunch board on the counter screens." A board, a picture or a playlist, by screen, by where they hang, or on all of them. Undo puts back what each had.'],
           ['Booking emails', 'Guest emails view', 'Recent confirmations, reminders, changes and cancellations: sent, failed (and why) or waiting.'],
           ['Report an issue or ask for a feature', 'Reported problems, Feature requests', 'Logs it for the platform team: an issue with its impact and urgency, or a feature request others can vote for. Pepper can also list your logged issues.'],
         ]}

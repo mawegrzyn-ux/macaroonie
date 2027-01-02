@@ -394,7 +394,7 @@ export function Section() {
       <P>
         <Mono>pages/OrderingSettings.jsx</Mono> (Online ordering setup, Counter step 8): four parts in the address
         (<Mono>?part=</Mono> hours, payment, messages; <Mono>?stripe=</Mono>, the way back from Stripe, opens
-        payment), one Save. <Mono>components/orders/setupWords.js</Mono> says what stops a guest
+        payment), one Save. <Mono>shared/orderingSetupWords.js</Mono> says what stops a guest
         (<Mono>whatStops()</Mono>), what a save would be refused for (<Mono>setupProblem()</Mono>) and what is sent:{' '}
         <Mono>PUT /settings/:venueId</Mono> replaces the whole row, so Save reads it again and{' '}
         <Mono>keepChanges()</Mono> puts only this page&apos;s changes on top (a pause made on the board meanwhile

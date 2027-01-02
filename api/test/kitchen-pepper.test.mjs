@@ -80,7 +80,9 @@ test.after(async () => { await claude.close(); await closeApp() })
 
 test('the tools: their classes, and View reads and changes nothing', async () => {
   const tools = Object.fromEntries(audienceTools('staff').filter(t => t.section === 'kitchen').map(t => [t.name, t.class]))
-  assert.deepEqual(tools, { kitchen_flows: 'read', switch_kitchen_flow: 'reversible', make_kitchen_flow: 'reversible', change_kitchen_flow: 'reversible', delete_kitchen_flow: 'destructive' })
+  assert.deepEqual(tools, { kitchen_flows: 'read', switch_kitchen_flow: 'reversible', make_kitchen_flow: 'reversible', change_kitchen_flow: 'reversible', delete_kitchen_flow: 'destructive',
+    // The kitchen while it works (tools/kitchenNow.js, pepper-kitchen-now.test.mjs).
+    kitchen_now: 'read', switch_station: 'reversible', print_ticket_again: 'consequential' })
   assert.match((await call(cook, 'kitchen_flows', { venue: 'Ware' })).result, /Main flow/)
   const no = await call(cook, 'change_kitchen_flow', { venue: 'Ware', changes: [{ do: 'add_link', to: 'Cold' }] })
   assert.equal(no.card, undefined)
@@ -387,4 +389,24 @@ test('the card goes by the menu the tills use, not its draft', async () => {
   assert.ok(r.card.warnings.some(w => w.startsWith('Steak is in another section in the menu\'s draft.')), r.card.warnings.join('\n'))
   await confirm(r.card.id)
   assert.deepEqual([await sent('Steak', { section: dish.Steak.section_id }), await sent('Cheesecake')], [['Grill', 'Pass'], ['Cold', 'Pass']])
+})
+
+test('a station closed under some dishes: the second of two cards, the answer with no card, and Undo say which would show nowhere', async () => {
+  const main = await flow('Main') ?? (await setup()).kds_flows[0], keep = { layout: main.layout || {}, timers: [] }
+  const to = (from, t, targets = []) => ({ from: from?.id ?? null, to: t.id, targets })
+  const mains = [{ kind: 'section', id: dish.Burger.section_id }], sweet = [{ kind: 'section', id: dish.Cheesecake.section_id }]
+  await ok(owner.put('/api/pos/kds-flows/' + main.id, { ...keep, off_station_ids: [st.Fryer.id], links: [to(null, st.Grill, mains), to(null, st.Cold, sweet), to(st.Grill, st.Pass)] }))
+  await ok(owner.put(`/api/pos/venues/${V}/kitchen`, { flow_id: main.id })).catch(() => {})
+  const shut = name => call(owner, 'switch_station', { venue: 'Ware', station: name, in_use: false })
+  const grill = (await shut('Grill')).card, pass = (await shut('Pass')).card
+  assert.ok(![...(grill.warnings || []), ...(pass.warnings || [])].some(w => /On no kitchen screen/.test(w)))
+  const done = last(await confirm(grill.id)); assert.equal(done.status, 'done', done.error)
+  const second = last(await confirm(pass.id)); assert.equal(second.status, 'failed'); assert.match(second.error, /changed since this card was made/)
+  const again = (await shut('Pass')).card
+  assert.ok(again.warnings.some(w => /^On no kitchen screen from then on: .*Mains/i.test(w)), JSON.stringify(again.warnings))
+  const lost = last(await confirm(again.id)); assert.match(lost.result, /On no kitchen screen from now on: .*Mains/i)
+  // Undo of the first is fine: it opens the grill. Undone the other way round, a closing that loses dishes is refused.
+  assert.equal(last(await ok(undo(grill.id))).status, 'undone')
+  const open = (await call(owner, 'switch_station', { venue: 'Ware', station: 'Pass', in_use: true })).card
+  await confirm(open.id)
 })

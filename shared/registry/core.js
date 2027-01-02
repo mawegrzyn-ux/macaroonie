@@ -13,6 +13,7 @@ export const objects = [
     key: 'group.team', label: 'Team member', plural: 'Team', words: ['user', 'login', 'account'],
     table: 'users', subjects: ['group.team'],
     page: '/team',
+    actions: ['set_login'],
   },
   {
     key: 'group.roles', label: 'Role', plural: 'Roles', words: ['permissions', 'access'],

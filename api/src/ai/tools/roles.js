@@ -161,11 +161,11 @@ function pickPage(pages, text, role) {
  *  switched in must be the owner too. Not a module level: Team at Manage can
  *  be given to any role, and the card would then promise what Confirm
  *  refuses. The route's own 403 is still reworded, as the backstop. */
-async function ownerFirst(ctx) {
+export async function ownerFirst(ctx, refusal = OWNER_ONLY) {
   if (!isStaff(ctx)) throw new ToolError('Not available here', 403)
   const me = await callApi(ctx, 'GET', '/api/me')
   const acting = ctx.principal?.acting
-  if (me?.role !== 'owner' || (acting?.kind === 'office' && acting.role !== 'owner')) throw new ToolError(OWNER_ONLY, 403)
+  if (me?.role !== 'owner' || (acting?.kind === 'office' && acting.role !== 'owner')) throw new ToolError(refusal, 403)
 }
 
 async function writePlan(ctx, input) {

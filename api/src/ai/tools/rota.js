@@ -1107,7 +1107,7 @@ export const rotaTools = [
         title: 'Remove this time off?',
         lines: [p.person.name + ', ' + p.venue.name, longDate(p.period.from_date) + ' to ' + longDate(p.period.to_date) + (p.period.note ? ' (' + p.period.note + ')' : '')],
         warningTitle: 'Not put back',
-        warnings: ['Rota entries taken off when it was added aren\'t put back; add them with set_rota.'],
+        warnings: ['Rota entries taken off when it was added aren\'t put back: put them on the rota again.'],
         confirmLabel: 'Remove',
         destructive: true,
       }

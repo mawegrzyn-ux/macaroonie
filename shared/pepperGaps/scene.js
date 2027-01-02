@@ -10,9 +10,9 @@ export const lines = [
   {
     id: 'scene.see-live', page: '/live-restaurant', where: 'Live restaurant', kind: 'see',
     what: 'See the venue in 3D: its screens showing what the real ones show, a guest for each counter order, and which tills and kiosks are on',
-    pepper: 'part', tools: ['screens_status', 'ask_data', 'till_checks'],
+    pepper: 'part', tools: ['screens_status', 'kitchen_now', 'ask_data', 'till_checks'],
     routes: ['POST /api/scene/venues/:venueId/kitchen-link'],
-    missing: 'Pepper can say in words which signage screens are online and what is picked for them, when each till, kiosk and kitchen screen was last heard from, and which checks are open. It can\'t show the picture, say what a kitchen screen has on it now, or how much of an order is made.',
+    missing: 'Pepper can say in words which signage screens are online and what is picked for them, when each till, kiosk and kitchen screen was last heard from, which checks are open, and what is on each kitchen station\'s screen now. It can\'t show the picture, or say how much of one order is made.',
     says: 'Show me what is going on at Ware right now.',
     buildOn: 'GET /api/scene/venues/:venueId gives the devices that are on, the screens and the kitchen\'s orders now as numbers and progress. The picture itself can\'t be in a chat; a few lines of words could, beside screens_status and kitchen_report.',
     size: 'medium', worth: 'low', who: 'Owners and area managers, to look in',

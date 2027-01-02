@@ -325,7 +325,7 @@ export const localInfoTools = [
         return {
           ...(started.length ? { started: started } : {}),
           ...(busy.length ? { already_running: busy } : {}),
-          message: 'Running in the background — read local_info again in a minute for what it found.',
+          message: 'Running in the background — ask for the local info again in a minute for what it found.',
         }
       })
     },

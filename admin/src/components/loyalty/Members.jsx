@@ -133,7 +133,7 @@ export function AddMember({ venues, words, onClose, onAdded }) {
         <Btn onClick={onClose}>Cancel</Btn>
       </>
     )}>
-      <p className="text-sm text-muted-foreground">For a guest who asks to join in person. They get a welcome email with their card.</p>
+      <p className="text-sm text-muted-foreground">For a guest who asks to join in person. They see their card on your loyalty page by signing in with that email.</p>
       <Field label="Name"><input value={f.name} onChange={e => set({ name: e.target.value })} className={inputCls} data-testid="loy-member-add-name" /></Field>
       <Field label="Email"><input type="email" value={f.email} onChange={e => set({ email: e.target.value })} className={inputCls} data-testid="loy-member-add-email" /></Field>
       <Field label="Phone (optional)"><input type="tel" inputMode="tel" value={f.phone} onChange={e => set({ phone: e.target.value })} className={inputCls} /></Field>

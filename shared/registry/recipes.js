@@ -6,7 +6,7 @@ export const objects = [
     key: 'recipes.recipes', label: 'Recipe', plural: 'Recipes', words: ['recipe', 'prep', 'batch', 'sub-recipe'],
     table: 'recipes', subjects: ['recipes.recipes', 'recipes.lines'],
     page: '/recipes',
-    actions: ['read_recipes', 'make_recipe'],
+    actions: ['read_recipes', 'make_recipe', 'change_recipe', 'set_recipe_live'],
     forms: ['recipe'],
   },
   // Phase 2: which recipe a menu dish uses where (the variation matrix).

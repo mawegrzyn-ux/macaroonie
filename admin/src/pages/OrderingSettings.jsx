@@ -2,7 +2,7 @@
 //
 // Online ordering setup (/orders/settings, module web_ordering_setup), at the
 // venue in the bar above. It opens on whether guests can order here and what
-// still stops them (components/orders/setupWords.js), then five parts
+// still stops them (shared/orderingSetupWords.js), then five parts
 // (?part=): Taking orders (collection, delivery or both), Menus and times (the week and the days with times
 // of their own), Delivery (the areas by postcode, with a charge and a
 // smallest order each), Payment, Messages. One Save for all of them, in sight on each (PUT /api/orders/settings/:venueId).
@@ -33,7 +33,7 @@ import { MAX_AREAS } from '@shared/delivery.js'
 import {
   DAY_NAMES, DAY_ORDER, daysProblem, deliveryUnpaid, HOURS_TITLE, keepChanges, MOST_WINDOWS, moveDay, newArea, newDay, phoneStops, GUEST_MAY, postcodesProblem, postcodesText, setupProblem, setupSentence,
   sortDays, tipsOf, tipsProblem, toSave, WAYS, WAYS_HINT, waysOf, whatStops, windowsOf, withDay, withPostcodes, withWays,
-} from '@/components/orders/setupWords'
+} from '@shared/orderingSetupWords.js'
 import {
   Btn, Check, Chip, DateButton, EmptyPage, ErrorNote, Field, IconBtn, Note, NumberBox, PageHeader, Pick, SaveRow, Section, Segmented, SortableRows, Switch, Tabs, ViewOnly, inputCls,
 } from '@/components/kit'

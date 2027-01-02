@@ -312,6 +312,7 @@
     "admin/src/hooks/**",
     "admin/src/assets/fonts/**",
     "admin/src/index.css",
+    "shared/loginAsks.js",
     "admin/src/lib/accessAsks.js",
     "admin/src/lib/api.js",
     "admin/src/lib/officeColours.js",
@@ -848,6 +849,7 @@
     "hub/test/service.test.mjs",
     "pos/src/kitchen/**",
     "pos/src/lib/devicePrint.js",
+    "api/src/ai/tools/kitchenNow.js",
     "api/src/ai/tools/kitchen.js",
     "api/test/kitchen-pepper.test.mjs",
     "api/test/kitchen-station-off.test.mjs",
@@ -883,6 +885,7 @@
     "api/src/services/storeSetup.js",
     "pos/src/lib/devicePrint.js",
     "shared/nav/kitchen.js",
+    "api/src/ai/tools/kitchenNow.js",
     "api/src/ai/tools/kitchen.js",
     "shared/pos/flowChange.js",
     "shared/pos/flowWords.js",
@@ -1079,7 +1082,7 @@
   },
   "ordering": {
    "paths": [
-    "admin/src/components/orders/setupWords.js",
+    "shared/orderingSetupWords.js",
     "api/test/ordering-phone-orders.test.mjs",
     "api/test/ordering-setup-words.test.mjs",
     "shared/orderWords.js",
@@ -1146,6 +1149,7 @@
     "shared/test/ordering-emails.test.mjs"
    ],
    "public": [
+    "shared/orderingSetupWords.js",
     "shared/orderWords.js",
     "admin/src/components/orders/promotionWords.js",
     "admin/src/components/orders/StripeAccountCard.jsx",
@@ -1178,7 +1182,12 @@
     "api/src/services/whatsappErase.js",
     "api/test/pepper-corrections.test.mjs",
     "api/test/pepper-gaps-cover.test.mjs",
+    "api/test/pepper-ordering-setup.test.mjs",
     "api/test/pepper-in-full.test.mjs",
+    "api/test/pepper-recipe-changes.test.mjs",
+    "api/test/pepper-kitchen-now.test.mjs",
+    "api/test/pepper-loyalty.test.mjs",
+    "api/test/pepper-screens-logins.test.mjs",
     "api/test/pepper-tables.test.mjs",
     "api/test/pepper-wrong-answers.test.mjs",
     "api/test/pepper-whatsapp.test.mjs",
@@ -1239,6 +1248,9 @@
     "api/src/ai/tools/files.js",
     "api/src/ai/tools/forms.js",
     "api/src/ai/tools/devices.js",
+    "api/src/ai/tools/done.js",
+    "api/src/ai/tools/logins.js",
+    "api/src/ai/tools/screens.js",
     "api/src/ai/tools/general.js",
     "api/src/ai/tools/guest.js",
     "api/src/ai/tools/hs.js",
@@ -1246,6 +1258,7 @@
     "api/src/ai/tools/locations.js",
     "api/src/ai/tools/loyalty.js",
     "api/src/ai/tools/menus.js",
+    "api/src/ai/tools/orderingSetup.js",
     "api/src/ai/tools/orders.js",
     "api/src/ai/tools/purchasing.js",
     "api/src/ai/tools/purchasingReturns.js",
@@ -1359,6 +1372,7 @@
     "admin/src/lib/pepperPage.js",
     "admin/src/lib/speech.js",
     "api/src/ai/context.js",
+    "api/src/ai/erase.js",
     "api/src/ai/ruleRunner.js",
     "api/src/ai/tools/util.js",
     "api/src/services/stamp.js",
@@ -1475,6 +1489,7 @@
     "admin/src/pages/help/price-creep.jsx",
     "admin/src/pages/help/recipe-packs.jsx",
     "admin/src/pages/help/recipes.jsx",
+    "api/src/ai/tools/recipeChanges.js",
     "api/src/ai/tools/recipes.js",
     "api/src/ai/tools/costingChanges.js",
     "api/src/jobs/recipe-links.js",
@@ -1536,6 +1551,7 @@
     "shared/test/scenarios.test.mjs"
    ],
    "public": [
+    "api/src/ai/tools/recipeChanges.js",
     "api/src/ai/tools/recipes.js",
     "api/src/ai/tools/costingChanges.js",
     "api/src/services/allergenCheckSvc.js",
@@ -1768,6 +1784,7 @@
     "shared/screenAssist.js",
     "shared/signage.js",
     "shared/test/signage.test.mjs",
+    "shared/signageWords.js",
     "shared/screenBoards.js",
     "shared/screenLayout.js",
     "shared/test/orderInfo.test.mjs",
@@ -1783,7 +1800,9 @@
     "shared/nav/screens.js",
     "shared/orderInfo.js",
     "shared/screenBoards.js",
-    "shared/screenLayout.js"
+    "shared/screenLayout.js",
+    "shared/signage.js",
+    "shared/signageWords.js"
    ]
   },
   "shell": {
