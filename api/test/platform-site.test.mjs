@@ -554,6 +554,7 @@ test('the delete-account page and the emailed-request steps cover every table th
     push_devices: 'the code for each browser or phone you turned notices on',
     user_notify: 'your notice settings',
     home_pins: 'pinned pages',
+    reminders: 'Your reminders',
     home_suggestion_hides: 'hidden suggestions',
     form_drafts: 'unsent form drafts',
     local_info_feedback: 'flags on Local info',

@@ -154,7 +154,7 @@ for (const f of toolFiles) {
 export const CLASSES = ['read', 'reversible', 'consequential', 'destructive']
 export const CHANGE_CLASSES = ['reversible', 'consequential', 'destructive']
 const CLASS_RANK = Object.fromEntries(CLASSES.map((c, i) => [c, i]))
-export const EDIT_KINDS = ['number', 'time', 'text', 'note']
+export const EDIT_KINDS = ['number', 'date', 'time', 'text', 'note']
 
 /** Checks a tool's class and the fields that go with it; a read tool gets 'read'. */
 function checkClass(t) {

@@ -856,9 +856,9 @@ export const lines = [
   {
     id: 'pepper.rule-schedule', page: '/settings', where: 'Rules made from a sentence', kind: 'setup',
     what: 'A rule on the clock: every Monday at 9, or the first of the month',
-    pepper: 'part', tools: ['make_rule', 'schedule_report'],
+    pepper: 'part', tools: ['make_rule', 'schedule_report', 'remind_me'],
     routes: [],
-    missing: 'No rule starts at a time, so a notice to phones, an H&S action or a plain reminder can\'t be set to repeat. The one thing that runs on a clock is a report sent by email, every day, on chosen days or once a month, with a note of your own at the top.',
+    missing: 'No rule starts at a time, so a notice to other people\'s phones or an H&S action can\'t be set to repeat. What does run on a clock: a reminder for the person asking, and a report sent by email, every day, on chosen days or once a month, with a note of your own at the top.',
     says: 'Every Monday at 9, remind the managers to send the wages in.',
     buildOn: 'A trigger fired by a job, beside the notices sweep that fires task_late (api/src/services/notices.js:314). Report schedules already run on a clock (api/src/ai/tools/reportSchedules.js).',
     size: 'medium', worth: 'medium', who: 'Whoever manages Pepper sets it up once; the rule would then work most days',

@@ -66,7 +66,10 @@ export function Section() {
         nothing. Choose which
         venues and areas, switch due soon or late off, and set quiet hours (venue time) when nothing is
         sent; then <strong>Save</strong>. <strong>Send a test</strong> checks it works, and Your devices lists
-        where notices go. Tapping a notice opens the Today page. On an iPhone, add the app to the home screen
+        where notices go. Reminders you set yourself come here too, in quiet hours as well (Home, Your reminders), but never
+        to a shared device. Signing out turns notices off on that phone or computer until you sign in there again (a shared device
+        keeps its own).
+        Tapping a notice opens the Today page. On an iPhone, add the app to the home screen
         first: Safari only shows notices for an app on the home screen.
       </P>
       <H3>The Macaroonie Office app</H3>

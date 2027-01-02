@@ -20,6 +20,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { needsSignIn } from '@shared/signIn.js'
 import { useApi, getSelectedTenant, setSelectedTenant, onSignInNeeded, onSignedInAgain, renewSignIn } from '@/lib/api'
 import { inOfficeApp } from '@/lib/officeApp'
+import { offHere } from '@/lib/push'
 import { OTHER_GROUP } from '@/lib/sharedDevice'
 import TenantSwitcherModal from '@/components/TenantSwitcherModal'
 
@@ -197,7 +198,8 @@ export default function TenantGate({ children }) {
   }
 
   function signOut() {
-    logout({ logoutParams: { returnTo: window.location.origin } })
+    // With the sign-in ended our own call to take its notices off would start another sign-in: this browser ends them by itself.
+    offHere(user?.sub).finally(() => logout({ logoutParams: { returnTo: window.location.origin } }))
   }
 
   // This device is shared for another restaurant. Switch back counts this

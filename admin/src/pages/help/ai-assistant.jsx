@@ -339,6 +339,24 @@ export function Section() {
         reason, and Pepper asks for one if you give none) and give one to someone
         (<em>&ldquo;give the Fresh Co order to Sam&rdquo;</em>), each on a card you confirm.
       </P>
+      <H3>Reminders by asking Pepper</H3>
+      <P>
+        <em>&ldquo;Remind me at five to ring the gas man&rdquo;</em>, <em>&ldquo;remind me in 20 minutes&rdquo;</em> or{' '}
+        <em>&ldquo;remind me every Monday at nine to order the linen&rdquo;</em>: Pepper shows a card with the words, the
+        whole day and time, and where it will reach you. You can change the words, the day and the time on the card.
+        Nothing is set until you press <strong>Set it</strong>, and Undo is there for ten minutes. A time that has gone by
+        today is taken as tomorrow, and the card says so; one in the night is pointed out.
+      </P>
+      <P>
+        Ask <em>&ldquo;what have I got to remember?&rdquo;</em> for what is waiting, or say <em>&ldquo;that&apos;s
+        done&rdquo;</em>, <em>&ldquo;push it back an hour&rdquo;</em>, <em>&ldquo;make it six&rdquo;</em>,{' '}
+        <em>&ldquo;this week&apos;s on Thursday instead&rdquo;</em> (one that repeats can be put off, not brought
+        forward) or{' '}
+        <em>&ldquo;stop the linen one&rdquo;</em>. Reminders are yours alone: Pepper can&apos;t remind somebody else or the
+        next shift, and a manager who opens Done by Pepper sees that you set one, never what it says. On a shared device
+        Pepper won&apos;t set or read them, because everyone there shares the chat: use Home, with your office PIN. What you
+        write to Pepper stays in that chat, which a tablet signed in as you shows too. See also Home, Your reminders.
+      </P>
       <H3>How do I...? questions</H3>
       <P>
         Ask how to do something in the app (<em>"How do I set up tip pots?"</em>,{' '}
