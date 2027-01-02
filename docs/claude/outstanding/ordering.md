@@ -81,7 +81,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - No driver list, no map, no "delivered" step after Sent out. A driver paid at the door is marked paid by hand; the page counts the ones that aren't.
 - Staff can't change an address or move an order between collection and delivery: they cancel and the guest orders again. No delivery from the till or the kiosk.
 - The delivery charge takes the highest VAT rate among the order's dishes: the owner checks it with their accountant.
-- Pepper can't set areas. It reads them, checks a postcode and sets special days since 1 Jan 2027, and says an order is a delivery, and where to.
+- ~~Pepper can't set areas~~ (done 1 Jan 2027, `change_delivery` in `ai/tools/orderingSetup.js`: the areas, their charges, the road, the most at a time, paying the driver and the message). It still can't pause deliveries alone: neither can the orders board.
 
 **812. Delivery addresses: what is not checked or built** *(noted 29 Dec 2026, migration 436)*
 - Tested only against stand-ins for postcodes.io and Ideal Postcodes: their pages couldn't be opened from the build environment. The shapes and what a credit is come from Ideal Postcodes' published API description (`@ideal-postcodes/openapi` 5.5.0) and web searches. First real use: save a key, tap Find my address once on the ordering page, and compare the count in Online ordering setup with the account's.

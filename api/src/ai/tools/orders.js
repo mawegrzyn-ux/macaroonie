@@ -5,8 +5,8 @@
 //
 //   online_orders          a day's online orders (incl. GloriaFood on the board)   web_orders, view
 //   online_order           one order in full, as its page shows it                 web_orders, view
-//   update_online_order    accept / preparing / ready / collected / reject /
-//                          cancel / retime / paid at the counter                   web_orders, manage
+//   update_online_order    accept / preparing / ready / collected or sent out /
+//                          reject / cancel / retime / paid, to us or the driver    web_orders, manage
 //   refund_online_order    give money back (all or part)                           web_orders, manage
 //   pause_online_orders    stop / start taking online orders                        web_orders, manage
 //   online_orders_report   orders, sales, payments, top dishes over dates           web_orders, view
@@ -48,6 +48,8 @@ const isApp = o => Object.hasOwn(APPS, o.source ?? '')
 const numberOf = o => (isGf(o) ? 'GF ' : isApp(o) ? APPS[o.source] + ' ' : '#') + (o.order_number ?? '?')
 const guestOf = o => o.guest_name || null
 const toHome = o => o.fulfilment === 'delivery' || o.order_type === 'delivery'
+/** An order's status in a sentence: a delivery is sent out, not collected. */
+const statusWord = o => (o.status === 'completed' && toHome(o) ? 'sent out' : STATUS_WORD[o.status]) || o.status
 const PAID = { paid: 'paid', refunded: 'refunded', partially_refunded: 'part refunded', pending: 'paying', failed: 'payment failed' }
 
 function orderLine(o, tz, cur) {
@@ -55,7 +57,7 @@ function orderLine(o, tz, cur) {
   const items = (o.items || []).map(i => (i.qty > 1 ? i.qty + ' x ' : '') + i.name).join(', ')
   return {
     order: numberOf(o),
-    status: (o.status === 'completed' && toHome(o) ? 'sent out' : STATUS_WORD[o.status]) || o.status,
+    status: statusWord(o),
     ...(toHome(o) ? { delivery: o.delivery ? addressLine(o.delivery) || 'yes' : o.address || 'yes' } : {}),
     ...(o.delivery?.instructions ? { for_the_driver: o.delivery.instructions } : {}),
     ...(guestOf(o) ? { name: guestOf(o) } : {}),
@@ -133,28 +135,37 @@ async function dayOrders(ctx, venue, date) {
   return callApi(ctx, 'GET', `/api/orders?venue_id=${venue.id}&date=${date}`)
 }
 
-/** An order on the day's board by its number ("12", "#12", "GF 3"), else by id. */
-async function findOrder(ctx, venue, text, date) {
+/** The orders on a day's board that a person's words fit: by number ("12", "#12", "GF 3"), id or the guest's name. */
+function ordersLike(board, text) {
   const raw = String(text).trim()
-  const board = await dayOrders(ctx, venue, date)
   const byId = board.orders.find(o => o.id === raw)
-  if (byId) return { order: byId, board }
+  if (byId) return [byId]
   // Deliveroo and Just Eat by the app's name: their numbers are their own.
   const words = s => s.toLowerCase().replace(/#/g, ' ').replace(/\s+/g, ' ').trim()
   const app = board.orders.filter(o => isApp(o) && words(numberOf(o)) === words(raw))
-  if (app.length === 1) return { order: app[0], board }
+  if (app.length === 1) return app
   const gf = /^gf\s*#?\s*(\d+)$/i.exec(raw)
   const n = /^#?\s*(\d+)$/.exec(raw)
-  const hits = board.orders.filter(o => gf ? (isGf(o) && String(o.order_number) === gf[1])
-    : n ? String(o.order_number) === n[1] && !isGf(o) && !isApp(o) : false)
-  if (hits.length === 1) return { order: hits[0], board }
-  if (!n && !gf) {
-    const byName = board.orders.filter(o => (guestOf(o) || '').toLowerCase().includes(raw.toLowerCase()))
-    if (byName.length === 1) return { order: byName[0], board }
-    if (byName.length > 1) throw new ToolError('More than one order for "' + raw + '": ' + byName.map(numberOf).join(', ') + '.', 409)
+  if (gf || n) return board.orders.filter(o => (gf ? isGf(o) && String(o.order_number) === gf[1] : String(o.order_number) === n[1] && !isGf(o) && !isApp(o)))
+  return board.orders.filter(o => (guestOf(o) || '').toLowerCase().includes(raw.toLowerCase()))
+}
+
+/**
+ * The order named: { order, date }. With no day given it is today's. One like it in for a day to
+ * come (New Year's Eve, ordered for early) is given to read, and only named (ask) before a change:
+ * the numbers start again each day, and "12" may be yesterday's. Our own orders only: GloriaFood's
+ * for a day to come aren't counted on the board (board.later).
+ */
+async function findOrder(ctx, venue, text, asked, { ask = false } = {}) {
+  const date = asked || venueToday(venue), board = await dayOrders(ctx, venue, date), hits = ordersLike(board, text)
+  if (hits.length === 1) return { order: hits[0], date }
+  if (hits.length > 1) throw new ToolError('More than one order for "' + text + '": ' + hits.map(numberOf).join(', ') + '.', 409)
+  if (!asked && board.later?.length) {
+    const days = (await Promise.all(board.later.map(async d => ordersLike(await dayOrders(ctx, venue, d.date), text).map(order => ({ order, date: d.date }))))).flat()
+    if (days.length === 1 && !ask) return days[0]
+    if (days.length) throw new ToolError('No order ' + text + ' today. There is ' + days.map(d => numberOf(d.order) + (guestOf(d.order) ? ' (' + guestOf(d.order) + ')' : '') + ' for ' + longDate(d.date) + ' (date ' + d.date + ')').join(', and ') + ': is it ' + (days.length === 1 ? 'that one' : 'one of those') + '?', 409)
   }
-  throw new ToolError('No order ' + raw + ' on ' + longDate(date) + '. Orders that day: ' +
-    (board.orders.map(numberOf).join(', ') || 'none') + '.', 404)
+  throw new ToolError('No order ' + text + ' on ' + longDate(date) + '. Orders that day: ' + (board.orders.map(numberOf).join(', ') || 'none') + '.', 404)
 }
 
 /**
@@ -187,41 +198,51 @@ function otherTillDay(venue, o) {
 
 const CHECKS_SHOWN = 300   // the most checks till_checks lists
 
-const ACTIONS = ['accept', 'preparing', 'ready', 'collected', 'reject', 'cancel', 'retime', 'paid_cash', 'paid_card']
-const TO = { accept: 'accepted', preparing: 'preparing', ready: 'ready', collected: 'completed', reject: 'rejected', cancel: 'cancelled' }
+const ACTIONS = ['accept', 'preparing', 'ready', 'collected', 'sent_out', 'reject', 'cancel', 'retime', 'paid_cash', 'paid_card']
+const TO = { accept: 'accepted', preparing: 'preparing', ready: 'ready', collected: 'completed', sent_out: 'completed', reject: 'rejected', cancel: 'cancelled' }
 const ACTION_WORD = {
-  accept: 'Accept', preparing: 'Mark preparing', ready: 'Mark ready', collected: 'Mark collected',
+  accept: 'Accept', preparing: 'Mark preparing', ready: 'Mark ready', collected: 'Mark collected', sent_out: 'Mark sent out',
   reject: 'Turn down', cancel: 'Cancel', retime: 'Change the time', paid_cash: 'Paid in cash', paid_card: 'Paid by card at the counter',
 }
 
 // What an order can't be, in a refusal: "it can't be marked ready".
 const ACTION_DONE = {
-  accept: 'accepted', preparing: 'marked preparing', ready: 'marked ready', collected: 'marked collected', reject: 'turned down', cancel: 'cancelled',
+  accept: 'accepted', preparing: 'marked preparing', ready: 'marked ready', collected: 'marked collected', sent_out: 'marked sent out', reject: 'turned down', cancel: 'cancelled',
 }
+/** The last step by what the order is, whichever word was used: a delivery goes out, a collection is collected. */
+const stepOf = (action, order) => (TO[action] === 'completed' ? (toHome(order) ? 'sent_out' : 'collected') : action)
+const actionWord = (action, order) => (action === 'paid_card' && toHome(order) ? 'Paid by card to the driver' : ACTION_WORD[stepOf(action, order)])
 
 async function orderPlan(ctx, input) {
   const venue = await venueFor(ctx, input.venue)
-  const date = input.date || venueToday(venue)
-  const { order } = await findOrder(ctx, venue, input.order, date)
+  const { order, date } = await findOrder(ctx, venue, input.order, input.date, { ask: true })
   const cur = venue.currency
-  const lines = [venue.name + ', ' + numberOf(order) + (guestOf(order) ? ' (' + guestOf(order) + ')' : '') + ', ' + pence(order.total_pence, cur)]
-  const warnings = []
+  const lines = [
+    venue.name + ', ' + numberOf(order) + (guestOf(order) ? ' (' + guestOf(order) + ')' : '') + ', ' + pence(order.total_pence, cur),
+    ...(date === venueToday(venue) ? [] : ['For ' + longDate(date)]),
+    ...(toHome(order) ? ['A delivery' + (order.delivery ? ' to ' + (addressLine(order.delivery) || 'an address that was erased') : order.address ? ' to ' + order.address : '')] : []),
+  ]
+  // warnings are the card's; still: what is as true once it is done.
+  const warnings = [], still = []
   let call
   if (isApp(order)) throw new ToolError('This came from ' + APPS[order.source] + ' after the day: it can be looked at but not changed here.', 422)
   if (isGf(order)) {
-    if (!['accept', 'preparing', 'ready', 'collected'].includes(input.action)) {
-      throw new ToolError('A GloriaFood order can only be moved on the board here (accept, preparing, ready, collected); anything else is done in GloriaFood.', 422)
+    if (!['accept', 'preparing', 'ready', 'collected', 'sent_out'].includes(input.action)) {
+      throw new ToolError('A GloriaFood order can only be moved on the board here (accept, preparing, ready, collected or sent out); anything else is done in GloriaFood.', 422)
     }
     if (order.imported) throw new ToolError('This GloriaFood order was imported from their export: it can be looked at but not moved.', 422)
     call = { path: `/api/orders/gloriafood/${order.id}/status`, body: { to: TO[input.action] } }
-    warnings.push('GloriaFood isn\'t told: this only moves it on our board.')
+    still.push('GloriaFood isn\'t told: this only moves it on our board.')
   } else if (TO[input.action]) {
     const to = TO[input.action]
     const allowed = { pending_payment: ['cancelled'], placed: ['accepted', 'rejected', 'cancelled'], accepted: ['preparing', 'ready', 'cancelled'], preparing: ['ready', 'cancelled'], ready: ['completed', 'cancelled'] }[order.status] || []
-    if (!allowed.includes(to)) throw new ToolError(numberOf(order) + ' is ' + (STATUS_WORD[order.status] || order.status) + ': it can\'t be ' + ACTION_DONE[input.action] + '.', 409)
+    if (!allowed.includes(to)) throw new ToolError(numberOf(order) + ' is ' + statusWord(order) + ': it can\'t be ' + ACTION_DONE[stepOf(input.action, order)] + '.', 409)
     if ((to === 'rejected' || to === 'cancelled') && !input.reason) throw new ToolError('Give a reason: the guest is told.', 422)
     const paid = Number(order.paid_pence || 0) - Number(order.refunded_pence || 0)
     if ((to === 'rejected' || to === 'cancelled') && paid > 0) warnings.push(pence(paid, cur) + ' paid is refunded to the guest.')
+    // The page asks for the money first; here it is a step of its own.
+    const owed = to === 'completed' ? stillDue(order) : 0
+    if (owed > 0) still.push(pence(owed, cur) + ' is still to take: ' + (toHome(order) ? 'say how the driver was paid when they are back.' : 'say how it was paid (cash or card), or it stays unpaid.'))
     if (to === 'accepted' && input.prep_minutes) lines.push('Ready in ' + input.prep_minutes + ' minutes')
     call = { path: `/api/orders/${order.id}/status`, body: { to, reason: input.reason ?? null, prep_minutes: input.prep_minutes ?? null } }
   } else if (input.action === 'retime') {
@@ -233,11 +254,11 @@ async function orderPlan(ctx, input) {
   } else {
     const due = Number(order.total_pence || 0) - Number(order.paid_pence || 0)
     if (due <= 0) throw new ToolError(numberOf(order) + ' is already paid.', 409)
-    lines.push(pence(due, cur) + ' taken ' + (input.action === 'paid_cash' ? 'in cash' : 'by card at the counter'))
+    lines.push(pence(due, cur) + ' taken ' + (input.action === 'paid_cash' ? 'in cash' : 'by card') + (toHome(order) ? ' by the driver' : ' at the counter'))
     call = { path: `/api/orders/${order.id}/mark-paid`, body: { method: input.action === 'paid_cash' ? 'cash' : 'card_terminal' } }
   }
   if (input.reason) lines.push('Reason: ' + input.reason)
-  return { venue, date, order, lines, warnings, call }
+  return { venue, date, order, lines, warnings: [...warnings, ...still], still, call }
 }
 
 // ── sold out ────────────────────────────────────────────────
@@ -298,7 +319,7 @@ export const promptLines = [
 ]
 // How to use them: a paragraph each, after the list.
 export const promptNotes = [
-  'Online orders and sold out: an order is its number that day ("order 12"). Turning down or cancelling a paid ' +
+  'Online orders and sold out: an order is its number that day ("order 12"). A delivery is sent out, never collected. Turning down or cancelling a paid ' +
     'order refunds the guest. set_sold_out marks a dish sold out on the tills, online ordering and signage screens at ' +
     'once.',
 ]
@@ -333,7 +354,7 @@ export const orderTools = [
         open: open.map(o => orderLine(o, venue.timezone, venue.currency)),
         ...(input.only_open ? {} : { done: rest.map(o => orderLine(o, venue.timezone, venue.currency)) }),
         count: plural(list.length, 'order'),
-        ...(board.later?.length ? { days_to_come: board.later.map(d => longDate(d.date) + ': ' + plural(d.orders, 'order') + (d.fresh ? ', ' + d.fresh + ' to accept' : '')) } : {}),
+        ...(board.later?.some(d => d.date !== date) ? { days_to_come: board.later.filter(d => d.date !== date).map(d => longDate(d.date) + ': ' + plural(d.orders, 'order') + (d.fresh ? ', ' + d.fresh + ' to accept' : '')) } : {}),
       }
     },
   },
@@ -357,7 +378,7 @@ export const orderTools = [
     async run(ctx, input) {
       await requireStaffPermission(ctx, 'web_orders', 'view')
       const venue = await venueFor(ctx, input.venue)
-      const { order } = await findOrder(ctx, venue, input.order, input.date || venueToday(venue))
+      const { order } = await findOrder(ctx, venue, input.order, input.date)
       // GloriaFood's, Deliveroo's and Just Eat's have no page of their own: the board's row is all there is.
       return orderInFull(isGf(order) || isApp(order) ? order : await callApi(ctx, 'GET', '/api/orders/' + order.id), venue)
     },
@@ -372,16 +393,17 @@ export const orderTools = [
     section: 'orders',
     title: 'Move an online order',
     description:
-      'Moves an online order on the board: accept (with prep_minutes), preparing, ready, collected, reject or cancel (a reason is ' +
-      'needed and the guest is told; a paid order is refunded), retime (a new collection time), or record payment taken at the ' +
-      'counter (paid_cash, paid_card). The order is its number on the day ("12"), "GF 3" for GloriaFood, or the guest\'s name.',
+      'Moves an online order on the board: accept (with prep_minutes), preparing, ready, collected (a delivery: sent_out, when it goes ' +
+      'with the driver, and the guest is told it is on its way), reject or cancel (a reason is needed and the guest is told; a paid order ' +
+      'is refunded), retime (a new time to collect or to be delivered), or record payment taken at the counter or by the driver ' +
+      '(paid_cash, paid_card). The order is its number on the day ("12"), "GF 3" for GloriaFood, or the guest\'s name.',
     input: z.object({
       venue: VenueText,
       order: z.string().trim().min(1).max(100),
       date: DateStr.optional().describe('The order\'s day, default today'),
       action: z.enum(ACTIONS),
       prep_minutes: z.number().int().min(0).max(240).optional(),
-      time: TimeStr.optional().describe('retime: the new collection time'),
+      time: TimeStr.optional().describe('retime: the new time to collect it, or for it to arrive'),
       reason: z.string().trim().max(300).optional(),
     }),
     confirm: true,
@@ -389,10 +411,10 @@ export const orderTools = [
       await requireStaffPermission(ctx, 'web_orders', 'manage')
       const p = await orderPlan(ctx, input)
       return {
-        title: ACTION_WORD[input.action] + ' ' + numberOf(p.order) + '?',
+        title: actionWord(input.action, p.order) + ' ' + numberOf(p.order) + '?',
         lines: p.lines,
         ...(p.warnings.length ? { warningTitle: 'Check', warnings: p.warnings } : {}),
-        confirmLabel: ACTION_WORD[input.action],
+        confirmLabel: actionWord(input.action, p.order),
         destructive: input.action === 'reject' || input.action === 'cancel',
         pin: { date: p.date, order: p.order.id },
       }
@@ -405,7 +427,9 @@ export const orderTools = [
         const o = res?.order || res
         return {
           order: numberOf(p.order),
-          status: STATUS_WORD[o?.status] || o?.status || null,
+          ...(p.date === venueToday(p.venue) ? {} : { for: longDate(p.date) }),
+          status: o?.status ? statusWord({ ...p.order, status: o.status }) : null,
+          ...(p.still.length ? { to_look_at: p.still } : {}),
           ...(res?.refund?.refunded_pence ? { refunded: pence(res.refund.refunded_pence, p.venue.currency) } : {}),
           ...(res?.refund?.error ? { refund_problem: res.refund.error } : {}),
           message: 'Done.',
@@ -758,8 +782,7 @@ export const orderTools = [
 
 async function refundPlan(ctx, input) {
   const venue = await venueFor(ctx, input.venue)
-  const date = input.date || venueToday(venue)
-  const { order } = await findOrder(ctx, venue, input.order, date)
+  const { order, date } = await findOrder(ctx, venue, input.order, input.date, { ask: true })
   if (isApp(order)) throw new ToolError(APPS[order.source] + ' orders are refunded on ' + APPS[order.source] + '.', 422)
   if (isGf(order)) throw new ToolError('GloriaFood orders are refunded in GloriaFood.', 422)
   const left = Number(order.paid_pence || 0) - Number(order.refunded_pence || 0)

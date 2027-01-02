@@ -93,7 +93,7 @@ const PARTS = [
   }],
   ['online_orders', async (ctx, v, date) => {
     const o = await tool('online_orders').run(ctx, { venue: v.id, date, only_open: true })
-    return { ordering: o.ordering, open: o.open.slice(0, 15), count: o.count }
+    return { ordering: o.ordering, open: o.open.slice(0, 15), count: o.count, ...(o.days_to_come ? { days_to_come: o.days_to_come } : {}) }
   }],
   ['sold_out', async (ctx, v) => {
     const s = await tool('sold_out').run(ctx, { venue: v.id })
