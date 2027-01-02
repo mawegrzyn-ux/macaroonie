@@ -69,11 +69,12 @@ export async function loadSuggested(tx, tenantId, venueId, { now = new Date() } 
   const clock = await venueClock(tx, tenantId, venueId)
   const levels = (await loadLevels(tx, tenantId, venueId)).filter(l => l.is_active)
   // A batch has sales of its own from the first whole day it was kept: before that its ingredients were used.
+  // The venue's own day: kept at 1 in the morning is still the day before.
   const counted = new Map((await tx`
-    SELECT i.id AS thing, i.id AS item_id, i.base_unit, NULL::text AS since FROM inv_items i WHERE i.tenant_id = ${tenantId} AND i.id = ANY(${levels.filter(l => l.item_id).map(l => l.item_id)}::uuid[])
+    SELECT i.id AS thing, i.id AS item_id, i.base_unit, NULL::timestamptz AS held_from FROM inv_items i WHERE i.tenant_id = ${tenantId} AND i.id = ANY(${levels.filter(l => l.item_id).map(l => l.item_id)}::uuid[])
     UNION ALL
-    SELECT b.recipe_id, b.item_id, i.base_unit, (b.held_from::date + 1)::text FROM stock_batches b JOIN inv_items i ON i.id = b.item_id AND i.tenant_id = b.tenant_id
-     WHERE b.tenant_id = ${tenantId} AND b.held_until IS NULL AND b.recipe_id = ANY(${levels.filter(l => l.recipe_id).map(l => l.recipe_id)}::uuid[])`).map(r => [r.thing, r]))
+    SELECT b.recipe_id, b.item_id, i.base_unit, b.held_from FROM stock_batches b JOIN inv_items i ON i.id = b.item_id AND i.tenant_id = b.tenant_id
+     WHERE b.tenant_id = ${tenantId} AND b.held_until IS NULL AND b.recipe_id = ANY(${levels.filter(l => l.recipe_id).map(l => l.recipe_id)}::uuid[])`).map(({ held_from, ...r }) => [r.thing, { ...r, since: held_from && addDays(tradingDay(held_from, clock.zone, clock.day_starts_at), 1) }]))
   const asked = levels.map(l => {
     const item = counted.get(l.item_id || l.recipe_id)
     const size = item ? containerBase(l, item.base_unit, recipeOf(l)) : null
