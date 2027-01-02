@@ -134,6 +134,10 @@ The next outstanding number is 935 (861 to 879 were given to the Pepper gaps ses
 texts session's, 930 to 934 stock's).
 The next session starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be started
 without them.
+- 2 Jan: a booking keeps when its guests arrived, sat down and left, with a report of it (#858, migration 454), and a venue
+  words the phone order text itself (#857, migration 453, outstanding 915).
+- 2 Jan: booking in a delivery stopped for everybody from 1 Jan 01:25Z, a function moved and its import lost; hot patch #856.
+  `scripts/check-names.mjs` (CI, The deploy's builds) finds such a name now: run it after moving a function to another file.
 
 ## Standing instructions
 
