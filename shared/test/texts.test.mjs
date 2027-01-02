@@ -39,3 +39,13 @@ test('senders', () => {
   for (const s of ['OneThaiCafe', 'Thai Cafe', '+447700900123']) assert.equal(senderProblem(s), null, s)
   for (const s of ['One Thai Cafe', '12345', 'Caf\u00e9', 'ab', '']) assert.ok(senderProblem(s), s)
 })
+
+test('the phone order\'s words: its own fields, and never without the link or who it is from', () => {
+  const bad = w => wordsProblem(w, SAMPLE, 'order_pay')
+  assert.equal(bad(KINDS.order_pay.words), null)
+  assert.equal(bad('Hi {name}, {venue} here. Pay {total} by {time}: {link}'), null)
+  assert.match(bad('{venue}: pay {total}'), /Put \{link\} in once/)
+  assert.match(bad('Pay {total}: {link}'), /Put \{venue\} in/)
+  assert.match(bad('{venue} {guests} {link}'), /isn't one of the fields/)
+  assert.match(wordsProblem('{total} {link}'), /isn't one of the fields/, 'a booking has no total')
+})

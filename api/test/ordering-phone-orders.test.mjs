@@ -64,6 +64,7 @@ before(async () => {
     hours: [0, 1, 2, 3, 4, 5, 6].map(day => ({ day, windows: [{ open: '00:00', close: '23:59' }] })) }
   for (const k of ['venue_id', 'exists', 'tenant_id', 'created_at', 'updated_at', 'hours_extension', 'id']) delete base[k]
   await save({ phone_orders: false })
+  await sql`UPDATE text_venue_settings SET order_words = NULL WHERE venue_id = ${V}`   // the fixture's own words
   till = await linkDevice(owner, V, { kind: 'terminal', name: 'Zqp Till' })
   const person = async (name, permissions, pin) => {
     const role = await ok(owner.post('/api/pos/roles', { name: name + ' role', permissions }))
@@ -188,6 +189,22 @@ test('half an hour on the website is not the phone\'s, nor the other way round',
   await sql`UPDATE orders SET created_at = now() - interval '45 minutes', pay_by = now() + interval '10 minutes' WHERE id = ${id}`
   await expireStaleOrders(quiet)
   assert.equal((await row(id)).status, 'pending_payment')
+})
+
+test('the text in the venue\'s own words; the standard ones when those come out too long', async () => {
+  const before = await ok(owner.get(`/api/texts/venues/${V}`))
+  const put = over => owner.put(`/api/texts/venues/${V}`, { ...before, ...over })
+  assert.equal((await put({ order_words: 'Pay {total}: {link}' })).status, 422)
+  await ok(put({ order_words: 'Hi {name}, {venue} here. {total} by {time} please: {link}' }))
+  const { order_words: _, ...old } = before
+  await ok(owner.put(`/api/texts/venues/${V}`, old))   // a page from before this box leaves it alone
+  const { id } = await placed()
+  const o = await row(id)
+  assert.match(fake.sent.at(-1).Body, new RegExp('^Hi Zqp, .* here\\. \u00a3' + (o.total_pence / 100).toFixed(2) + ' by \\d\\d:\\d\\d please: http'))
+  await sql`UPDATE text_venue_settings SET order_words = ${'{venue} ' + 'x'.repeat(480) + ' {link}'} WHERE venue_id = ${V}`
+  await placed()
+  assert.match(fake.sent.at(-1).Body, /to confirm it: http/)
+  await ok(put({ order_words: null }))
 })
 
 test('sold out since: nothing is charged', async () => {

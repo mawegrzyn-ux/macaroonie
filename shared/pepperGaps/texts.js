@@ -30,7 +30,7 @@ export const lines = [
   },
   {
     id: 'texts.booking-texts', page: '/texts', where: 'Texts, Bookings', kind: 'setup',
-    what: 'Switch the booking texts on or off at a venue, and change their words and the time of day',
+    what: 'Switch the booking texts on or off at a venue, change their words and the time of day, and the words of the phone order text',
     pepper: 'page', tools: ['open_page'], routes: ['GET /api/texts/venues/:venueId', 'PUT /api/texts/venues/:venueId'],
     says: 'Ask guests to confirm at 11 instead of 10.',
     buildOn: 'PUT /api/texts/venues/:venueId saves every field, so a tool reads GET first and sends all of them back. wordsProblem() and measure() in shared/texts.js say what words may hold and how many texts they are charged as.',

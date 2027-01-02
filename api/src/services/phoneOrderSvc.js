@@ -27,7 +27,7 @@ import { getGateway, paymentContext } from './paymentGateways/index.js'
 import { loadTillStaff } from './posSvc.js'
 import { soldOutItemIds } from './soldOut.js'
 import { canFind, findAddresses } from './addressLookup.js'
-import { queueText, wake, textsReady } from './textSvc.js'
+import { queueText, wake, textsReady, venueTexts } from './textSvc.js'
 import { newOrderLink, orderOfLink } from './textLinks.js'
 import { guestManageOrigin } from './guestEmails.js'
 import { guestPageLook } from './guestBookingSvc.js'
@@ -35,6 +35,7 @@ import { loadBusinessNames } from './businessNamesSvc.js'
 import { permissionProblem } from '../../../shared/pos/permissions.js'
 import { areaMinimum, checkPostcode } from '../../../shared/delivery.js'
 import { ukMobile } from '../../../shared/phone.js'
+import { MOST_PARTS, fillWords, measure, nameForText } from '../../../shared/texts.js'
 
 export const NOT_MOBILE = 'Type a UK mobile number, like 07700 900123: the link goes there by text.'
 const pounds = p => '\u00a3' + ((Number(p) || 0) / 100).toFixed(2)
@@ -140,9 +141,13 @@ async function textLink(venue, order) {
     const [site] = await tx`SELECT subdomain_slug, custom_domain, custom_domain_verified FROM tenant_site WHERE tenant_id = ${venue.tenant_id} LIMIT 1`
     const [{ n }] = await tx`SELECT count(*)::int AS n FROM text_messages WHERE order_id = ${order.id} AND tenant_id = ${venue.tenant_id}`
     const link = guestManageOrigin(site) + '/manage/' + await newOrderLink(tx, order)
+    const values = { venue: venue.name, name: nameForText(order.guest_name), total: pounds(order.total_pence), time: clock(order.pay_by, venue.timezone) }
+    // The venue's words; the standard ones if these come out too long to send, as the guest must get the link.
+    const own = (await venueTexts(tx, venue.tenant_id, venue.id)).order_words
+    const words = own && measure(fillWords(own, { ...values, link })).parts <= MOST_PARTS ? own : null
     const text = await queueText(tx, {
       tenantId: venue.tenant_id, venueId: venue.id, kind: 'order_pay', onceKey: 'order_pay:' + order.id + ':' + n, to: order.guest_phone, orderId: order.id, link,
-      values: { venue: venue.name, total: pounds(order.total_pence), time: clock(order.pay_by, venue.timezone) },
+      words, values,
     })
     // Nothing leaves a practice group: the till shows the link, to try the page with.
     if (!text && (await tx`SELECT 1 FROM text_messages WHERE venue_id = ${venue.id} AND tenant_id = ${venue.tenant_id} AND once_key = ${'order_pay:' + order.id + ':' + n}`).length) return {}
