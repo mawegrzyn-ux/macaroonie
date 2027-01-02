@@ -8,7 +8,7 @@ Each section is replaced, not added to; git keeps the earlier ones. Check a clai
 code before acting on it, as with a compacted summary. Names and where things live only, never a
 credential or secret value.
 
-Last written: 2 Jan 2027 at about 00:20Z. Merged since the file before this one, on the owner's word and with every
+Last written: 2 Jan 2027 at about 07:20Z. Merged since the file before this one, on the owner's word and with every
 check green on the merged head:
 - The hub's printer test on an address of its own, and the file before this one (#774).
 - The live restaurant's view moves freely: walk and fly inside, full screen (#775, no migration).
@@ -127,14 +127,18 @@ check green on the merged head:
   words the phone order text itself (#857, migration 453, outstanding 915).
 - 2 Jan: booking in a delivery stopped for everybody from 1 Jan 01:25Z, a function moved and its import lost; hot patch #856, live 06:42Z.
   `scripts/check-names.mjs` (CI, The deploy's builds) finds such a name now: run it after moving a function to another file.
+- 2 Jan: reminders, by chat or on Home, for the person who asks and seen by nobody else (#859, migration 453,
+  `shared/reminders.js`, outstanding shell 861). They come as a notice to the person's own devices and at the top of every page.
+  Signing out now ends a browser's notices until the same person signs in there again. No notice has been seen on a real phone,
+  and no real model has met the three tools.
 
 WhatsApp for guests, steps 1a and 1b, is on `main` (migration 434, the Guest chats page, `docs/WHATSAPP.md`): the owner
 accepted the plan's eight recommendations on 28 Dec and said yes to the merge on 29 Dec. It answers nobody until a number is
 connected. It waits for the owner's own jobs with Meta (section 12 there) and has met neither the real WhatsApp nor the real
 model; steps 2 to 6 are to be started on their word (`docs/claude/outstanding/pepper.md` 804 to 807).
 
-The highest migration on `main` is 454 (two each of 406, 407, 408, 410, 414 and 444; the runner tracks names).
-The next outstanding number is 935 (861 to 879 were given to the Pepper gaps session and none was used, 885 to 899 the How we work session's, 915 to 924 the
+The highest migration on `main` is 455 (two each of 406, 407, 408, 410, 414, 444 and 453; the runner tracks names).
+The next outstanding number is 935 (861 to 879 were given to the Pepper gaps session, with 861 used, 885 to 899 the How we work session's, 915 to 924 the
 texts session's, with 915 used, 930 to 934 stock's).
 The next session starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be started
 without them.
@@ -268,17 +272,20 @@ Questions put to the owner with no answer yet, and the work that stops until the
 - **Deliveroo and Just Eat** (`docs/claude/outstanding/cash.md` 905 to 907): each venue says in Cash-up settings whether those
   orders are rung up on the till, the tool gets its key and address, and the lines are mapped to dishes.
 - **The Office app's widgets** (shell 900): a new build on expo.dev (version 1.1.0), then a real phone.
-- **Pepper and time** (`shared/pepperGaps/summary.js`, the last of the gaps to close first): "remind me at five", "until Sunday" and
-  a rule that starts by the clock. Reminders could be built as they are; the rest needs the owner to say what may run with nobody there.
+- **Pepper and time** (`shared/pepperGaps/summary.js`, the last of the gaps to close first). Reminders for oneself are built. Two
+  answers from the owner open the rest: who may leave a note or a to-do for whom (the next shift, a colleague, a role), and what
+  may run with nobody there (an end time for what is switched off, a rule that starts by the clock).
+- **Reminders by voice** (shell 861): may a spoken yes set one? The group's switch for that says checks only.
 
 - **nginx restarts on every deploy** (`docs/claude/outstanding/infra.md` item 772): a script doesn't know its own
   change again, adds it once more and restarts nginx, which cuts every open connection for a moment. The owner has
   said yes on 24 Dec ("fix pls"), in a small pull request of its own, merged when green. It was begun and not
   finished (a safety filter stopped the reply): nothing of it is on a branch. Ask the owner before starting it again.
-- **How we work** (1 Jan, `docs/claude/outstanding/work.md` items 880 to 884, plan `docs/PROCESS_FLOWS.md`). Step 1 is built:
-  stations and the steps of each dish, on the page and by Pepper. Step 7 (how long food keeps, and its labels) was built on
+- **How we work** (1 and 2 Jan, `docs/claude/outstanding/work.md` items 880 to 885, plan `docs/PROCESS_FLOWS.md`). Steps 1 and 2 are
+  built: stations and the steps of each dish, on the page, on the phone and on paper, with pictures, and by Pepper. Step 7 (how long food keeps, and its labels) was built on
   the owner's four hours of 1 Jan, when they told every session to go on with planned work and merge it until 00:48Z on 2 Jan;
-  after that a new pull request or merge needs their yes again. Steps 2 to 5 wait for their yes in that session's chat. Two questions:
+  after that a new pull request or merge needs their yes again. Step 2 had the owner's yes in
+  that session's chat on 2 Jan. Steps 3 to 5 wait for theirs. Two questions:
   - do the group's recipes have ingredients and a typed method yet? Pepper's first drafts lean on them;
   - which restaurant tries it first?
   Pepper changes the kitchen flow too since 1 Jan, on the owner's yes (`docs/claude/areas/kitchen.md`).
@@ -403,7 +410,7 @@ Branches, worktrees, pull requests and background runs still open when the sessi
 - **The office look, Counter** (session_01N2DW2yyEtdEk9vJ78ogTr7): done, nothing open. What it left is in
   `docs/claude/outstanding/`, items 740 to 769 by area; among them what 768 lists for orders and deliveries
   (769 and 773, stock saved twice after a lost answer, were fixed on 24 Dec).
-- **Pepper's gaps** (1 Jan, #838 to #853): done, nothing open. Next in the list, if the owner wants more: what is ready in the
+- **Pepper's gaps** (1 and 2 Jan, #838 to #853 and #859): done, nothing open. Next in the list, if the owner wants more: what is ready in the
   kitchen logged by chat, the rota printed or sent, a count by talking, a delivery booked in at the back door.
 - **Pepper and kiosk** (23 Dec): done, nothing open. Their timing rows are complete in
   `docs/claude/estimates.md`.

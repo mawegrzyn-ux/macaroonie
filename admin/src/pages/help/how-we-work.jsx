@@ -1,6 +1,6 @@
 // src/pages/help/how-we-work.jsx
 // The Help page's "How we work" section (docs/PROCESS_FLOWS.md step 1: stations
-// and the steps of each recipe). Help.jsx gathers every file in this folder
+// and the steps of each recipe; step 2: on the phone, on paper, with pictures). Help.jsx gathers every file in this folder
 // (except parts.jsx) and shows them by order, then id.
 import { H2, H3, P, InfoBox, DataTable } from './parts.jsx'
 
@@ -45,6 +45,7 @@ export function Section() {
           ['Kind of work', 'Cook, cut, put together, clean and so on.'],
           ["Somebody's hands", 'How long a person is busy with it. 4 is four minutes, 0:10 is ten seconds.'],
           ['Waiting, nobody needed', 'How long it cooks, rests or sets by itself. 24 h and 2 days work too.'],
+          ['Picture', 'How it should look, or how to do it. Pick one from your Media, or drop one on the box.'],
           ['What goes in', "Tick which of the recipe's ingredients this step uses."],
         ]}
       />
@@ -56,6 +57,40 @@ export function Section() {
         Leave a time empty when nobody knows it. The page then says <strong>at least</strong> in front of the total, and
         names the steps to ask about. A guess looks just like a real time to whoever reads it later.
       </InfoBox>
+      <H3>A page for each station</H3>
+      <P>
+        Staff learn a station before they learn a dish. On the <strong>Stations</strong> tab, tap{' '}
+        <strong>Its page</strong> beside a station and write what it is for, add a picture of it ready for work, list the
+        tools with what each is for, and say what is <strong>always</strong> and <strong>never</strong> done there. Beside
+        it you see every dish and job with a step at that station. Tap <strong>Save changes</strong> when you are done.
+        Taking a station off the list takes its page with it.
+      </P>
+      <H3>On the phone: follow the steps</H3>
+      <P>
+        In the phone app, tap <strong>How we work</strong>. Everyone who can see Recipes has it. Pick your station to see
+        what it needs and what is done there, or find a dish or a job. <strong>Follow the steps</strong> shows one step at
+        a time: its picture, what to do, where, what goes in and how much, and how long it takes. The screen stays on
+        while you follow, where the phone allows it. The phone needs the internet for this.
+      </P>
+      <P>
+        The amounts are the recipe&apos;s, for as many portions as the recipe makes: the page says how many. When two steps
+        use the same ingredient, the amount is left out, because the recipe doesn&apos;t say how much goes in at which.
+      </P>
+      <H3>Time a step, and take its photo</H3>
+      <P>
+        With <strong>Manage</strong> on Recipes, each step on the phone also has <strong>Time it</strong>. Tap it when
+        somebody starts, go on to other steps or dishes if you like, and tap <strong>Stop</strong> at the top when they are done.
+        Then say what it was:{' '}
+        <strong>Somebody&apos;s hands</strong> or <strong>Waiting</strong>. The time is saved on that step for every venue.
+        This is the quickest way to fill in the times nobody knows. <strong>Take a photo</strong> puts the picture you
+        take on that step at once.
+      </P>
+      <H3>On paper</H3>
+      <P>
+        Tap the printer at the top of a dish, a job or a station&apos;s page. It prints on A4, for a folder or the wall;
+        pick a larger paper in the print window for a bigger one. Save your changes first: paper shows what is saved. A
+        draft says on the paper that it is one, and each sheet has the day it was printed.
+      </P>
       <H3>Parts that are made side by side</H3>
       <P>
         Most dishes have parts: the fish, the bun, then putting it together. Tap <strong>Add a part</strong> and name it.
@@ -96,8 +131,10 @@ export function Section() {
           ['A first draft', 'Write the steps of the fish burger from its method.'],
           ['A change', 'In the fish burger, step 2 now takes 4:30. Put a check before it goes to the pass.'],
           ['A process of your own', 'Write down how we take in a delivery: check the van, check temperatures, put it away.'],
+          ['A picture', 'Send a photo in the chat and say: put this on step 3 of the fish burger.'],
           ['Stations', 'Add a station called Salad after Fry.'],
-          ['A question', 'Which dishes have no steps yet? What happens at the Build station?'],
+          ["A station's page", 'At Fry, the blue tongs are for fish only. Never leave the fryer alone.'],
+          ['A question', 'Which dishes have no steps yet? What do I need at the Build station?'],
         ]}
       />
       <P>

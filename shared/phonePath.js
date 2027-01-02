@@ -23,6 +23,7 @@ const PAGES = {
   '/hs-dashboard': '/mobile/hs-dashboard',
   // Stock counts happen in the walk-in: the phone's count page reads ?venue= and ?count= (Today's stock cards).
   '/stock': '/mobile/stock-count',
+  '/how-we-work': '/mobile/how-we-work',
 }
 
 // A tab of an office page with a phone page of its own, or (null) none: the office opens it.
@@ -36,6 +37,8 @@ const TABS = {
   '/cash-recon': { week: '/mobile/cash-up', wages: '/mobile/wages' },
   '/orders': { board: '/mobile/orders', report: null, transactions: null },
   '/food-safety': { today: '/mobile/hs-dashboard', deliveries: null, holds: null, cooking: null },
+  // The stations are read on the phone and written in the office.
+  '/how-we-work': { steps: '/mobile/how-we-work', stations: '/mobile/how-we-work' },
   '/purchasing': { order: '/mobile/purchasing', deliveries: '/mobile/purchasing', returns: '/mobile/purchasing' },
 }
 

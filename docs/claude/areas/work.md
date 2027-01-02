@@ -1,6 +1,6 @@
 # How we work (process flows)
 
-Covers: the group's stations and the steps of each recipe, or of a process of the group's own (taking in a delivery), on the page `/how-we-work` and by Pepper; the rules in `shared/work/`. Later steps (charts, publishing, a venue's differences, the kitchen's cards, the live restaurant's cooks) are in the plan, `docs/PROCESS_FLOWS.md`: read its sections 4, 5, 8 and 12 before building one.
+Covers: the group's stations and the steps of each recipe, or of a process of the group's own (taking in a delivery), on the page `/how-we-work`, on the phone, on paper and by Pepper, and each station's own page; the rules in `shared/work/`. Later steps (charts, publishing, a venue's differences, the kitchen's cards, the live restaurant's cooks) are in the plan, `docs/PROCESS_FLOWS.md`: read its sections 4, 5, 8 and 12 before building one.
 
 Key files and mistakes to avoid for this area: read it before changing code here. What shipped and when is in `docs/claude/history/work.md`, what is left in `docs/claude/outstanding/work.md`; the index of all areas is in `CLAUDE.md`.
 
@@ -13,21 +13,24 @@ Under **API**, `src/...` means `api/src/...`; under **Admin portal**, `src/...` 
 ### Shared
 
 - `shared/work/steps.js` (public; step 1, 1 Jan 2027, migration 444): what a process holds and every rule about it. `STATION_TYPES`, `STATION_COLOURS`, `STARTER_STATIONS`, `STEP_KINDS`, `LIMITS`; `docShape()` (what makes it no process), `docProblems()` (what is missing, `stops` keeps it a draft), `timesOf()`, `untimedSteps()` and `clockOf()`, `timeSays()` and `timeWords()` (a total, a sentence), `stepTimeText()` / `parseStepTime()` (a box, a row), `startingWait()`, `linesLeftOut()`, `takesGone()`, `stepNo()` / `stepName()` / `partName()`, `moveStep()`, `movePart()`, `nudgeStep()`, `copyDoc()`, `newId()`. The document is described at the top of the file.
+- `shared/work/book.js` (step 2, 2 Jan 2027): what is read beside the steps. `goesIn()` (what goes in at a step, with the recipe's amount), `makesWords()`, `stepsAt()` / `stepsWords()`, `photosOf()`, and a station's own page: `stationPage()`, `pageWritten()`, `kitLine()`, `PAGE_LIMITS`. Test: `shared/test/work-book.test.mjs`.
 - `shared/test/work-steps.test.mjs` on `shared/test/data/lantern-street.mjs`, the made-up restaurant of the plan's section 11: one set of examples for every later step. Its figures are made up.
 - `shared/nav/work.js`, `shared/registry/work.js`, `shared/pepperGaps/work.js`.
 
 ### API
 
 - `migrations/444_work_recipe_steps.sql`: `work_stations`, `work_processes`, the menu link after Recipes.
-- `src/services/workSvc.js` (public): the only reader and writer of both tables. `loadStations()`, `saveStations()`, `kitchenNames()`, `loadWorks()`, `loadWork()`, `saveWork()`, `deleteWork()`, `lockWork()`.
+- `migrations/455_work_station_page.sql`: `work_stations.page`. A step's picture is in `work_processes.doc`.
+- `src/services/workSvc.js` (public): the only reader and writer of both tables. `loadStations()`, `saveStations()`, `kitchenNames()`, `loadStationPage()`, `saveStationPage()`, `loadWorks()`, `loadWork()`, `saveWork()`, `deleteWork()`, `lockWork()`.
 - `src/routes/work.js` (`/api/work`), `src/areas/work.js`, `src/venueAccess/work.js` (reads open, changes the group's), `src/reports/catalogue/work.js` (the reports area's file: a decision only, no report yet).
-- `src/ai/tools/work.js`: Pepper's `find_processes`, `process_steps`, `write_process`, `change_process`, `change_stations`, `delete_process`, all through the routes.
-- Tests: `api/test/work-recipe-steps.test.mjs`, `work-pepper.test.mjs`, `work-page-words.test.mjs`; the sweep's rows `api/test/support/fixtures/work.mjs`.
+- `src/ai/tools/work.js`: Pepper's `find_processes`, `process_steps`, `write_process`, `change_process`, `change_stations`, `station_page`, `change_station_page`, `delete_process`, all through the routes.
+- Tests: `api/test/work-recipe-steps.test.mjs`, `work-pepper.test.mjs`, `work-page-words.test.mjs`, `work-paper.test.mjs` (the printed sheets and the phone's words); the sweep's rows `api/test/support/fixtures/work.mjs`.
 
 ### Admin portal
 
-- `src/pages/HowWeWork.jsx`, `src/routes/work.jsx` (lazy). The address holds what is open: `?recipe=`, `?own=`, `?own=new`, `?tab=stations`, and `?name=` for Pepper's links.
-- `src/components/work/`: `WorkList.jsx`, `WorkEditor.jsx` (the draft, Save, Undo, someone else's save), `StepList.jsx` (parts and steps, dragged), `StepPanel.jsx` (one step's or part's boxes), `Clock.jsx`, `Stations.jsx`, `parts.jsx`, `workWords.js` (what the page says, tested without a browser).
+- `src/pages/HowWeWork.jsx`, `src/routes/work.jsx` (lazy). The address holds what is open: `?recipe=`, `?own=`, `?own=new`, `?tab=stations` (with `&station=` one's own page), and `?name=` for Pepper's links.
+- `src/components/work/`: `WorkList.jsx`, `WorkEditor.jsx` (the draft, Save, Undo, someone else's save), `StepList.jsx` (parts and steps, dragged), `StepPanel.jsx` (one step's or part's boxes), `Clock.jsx`, `Stations.jsx`, `StationPage.jsx` (written), `StationFacts.jsx` (read, on the phone too), `paper.js` (the printed sheets), `photo.js`, `parts.jsx`, `workWords.js` (what the page says, tested without a browser).
+- The phone: `src/pages/mobile/MobileHowWeWork.jsx` (the same query keys as the office page), `src/components/work/phone/`: `PhoneProcess.jsx` (all the steps), `Follow.jsx` (one at a time), `useStepSaves.js` (the stopwatch, and how a time or a photo is saved), `SaveBar.jsx`. Its tile is in `src/mobile/registry.js`, its address in `shared/phonePath.js`.
 - Help: `src/pages/help/how-we-work.jsx`. Docs: `src/pages/docs/how-we-work.jsx`.
 
 ## Mistakes to avoid
@@ -50,3 +53,13 @@ Under **API**, `src/...` means `api/src/...`; under **Admin portal**, `src/...` 
 - **A new process is opened again under its own id after its first save**: what was typed meanwhile goes along (`carried`).
 - **Each side of the page scrolls by itself.** A sticky panel beside 60 steps put its last buttons out of reach.
 - **Close the page before forgetting its query** when a process is deleted: refetching it first asks the API for something that is gone.
+- **A new field of a step is refused until every writer sends it.** The body is strict both ways: a step without `picture` is a 400, so that nobody's picture goes by being forgotten. Besides the body it goes in `freshDoc()` (a doc kept before it), the page's new step, Pepper's `stepFrom()` and its card's stamp, the fixture and `lantern-street.mjs`.
+- **A picture already on a step or a station's page may stay when its file has left Media** (`ownPictures()`). Cropping one there gives its row a new address, and a save of the steps would else be refused over a picture nobody touched.
+- **An amount is shown only where it can mean one step.** The recipe has one amount for an ingredient; two steps that take it would each show all of it.
+- **The stopwatch and a photo on its way belong to the page, not to the step on screen**: the fish fries while the bun is cut, and an upload takes seconds. Both keep which step of what they are about (`about`), and the time is worked out from when it began, so a phone that slept is still right.
+- **One field of one step is saved on the newest process, never on the one that was on screen** (`saveField()`): with the version from when the photo was taken, the person's own time, saved while it uploaded, refused it. Only when that very field was changed since is the person asked.
+- **A variation shows its head's steps, so it shows its head's draft mark too**: `draft` on a row, in `here` and in `loadWork()`. Never read `status` or `work.status` for it: both say only what the variation has of its own.
+- **The stations' version says which have a page** (`listVersion()`): a list, or Pepper's card, made before a colleague wrote one would take the station and the page away unseen.
+- **Opened from the phone's page, the way back is the phone's own Back** (`state.here`, `leaveTo()`): a Back of the page's own that adds to the history goes in circles with it.
+- **What goes into Media for a step is added for `recipes`**: Recipes Manage alone may upload there and nowhere else, and `pictureUrl()` looks for the same file in the scope it is given.
+- **Taking a station away takes its page.** The card and the page say so, and Pepper's Undo writes the page back on the new row.

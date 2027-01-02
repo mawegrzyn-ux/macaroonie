@@ -34,6 +34,7 @@ function StepRow({ step, no, station, on, canManage, onPick, missing }) {
         <span className="w-5 text-right text-sm tabular-nums text-muted-foreground">{no}</span>
         <StationTag station={station} />
         <span className={cn('flex-1 min-w-[7rem] text-sm font-medium break-words', !step.words && 'text-amber-800')}>{step.words || 'What happens?'}</span>
+        {step.picture && <img src={step.picture} alt="" loading="lazy" className="w-10 h-10 rounded-md border object-cover" />}
         <span className={cn('text-sm tabular-nums whitespace-nowrap', missing ? 'text-amber-800' : 'text-muted-foreground')}>{stepTime(step)}</span>
       </button>
     </div>

@@ -121,7 +121,7 @@ export const ACTION_LABELS = {
   read_product_allergens: 'Saved a product\'s allergens from its spec sheet',
   // How we work (migration 444).
   write_process: 'Wrote the steps of a process', change_process: 'Changed the steps of a process',
-  change_stations: 'Changed the stations', delete_process: 'Deleted the steps of a process',
+  change_stations: 'Changed the stations', change_station_page: 'Changed a station\'s page', delete_process: 'Deleted the steps of a process',
   // Kitchen flows.
   switch_kitchen_flow: 'Switched the kitchen flow', make_kitchen_flow: 'Made a kitchen flow',
   change_kitchen_flow: 'Changed a kitchen flow', delete_kitchen_flow: 'Deleted a kitchen flow',

@@ -13,6 +13,7 @@ const sid = {}, key = {}, rid = {}
 after(closeApp)
 
 const errOf = async (promise, status) => { const r = await promise; assert.equal(r.status, status, r.body); return r.json }
+const edit = (doc, id, patch) => ({ parts: doc.parts.map(p => ({ ...p, steps: p.steps.map(s => (s.id === id ? { ...s, ...patch } : s)) })) })
 const bodyOf = (r, over = {}) => ({ doc: r.work?.doc, status: r.work?.status, version: r.work?.version ?? null, ...over })
 
 before(async () => {
@@ -149,6 +150,13 @@ test('a variation shows its head recipe\'s steps until it has its own', async ()
   assert.deepEqual([v.work, v.head_doc, v.recipe.head.name], [null, head.work.doc, burger.name])
   const row = (await ok(owner.get('/api/work'))).works.find(w => w.recipe_id === copy.id)
   assert.deepEqual([row.status, row.head, row.clock.secs], ['head', burger.name, burger.clock])
+  // Its head's steps made a draft: the variation shows them as one, on its own and at each station.
+  const drafts = async () => [(await ok(owner.get('/api/work/recipes/' + copy.id))).draft, (await ok(owner.get('/api/work'))).works.find(w => w.recipe_id === copy.id).draft,
+    (await ok(owner.get('/api/work/stations/' + sid.Fry))).here.find(w => w.recipe_id === copy.id).draft]
+  assert.deepEqual(await drafts(), [false, false, false])
+  const unchecked = await ok(owner.put('/api/work/recipes/' + rid[burger.name], bodyOf(head, { status: 'draft' })))
+  assert.deepEqual(await drafts(), [true, true, true])
+  await ok(owner.put('/api/work/recipes/' + rid[burger.name], bodyOf(unchecked, { status: 'live' })))
   const own = await ok(owner.put('/api/work/recipes/' + copy.id, { doc: v.head_doc, status: 'draft', version: null }))
   assert.deepEqual([own.work.status, own.head_doc], ['draft', null])
   await ok(owner.delete('/api/work/recipes/' + copy.id))
@@ -157,7 +165,7 @@ test('a variation shows its head recipe\'s steps until it has its own', async ()
 })
 
 test('a process of the group\'s own', async () => {
-  const doc = { parts: [{ id: 'p1', name: '', together: false, steps: [{ id: 's1', kind: 'other', station_id: sid.Receiving, words: 'Check the boxes against the order', hands_secs: null, wait_secs: null, takes: [] }] }] }
+  const doc = { parts: [{ id: 'p1', name: '', together: false, steps: [{ id: 's1', kind: 'other', station_id: sid.Receiving, words: 'Check the boxes against the order', hands_secs: null, wait_secs: null, takes: [], picture: null }] }] }
   const made = await ok(owner.post('/api/work/own', { name: 'Receive a delivery', doc, status: 'live' }))
   assert.deepEqual([made.kind, made.recipe, made.lines, made.name], ['own', null, null, 'Receive a delivery'])
   assert.equal((await errOf(owner.post('/api/work/own', { name: 'receive a delivery', doc, status: 'draft' }), 409)).code, 'name_taken')
@@ -185,6 +193,59 @@ test('only the group\'s own stations, items and prep recipes', async () => {
   await errOf(other.put('/api/work/recipes/' + rid[burger.name], bodyOf(mine)), 404)
   assert.equal((await errOf(other.put('/api/work/stations', { version: (await ok(other.get('/api/work/stations'))).version, stations: [{ id: sid.Fry, name: 'Fry', type: 'work' }] }), 422)).code, 'unknown_station')
   assert.deepEqual((await ok(other.get('/api/work'))).works.map(w => w.name), ['Batter'])
+})
+
+const PIC = { a: '/uploads/a/fry.jpg', b: '/uploads/b/fry.jpg', film: '/uploads/a/fry.mp4' }
+test('a picture on a step: the group\'s own from Media, kept when its file leaves Media', async () => {
+  await sql`INSERT INTO media_items (tenant_id, filename, url, storage_key, mimetype, bytes) VALUES
+    (${t.a}, 'fry.jpg', ${PIC.a}, 'a/fry.jpg', 'image/jpeg', 10), (${t.a}, 'fry.mp4', ${PIC.film}, 'a/fry.mp4', 'video/mp4', 10), (${t.b}, 'fry.jpg', ${PIC.b}, 'b/fry.jpg', 'image/jpeg', 10)`
+  const path = '/api/work/recipes/' + rid[burger.name]
+  const put = async (who, picture) => { const r = await ok(owner.get(path)); return who.put(path, bodyOf(r, { doc: edit(r.work.doc, r.work.doc.parts[0].steps[0].id, { picture }) })) }
+  const shown = async () => (await ok(reader.get(path))).work.doc.parts[0].steps[0].picture
+  assert.equal(await shown(), null, 'a step kept without one says so')
+  for (const wrong of [PIC.b, PIC.film, 'https://example.com/fry.jpg']) assert.equal((await errOf(put(owner, wrong), 422)).code, 'unknown_picture', wrong)
+  await errOf(put(reader, PIC.a), 403)
+  await ok(put(owner, PIC.a))
+  assert.equal(await shown(), PIC.a)
+  // Cropped in Media since: the row has a new address, the step keeps the one it has, and another step may take it over.
+  await sql`UPDATE media_items SET url = '/uploads/a/fry-2.jpg' WHERE url = ${PIC.a}`
+  const r = await ok(owner.get(path)), [one, two] = r.work.doc.parts[0].steps
+  await ok(owner.put(path, bodyOf(r, { doc: edit(edit(r.work.doc, one.id, { picture: null }), two.id, { picture: PIC.a }) })))
+  // A step sent without saying is no step: nobody's picture goes by being forgotten.
+  const again = await ok(owner.get(path)), { picture, ...rest } = again.work.doc.parts[0].steps[1]
+  assert.equal(picture, PIC.a)
+  await errOf(owner.put(path, bodyOf(again, { doc: { parts: [{ ...again.work.doc.parts[0], steps: [rest] }] } })), 400)
+})
+
+test('a station\'s own page: written whole, read by everyone who reads recipes, with what is done there', async () => {
+  const path = '/api/work/stations/' + sid.Fry, before = await ok(owner.get('/api/work/stations'))
+  const first = await ok(reader.get(path))
+  assert.deepEqual([first.station.name, first.page, first.can.manage], ['Fry', { about: '', picture: null, kit: [], always: [], never: [] }, false])
+  const doc = (await ok(owner.get('/api/work/recipes/' + rid[burger.name]))).work.doc
+  const steps = doc.parts.flatMap(p => p.steps).flatMap((s, i) => (s.station_id === sid.Fry ? [{ no: i + 1, words: s.words }] : []))
+  assert.ok(steps.length >= 2)
+  assert.deepEqual(first.here.find(w => w.name === burger.name)?.steps, steps)
+  assert.ok(!first.here.some(w => w.name === mayo.name), 'only what has a step there')
+  const page = { about: 'Everything that is fried', picture: '/uploads/a/fry-2.jpg', kit: [{ name: 'Blue tongs', note: 'fish only' }, { name: 'Timer', note: '' }], always: ['Drain before you salt'], never: ['Leave hot oil alone'] }
+  await errOf(reader.put(path, { ...page, version: first.version }), 403)
+  const saved = await ok(owner.put(path, { ...page, version: first.version }))
+  assert.deepEqual(saved.page, page)
+  assert.equal((await errOf(owner.put(path, { ...page, version: first.version }), 409)).code, 'stale')
+  assert.equal((await errOf(owner.put(path, { ...page, picture: PIC.b, version: saved.version }), 422)).code, 'unknown_picture')
+  await errOf(owner.put(path, { ...page, kit: [{ name: ' ', note: '' }], version: saved.version }), 400)
+  await errOf(owner.put(path, { about: '', version: saved.version }), 400)
+  // The list of stations says which have one, and a save of the list keeps it.
+  // A list read before the page was written can't be saved: it might take the station, and the page, away unseen.
+  const old = { version: before.version, stations: before.stations.map(({ id, name, type, colour }) => ({ id, name, type, colour })) }
+  assert.equal((await errOf(owner.put('/api/work/stations', old), 409)).code, 'stale')
+  const list = await ok(owner.get('/api/work/stations'))
+  assert.deepEqual(list.stations.filter(s => s.has_page).map(s => s.name), ['Fry'])
+  await ok(owner.put('/api/work/stations', { version: list.version, stations: [...list.stations].reverse().map(({ id, name, type, colour }) => ({ id, name: id === sid.Fry ? 'Fryers' : name, type, colour })) }))
+  const after = await ok(owner.get(path))
+  assert.deepEqual([after.station.name, after.page, after.version], ['Fryers', page, saved.version])
+  await errOf(other.get(path), 404)
+  await errOf(other.put(path, { ...page, version: saved.version }), 404)
+  await errOf(viewer.get(path), 403)
 })
 
 test('a deleted recipe takes its steps with it', async () => {

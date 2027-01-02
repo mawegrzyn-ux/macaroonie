@@ -8,12 +8,14 @@ export const answers = {
   ...open(
     'GET /api/work',
     'GET /api/work/stations',
+    'GET /api/work/stations/:workStationId',
     'GET /api/work/recipes/:recipeId',
     'GET /api/work/own/:workId',
   ),
   // Changes something every venue shares.
   ...group(
     'PUT /api/work/stations',
+    'PUT /api/work/stations/:workStationId',
     'PUT /api/work/recipes/:recipeId',
     'DELETE /api/work/recipes/:recipeId',
     'POST /api/work/own',
