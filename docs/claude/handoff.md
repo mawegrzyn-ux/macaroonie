@@ -133,7 +133,7 @@ check green on the merged head:
   and no real model has met the three tools.
 - 2 Jan: in the store designer a balustrade on either side of a stair and on the floor above, a balustrade as a thing of its own,
   holes of any shape and floors raised by a step or two; in the live restaurant people who work with their hands (#863, no
-  migration, outstanding scene 930; live 13:48Z). Not tried on a real tablet: how smoothly it runs is the question.
+  migration, outstanding scene 823 and 930; live 13:48Z). Not tried on a real tablet: how smoothly it runs is the question.
 
 WhatsApp for guests, steps 1a and 1b, is on `main` (migration 434, the Guest chats page, `docs/WHATSAPP.md`): the owner
 accepted the plan's eight recommendations on 28 Dec and said yes to the merge on 29 Dec. It answers nobody until a number is
