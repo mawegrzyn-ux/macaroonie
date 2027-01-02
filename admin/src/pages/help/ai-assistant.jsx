@@ -483,8 +483,8 @@ export function Section() {
           ['Add or change supplier prices', 'Supplier orders setup', 'Price per pack, pack, VAT, supplier code, the supplier\'s product name (a brand), minimum and steps, a venue\'s own price, and which supplier an item is ordered from (for every venue or one).'],
           ['Add or change suppliers', 'Supplier orders setup', 'Contact details, how orders reach them, the time to order by, delivery days, minimum order, delivery charge, whether marking an order sent needs their reference, and one venue\'s own account number, days, time to order by, days\' notice, delivery phone, slot and driver instructions.'],
           ['Make and change order lists, set usual amounts', 'Supplier orders setup', 'The usual amounts (pars) are in packs unless you give kg, litres or each.'],
-          ['Import a price list', 'Supplier orders setup', 'Attach a CSV with the import headings, or a PDF, photo or email of the supplier\'s list: Pepper reads the products out of it. The card shows what would be added and changed, and any rows it would skip, before anything is saved.'],
-          ['Update a supplier\'s prices by their codes', 'Supplier orders setup', 'Attach their new prices as a CSV (code and price), or a PDF, photo or email Pepper reads them from, or say them ("Brakes: MEA161 is now £31.50"). The card lists each change with the old and new price (changes of 20% or more marked) and the codes it couldn\'t use. Only prices change.'],
+          ['Import a price list', 'Supplier orders setup', 'Attach a CSV or Excel file with the import headings, or a PDF, photo or email of the supplier\'s list: Pepper reads the products out of it. The card shows what would be added and changed, and any rows it would skip, before anything is saved.'],
+          ['Update a supplier\'s prices by their codes', 'Supplier orders setup', 'Attach their new prices as a CSV or Excel file (code and price), or a PDF, photo or email Pepper reads them from, or say them ("Brakes: MEA161 is now £31.50"). The card lists each change with the old and new price (changes of 20% or more marked) and the codes it couldn\'t use. Only prices change.'],
           ['Check items and prices for mistakes', 'Supplier orders setup', 'Codes on two products, two items in use with one name, items nobody sells and prices without a code ("is anything wrong on Items and prices?").'],
           ['Switch several items off or on', 'Supplier orders setup', 'Up to 50 at a time, by name or code. The card says which are on open orders, and switching on is refused for a code another item already uses.'],
           ['See and fill in an order', 'Supplier orders (Use or Manage)', 'The venue\'s draft for a list: quantities, usual amounts, last ordered, other suppliers, and each supplier\'s quick order codes. Quantities are packs (cases, bags), as on the Supplier orders page. An item can be named by a supplier\'s product code: "order 20 MEA161" orders it from that supplier. Nothing is sent until you place it.'],
@@ -744,8 +744,8 @@ export function Section() {
       <H3>Attaching photos, screenshots and files</H3>
       <P>
         You can give Pepper something to read: a photo of a delivery note or a thermometer, a
-        screenshot of a booking request email, a supplier's price list, a PDF, or a text or CSV
-        file. Press
+        screenshot of a booking request email, a supplier's price list, a PDF, a Word, Excel or
+        PowerPoint file, or a text or CSV file. Press
         the paperclip next to the message box and pick the files, paste a screenshot straight
         into the message box, or drag files onto the chat. On a tablet or phone the camera
         button takes a photo there and then. Then say what you want, for example{' '}
@@ -757,6 +757,7 @@ export function Section() {
         rows={[
           ['Photos and screenshots (JPEG, PNG, GIF, WebP)', '5 MB each. Big photos are made smaller before they are sent, so a phone photo is fine.'],
           ['PDFs', '10 MB each'],
+          ['Word, Excel and PowerPoint files (.docx, .xlsx, .xls, .pptx)', '10 MB each'],
           ['Text and CSV files (also .md, .json, .tsv, .log)', '1 MB each'],
           ['Per message', '5 files'],
           ['Per chat', '10 files or 20 MB in all; start a new chat for more'],
@@ -766,11 +767,32 @@ export function Section() {
         Pepper tells you what it read before it acts on it, and asks if something is unclear
         or cut off. Every change still shows a card to confirm, so check the details on
         the card against the paper. Sent files show in the chat: tap a picture to see it full
-        size, or a PDF or text file to open it. Only you can see the files you send.
+        size, a PDF or text file to open it, or a Word, Excel or PowerPoint file to save it. Only you
+        can see the files you send.
       </P>
+      <H3>Word, Excel and PowerPoint files</H3>
+      <P>
+        Attach them as they are, no need to save them as something else first. For example{' '}
+        <em>"Put these recipes in"</em> with a Word file, <em>"Update Fresh Co's prices"</em> with
+        their Excel list, or <em>"What does this presentation ask us to do?"</em>.
+      </P>
+      <DataTable
+        head={['File', 'What Pepper reads']}
+        rows={[
+          ['Word', 'The words in order with headings, lists and tables, the top and foot of the page, notes and comments. Words crossed out with Track changes are left out.'],
+          ['Excel', 'Every sheet with its rows and columns, what the cells show, the formulas and the notes on cells. A hidden sheet is read too, and Pepper knows it is hidden.'],
+          ['PowerPoint', 'Each slide in order: its words, tables, the figures behind its charts and the speaker notes.'],
+        ]}
+      />
+      <InfoBox type="warning">
+        Pictures inside these files aren't read. Pepper knows how many there are and tells you
+        when the answer may be in one: attach that page as a PDF or a photo. Of a very long file
+        Pepper gets the first part (about 100 full pages), and says what it didn't get. When an
+        Excel price list or basket goes straight into Supplier orders, its first sheet is used.
+      </InfoBox>
       <InfoBox type="info">
-        Word, Excel and PowerPoint files can't be read: save them as a PDF (or a spreadsheet
-        as CSV) first. iPhone HEIC photos are turned into JPEGs where the browser can do it;
+        A file with a password can't be read: save it without one. Old Word and PowerPoint files
+        (.doc, .ppt) need saving as .docx, .pptx or PDF first. iPhone HEIC photos are turned into JPEGs where the browser can do it;
         if one is refused, take a screenshot of it instead. If a file can't be read, the
         message and the file go back into the message box so you can try again.
       </InfoBox>

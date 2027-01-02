@@ -39,6 +39,10 @@ then add a line here.
   `kitchen-flows.test.mjs`. Check it with `ANALYZE <table>` just before the read.
   `general.md`, "A test that finds a row again".
 
+- [ ] **A service that was replaced is tested through the routes that use it too**: search `api/src` for who imports
+  it, then `api/test` for who imports or calls those. `recipe-editing.test.mjs` reached the Word reader through
+  `recipeRead.js` and failed on PR #864, when only the tests naming the reader had run. `pepper.md`.
+
 - [ ] **A test that reads a row a fire-and-forget write makes waits for it.** The remote access
   relay records a session's accept and end without awaiting the write (`acceptSession(...).catch()`)
   and tells the viewer at once, so a test that read `remote_sessions` the moment the viewer heard

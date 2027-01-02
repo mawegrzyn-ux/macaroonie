@@ -411,14 +411,16 @@ async function chatFiles(ctx, names) {
     throw new ToolError('Attached files can only be read in the chat. Paste the recipes as text instead.', 422)
   }
   const files = await withTenant(ctx.tenantId, tx => tx`
-    SELECT id, filename, kind, data FROM ai_attachments
+    SELECT id, filename, kind, data, read_text FROM ai_attachments
      WHERE tenant_id = ${ctx.tenantId} AND conversation_id = ${ctx.conversationId} AND user_sub = ${ctx.principal?.sub ?? ''}
      ORDER BY created_at`)
-  if (!files.length) throw new ToolError('No files are attached in this chat. Attach the recipes (photos, a PDF or a CSV) or paste them.', 404)
+  if (!files.length) throw new ToolError('No files are attached in this chat. Attach the recipes (photos, a PDF, a Word or Excel file or a CSV) or paste them.', 404)
   const picked = names?.length ? names.map(n => pickByName(files, n, f => f.filename, 'attached file')) : files
   const out = { files: [], text: [] }
   for (const f of picked) {
     if (f.kind === 'text') out.text.push(Buffer.from(f.data).toString('utf8'))
+    // The readers take Word and Excel files as they are, and no slides: those go as what they say.
+    else if (f.kind === 'powerpoint') out.text.push(f.read_text)
     else out.files.push({ name: f.filename, data: Buffer.from(f.data).toString('base64') })
   }
   return out
@@ -565,7 +567,7 @@ export const changeTools = [
     activity: 'Read the recipes',
     section: 'recipes',
     description:
-      'Reads recipes from files attached in this chat (photos of recipe cards, a PDF, a CSV) and / or text the person ' +
+      'Reads recipes from files attached in this chat (photos of recipe cards, a PDF, a Word, Excel or PowerPoint file, a CSV) and / or text the person ' +
       'pasted: each recipe\'s name, dish or prep, what it makes, its lines matched to the group\'s inventory items and prep ' +
       'recipes, and its method. The card shows what was read; confirming makes them as DRAFT recipes, never live: a person ' +
       'checks each and makes it live (on the Recipes page, or in Pepper\'s own chat with set_recipe_live once they say they have), and until then it shows as partly costed. Lines that match ' +
@@ -1241,7 +1243,7 @@ export const allergenChangeTools = [
     // It saves on a supplier price: Supplier orders setup manage, which its run checks (never its area's Recipes).
     modules: ['purchasing_setup'],
     description:
-      'Reads a supplier product\'s allergens off its spec sheet or label attached in this chat (a PDF or photos): which ' +
+      'Reads a supplier product\'s allergens off its spec sheet or label attached in this chat (a PDF, photos, a Word or Excel file): which ' +
       'of the 14 allergens it contains and may contain, with the words read. The card shows the reading and the person types a ' +
       'word to sign it off; that saves them on that supplier price (the Items and prices page), where the Recipes page\'s allergen check reads them. It never ' +
       'changes what a dish declares. item: the inventory item; supplier: whose product it is, when the item has several ' +
@@ -1252,7 +1254,7 @@ export const allergenChangeTools = [
       supplier: z.string().trim().max(200).optional().describe('The supplier, when the item has several prices'),
       product: z.string().trim().min(1).max(120).optional().describe('The supplier code, product name or pack ("6 x 2 kg"), when they sell it in more than one'),
       attached_files: z.array(z.string().trim().min(1).max(200)).max(4).optional().describe('Names of files attached in this chat'),
-      from_chat: z.boolean().optional().describe('true: read every photo and PDF attached in this chat'),
+      from_chat: z.boolean().optional().describe('true: read every photo, PDF, Word and Excel file attached in this chat'),
       reading: ReadingPin.optional().describe('Never set: the card pins what was read'),
     }),
     confirm: true,
@@ -1260,7 +1262,7 @@ export const allergenChangeTools = [
       await requireStaffPermission(ctx, 'purchasing_setup', 'manage')
       const { item, quote } = await productFor(ctx, input.item, input.supplier, input.product)
       const got = await chatFiles(ctx, input.attached_files)
-      if (!got.files.length) throw new ToolError('Attach the product\'s spec sheet as a PDF or a photo.', 422)
+      if (!got.files.length) throw new ToolError('Attach the product\'s spec sheet as a PDF, a photo, or a Word or Excel file.', 422)
       // What is read is what is named as its source: the rest of the chat's files are said to be left.
       const files = got.files.slice(0, SPEC_FILES), left = got.files.length - files.length
       const read = await callApi(ctx, 'POST', '/api/ai/allergens/read', { body: { quote_id: quote.id, files } })

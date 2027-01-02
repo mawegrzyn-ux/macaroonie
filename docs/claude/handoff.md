@@ -8,7 +8,7 @@ Each section is replaced, not added to; git keeps the earlier ones. Check a clai
 code before acting on it, as with a compacted summary. Names and where things live only, never a
 credential or secret value.
 
-Last written: 2 Jan 2027 at about 07:20Z. Merged since the file before this one, on the owner's word and with every
+Last written: 2 Jan 2027 at about 13:55Z. Merged since the file before this one, on the owner's word and with every
 check green on the merged head:
 - The hub's printer test on an address of its own, and the file before this one (#774).
 - The live restaurant's view moves freely: walk and fly inside, full screen (#775, no migration).
@@ -131,6 +131,9 @@ check green on the merged head:
   `shared/reminders.js`, outstanding shell 861). They come as a notice to the person's own devices and at the top of every page.
   Signing out now ends a browser's notices until the same person signs in there again. No notice has been seen on a real phone,
   and no real model has met the three tools.
+- 2 Jan: in the store designer a balustrade on either side of a stair and on the floor above, a balustrade as a thing of its own,
+  holes of any shape and floors raised by a step or two; in the live restaurant people who work with their hands (#863, no
+  migration, outstanding scene 823 and 930; live 13:48Z). Not tried on a real tablet: how smoothly it runs is the question.
 
 WhatsApp for guests, steps 1a and 1b, is on `main` (migration 434, the Guest chats page, `docs/WHATSAPP.md`): the owner
 accepted the plan's eight recommendations on 28 Dec and said yes to the merge on 29 Dec. It answers nobody until a number is
@@ -138,8 +141,8 @@ connected. It waits for the owner's own jobs with Meta (section 12 there) and ha
 model; steps 2 to 6 are to be started on their word (`docs/claude/outstanding/pepper.md` 804 to 807).
 
 The highest migration on `main` is 455 (two each of 406, 407, 408, 410, 414, 444 and 453; the runner tracks names).
-The next outstanding number is 935 (861 to 879 were given to the Pepper gaps session, with 861 used, 885 to 899 the How we work session's, 915 to 924 the
-texts session's, with 915 used, 930 to 934 stock's).
+The next outstanding number is 940 (931 is Pepper's Office files, 932 to 934 free, 935 to 939 given to the store designer's walls of any shape; 861 to 879 were given to the Pepper gaps session, with 861 used, 885 to 899 the How we work session's, 915 to 924 the
+texts session's, with 915 used, 930 scene's).
 The next session starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be started
 without them.
 
@@ -272,6 +275,8 @@ Questions put to the owner with no answer yet, and the work that stops until the
 - **Deliveroo and Just Eat** (`docs/claude/outstanding/cash.md` 905 to 907): each venue says in Cash-up settings whether those
   orders are rung up on the till, the tool gets its key and address, and the lines are mapped to dishes.
 - **The Office app's widgets** (shell 900): a new build on expo.dev (version 1.1.0), then a real phone.
+- **The roadmap since 31 December**: it ends at #830. The owner was offered an update with everything live since and hasn't
+  answered: ask again once.
 - **Pepper and time** (`shared/pepperGaps/summary.js`, the last of the gaps to close first). Reminders for oneself are built. Two
   answers from the owner open the rest: who may leave a note or a to-do for whom (the next shift, a colleague, a role), and what
   may run with nobody there (an end time for what is switched off, a rule that starts by the clock).
@@ -410,6 +415,12 @@ Branches, worktrees, pull requests and background runs still open when the sessi
 - **The office look, Counter** (session_01N2DW2yyEtdEk9vJ78ogTr7): done, nothing open. What it left is in
   `docs/claude/outstanding/`, items 740 to 769 by area; among them what 768 lists for orders and deliveries
   (769 and 773, stock saved twice after a lost answer, were fixed on 24 Dec).
+- **Pepper reads Word, Excel and PowerPoint files in the chat** (2 Jan, the owner's "give pepper ability to read word, excel and pptx
+  files"): built and committed, no pull request yet. Migration 456, outstanding pepper 931. It waits for the owner's yes to a pull
+  request and its merge.
+- **Walls of any shape in the store designer** (session_01N2DW34KFWzGs5HwskG68eh, `claude/scene-custom-walls`, 2 Jan): being built,
+  outstanding scene 935 to 939. Its pull request goes after the one above, or before it: one merge at a time, each after the other's
+  deploy has ended.
 - **Pepper's gaps** (1 and 2 Jan, #838 to #853 and #859): done, nothing open. Next in the list, if the owner wants more: what is ready in the
   kitchen logged by chat, the rota printed or sent, a count by talking, a delivery booked in at the back door.
 - **Pepper and kiosk** (23 Dec): done, nothing open. Their timing rows are complete in
@@ -470,4 +481,4 @@ Branches, worktrees, pull requests and background runs still open when the sessi
 - **Table bookings** (session_01N2DW31DF3ULXMWWLv6EoE2): done. All five waves merged on 23 Dec
   (#670, #672 to #675), with their estimate rows complete; its branches and worktrees are removed.
 - Nothing else in flight once this file's pull request is merged; it has no estimate row of its own.
-  The session branch `ccr-8a02ce1e-6lipav` holds only merged work.
+  The branch `ccr-8a02ce1e-6lipav` holds Pepper's Office files beside merged work.

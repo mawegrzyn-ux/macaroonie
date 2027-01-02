@@ -455,7 +455,7 @@ export default function ChatView({ conversationId, onConversationId, className, 
         <div className="absolute inset-2 z-20 rounded-lg border-2 border-dashed border-primary bg-background/90 flex flex-col items-center justify-center gap-2 pointer-events-none">
           <Upload className="w-8 h-8 text-primary" />
           <p className="font-medium text-sm">Drop to attach</p>
-          <p className="text-xs text-muted-foreground">Photos, screenshots, PDFs, text or CSV files</p>
+          <p className="text-xs text-muted-foreground">Photos, screenshots, PDFs, Word, Excel, PowerPoint, text or CSV files</p>
         </div>
       )}
       <div ref={listRef} onScroll={onScroll} className="flex-1 overflow-y-auto px-3 sm:px-4 py-4 space-y-3">
@@ -466,7 +466,7 @@ export default function ChatView({ conversationId, onConversationId, className, 
           <div className="text-center py-6">
             <Sparkles className="w-8 h-8 mx-auto text-primary mb-2" />
             <p className="font-medium">Ask {ASSISTANT_NAME}</p>
-            <p className="text-sm text-muted-foreground mb-4">Bookings, customers, the rota and staff, cash up and wages, online orders, sold out and the till, H&S checks, menus, supplier orders and the website. Attach a photo, screenshot, PDF or CSV to work from.{status?.web_search ? ' ' + ASSISTANT_NAME + ' can look things up on the web too, and shows its sources.' : ''} You confirm every change.</p>
+            <p className="text-sm text-muted-foreground mb-4">Bookings, customers, the rota and staff, cash up and wages, online orders, sold out and the till, H&S checks, menus, supplier orders and the website. Attach a photo, a PDF, or a Word, Excel or PowerPoint file to work from.{status?.web_search ? ' ' + ASSISTANT_NAME + ' can look things up on the web too, and shows its sources.' : ''} You confirm every change.</p>
             <div className="flex flex-col gap-2 max-w-sm mx-auto">
               {suggestions.map(s => (
                 <button key={s} type="button" onClick={() => submit(s)}

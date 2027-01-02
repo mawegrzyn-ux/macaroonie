@@ -1412,23 +1412,6 @@ export const ACROSS = [
     proof: 'shared/assistant.js:17 (MESSAGE_MAX = 2000); admin/src/components/ai/ChatView.jsx:418-425, :558 (maxLength); api/src/routes/ai.js:96; api/src/ai/tools/recipes.js:411, :574; docs/claude/areas/pepper.md, the entry of 19 Dec 2026 on MESSAGE_MAX.',
   },
   {
-    id: 'files.excel-word-refused', theme: 'files',
-    title: 'Pepper\'s chat turns away Excel and Word files, though eight pages read Excel and two read Word',
-    detail: 'The chat takes photos, PDFs and plain text files. An Excel, Word or PowerPoint file is refused when it is attached, with a line telling the person to save it as a PDF or a CSV, and the file picker\'s list leaves them out. The app has its own reader for Excel, and since 23 Dec 2026 for Word. The Recipes page, the spec sheet reader, the items import, the price update and the supplier basket all use it. So the same recipe workbook works on the Recipes page and fails in the chat. Suppliers send price lists as Excel as a rule, so this is the first wall a new owner hits.',
-    examples: [
-      'read_recipes says "photos of recipe cards, a PDF, a CSV"; the reader behind it also takes a Word file and every sheet of an Excel workbook (sortFiles() in api/src/routes/recipeRead.js).',
-      'read_product_allergens takes a PDF or photos; the Items and prices page takes .docx, .xlsx, .xls and .csv spec sheets (admin/src/components/purchasing/allergens.jsx:118).',
-      'import_price_list and update_prices_by_code take a CSV or text file; their pages take .xlsx and .xls (ImportModal.jsx:51, catalogue.jsx:290).',
-      'import_supplier_basket takes a CSV or text file; the order page takes Excel too (basket.jsx:154).',
-      'An old menu in Word is read nowhere: the chat refuses it, and the Menus page reader takes photos and PDFs only (api/src/routes/menuImport.js:86).',
-    ],
-    says: 'Here is Fresh Co\'s new price list (an .xlsx file). Update our prices.',
-    buildOn: 'api/src/services/sheetRead.js has readSheets() and docxText(), and sheetText() in routes/recipeRead.js turns rows into text for a model. detectFile() in api/src/ai/attachments.js could give the two kinds a place: sent to the model as text, and handed whole to the routes that take Excel already (POST /api/inventory/import, /api/inventory/price-update, /api/purchasing/orders/:id/reconcile, /api/ai/recipes/read, /api/ai/allergens/read).',
-    size: 'medium', worth: 'high', who: 'Owners and managers, at set-up and every time a supplier sends prices: weekly to monthly.',
-    risk: [], riskNote: 'A spreadsheet reader would then run on files from everyone who can use Pepper, so the reader needs a check first.',
-    proof: 'api/src/ai/attachments.js:35 (the text kinds), :62-64 (the refusal); admin/src/components/ai/attachments.jsx:22 (ACCEPT); api/src/services/sheetRead.js:8-10; api/src/routes/recipeRead.js:91-118; api/src/routes/allergenRead.js:47-60; docs/claude/outstanding/pepper.md item 15 ("attachments refuse xlsx"); the Help section Attaching photos, screenshots and files.',
-  },
-  {
     id: 'files.invoice-not-booked', theme: 'files',
     title: 'An invoice dropped into the chat can\'t be booked in',
     detail: 'Pepper reads the invoice and says what is on it, then sends the person to Supplier orders. Only the page\'s Book it in starts the invoice reader, keeps the file with the delivery and compares its prices with the order. The prompt tells Pepper this in so many words. receive_delivery can book the delivery in, but it takes no prices, no invoice number and no file, so the invoice check has nothing to compare. For review lists invoices to book in, and Pepper can\'t clear one.',
