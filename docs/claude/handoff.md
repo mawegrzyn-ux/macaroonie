@@ -133,7 +133,7 @@ accepted the plan's eight recommendations on 28 Dec and said yes to the merge on
 connected. It waits for the owner's own jobs with Meta (section 12 there) and has met neither the real WhatsApp nor the real
 model; steps 2 to 6 are to be started on their word (`docs/claude/outstanding/pepper.md` 804 to 807).
 
-The highest migration on `main` is 454 (two each of 406, 407, 408, 410, 414 and 444; the runner tracks names).
+The highest migration on `main` is 455 (two each of 406, 407, 408, 410, 414 and 444; the runner tracks names).
 The next outstanding number is 935 (861 to 879 were given to the Pepper gaps session and none was used, 885 to 899 the How we work session's, 915 to 924 the
 texts session's, with 915 used, 930 to 934 stock's).
 The next session starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be started
@@ -275,10 +275,11 @@ Questions put to the owner with no answer yet, and the work that stops until the
   change again, adds it once more and restarts nginx, which cuts every open connection for a moment. The owner has
   said yes on 24 Dec ("fix pls"), in a small pull request of its own, merged when green. It was begun and not
   finished (a safety filter stopped the reply): nothing of it is on a branch. Ask the owner before starting it again.
-- **How we work** (1 Jan, `docs/claude/outstanding/work.md` items 880 to 884, plan `docs/PROCESS_FLOWS.md`). Step 1 is built:
-  stations and the steps of each dish, on the page and by Pepper. Step 7 (how long food keeps, and its labels) was built on
+- **How we work** (1 and 2 Jan, `docs/claude/outstanding/work.md` items 880 to 885, plan `docs/PROCESS_FLOWS.md`). Steps 1 and 2 are
+  built: stations and the steps of each dish, on the page, on the phone and on paper, with pictures, and by Pepper. Step 7 (how long food keeps, and its labels) was built on
   the owner's four hours of 1 Jan, when they told every session to go on with planned work and merge it until 00:48Z on 2 Jan;
-  after that a new pull request or merge needs their yes again. Steps 2 to 5 wait for their yes in that session's chat. Two questions:
+  after that a new pull request or merge needs their yes again. Step 2 had the owner's yes in
+  that session's chat on 2 Jan. Steps 3 to 5 wait for theirs. Two questions:
   - do the group's recipes have ingredients and a typed method yet? Pepper's first drafts lean on them;
   - which restaurant tries it first?
   Pepper changes the kitchen flow too since 1 Jan, on the owner's yes (`docs/claude/areas/kitchen.md`).
