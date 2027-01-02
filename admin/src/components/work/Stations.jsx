@@ -83,14 +83,14 @@ export default function Stations({ perm, onOpen }) {
                 <Pick value={s.type} onChange={type => patch(s.id, { type })} label={'What ' + (s.name || 'it') + ' is for'} options={STATION_TYPES.map(t => ({ value: t.key, label: t.label }))} className="w-[11.5rem]" />
                 <Pick value={s.colour} onChange={colour => patch(s.id, { colour })} label={'Colour of ' + (s.name || 'the station')} options={STATION_COLOURS.map(c => ({ value: c.key, label: c.label }))} className="w-[6.75rem]" />
                 <span className="text-sm text-muted-foreground w-[5.5rem] text-right tabular-nums">{s.used_by ? 'used in ' + s.used_by : 'not used'}</span>
-                <Btn onClick={() => onOpen(s.id)} disabled={s.id.startsWith('new-')} data-testid="work-station-open"><BookOpen className="w-4 h-4" /> Its page</Btn>
+                <Btn onClick={() => onOpen(s.id)} disabled={s.id.startsWith('new-')} aria-label={'Its page: ' + (s.name || 'this station')} data-testid="work-station-open"><BookOpen className="w-4 h-4" /> Its page</Btn>
                 <IconBtn icon={Trash2} danger label={s.used_by ? (s.name + ' is used in steps, so it stays') : 'Take ' + (s.name || 'it') + ' off the list'} disabled={!!s.used_by}
                   onClick={() => change(l => l.filter(x => x.id !== s.id))} />
               </div>
             ) : (
               <div className="flex flex-wrap items-center gap-3 min-h-[48px]" data-testid="work-station">
                 <StationTag station={s} /><span className="flex-1 text-sm text-muted-foreground">{STATION_TYPES.find(t => t.key === s.type)?.label}</span>
-                <Btn onClick={() => onOpen(s.id)} data-testid="work-station-open"><BookOpen className="w-4 h-4" /> Its page</Btn>
+                <Btn onClick={() => onOpen(s.id)} aria-label={'Its page: ' + (s.name || 'this station')} data-testid="work-station-open"><BookOpen className="w-4 h-4" /> Its page</Btn>
               </div>
             ))} />
           {canManage && (

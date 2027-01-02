@@ -30,7 +30,7 @@ Under **API**, `src/...` means `api/src/...`; under **Admin portal**, `src/...` 
 
 - `src/pages/HowWeWork.jsx`, `src/routes/work.jsx` (lazy). The address holds what is open: `?recipe=`, `?own=`, `?own=new`, `?tab=stations` (with `&station=` one's own page), and `?name=` for Pepper's links.
 - `src/components/work/`: `WorkList.jsx`, `WorkEditor.jsx` (the draft, Save, Undo, someone else's save), `StepList.jsx` (parts and steps, dragged), `StepPanel.jsx` (one step's or part's boxes), `Clock.jsx`, `Stations.jsx`, `StationPage.jsx` (written), `StationFacts.jsx` (read, on the phone too), `paper.js` (the printed sheets), `photo.js`, `parts.jsx`, `workWords.js` (what the page says, tested without a browser).
-- The phone: `src/pages/mobile/MobileHowWeWork.jsx` (the same query keys as the office page), `src/components/work/phone/`: `PhoneProcess.jsx` (all the steps, and what a time or a photo saves), `Follow.jsx` (one at a time), `Stopwatch.jsx`. Its tile is in `src/mobile/registry.js`, its address in `shared/phonePath.js`.
+- The phone: `src/pages/mobile/MobileHowWeWork.jsx` (the same query keys as the office page), `src/components/work/phone/`: `PhoneProcess.jsx` (all the steps), `Follow.jsx` (one at a time), `useStepSaves.js` (the stopwatch, and how a time or a photo is saved), `SaveBar.jsx`. Its tile is in `src/mobile/registry.js`, its address in `shared/phonePath.js`.
 - Help: `src/pages/help/how-we-work.jsx`. Docs: `src/pages/docs/how-we-work.jsx`.
 
 ## Mistakes to avoid
@@ -56,6 +56,10 @@ Under **API**, `src/...` means `api/src/...`; under **Admin portal**, `src/...` 
 - **A new field of a step is refused until every writer sends it.** The body is strict both ways: a step without `picture` is a 400, so that nobody's picture goes by being forgotten. Besides the body it goes in `freshDoc()` (a doc kept before it), the page's new step, Pepper's `stepFrom()` and its card's stamp, the fixture and `lantern-street.mjs`.
 - **A picture already on a step or a station's page may stay when its file has left Media** (`ownPictures()`). Cropping one there gives its row a new address, and a save of the steps would else be refused over a picture nobody touched.
 - **An amount is shown only where it can mean one step.** The recipe has one amount for an ingredient; two steps that take it would each show all of it.
-- **The stopwatch belongs to the process, not to the step on screen**: the fish fries while the bun is cut. It works the time out from when it began, so a phone that slept is still right.
+- **The stopwatch and a photo on its way belong to the page, not to the step on screen**: the fish fries while the bun is cut, and an upload takes seconds. Both keep which step of what they are about (`about`), and the time is worked out from when it began, so a phone that slept is still right.
+- **One field of one step is saved on the newest process, never on the one that was on screen** (`saveField()`): with the version from when the photo was taken, the person's own time, saved while it uploaded, refused it. Only when that very field was changed since is the person asked.
+- **A variation shows its head's steps, so it shows its head's draft mark too**: `draft` on a row, in `here` and in `loadWork()`. Never read `status` or `work.status` for it: both say only what the variation has of its own.
+- **The stations' version says which have a page** (`listVersion()`): a list, or Pepper's card, made before a colleague wrote one would take the station and the page away unseen.
+- **Opened from the phone's page, the way back is the phone's own Back** (`state.here`, `leaveTo()`): a Back of the page's own that adds to the history goes in circles with it.
 - **What goes into Media for a step is added for `recipes`**: Recipes Manage alone may upload there and nowhere else, and `pictureUrl()` looks for the same file in the scope it is given.
 - **Taking a station away takes its page.** The card and the page say so, and Pepper's Undo writes the page back on the new row.

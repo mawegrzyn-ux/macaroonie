@@ -40,9 +40,9 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 **885. How we work on the phone: limits of step 2** *(2 Jan 2027)*
 - What to do in an emergency, on top of every station's page and kept on the phone for when there is no internet (plan 4.9), isn't built. The phone's page needs the internet.
 - A station's page doesn't show its prep list, cleaning or checks yet: those join it as they come (plan 4.9).
-- Following a step has no countdown for its wait. Only whoever may change the steps has a stopwatch, and it is lost when the page is closed or reloaded while it runs.
+- Following a step has no countdown for its wait. Only whoever may change the steps has a stopwatch. It times one step at once, and is kept for as long as the phone app stays open.
 - A time or a photo saved on the phone counts at once for everyone, as in the office; there is no Undo on the phone. The photo it replaced is still in Media.
 - Amounts are for what the recipe makes, not for what is being cooked now.
 - Nothing printed from the phone. Paper doesn't say when the sheet has become old: only the day it was printed.
 - A picture cropped or changed in Media keeps its old look on a step until it is picked again (as everywhere, 763).
-- Not tried on a real phone yet: the camera and the screen that stays on were tried in a browser's stand-in.
+- Not tried on a real phone yet: the camera and the screen that stays on were tried in a browser's stand-in. What a tablet's print window makes of the A4 sheets wasn't either.

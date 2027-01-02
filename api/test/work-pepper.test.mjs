@@ -275,6 +275,10 @@ test('a process of the group\'s own: written, renamed, deleted with a typed word
 test('a variation follows its head recipe until it is given steps of its own', async () => {
   await ok(owner.post(`/api/recipes/${rid[burger.name]}/copy`, { name: 'Fish burger to go', variant: true }))
   assert.match((await read('Fish burger to go')).status, /follows the steps of Crispy fish burger/)
+  const live = await steps(burger.name)
+  const draft = (await ok(owner.put('/api/work/recipes/' + rid[burger.name], { doc: live.doc, status: 'draft', version: live.version }))).work
+  assert.match((await read('Fish burger to go')).status, /which it varies\. They are a draft, not checked yet$/)
+  await ok(owner.put('/api/work/recipes/' + rid[burger.name], { doc: live.doc, status: live.status, version: draft.version }))
   assert.match((await call(owner, 'change_process', { name: 'Fish burger to go', changes: [{ do: 'remove_step', step: 1 }] })).result, /follows the steps of Crispy fish burger/)
   const own = await call(owner, 'write_process', { name: 'Fish burger to go', parts: [{ steps: [{ what: 'Box it', station: 'Build', kind: 'assemble' }] }] })
   assert.match(own.card.warnings[0], /^It follows the steps of Crispy fish burger now\. After this it has its own/)
@@ -336,6 +340,8 @@ test('a station\'s page: read by a cook, changed by name, undone, and it goes an
   assert.ok(seen.done_here.some(w => w.name === burger.name && /^steps? \d/.test(w.at)))
   // Only what was said changes; the same again is refused; the order counts.
   assert.match((await call(owner, 'change_station_page', input)).result, /already/)
+  const mixed = await call(owner, 'change_station_page', { station: 'Fry', kit: [{ name: 'Timer' }, { name: 'Salt' }, { name: 'Blue tongs', note: 'fish only' }] })
+  assert.deepEqual(mixed.card.lines, ['Its kit, new: Salt', 'Its kit, in this order: Timer; Salt; Blue tongs: fish only'])
   const turned = await call(owner, 'change_station_page', { station: 'Fry', kit: [{ name: 'Timer' }, { name: 'Blue tongs', note: 'fish only' }] })
   assert.deepEqual(turned.card.lines, ['Its kit, in this order: Timer; Blue tongs: fish only'])
   await confirm(turned.card.id)
@@ -348,14 +354,43 @@ test('a station\'s page: read by a cook, changed by name, undone, and it goes an
   assert.deepEqual([(await page('Fry')).page.about, (await page('Fry')).page.never], [input.about, []])
   // A station nobody uses goes with its page, and Undo brings both back.
   await ok(owner.put('/api/work/stations/' + (await page('Receiving')).station.id, { about: 'The back door', picture: null, kit: [], always: ['Look at the dates'], never: [], version: (await page('Receiving')).version }))
-  const gone = await call(owner, 'change_stations', { remove: ['Receiving'] })
-  assert.deepEqual(gone.card.lines, ['Receiving goes, with what its own page says'])
+  // Renamed on its way out: its page is found by the station, not by a name.
+  const gone = await call(owner, 'change_stations', { change: [{ station: 'Receiving', name: 'Back door' }], remove: ['Back door'] })
+  assert.deepEqual(gone.card.lines, ['Receiving: is called Back door', 'Back door goes, with what its own page says'])
   await confirm(gone.card.id)
   assert.equal(await page('Receiving'), undefined)
   await ok(undo(gone.card.id))
   const back = await page('Receiving')
   assert.deepEqual([back.page.about, back.page.always], ['The back door', ['Look at the dates']])
   sid.Receiving = back.station.id
+  // Its page first written after the card was made: Confirm takes nothing nobody was told of.
+  await ok(owner.put('/api/work/stations/' + back.station.id, { ...back.page, about: '', always: [], version: back.version }))
+  const blind = await call(owner, 'change_stations', { remove: ['Receiving'] })
+  assert.deepEqual(blind.card.lines, ['Receiving goes'])
+  const bare = await page('Receiving')
+  await ok(owner.put('/api/work/stations/' + back.station.id, { ...bare.page, about: 'Written meanwhile', version: bare.version }))
+  await confirm(blind.card.id)
+  assert.equal((await page('Receiving')).page.about, 'Written meanwhile')
+})
+
+test('two photos of one name in one chat are two pictures, and an Undo does without one that has left Media', async () => {
+  const PNG2 = Buffer.concat([PNG, Buffer.from([0])])
+  const attach = async data => (await sql`INSERT INTO ai_attachments (tenant_id, user_sub, kind, media_type, filename, bytes, data) VALUES (${ids.a}, ${A.owner}, 'image', 'image/png', 'image.png', ${data.length}, ${data}) RETURNING id`)[0].id
+  await ok(owner.put('/api/work/recipes/' + rid[mayo.name], { doc: withIds(mayo.doc, sid, key), status: 'draft', version: null }))
+  const put = (step, picture, files) => call(owner, 'change_process', { name: mayo.name, changes: [{ do: 'change_step', step, picture }] }, files)
+  const files = [await attach(PNG), await attach(PNG2)]
+  const both = await call(owner, 'change_process', { name: mayo.name, changes: [{ do: 'change_step', step: 1, picture: { attached: 'image.png' } }, { do: 'change_step', step: 2, picture: { attached: 'image 2.png' } }] }, files)
+  await confirm(both.card.id)
+  const now = (await steps(mayo.name)).doc.parts[0].steps.map(s => s.picture)
+  assert.ok(now[0] && now[1] && now[0] !== now[1])
+  assert.match((await put(1, { media: 'fillet.png' })).result, /has that picture already/)
+  const off = await put(1, { remove: true })
+  await confirm(off.card.id)
+  await sql`DELETE FROM media_items WHERE tenant_id = ${ids.a} AND url = ${now[0]}`
+  const r = await ok(undo(off.card.id)), said = r.items.find(i => i.type === 'action' && i.id === off.card.id)
+  assert.equal(said.status, 'undone', JSON.stringify(said))
+  assert.deepEqual((await steps(mayo.name)).doc.parts[0].steps.slice(0, 2).map(s => s.picture), [null, now[1]])
+  await ok(owner.delete('/api/work/recipes/' + rid[mayo.name]))
 })
 
 test('find_processes: what has no steps, what goes through a station', async () => {

@@ -27,7 +27,7 @@ export function DoneHere({ here, onOpen }) {
               <span className="block text-sm font-semibold break-words">{w.name}</span>
               <span className="block text-sm text-muted-foreground break-words">{[KIND_WORDS[w.kind], stepsWords(w.steps.map(s => s.no))].join(', ')}{w.steps.some(s => s.words) ? ': ' + w.steps.map(s => s.words).filter(Boolean).join('; ') : ''}</span>
             </span>
-            {w.status === 'draft' && <Chip tone="due">Draft</Chip>}
+            {w.draft && <Chip tone="due">Draft</Chip>}
             <ChevronRight className="w-4 h-4 shrink-0 text-muted-foreground" aria-hidden="true" />
           </button>
         ))}

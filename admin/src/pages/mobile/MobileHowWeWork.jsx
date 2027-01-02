@@ -9,7 +9,7 @@
 // ?tab=stations. Writing them is the office page's (pages/HowWeWork.jsx).
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronLeft, ChevronRight, ListOrdered, Loader2, Search } from 'lucide-react'
 import { useApi } from '@/lib/api'
@@ -19,6 +19,8 @@ import { cn } from '@/lib/utils'
 import { stationHex } from '@shared/work/steps.js'
 import { StationFacts } from '@/components/work/StationFacts'
 import { PhoneProcess } from '@/components/work/phone/PhoneProcess'
+import { SaveBar } from '@/components/work/phone/SaveBar'
+import { useStepSaves } from '@/components/work/phone/useStepSaves'
 import { KIND_WORDS, phoneList, timeLine } from '@/components/work/workWords'
 
 function PhoneStation({ id, back, onOpen }) {
@@ -39,6 +41,9 @@ export default function MobileHowWeWork() {
   const api = useApi()
   const perm = usePermission('recipes')
   const [params, setParams] = useSearchParams()
+  const { state } = useLocation()
+  const navigate = useNavigate()
+  const saves = useStepSaves()
   const [recipe, own, station, step, name] = ['recipe', 'own', 'station', 'step', 'name'].map(k => params.get(k))
   const atStations = params.get('tab') === 'stations'
   const [q, setQ] = useState('')
@@ -58,18 +63,20 @@ export default function MobileHowWeWork() {
   const view = [recipe, own, station, step].join(':')
   const scroller = () => box.current?.closest('main')
   useLayoutEffect(() => { scroller()?.scrollTo(0, open ? 0 : top.current) }, [view]) // eslint-disable-line react-hooks/exhaustive-deps
-  const go = next => { if (!open) top.current = scroller()?.scrollTop || 0; setParams(next) }
+  // Opened from here: the way back is the phone's own Back, so that the two never go in circles. A link's is put in its place.
+  const go = next => { if (!open) top.current = scroller()?.scrollTop || 0; setParams(next, { state: { here: true } }) }
+  const leaveTo = to => (state?.here ? navigate(-1) : setParams(to, { replace: true }))
   const openWork = (w, from) => go({ ...(w.recipe_id ? { recipe: w.recipe_id } : { own: w.work_id }), ...(from ? { station: from } : {}) })
 
   if (perm.loaded && !perm.canView) return <p className="p-4 text-sm text-muted-foreground">How we work comes with Recipes, which isn&apos;t in your role. Ask an owner or admin if you need it.</p>
-  const back = (label, to) => <Btn kind="quiet" className="-ml-3" onClick={() => setParams(to)} data-testid="phone-work-back"><ChevronLeft className="w-4 h-4" /> {label}</Btn>
+  const back = (label, to) => <Btn kind="quiet" className="-ml-3" onClick={() => leaveTo(to)} data-testid="phone-work-back"><ChevronLeft className="w-4 h-4" /> {label}</Btn>
 
   let body
   if (recipe || own) {
     const base = { ...(recipe ? { recipe } : { own }), ...(station ? { station } : {}) }
     const from = station && (data?.stations.find(s => s.id === station)?.name || 'The station')
-    body = <PhoneProcess key={recipe || own} which={recipe ? { recipeId: recipe } : { workId: own }} at={step} station={station} perm={perm}
-      back={back(from || 'How we work', from ? { station } : {})} onStep={id => setParams({ ...base, step: id }, { replace: !!step })} onAll={() => setParams(base, { replace: true })} />
+    body = <PhoneProcess key={recipe || own} which={recipe ? { recipeId: recipe } : { workId: own }} at={step} station={station} perm={perm} saves={saves}
+      back={back(from || 'How we work', from ? { station } : {})} onStep={id => (step ? setParams({ ...base, step: id }, { replace: true, state }) : go({ ...base, step: id }))} onAll={() => leaveTo(base)} />
   } else if (station) {
     body = <PhoneStation key={station} id={station} back={back('How we work', {})} onOpen={w => openWork(w, station)} />
   } else {
@@ -104,7 +111,7 @@ export default function MobileHowWeWork() {
                   <span className="block text-base font-medium break-words">{w.name}</span>
                   <span className="block text-sm text-muted-foreground">{[KIND_WORDS[w.kind], timeLine(w)].filter(Boolean).join(' · ')}</span>
                 </span>
-                {w.status === 'draft' && <Chip tone="due">Draft</Chip>}
+                {w.draft && <Chip tone="due">Draft</Chip>}
                 <ChevronRight className="w-4 h-4 shrink-0 text-muted-foreground" aria-hidden="true" />
               </button>
             ))}
@@ -115,5 +122,5 @@ export default function MobileHowWeWork() {
       </div>
     )
   }
-  return <div ref={box} className="min-h-full flex flex-col [&>*]:flex-1" data-testid="mobile-how-we-work">{body}</div>
+  return <div ref={box} className="min-h-full flex flex-col" data-testid="mobile-how-we-work"><SaveBar saves={saves} /><div className="flex-1 flex flex-col [&>*]:flex-1">{body}</div></div>
 }

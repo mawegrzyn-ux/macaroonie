@@ -11,7 +11,7 @@ const step = (id, words, over = {}) => ({ id, kind: 'other', station_id: 'fry', 
 const station = { id: 'fry', name: 'Fry & <drain>', colour: 'teal', type: 'work' }
 const one = (over = {}) => ({
   name: 'Fish "burger"', kind: 'dish', stations: [station], lines: [{ key: 'i:1', qty: 120, unit: 'g', name: 'Cod' }], names: { 'i:1': 'Cod' },
-  recipe: { name: 'Fish "burger"', kind: 'dish', portions: 4, photo_url: null, head: null }, head_doc: null,
+  draft: false, recipe: { name: 'Fish "burger"', kind: 'dish', portions: 4, photo_url: null, head: null }, head_doc: null,
   work: { status: 'live', doc: { parts: [
     { id: 'p1', name: 'The fish', together: false, steps: [step('a', 'Fry the <cod>', { takes: ['i:1'], picture: '/uploads/t/a.jpg', wait_secs: 300 }), step('b', 'Drain', { hands_secs: null })] },
     { id: 'p2', name: '', together: true, steps: [step('c', '')] },
@@ -27,21 +27,23 @@ test('a process on paper: every step by its number, its picture, the amounts and
   assert.match(says, /at least 5 min 10 sec from start to ready/, 'a time nobody knows is never added up as if it were there')
   assert.match(says, /Printed 2 January 2027/)
   assert.equal(html.match(/<img /g).length, 1)
+  const twice = one(); twice.work.doc.parts[1].steps[0].takes = ['i:1']
+  assert.match(textOf(processPaper(twice, AT)), /Goes in: Cod \(also in another step\)/)
   assert.doesNotMatch(says, /draft/)
   assert.doesNotMatch(html, /<cod>|<drain>/, 'what people typed is text')
 })
 
 test('a draft says so on paper, and a variation whose steps it prints', () => {
-  const draft = one(); draft.work.status = 'draft'
-  assert.match(textOf(processPaper(draft, AT)), /This is a draft\. Nobody has checked it yet\./)
+  assert.match(textOf(processPaper(one({ draft: true }), AT)), /This is a draft\. Nobody has checked it yet\./)
   const follows = one({ head_doc: one().work.doc, work: null }); follows.recipe.head = { name: 'Fish supper' }
   assert.match(textOf(processPaper(follows, AT)), /Made as Fish supper\..*Fry the/)
+  assert.match(textOf(processPaper({ ...follows, draft: true }, AT)), /Made as Fish supper\. This is a draft\./, 'the steps it follows are one')
   const own = one({ recipe: null, kind: 'own', lines: null })
   assert.doesNotMatch(textOf(processPaper(own, AT)), /amounts|120 g/)
 })
 
 test('a station on paper: only what somebody wrote, and everything done there', () => {
-  const here = [{ name: 'Fish burger', status: 'draft', steps: [{ no: 1, words: 'Fry' }, { no: 3, words: '' }] }]
+  const here = [{ name: 'Fish burger', status: 'head', draft: true, steps: [{ no: 1, words: 'Fry' }, { no: 3, words: '' }] }]
   const full = textOf(stationPaper({ station, here, page: { about: 'Hot & busy', picture: null, kit: [{ name: 'Blue tongs', note: 'fish' }, { name: 'Timer', note: '' }], always: ['Drain'], never: [] } }, AT))
   assert.match(full, /Hot &amp; busy What you need here Blue tongs : fish Timer Always Drain What is done here Fish burger , steps 1 and 3: Fry; not written yet \(a draft\)/)
   assert.doesNotMatch(full, /Never/)

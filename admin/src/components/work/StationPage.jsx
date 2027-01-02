@@ -29,20 +29,21 @@ const bodyOf = d => ({ about: d.about.trim(), picture: d.picture, kit: d.kit.map
 let n = 0
 const newRow = row => ({ id: 'new-' + ++n, ...row })
 
-function Lines({ rows, onChange, canAdd, add, placeholder, testid }) {
+/** what: "Always" or "Never", which each box is called by with its number. */
+function Lines({ what, rows, onChange, canAdd, placeholder, testid }) {
   const last = rows.at(-1)
   return (
     <div className="space-y-3" data-testid={testid}>
       {!!rows.length && (
         <SortableRows items={rows} onReorder={ids => onChange(ids.map(id => rows.find(r => r.id === id)))} renderItem={r => (
           <div className="flex items-center gap-2">
-            <input value={r.text} onChange={e => onChange(rows.map(x => (x.id === r.id ? { ...x, text: e.target.value } : x)))} maxLength={MOST.rule} placeholder={placeholder} aria-label={placeholder}
+            <input value={r.text} onChange={e => onChange(rows.map(x => (x.id === r.id ? { ...x, text: e.target.value } : x)))} maxLength={MOST.rule} placeholder={placeholder} aria-label={what + ', line ' + (rows.indexOf(r) + 1)}
               autoFocus={r === last && r.id.startsWith('new-') && !r.text} className={inputCls} />
-            <IconBtn icon={Trash2} danger label="Take this line off" onClick={() => onChange(rows.filter(x => x.id !== r.id))} />
+            <IconBtn icon={Trash2} danger label={'Take line ' + (rows.indexOf(r) + 1) + ' off ' + what} onClick={() => onChange(rows.filter(x => x.id !== r.id))} />
           </div>
         )} />
       )}
-      <Btn onClick={() => onChange([...rows, newRow({ text: '' })])} disabled={!canAdd}><Plus className="w-4 h-4" /> {add}</Btn>
+      <Btn onClick={() => onChange([...rows, newRow({ text: '' })])} disabled={!canAdd}><Plus className="w-4 h-4" /> Add a line</Btn>
     </div>
   )
 }
@@ -77,6 +78,7 @@ export default function StationPage({ id, perm, onClose, onOpen }) {
 
   const dirty = !!draft && !!base && !sameValue(draft, base)
   useUnsavedWork(dirty)
+  useEffect(() => { if (!dirty) setHoldPrint(false) }, [dirty])
   const save = useMutation({
     mutationFn: sent => api.put('/work/stations/' + id, { ...bodyOf(sent), version: version.current }),
     onSuccess: (res, sent) => {
@@ -122,12 +124,12 @@ export default function StationPage({ id, perm, onClose, onOpen }) {
                     </div>
                   </Field>
                 </Section>
-                <Section title="What you need here" hint="The tools, and what each is for. Say a tool's colour in its name.">
+                <Section title="What you need here" hint="The tools, and what each is for, such as a red board for raw meat only.">
                   {!!draft.kit.length && (
                     <SortableRows items={draft.kit} onReorder={ids => set({ kit: ids.map(i => draft.kit.find(k => k.id === i)) })} renderItem={k => (
                       <div className="flex items-center gap-2" data-testid="station-tool">
-                        <input value={k.name} onChange={e => patchKit(k, { name: e.target.value })} maxLength={MOST.kitName} placeholder="Red board" aria-label="Tool" autoFocus={k.id.startsWith('new-') && !k.name && !k.note && k === draft.kit.at(-1)} className={inputCls + ' flex-1 min-w-0'} />
-                        <input value={k.note} onChange={e => patchKit(k, { note: e.target.value })} maxLength={MOST.kitNote} placeholder="Raw meat only" aria-label={'What ' + (k.name || 'the tool') + ' is for'} className={inputCls + ' flex-1 min-w-0'} />
+                        <input value={k.name} onChange={e => patchKit(k, { name: e.target.value })} maxLength={MOST.kitName} placeholder="Tool, with its colour" aria-label="Tool" autoFocus={k.id.startsWith('new-') && !k.name && !k.note && k === draft.kit.at(-1)} className={inputCls + ' flex-1 min-w-0'} />
+                        <input value={k.note} onChange={e => patchKit(k, { note: e.target.value })} maxLength={MOST.kitNote} placeholder="What it is for" aria-label={'What ' + (k.name || 'the tool') + ' is for'} className={inputCls + ' flex-1 min-w-0'} />
                         <IconBtn icon={Trash2} danger label={'Take ' + (k.name || 'it') + ' off the list'} onClick={() => set({ kit: draft.kit.filter(x => x.id !== k.id) })} />
                       </div>
                     )} />
@@ -136,10 +138,10 @@ export default function StationPage({ id, perm, onClose, onOpen }) {
                   <Btn onClick={() => set({ kit: [...draft.kit, newRow({ name: '', note: '' })] })} disabled={draft.kit.length >= MOST.kit} data-testid="station-add-tool"><Plus className="w-4 h-4" /> Add a tool</Btn>
                 </Section>
                 <Section title="Always" hint="What holds for everything done here, whatever the dish.">
-                  <Lines rows={draft.always} onChange={always => set({ always })} canAdd={draft.always.length < MOST.rules} add="Add a line" placeholder="Drain before you salt" testid="station-always" />
+                  <Lines what="Always" rows={draft.always} onChange={always => set({ always })} canAdd={draft.always.length < MOST.rules} placeholder="Drain before you salt" testid="station-always" />
                 </Section>
                 <Section title="Never">
-                  <Lines rows={draft.never} onChange={never => set({ never })} canAdd={draft.never.length < MOST.rules} add="Add a line" placeholder="Leave the fryer alone while it is on" testid="station-never" />
+                  <Lines what="Never" rows={draft.never} onChange={never => set({ never })} canAdd={draft.never.length < MOST.rules} placeholder="Leave the fryer alone while it is on" testid="station-never" />
                 </Section>
               </div>
               <DoneHere here={data.here} onOpen={onOpen} />

@@ -79,7 +79,8 @@ export function Section() {
       <H3>Time a step, and take its photo</H3>
       <P>
         With <strong>Manage</strong> on Recipes, each step on the phone also has <strong>Time it</strong>. Tap it when
-        somebody starts, go on to the next steps if you like, and tap <strong>Stop</strong>. Then say what it was:{' '}
+        somebody starts, go on to other steps or dishes if you like, and tap <strong>Stop</strong> at the top when they are done.
+        Then say what it was:{' '}
         <strong>Somebody&apos;s hands</strong> or <strong>Waiting</strong>. The time is saved on that step for every venue.
         This is the quickest way to fill in the times nobody knows. <strong>Take a photo</strong> puts the picture you
         take on that step at once.

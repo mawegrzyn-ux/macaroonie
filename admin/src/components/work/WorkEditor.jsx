@@ -81,6 +81,7 @@ export default function WorkEditor({ which, perm, carried, onClose, onMade, onSt
 
   const dirty = !!draft && !!base && !sameValue(draft, base)
   useUnsavedWork(dirty)
+  useEffect(() => { if (!dirty) setHoldPrint(false) }, [dirty])
   // Every name heard since it was opened: Undo can bring back a step whose ingredient the last answer no longer has.
   const heard = useRef({})
   const names = useMemo(() => (heard.current = { ...heard.current, ...data?.names }), [data])
@@ -230,7 +231,7 @@ export default function WorkEditor({ which, perm, carried, onClose, onMade, onSt
 
   const steps = headDoc ? (
     <div className="space-y-3">
-      <Note tone="info" testid="work-as-head">These are the steps of {data.recipe.head.name}, which this varies. {canManage ? 'They follow it until you give this one steps of its own.' : ''}</Note>
+      <Note tone="info" testid="work-as-head">These are the steps of {data.recipe.head.name}, which this varies. {data.draft ? 'They are a draft: nobody has checked them yet. ' : ''}{canManage ? 'They follow it until you give this one steps of its own.' : ''}</Note>
       <StepList doc={headDoc} stations={stations} problems={[]} picked={picked} onPick={id => setPicked(p => (p === id ? null : id))} canManage={false} />
       {canManage && <Btn kind="next" onClick={() => setDoc(copyDoc(headDoc))} data-testid="work-own-steps">Give it steps of its own</Btn>}
     </div>

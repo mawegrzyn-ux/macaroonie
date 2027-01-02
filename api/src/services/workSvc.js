@@ -35,7 +35,8 @@ const stationRows = (tx, tenantId) => tx`
   SELECT id, name, type, colour, page, updated_at, updated_by FROM work_stations
    WHERE tenant_id = ${tenantId} ORDER BY sort_order, lower(name), id`
 const hashOf = v => createHash('sha256').update(JSON.stringify(v)).digest('hex').slice(0, 16)
-const listVersion = rows => hashOf(rows.map(r => [r.id, r.name, r.type, r.colour]))
+/** Whether a station has a page is in it: a list made before a colleague wrote one can't take that station away unseen. */
+const listVersion = rows => hashOf(rows.map(r => [r.id, r.name, r.type, r.colour, pageWritten(stationPage(r.page))]))
 
 /** Station id -> the names of what uses it. */
 async function usesOf(tx, tenantId) {
@@ -145,7 +146,7 @@ function worksOf(b) {
     const problems = doc ? problemsOf(b, doc, recipe ? linesOf(recipe, b.recipes, b.items) : null).problems : []
     return { doc, row: {
       recipe_id: recipe?.id ?? null, work_id: !recipe ? work.id : null, name: recipe?.name ?? work.name, kind: kindOf(recipe), category: recipe?.category ?? null,
-      status: work && !head ? work.status : head ? 'head' : 'none', head: head?.name ?? null,
+      status: work && !head ? work.status : head ? 'head' : 'none', head: head?.name ?? null, draft: work?.status === 'draft',
       steps: doc ? allSteps(doc).length : 0, parts: doc ? doc.parts.length : 0, hands: t?.hands ?? null, clock: t?.clock ?? null,
       stations: t ? [...new Set(t.stations.map(s => s.station_id).filter(Boolean))] : [],
       problems: problems.length, updated_at: work && !head ? work.updated_at : null, updated_by: work && !head ? work.updated_by : null,
@@ -168,12 +169,12 @@ export async function loadWorks(tx, tenantId) {
 
 const pageVersion = p => hashOf([p.about, p.picture, p.kit.map(k => [k.name, k.note]), p.always, p.never])
 
-/** { station, page, version, here: everything with a step at it, updated_at, updated_by }. here: [{ recipe_id, work_id, name, kind, status, head, steps: [{ no, words }] }] */
+/** { station, page, version, here: everything with a step at it, updated_at, updated_by }. here: [{ recipe_id, work_id, name, kind, status, head, draft, steps: [{ no, words }] }] */
 function stationShown(b, id) {
   const station = b.stations.find(s => s.id === id)
   if (!station) throw httpError(404, 'Station not found')
   const { page, updated_at, updated_by } = b.pages.get(id)
-  const here = worksOf(b).filter(w => w.row.stations.includes(id)).map(({ row: w, doc }) => ({ recipe_id: w.recipe_id, work_id: w.work_id, name: w.name, kind: w.kind, status: w.status, head: w.head, steps: stepsAt(doc, id) }))
+  const here = worksOf(b).filter(w => w.row.stations.includes(id)).map(({ row: w, doc }) => ({ recipe_id: w.recipe_id, work_id: w.work_id, name: w.name, kind: w.kind, status: w.status, head: w.head, draft: w.draft, steps: stepsAt(doc, id) }))
   return { station, page, version: pageVersion(page), here, updated_at, updated_by }
 }
 export const loadStationPage = async (tx, tenantId, id) => stationShown(await book(tx, tenantId), id)
@@ -204,7 +205,8 @@ const whichRow = (tx, tenantId, { recipeId, workId }) => tx`
 /**
  * One, as the page and Pepper see it:
  *   { name, kind, recipe: { id, name, kind, method, head } | null, work: { id, doc, status, version, updated_at, updated_by } | null,
- *     head_doc (a variation's, until it has its own), lines, names, problems, stations }
+ *     head_doc (a variation's, until it has its own), draft (nobody has checked the steps it shows, its own or its head's),
+ *     lines, names, problems, stations }
  */
 export async function loadWork(tx, tenantId, { recipeId = null, workId = null }) {
   const b = await book(tx, tenantId)
@@ -221,7 +223,7 @@ export async function loadWork(tx, tenantId, { recipeId = null, workId = null })
     name: recipe?.name ?? work.name, kind: kindOf(recipe),
     recipe: recipe && { id: recipe.id, name: recipe.name, kind: recipe.kind, method: recipe.method || null, photo_url: recipe.photo_url || null, portions: recipe.portions, yield_qty: recipe.yield_qty, yield_unit: recipe.yield_unit, is_active: recipe.is_active, head: head && { id: head.id, name: head.name } },
     work: work && { id: work.id, doc: work.doc, status: work.status, version: work.version, updated_at: work.updated_at, updated_by: work.updated_by },
-    head_doc: headWork?.doc ?? null,
+    head_doc: headWork?.doc ?? null, draft: (work || headWork)?.status === 'draft',
     lines, names: { ...names, ...Object.fromEntries((lines || []).map(l => [l.key, l.name])) }, problems, stations: b.stations,
   }
 }

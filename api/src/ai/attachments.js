@@ -116,8 +116,19 @@ export async function deleteUnsent(tenantId, userSub, id) {
   return rows.length > 0
 }
 
+/** A file name nobody in `taken` (lower case) has: "image.jpg" a second time is "image 2.jpg". */
+function freeName(name, taken) {
+  const [, base, ext] = /^(.*?)(\.[^.]*)?$/s.exec(name)
+  for (let n = 1; ; n++) {
+    const as = n === 1 ? name : base + ' ' + n + (ext || '')
+    if (!taken.has(as.toLowerCase())) return as
+  }
+}
+
 /**
  * Links the caller's unsent uploads to the conversation, in the order given.
+ * Each gets a name of its own there: a phone calls every photo image.jpg, and
+ * a tool is given a picture by its name.
  * Throws when one isn't theirs / already sent, or a limit would be passed.
  */
 export async function claimAttachments(conv, userSub, ids) {
@@ -146,6 +157,16 @@ export async function claimAttachments(conv, userSub, ids) {
         ' files or ' + mb(MAX_CONVERSATION_BYTES) + '). Start a new chat to attach more.', 422)
     }
     const byId = new Map(rows.map(r => [r.id, r]))
+    const taken = new Set((await tx`
+      SELECT lower(filename) AS name FROM ai_attachments
+       WHERE conversation_id = ${conv.id} AND tenant_id = ${conv.tenant_id} AND NOT (id = ANY(${unique}::uuid[]))`).map(r => r.name))
+    for (const r of unique.map(id => byId.get(id))) {
+      const name = freeName(r.filename, taken)
+      taken.add(name.toLowerCase())
+      if (name === r.filename) continue
+      r.filename = name
+      await tx`UPDATE ai_attachments SET filename = ${name} WHERE id = ${r.id} AND tenant_id = ${conv.tenant_id}`
+    }
     return unique.map(id => byId.get(id))
   })
 }

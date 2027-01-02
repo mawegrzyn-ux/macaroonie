@@ -24,9 +24,10 @@ async function smaller(file) {
   } catch { return file } finally { URL.revokeObjectURL(url) }
 }
 
-/** The photo's address in Media. */
-export async function photoToMedia(api, file) {
-  const photo = await smaller(file)
+/** The photo's address in Media. name: what it is called there; a phone calls every photo the same. */
+export async function photoToMedia(api, file, name) {
+  const taken = await smaller(file)
+  const photo = new File([taken], name.replace(/[\\/:*?"<>|]/g, ' ').slice(0, 120) + (/\.[^.]+$/.exec(taken.name)?.[0] || ''), { type: taken.type })
   const problem = fileProblem(photo, 'image')
   if (problem) throw new Error(problem)
   return (await uploadMedia(api, photo, 'recipes')).url

@@ -39,7 +39,7 @@ export const STATUS = {
   none: { tone: 'plain', text: () => 'No steps yet' },
   draft: { tone: 'due', text: () => 'Draft' },
   live: { tone: 'done', text: () => 'Checked' },
-  head: { tone: 'plain', text: w => 'As ' + w.head },
+  head: { tone: 'plain', text: w => 'As ' + w.head + (w.draft ? ', a draft' : '') },
 }
 export const KIND_WORDS = { dish: 'Dish', prep: 'Prep', own: 'Process' }
 

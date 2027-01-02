@@ -5,7 +5,7 @@
 
 import { useEffect, useRef } from 'react'
 import { ArrowLeft, ArrowRight, Camera, Check, Timer } from 'lucide-react'
-import { Btn, ErrorNote } from '@/components/kit'
+import { Btn } from '@/components/kit'
 import { photoCapture } from '@/lib/officeApp'
 import { allSteps, partName } from '@shared/work/steps.js'
 import { goesIn } from '@shared/work/book.js'
@@ -26,8 +26,9 @@ function useAwake() {
   }, [])
 }
 
-/** canChange: the steps are this process's own and the person may change them. photo: the mutation that takes a file. */
-export function Follow({ one, doc, step, onGo, onDone, canChange, watch, photo }) {
+/** canChange: the steps are this process's own and the person may change them. saves: useStepSaves(); about: this step, as it takes it. */
+export function Follow({ one, doc, step, onGo, onDone, canChange, saves, about }) {
+  const { watch, photo } = saves
   useAwake()
   const file = useRef(null)
   const steps = allSteps(doc), at = steps.findIndex(s => s.id === step.id), next = steps[at + 1]
@@ -39,10 +40,12 @@ export function Follow({ one, doc, step, onGo, onDone, canChange, watch, photo }
       <div className="h-1.5 bg-muted shrink-0" aria-hidden="true"><div className="h-full bg-foreground" style={{ width: ((at + 1) / steps.length) * 100 + '%' }} /></div>
       <div className="flex-1 p-4 space-y-4">
         <div className="flex items-center gap-3">
-          <p className="flex-1 min-w-0 text-sm text-muted-foreground break-words" aria-live="polite">Step {at + 1} of {steps.length}{where && <span className="block">{where}</span>}</p>
+          <p className="flex-1 min-w-0 text-sm text-muted-foreground break-words">Step {at + 1} of {steps.length}{where && <span className="block">{where}</span>}</p>
           <StationTag station={one.stations.find(s => s.id === step.station_id)} className="text-sm px-3 min-h-9" />
         </div>
         {step.picture && <img src={step.picture} alt="" className="w-full max-h-[45vh] object-contain rounded-xl border bg-background" data-testid="follow-picture" />}
+        {/* Next keeps the focus, so a screen reader hears here what the step says. */}
+        <p className="sr-only" aria-live="polite">{'Step ' + (at + 1) + '. ' + (step.words || 'Nobody has written this step yet.')}</p>
         <p className="text-2xl leading-snug font-bold break-words" data-testid="follow-words">{step.words || 'Nobody has written this step yet.'}</p>
         {!!inIt.length && (
           <div className="rounded-xl border bg-background divide-y" data-testid="follow-in">
@@ -56,20 +59,19 @@ export function Follow({ one, doc, step, onGo, onDone, canChange, watch, photo }
           <div className="space-y-2">
             {missing && <p className="text-sm text-muted-foreground" data-testid="follow-missing">{missing}</p>}
             <div className="flex flex-wrap gap-2">
-              {!watch.on && <Btn onClick={() => watch.start(step.id)} data-testid="follow-time-it"><Timer className="w-4 h-4" /> {missing ? 'Time it' : 'Time it again'}</Btn>}
-              <Btn onClick={() => file.current?.click()} busy={photo.isPending} data-testid="follow-photo"><Camera className="w-4 h-4" /> {step.picture ? 'Take another photo' : 'Take a photo'}</Btn>
+              {!watch.on && <Btn onClick={() => watch.start(about)} data-testid="follow-time-it"><Timer className="w-4 h-4" /> {missing ? 'Time it' : 'Time it again'}</Btn>}
+              <Btn onClick={() => file.current?.click()} disabled={photo.isPending} data-testid="follow-photo"><Camera className="w-4 h-4" /> {step.picture ? 'Take another photo' : 'Take a photo'}</Btn>
             </div>
-            {photo.error && photo.variables?.stepId === step.id && <ErrorNote error={photo.error} />}
             <input ref={file} type="file" accept="image/*" capture={photoCapture()} className="hidden" data-testid="follow-photo-input"
-              onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) photo.mutate({ stepId: step.id, file: f }) }} />
+              onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) saves.takePhoto(about, f) }} />
           </div>
         )}
       </div>
       <div className="sticky bottom-0 grid grid-cols-2 gap-2 border-t bg-background p-3" style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
         <Btn onClick={() => onGo(steps[at - 1].id)} disabled={!at} className="h-14 text-base" data-testid="follow-back"><ArrowLeft className="w-5 h-5" /> Back</Btn>
         {next
-          ? <Btn kind="main" onClick={() => onGo(next.id)} className="h-14 text-base" data-testid="follow-next">Next <ArrowRight className="w-5 h-5" /></Btn>
-          : <Btn kind="main" onClick={onDone} className="h-14 text-base" data-testid="follow-done"><Check className="w-5 h-5" /> Done</Btn>}
+          ? <Btn kind={watch.running ? 'plain' : 'main'} onClick={() => onGo(next.id)} className="h-14 text-base" data-testid="follow-next">Next <ArrowRight className="w-5 h-5" /></Btn>
+          : <Btn kind={watch.running ? 'plain' : 'main'} onClick={onDone} className="h-14 text-base" data-testid="follow-done"><Check className="w-5 h-5" /> Done</Btn>}
       </div>
     </div>
   )

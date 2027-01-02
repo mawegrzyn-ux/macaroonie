@@ -31,6 +31,7 @@
 // until Confirm puts it into Media (withPictures()).
 
 import { z } from 'zod'
+import { withTenant } from '../../config/db.js'
 import { callApi, requireStaffPermission, ToolError } from '../context.js'
 import { PinnedId, SeenPin, attachedPictures, audited, cardStamp, mediaPictures, pickByName, pictureUrl, plural, sameAsCard } from './util.js'
 import {
@@ -112,7 +113,7 @@ function shown(one) {
   const t = totals(doc)
   return {
     ...base,
-    status: one.work ? (one.work.status === 'live' ? 'checked' : 'a draft, not checked yet') : 'it follows the steps of ' + one.recipe.head.name + ', which it varies',
+    status: one.work ? (one.draft ? 'a draft, not checked yet' : 'checked') : 'it follows the steps of ' + one.recipe.head.name + ', which it varies' + (one.draft ? '. They are a draft, not checked yet' : ''),
     from_start_to_ready: t.clock, somebodys_hands: t.hands,
     parts: doc.parts.map((p, i) => ({
       part: i + 1, name: p.name || undefined, ...(p.together && i ? { at_the_same_time_as: partName(doc, doc.parts[i - 1].id) } : {}),
@@ -212,6 +213,21 @@ const undoOf = (one, saved) => ({
 })
 const saveBody = (one, doc, status, name = one.name) => ({ doc, status, version: one.work?.version ?? null, ...(one.recipe ? {} : { name }) })
 
+/** Which of these pictures an Undo can put back: still in Media, or on the steps or the page now (`there`). */
+async function keptPictures(ctx, urls, there = []) {
+  const wanted = urls.filter(Boolean)
+  const rows = wanted.length ? await withTenant(ctx.tenantId, tx => tx`SELECT url FROM media_items WHERE tenant_id = ${ctx.tenantId} AND url = ANY(${wanted})`) : []
+  return new Set([...there, ...rows.map(r => r.url)])
+}
+const lostSays = lost => (lost ? ' Only a picture that has left Media since isn\'t back.' : '')
+/** A station's page saved over what it says now; false when its picture can't come back. */
+async function putPageBack(ctx, id, page, version = null) {
+  const now = await callApi(ctx, 'GET', stationPath(id))
+  const kept = !page.picture || (await keptPictures(ctx, [page.picture], [now.page.picture])).has(page.picture)
+  await callApi(ctx, 'PUT', stationPath(id), { body: { ...page, picture: kept ? page.picture : null, version: version ?? now.version } })
+  return kept
+}
+
 /** Undo: the earlier steps back, or gone where there were none. Only while nobody has changed them since. */
 async function undoWork(ctx, undo) {
   await requireStaffPermission(ctx, 'recipes', 'manage')
@@ -222,9 +238,11 @@ async function undoWork(ctx, undo) {
     await callApi(ctx, 'DELETE', path)
     return { message: 'The steps of ' + undo.name + ' are gone again.' }
   }
-  const { doc, status, name } = undo.before
+  const { status, name } = undo.before
+  const kept = await keptPictures(ctx, photosOf(undo.before.doc), now.work.doc ? photosOf(now.work.doc) : [])
+  const doc = { parts: undo.before.doc.parts.map(p => ({ ...p, steps: p.steps.map(s => ({ ...s, picture: kept.has(s.picture) ? s.picture : null })) })) }
   await callApi(ctx, 'PUT', path, { body: { doc, status, version: undo.version, ...(undo.recipe_id ? {} : { name }) } })
-  return { message: 'The steps of ' + name + ' are as they were.' }
+  return { message: 'The steps of ' + name + ' are as they were.' + lostSays(photosOf(undo.before.doc).some(u => !kept.has(u))) }
 }
 
 // ── write_process ─────────────────────────────────────────
@@ -329,6 +347,7 @@ async function changePlan(ctx, input) {
       if (c.picture != null) {
         if (c.picture.remove && !s.picture) throw new ToolError(label(s) + ' has no picture to take off.', 422)
         patch.picture = await pictureOf(ctx, one.pictures ??= new Map(), c.picture)
+        if (patch.picture === s.picture) throw new ToolError(label(s) + ' has that picture already.', 422)
         words.push(patch.picture ? (s.picture ? 'picture: ' + pictureSays(one, patch.picture) + ', in place of the one there' : 'picture: ' + pictureSays(one, patch.picture)) : 'its picture goes')
       }
       if (!words.length) throw new ToolError('Say what changes in step ' + c.step + '.', 422)
@@ -449,10 +468,13 @@ async function findStation(ctx, input) {
   return callApi(ctx, 'GET', stationPath(s.id))
 }
 
-/** What a list on the page gets and loses, in words. */
+/** The lines of a that b hasn't, one for one: a line twice in a and once in b is there once. */
+const without = (a, b) => { const left = [...b]; return a.filter(x => { const i = left.indexOf(x); if (i >= 0) left.splice(i, 1); return i < 0 }) }
+/** What a list on the page gets and loses, and its order when the lines that stay aren't in their old one, in words. */
 function listSays(what, was, now) {
-  const added = now.filter(x => !was.includes(x)), gone = was.filter(x => !now.includes(x))
-  return [added.length && what + ', new: ' + added.join('; '), gone.length && what + ', goes: ' + gone.join('; '), !added.length && !gone.length && now.join('\n') !== was.join('\n') && what + ', in this order: ' + now.join('; ')].filter(Boolean)
+  const added = without(now, was), gone = without(was, now)
+  const turned = without(now, added).join('\n') !== without(was, gone).join('\n')
+  return [added.length && what + ', new: ' + added.join('; '), gone.length && what + ', goes: ' + gone.join('; '), turned && what + ', in this order: ' + now.join('; ')].filter(Boolean)
 }
 
 async function pagePlan(ctx, input) {
@@ -506,7 +528,7 @@ export const workTools = [
         stations: stations.map(s => s.name),
         processes: hits.slice(0, 40).map(w => ({
           name: callOf(works)(w), what: KIND[w.kind],
-          status: { none: 'no steps yet', draft: 'a draft to check', live: 'checked', head: 'follows ' + w.head }[w.status],
+          status: { none: 'no steps yet', draft: 'a draft to check', live: 'checked', head: 'follows ' + w.head + (w.draft ? ', whose steps are a draft' : '') }[w.status],
           ...(w.steps ? { steps: w.steps, from_start_to_ready: timeSays(w.clock), somebodys_hands: timeSays(w.hands), stations: w.stations.map(id => stations.find(s => s.id === id)?.name).filter(Boolean) } : {}),
           ...(w.problems ? { things_missing: w.problems } : {}),
         })),
@@ -675,7 +697,7 @@ export const workTools = [
       const p = await stationsPlan(ctx, input)
       return audited(ctx, 'change_stations', { changes: p.said }, async () => {
         const pages = []
-        for (const s of p.gone) if (s.has_page) pages.push({ name: s.name, page: (await callApi(ctx, 'GET', stationPath(s.id))).page })
+        for (const s of p.gone) if (s.has_page) pages.push({ id: s.id, page: (await callApi(ctx, 'GET', stationPath(s.id))).page })
         const saved = await callApi(ctx, 'PUT', '/api/work/stations', { body: p.body })
         return {
           stations: saved.stations.map(s => s.name + ' (' + TYPE[s.type] + ')'), what: p.said, message: 'The stations are changed, for every venue.', page: '/how-we-work?tab=stations',
@@ -690,11 +712,10 @@ export const workTools = [
       if (now.version !== undo.version) throw new ToolError('The stations were changed again since, so this can\'t be undone.', 409)
       const have = new Set(now.stations.map(s => s.id))
       const back = await callApi(ctx, 'PUT', '/api/work/stations', { body: { version: now.version, stations: undo.stations.map(({ id, ...s }) => (have.has(id) ? { id, ...s } : s)) } })
-      for (const { name, page } of undo.pages || []) {
-        const path = stationPath(back.stations.find(s => s.name === name).id)
-        await callApi(ctx, 'PUT', path, { body: { ...page, version: (await callApi(ctx, 'GET', path)).version } })
-      }
-      return { message: 'The stations are as they were.' }
+      // The list comes back in the order it was sent, so each old station is found at its place.
+      let lost = false
+      for (const { id, page } of undo.pages || []) if (!await putPageBack(ctx, back.stations[undo.stations.findIndex(s => s.id === id)].id, page)) lost = true
+      return { message: 'The stations are as they were.' + lostSays(lost) }
     },
   },
 
@@ -714,7 +735,7 @@ export const workTools = [
       return {
         station: station.name, kind: TYPE[station.type], what_it_is_for: page.about || 'nobody has written it yet', kit: page.kit.map(kitLine), always: page.always, never: page.never,
         ...(page.picture ? { has_a_picture: true } : {}),
-        done_here: here.slice(0, 40).map(w => ({ name: w.name, what: KIND[w.kind], ...(w.status === 'draft' ? { status: 'a draft, not checked yet' } : {}), at: stepsWords(w.steps.map(s => s.no)), steps: w.steps.map(s => s.words || 'no words yet') })),
+        done_here: here.slice(0, 40).map(w => ({ name: w.name, what: KIND[w.kind], ...(w.draft ? { status: 'a draft, not checked yet' } : {}), at: stepsWords(w.steps.map(s => s.no)), steps: w.steps.map(s => s.words || 'no words yet') })),
         ...(here.length > 40 ? { note: 'The first 40 by name, of ' + here.length + '.' } : {}),
         page: stationPageLink(station.name),
       }
@@ -763,8 +784,8 @@ export const workTools = [
       await requireStaffPermission(ctx, 'recipes', 'manage')
       const now = await callApi(ctx, 'GET', stationPath(undo.id))
       if (now.version !== undo.version) throw new ToolError('The page of ' + undo.name + ' was changed again since, so this can\'t be undone.', 409)
-      await callApi(ctx, 'PUT', stationPath(undo.id), { body: { ...undo.page, version: undo.version } })
-      return { message: 'The page of ' + undo.name + ' is as it was.' }
+      const kept = await putPageBack(ctx, undo.id, undo.page, undo.version)
+      return { message: 'The page of ' + undo.name + ' is as it was.' + lostSays(!kept) }
     },
   },
 

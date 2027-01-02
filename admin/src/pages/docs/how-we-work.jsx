@@ -65,8 +65,8 @@ export function Section() {
       <P>
         <Mono>admin/src/pages/mobile/MobileHowWeWork.jsx</Mono> with <Mono>admin/src/components/work/phone/</Mono>. What is open is
         in the address (<Mono>?station=</Mono>, <Mono>?recipe=</Mono>, <Mono>?own=</Mono>, <Mono>&amp;step=</Mono>), so a reload keeps
-        the step. The stopwatch belongs to the process, not to the step on screen, and a time or a photo is saved with the same PUT
-        as the office&apos;s. Photos are made smaller in the browser first (<Mono>photo.js</Mono>). The sheets are HTML made by{' '}
+        the step. The stopwatch belongs to the page, not to the step on screen (<Mono>useStepSaves.js</Mono>). A time or a photo is
+        one field of one step, put into the process as it is saved at that moment, with the same PUT as the office&apos;s. Photos are made smaller in the browser first (<Mono>photo.js</Mono>). The sheets are HTML made by{' '}
         <Mono>components/work/paper.js</Mono> and printed through a hidden frame.
       </P>
       <H3>Pepper</H3>

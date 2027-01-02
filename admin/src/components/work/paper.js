@@ -47,7 +47,7 @@ export function processPaper(one, now = new Date()) {
   let no = 0
   const step = s => {
     const station = byId.get(s.station_id)
-    const inIt = goesIn(doc, s, one.lines, one.names).map(x => esc(x.name) + (x.amount ? ' <strong>' + esc(x.amount) + '</strong>' : '')).join(', ')
+    const inIt = goesIn(doc, s, one.lines, one.names).map(x => esc(x.name) + (x.amount ? ' <strong>' + esc(x.amount) + '</strong>' : x.shared ? ' (also in another step)' : '')).join(', ')
     return `<div class="step"><div class="no">${++no}</div><div class="what"><p class="words">${esc(s.words || 'Nobody has written this step yet')}</p>
       <p>${station ? `<span class="tag" style="background:${stationHex(station.colour)}">${esc(station.name)}</span> ` : ''}${esc(stepTimeWords(s))}</p>${inIt ? `<p>Goes in: ${inIt}</p>` : ''}</div>${picture(s.picture)}</div>`
   }
@@ -57,7 +57,7 @@ export function processPaper(one, now = new Date()) {
   }).join('')
   return sheet(one.name, `<h1>${esc(one.name)}</h1>
     <p class="sub">${esc([KIND_WORDS[one.kind], total.clock && total.clock + ' from start to ready' + total.rest.replace(/\.$/, ''), makes && 'The amounts make ' + makes].filter(Boolean).join(' · '))}</p>
-    ${one.work ? (one.work.status === 'draft' ? DRAFT : '') : `<p class="sub">Made as ${esc(one.recipe.head.name)}.</p>`}${picture(one.recipe?.photo_url, 'big')}${parts}`, now)
+    ${one.work ? '' : `<p class="sub">Made as ${esc(one.recipe.head.name)}.</p>`}${one.draft ? DRAFT : ''}${picture(one.recipe?.photo_url, 'big')}${parts}`, now)
 }
 
 export function stationPaper({ station, page, here }, now = new Date()) {
@@ -66,7 +66,7 @@ export function stationPaper({ station, page, here }, now = new Date()) {
     ${page.about ? `<p>${esc(page.about).replace(/\n/g, '<br>')}</p>` : ''}${picture(page.picture, 'big')}
     ${page.kit.length ? `<h2>What you need here</h2>${list(page.kit.map(k => `<strong>${esc(k.name)}</strong>${k.note ? ': ' + esc(k.note) : ''}`))}` : ''}
     ${page.always.length || page.never.length ? `<div class="two">${page.always.length ? `<div><h2>Always</h2>${list(page.always.map(esc))}</div>` : ''}${page.never.length ? `<div><h2>Never</h2>${list(page.never.map(esc))}</div>` : ''}</div>` : ''}
-    ${here.length ? `<h2>What is done here</h2>${list(here.map(w => `<strong>${esc(w.name)}</strong>, ${stepsWords(w.steps.map(s => s.no))}: ${esc(w.steps.map(s => s.words || 'not written yet').join('; '))}${w.status === 'draft' ? ' (a draft)' : ''}`))}` : ''}`, now)
+    ${here.length ? `<h2>What is done here</h2>${list(here.map(w => `<strong>${esc(w.name)}</strong>, ${stepsWords(w.steps.map(s => s.no))}: ${esc(w.steps.map(s => s.words || 'not written yet').join('; '))}${w.draft ? ' (a draft)' : ''}`))}` : ''}`, now)
 }
 
 /** The purchasing area's own way to print a page, loaded when someone prints. */

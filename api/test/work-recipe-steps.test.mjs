@@ -150,6 +150,13 @@ test('a variation shows its head recipe\'s steps until it has its own', async ()
   assert.deepEqual([v.work, v.head_doc, v.recipe.head.name], [null, head.work.doc, burger.name])
   const row = (await ok(owner.get('/api/work'))).works.find(w => w.recipe_id === copy.id)
   assert.deepEqual([row.status, row.head, row.clock.secs], ['head', burger.name, burger.clock])
+  // Its head's steps made a draft: the variation shows them as one, on its own and at each station.
+  const drafts = async () => [(await ok(owner.get('/api/work/recipes/' + copy.id))).draft, (await ok(owner.get('/api/work'))).works.find(w => w.recipe_id === copy.id).draft,
+    (await ok(owner.get('/api/work/stations/' + sid.Fry))).here.find(w => w.recipe_id === copy.id).draft]
+  assert.deepEqual(await drafts(), [false, false, false])
+  const unchecked = await ok(owner.put('/api/work/recipes/' + rid[burger.name], bodyOf(head, { status: 'draft' })))
+  assert.deepEqual(await drafts(), [true, true, true])
+  await ok(owner.put('/api/work/recipes/' + rid[burger.name], bodyOf(unchecked, { status: 'live' })))
   const own = await ok(owner.put('/api/work/recipes/' + copy.id, { doc: v.head_doc, status: 'draft', version: null }))
   assert.deepEqual([own.work.status, own.head_doc], ['draft', null])
   await ok(owner.delete('/api/work/recipes/' + copy.id))
@@ -211,7 +218,7 @@ test('a picture on a step: the group\'s own from Media, kept when its file leave
 })
 
 test('a station\'s own page: written whole, read by everyone who reads recipes, with what is done there', async () => {
-  const path = '/api/work/stations/' + sid.Fry
+  const path = '/api/work/stations/' + sid.Fry, before = await ok(owner.get('/api/work/stations'))
   const first = await ok(reader.get(path))
   assert.deepEqual([first.station.name, first.page, first.can.manage], ['Fry', { about: '', picture: null, kit: [], always: [], never: [] }, false])
   const doc = (await ok(owner.get('/api/work/recipes/' + rid[burger.name]))).work.doc
@@ -228,6 +235,9 @@ test('a station\'s own page: written whole, read by everyone who reads recipes, 
   await errOf(owner.put(path, { ...page, kit: [{ name: ' ', note: '' }], version: saved.version }), 400)
   await errOf(owner.put(path, { about: '', version: saved.version }), 400)
   // The list of stations says which have one, and a save of the list keeps it.
+  // A list read before the page was written can't be saved: it might take the station, and the page, away unseen.
+  const old = { version: before.version, stations: before.stations.map(({ id, name, type, colour }) => ({ id, name, type, colour })) }
+  assert.equal((await errOf(owner.put('/api/work/stations', old), 409)).code, 'stale')
   const list = await ok(owner.get('/api/work/stations'))
   assert.deepEqual(list.stations.filter(s => s.has_page).map(s => s.name), ['Fry'])
   await ok(owner.put('/api/work/stations', { version: list.version, stations: [...list.stations].reverse().map(({ id, name, type, colour }) => ({ id, name: id === sid.Fry ? 'Fryers' : name, type, colour })) }))
