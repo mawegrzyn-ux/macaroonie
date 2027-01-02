@@ -123,21 +123,21 @@ check green on the merged head:
   have ready) and how long things take to thaw (How long food keeps).
 - 1 Jan: what sales suggest to have ready, beside the typed amounts (step 9, no migration, outstanding stock 929). It needs
   recipes on the dishes and a size on each tub. The plan's own stop comes after this one: one kitchen, two weeks.
+- 2 Jan: a booking keeps when its guests arrived, sat down and left, with a report of it (#858, migration 454), and a venue
+  words the phone order text itself (#857, migration 453, outstanding 915).
+- 2 Jan: booking in a delivery stopped for everybody from 1 Jan 01:25Z, a function moved and its import lost; hot patch #856.
+  `scripts/check-names.mjs` (CI, The deploy's builds) finds such a name now: run it after moving a function to another file.
 
 WhatsApp for guests, steps 1a and 1b, is on `main` (migration 434, the Guest chats page, `docs/WHATSAPP.md`): the owner
 accepted the plan's eight recommendations on 28 Dec and said yes to the merge on 29 Dec. It answers nobody until a number is
 connected. It waits for the owner's own jobs with Meta (section 12 there) and has met neither the real WhatsApp nor the real
 model; steps 2 to 6 are to be started on their word (`docs/claude/outstanding/pepper.md` 804 to 807).
 
-The highest migration on `main` is 451 (two each of 406, 407, 408, 410, 414 and 444; the runner tracks names).
+The highest migration on `main` is 454 (two each of 406, 407, 408, 410, 414 and 444; the runner tracks names).
 The next outstanding number is 935 (861 to 879 were given to the Pepper gaps session and none was used, 885 to 899 the How we work session's, 915 to 924 the
-texts session's, 930 to 934 stock's).
+texts session's, with 915 used, 930 to 934 stock's).
 The next session starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be started
 without them.
-- 2 Jan: a booking keeps when its guests arrived, sat down and left, with a report of it (#858, migration 454), and a venue
-  words the phone order text itself (#857, migration 453, outstanding 915).
-- 2 Jan: booking in a delivery stopped for everybody from 1 Jan 01:25Z, a function moved and its import lost; hot patch #856.
-  `scripts/check-names.mjs` (CI, The deploy's builds) finds such a name now: run it after moving a function to another file.
 
 ## Standing instructions
 
