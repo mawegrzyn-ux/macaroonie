@@ -11,6 +11,7 @@
 
 import * as XLSX     from 'xlsx'
 import { httpError } from '../middleware/error.js'
+import { isWord, wordText } from './officeText.js'
 
 // .xlsx (a zip) or .xls by their first bytes.
 const isSpreadsheet = buf => (buf[0] === 0x50 && buf[1] === 0x4b) || (buf[0] === 0xd0 && buf[1] === 0xcf)
@@ -59,38 +60,6 @@ export function readSheets(base64) {
     .filter(s => s.rows.length)
 }
 
-// The zip reader bundled with xlsx (a .docx is a zip, as an .xlsx is).
-const CFB = XLSX.CFB || XLSX.default?.CFB
-const zipEntry = (z, name) => (z?.FileIndex || []).find((f, i) => String(z.FullPaths?.[i] || f.name || '').replace(/^Root Entry\//, '').replace(/^\//, '').toLowerCase() === name)
-
-/** Whether a file (Buffer) is a Word document: a zip holding word/document.xml. */
-export function isDocx(buf) {
-  if (!(buf[0] === 0x50 && buf[1] === 0x4b) || !CFB) return false
-  try { return !!zipEntry(CFB.read(buf, { type: 'buffer' }), 'word/document.xml') } catch { return false }
-}
-
-const XML_CHARS = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }
-const unXml = t => t.replace(/&(amp|lt|gt|quot|apos);/g, (_, k) => XML_CHARS[k]).replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
-  .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
-
-/**
- * The text of a Word document (base64 or a Buffer): each paragraph on its
- * own line, a table row's cells by tabs; null when it isn't one.
- */
-export function docxText(data) {
-  const buf = Buffer.isBuffer(data) ? data : Buffer.from(data, 'base64')
-  if (!CFB || !(buf[0] === 0x50 && buf[1] === 0x4b)) return null
-  let entry
-  try { entry = zipEntry(CFB.read(buf, { type: 'buffer' }), 'word/document.xml') } catch { return null }
-  if (!entry?.content) return null
-  // Tracked deletions and field codes are no part of what the document says.
-  const xml = Buffer.from(entry.content).toString('utf8')
-    .replace(/<w:delText[^>]*>[\s\S]*?<\/w:delText>/g, '').replace(/<w:instrText[^>]*>[\s\S]*?<\/w:instrText>/g, '')
-  const text = xml
-    // A table cell's paragraphs stay on one line, so a row reads as its cells by tabs.
-    .replace(/<w:tc[ >][\s\S]*?<\/w:tc>/g, cell => cell.replace(/<\/w:p>/g, ' '))
-    .replace(/<w:tab\/>/g, '\t').replace(/<w:br[^>]*\/>/g, '\n')
-    .replace(/<\/w:tc>/g, '\t').replace(/<\/w:p>/g, '\n').replace(/<\/w:tr>/g, '\n')
-    .replace(/<[^>]+>/g, '')
-  return unXml(text).split('\n').map(l => l.replace(/[ \u00a0]+/g, ' ').replace(/ *\t */g, '\t').replace(/\t+$/, '').trim()).filter(Boolean).join('\n')
-}
+/** Whether a file (Buffer) is a Word document, and its text (base64 or a Buffer): a paragraph a line, a table row's cells by tabs; null when it isn't one. */
+export const isDocx = isWord
+export const docxText = wordText

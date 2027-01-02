@@ -86,7 +86,7 @@ import { IMAGE_MAKER_KEYS } from '../../../shared/imageMakers.js'
 import { chatMarkdown, chatExportName, cleanTitle, chatSearchWords, TITLE_MAX } from '../../../shared/chatExport.js'
 import { publicOrigin } from './mcpOauth.js'
 import { venueWordList, firstNameOf, MAX_WORDS } from '../../../shared/venueWords.js'
-import { saveUpload, loadOwnAttachment, deleteUnsent, MAX_BYTES, MAX_PER_MESSAGE } from '../ai/attachments.js'
+import { saveUpload, loadOwnAttachment, deleteUnsent, MAX_BYTES, MAX_PER_MESSAGE, OFFICE_KINDS } from '../ai/attachments.js'
 
 // A real day: 2026-02-31 matches the pattern but isn't one.
 const YMD = z.string().regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -348,7 +348,7 @@ export default async function aiRoutes(app) {
     if (!file) throw httpError(404, 'File not found')
     return reply
       .header('Content-Type', file.kind === 'text' ? 'text/plain; charset=utf-8' : file.media_type)
-      .header('Content-Disposition', 'inline; filename="' + file.filename.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '') + '"')
+      .header('Content-Disposition', (OFFICE_KINDS.includes(file.kind) ? 'attachment' : 'inline') + '; filename="' + file.filename.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '') + '"')
       .header('Cache-Control', 'private, max-age=86400')
       .header('X-Content-Type-Options', 'nosniff')
       .send(file.data)

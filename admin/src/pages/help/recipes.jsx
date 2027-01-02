@@ -361,7 +361,7 @@ export function Section() {
         and after trimming gives your own figure.
       </P>
       <InfoBox type="tip">
-        Ask Pepper &ldquo;read these recipes in&rdquo; with photos or a CSV attached (or the recipe pasted),
+        Ask Pepper &ldquo;read these recipes in&rdquo; with photos, a PDF, or a Word, Excel, PowerPoint or CSV file attached (or the recipe pasted),
         &ldquo;make a recipe for garlic butter: 400 g butter, 30 g garlic&rdquo;, &ldquo;use the burger to go recipe for
         take out&rdquo;, &ldquo;put 40 g of cheddar in the burger instead of 30&rdquo;, &ldquo;make the garlic butter
         live, I have checked it&rdquo; or &ldquo;how much of what we sell is costed?&rdquo;. Each change is shown on a card

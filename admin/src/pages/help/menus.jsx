@@ -23,8 +23,8 @@ export function Section() {
         drag a photo from your computer straight onto the box.
       </P>
       <P>
-        Anyone who can manage Menus can also build and change menus by chat: attach a photo or
-        PDF of a menu to <strong>Ask Pepper</strong> and ask it to make the menu, or ask it to
+        Anyone who can manage Menus can also build and change menus by chat: attach a photo,
+        PDF, Word or Excel file of a menu to <strong>Ask Pepper</strong> and ask it to make the menu, or ask it to
         change a price, add an allergen or put a section up 5%. See <strong>Pepper → Menus by
         chat</strong>.
       </P>

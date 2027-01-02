@@ -793,7 +793,7 @@ export function Section() {
       </P>
       <InfoBox type="info">
         All of this can also be done by chat with Pepper (Ask Pepper): ordering, booking deliveries
-        in, changing prices and importing a supplier's price list from a PDF or photo. Pepper understands
+        in, changing prices and importing a supplier's price list from an Excel file, a PDF or a photo. Pepper understands
         suppliers' codes too ("order 20 MEA161", "add 2 POR106 to order 12"), gives the quick order codes
         for an order, checks the catalogue, switches several items off or on, updates a supplier's prices
         by their codes, brings a supplier's basket into an order and marks a price out of stock. See

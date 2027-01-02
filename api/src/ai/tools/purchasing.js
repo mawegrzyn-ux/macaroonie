@@ -508,9 +508,13 @@ const csvCell = v => {
 }
 const toCsv = rows => [IMPORT_HEADINGS.join(','), ...rows.map(r => IMPORT_KEYS.map(k => csvCell(r[k])).join(','))].join('\n')
 
+// The most of a file the import and price update routes take (4,000,000 characters of base64).
+const MAX_IMPORT_FILE = 3_000_000
+const CANT_BE_ROWS = { pdf: 'a PDF', image: 'an image', word: 'a Word file', powerpoint: 'a PowerPoint file' }
+
 /**
- * A CSV or text file attached in this chat by this person, base64, with its
- * name: { file, source }. verb says what is done with it (imported, read),
+ * A CSV, Excel or text file attached in this chat by this person, base64,
+ * with its name: { file, source }. Of an Excel file the routes read the first sheet. verb says what is done with it (imported, read),
  * rows what to send instead (the products, the prices) and from what to
  * read them out of a PDF or picture.
  */
@@ -525,17 +529,20 @@ async function chatTextFile(ctx, name, { verb, rows, readOut }) {
      ORDER BY created_at
   `)
   const f = pickByName(files, name, x => x.filename, 'attached file', 'No files are attached in this chat.')
-  if (f.kind !== 'text') {
-    throw new ToolError(f.filename + ' is ' + (f.kind === 'pdf' ? 'a PDF' : 'an image') +
+  if (CANT_BE_ROWS[f.kind]) {
+    throw new ToolError(f.filename + ' is ' + CANT_BE_ROWS[f.kind] +
       ', which can\'t be ' + verb + ' as it is. Read the ' + readOut + ' from it and pass them as rows.', 422)
+  }
+  if (f.data.length > MAX_IMPORT_FILE) {
+    throw new ToolError(f.filename + ' is too big to be ' + verb + ' as it is (up to 3 MB). Pass the ' + rows + ' as rows, or ask for a file with only that sheet.', 422)
   }
   return { file: Buffer.from(f.data).toString('base64'), source: f.filename }
 }
 
-/** The file to import, base64: rows from the conversation, or a CSV / text file attached in this chat. */
+/** The file to import, base64: rows from the conversation, or a CSV, Excel or text file attached in this chat. */
 async function importFile(ctx, input) {
   if (!!input.attached_file === !!input.rows?.length) {
-    throw new ToolError('Give either attached_file (a CSV attached in this chat) or rows.', 422)
+    throw new ToolError('Give either attached_file (a CSV or Excel file attached in this chat) or rows.', 422)
   }
   if (input.rows?.length) {
     return { file: Buffer.from(toCsv(input.rows), 'utf8').toString('base64'), source: 'the conversation' }
@@ -543,10 +550,10 @@ async function importFile(ctx, input) {
   return chatTextFile(ctx, input.attached_file, { verb: 'imported', rows: 'products', readOut: 'products' })
 }
 
-/** A price update's body: rows from the conversation, or a CSV / text file attached in this chat. */
+/** A price update's body: rows from the conversation, or a CSV, Excel or text file attached in this chat. */
 async function priceUpdateBody(ctx, input, supplierId) {
   if (!!input.attached_file === !!input.rows?.length) {
-    throw new ToolError('Give either attached_file (a CSV attached in this chat) or rows of code (or product) and price.', 422)
+    throw new ToolError('Give either attached_file (a CSV or Excel file attached in this chat) or rows of code (or product) and price.', 422)
   }
   if (input.rows?.length) return { body: { supplier_id: supplierId, rows: input.rows }, source: 'the conversation' }
   const { file, source } = await chatTextFile(ctx, input.attached_file, { verb: 'read', rows: 'prices', readOut: 'codes and prices' })
@@ -619,13 +626,13 @@ export async function openOrder(ctx, venue, input, { create }) {
 
 /**
  * import_supplier_basket's order, supplier and request body. The basket is
- * rows from the conversation or a CSV / text file attached in this chat,
+ * rows from the conversation or a CSV, Excel or text file attached in this chat,
  * sent as text (code:qty lines and CSVs with headings read the same way).
  */
 async function basketTarget(ctx, input) {
   await requireDraftOrApprove(ctx)
   if (!!input.attached_file === !!input.rows?.length) {
-    throw new ToolError('Give either rows (codes or names, and quantities) or attached_file (a CSV attached in this chat).', 422)
+    throw new ToolError('Give either rows (codes or names, and quantities) or attached_file (a CSV or Excel file attached in this chat).', 422)
   }
   const venue = await orderVenue(ctx, input)
   const order = await openOrder(ctx, venue, input, { create: true })
@@ -1932,13 +1939,13 @@ export const purchasingTools = [
     title: 'Import a price list',
     description:
       'Adds or updates many products and supplier prices at once, the same as the Items and prices page\'s import. Either ' +
-      'attached_file: a CSV or text file attached in this chat with headings Item, Category, Base unit, Storage, ' +
+      'attached_file: a CSV, Excel (its first sheet) or text file attached in this chat with headings Item, Category, Base unit, Storage, ' +
       'Item code, Supplier, Supplier code, Pack, Pack count, Pack size, Pack unit, Price, VAT %; or rows: products ' +
       'you read from a PDF, photo or email (up to 100 per call: for a longer list, one call per 100, each its own ' +
       'card). Items match by code, then name; a supplier\'s price matches by its code, else pack. New categories and ' +
       'suppliers are made. The card shows a dry run first.',
     input: z.object({
-      attached_file: z.string().max(200).optional().describe('File name of a CSV attached in this chat'),
+      attached_file: z.string().max(200).optional().describe('File name of a CSV or Excel file attached in this chat'),
       rows:          z.array(ImportRow).max(100).optional(),
     }),
     confirm: true,
@@ -2082,7 +2089,7 @@ export const purchasingTools = [
       'Updates one supplier\'s prices from their new price list, matched to their prices here by product code, or ' +
       'for a line with no code by product, the product\'s whole name as the list has it (pack tells two with one name ' +
       'apart): rows of code or product, and price per pack ex VAT (up to 200, read from a PDF, photo or email), or ' +
-      'attached_file: a CSV or text file attached in this chat with Code (or Item) and Price columns. Only prices ' +
+      'attached_file: a CSV, Excel (its first sheet) or text file attached in this chat with Code (or Item) and Price columns. Only prices ' +
       'change (packs, codes and venues\' own prices stay). The card shows every change first, with changes ' +
       'of 20% or more marked, codes not found and rows left out.',
     input: z.object({
@@ -2093,7 +2100,7 @@ export const purchasingTools = [
         pack: z.string().max(100).optional().describe('Its pack, when two products have one name'),
         barcode: z.string().max(20).optional().describe('The product\'s barcode (GTIN), when the list has one'),
       })).max(200).optional(),
-      attached_file: z.string().max(200).optional().describe('File name of a CSV attached in this chat'),
+      attached_file: z.string().max(200).optional().describe('File name of a CSV or Excel file attached in this chat'),
     }),
     confirm: true,
     async describe(ctx, input) {
@@ -2199,7 +2206,7 @@ export const purchasingTools = [
     description:
       'Changes an order to match a supplier\'s basket (what is in their website\'s basket, or their quick order): ' +
       'rows of the supplier\'s product code, or the product\'s name when none is printed, and quantity in their packs (up to 300, read from a message, PDF, photo ' +
-      'or email), or attached_file: a CSV or text file attached in this chat (Code and Qty columns, or code:qty ' +
+      'or email), or attached_file: a CSV, Excel (its first sheet) or text file attached in this chat (Code and Qty columns, or code:qty ' +
       'lines). Each code is matched to that supplier\'s price here; a name only to the one product called exactly that, and the ' +
       'card says so. Where it isn\'t clear which one is meant the card says what it may be: ask the person, then send the row with that code. Lines are added or set to the basket\'s ' +
       'quantities (moved onto this supplier\'s price when they were on another), and that supplier\'s lines the ' +
@@ -2214,7 +2221,7 @@ export const purchasingTools = [
         pack:     z.string().max(100).optional().describe('The pack printed beside it, e.g. "6 x 2 kg"'),
         quantity: Qty,
       })).max(300).optional(),
-      attached_file: z.string().max(200).optional().describe('File name of a CSV or text file attached in this chat'),
+      attached_file: z.string().max(200).optional().describe('File name of a CSV, Excel or text file attached in this chat'),
       keep_missing:  z.boolean().optional().describe('Keep this supplier\'s lines that aren\'t in the basket'),
       seen:          z.string().max(64).optional().describe('Set by the card: leave out'),
     }),

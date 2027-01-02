@@ -1,7 +1,7 @@
 // src/components/ai/attachments.jsx
 //
-// Files in the staff AI chat (migration 150): photos, screenshots, PDFs and
-// text / CSV files. ChatView uses:
+// Files in the staff AI chat (migration 150): photos, screenshots, PDFs,
+// Word, Excel and PowerPoint files, and text / CSV files. ChatView uses:
 //
 //   useAttachments()     the files waiting to go with the next message: each
 //                        is shrunk if it's a big photo (prepareFile), uploaded
@@ -9,25 +9,35 @@
 //                        id with the message
 //   PendingFiles         the row of chips above the message box
 //   MessageFiles         a sent message's files: image thumbnails (tap for a
-//                        full view) and file chips (tap to open)
+//                        full view) and file chips (tap to open; a Word,
+//                        Excel or PowerPoint file is saved, as a browser
+//                        can't show one)
 //
 // Files are served only to their uploader, behind auth, so they are fetched
 // as blobs (api.blob) and shown through object URLs, kept for the session.
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Loader2, X, FileText, CircleAlert } from 'lucide-react'
+import { Loader2, X, FileText, FileSpreadsheet, Presentation, CircleAlert } from 'lucide-react'
 import { useApi } from '@/lib/api'
+import { saveFile } from '@/lib/officeApp'
 import { cn } from '@/lib/utils'
 
 export const MAX_FILES = 5
-export const ACCEPT = 'image/jpeg,image/png,image/gif,image/webp,image/heic,application/pdf,.pdf,.txt,.csv,.tsv,.md,.json,text/plain,text/csv'
+export const ACCEPT = 'image/jpeg,image/png,image/gif,image/webp,image/heic,application/pdf,.pdf,.docx,.docm,.xlsx,.xlsm,.xlsb,.xls,.ods,.pptx,.pptm,.ppsx,.txt,.csv,.tsv,.md,.json,text/plain,text/csv,' +
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,' +
+  'application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.presentationml.presentation'
 
 // Photos are shrunk to this long edge before upload: enough for the model
 // to read a receipt or a screen, and far fewer tokens than a 12 MP photo.
 const MAX_EDGE = 2000
 const SHRINK_OVER_BYTES = 1.5 * 1024 * 1024
 
+// By its name until the server has looked into it and says what it is.
 const kindOf = file => file.type === 'application/pdf' || /\.pdf$/i.test(file.name) ? 'pdf'
-  : file.type.startsWith('image/') ? 'image' : 'text'
+  : file.type.startsWith('image/') ? 'image'
+    : /\.do[ct][xm]?$/i.test(file.name) ? 'word' : /\.(xls[xmb]?|ods)$/i.test(file.name) ? 'excel' : /\.pp[ts][xm]?$/i.test(file.name) ? 'powerpoint' : 'text'
+
+const KINDS = { pdf: 'PDF', word: 'Word', excel: 'Excel', powerpoint: 'PowerPoint', text: 'Text' }
+const KIND_ICONS = { excel: FileSpreadsheet, powerpoint: Presentation }
 
 export const sizeText = n => n >= 1024 * 1024 ? (n / 1024 / 1024).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'
 
@@ -175,9 +185,10 @@ export function PendingFiles({ files, onRemove }) {
 
 function FileThumb({ kind, src, className }) {
   if (kind === 'image' && src) return <img src={src} alt="" className={cn('rounded object-cover shrink-0 bg-muted', className)} />
+  const Icon = KIND_ICONS[kind] || FileText
   return (
     <span className={cn('rounded bg-muted flex items-center justify-center shrink-0 text-muted-foreground', className)}>
-      <FileText className="w-5 h-5" />
+      <Icon className="w-5 h-5" />
     </span>
   )
 }
@@ -239,8 +250,22 @@ function ImageFile({ file, local, onOpen }) {
 function DocFile({ file, local }) {
   const api = useApi()
   const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const Icon = KIND_ICONS[file.kind] || FileText
   async function openFile() {
     if (local || !file.id) return
+    if (['word', 'excel', 'powerpoint'].includes(file.kind)) {
+      setBusy(true)
+      setFailed(false)
+      try {
+        await saveFile(await api.blob('/ai/attachments/' + file.id), file.name)
+      } catch {
+        setFailed(true)
+      } finally {
+        setBusy(false)
+      }
+      return
+    }
     // Open the tab now (a tab opened after an await is blocked as a pop-up).
     const tab = window.open('', '_blank')
     setBusy(true)
@@ -257,10 +282,10 @@ function DocFile({ file, local }) {
   return (
     <button type="button" onClick={openFile} disabled={local}
       className="flex items-center gap-2 rounded-md bg-primary-foreground/15 px-2 min-h-[48px] max-w-[220px] text-left touch-manipulation">
-      {busy ? <Loader2 className="w-4 h-4 animate-spin shrink-0" /> : <FileText className="w-4 h-4 shrink-0" />}
+      {busy ? <Loader2 className="w-4 h-4 animate-spin shrink-0" /> : <Icon className="w-4 h-4 shrink-0" />}
       <span className="min-w-0">
         <span className="block text-xs font-medium truncate">{file.name}</span>
-        <span className="block text-xs opacity-80">{(file.kind === 'pdf' ? 'PDF' : 'Text') + (file.bytes ? ', ' + sizeText(file.bytes) : '')}</span>
+        <span className="block text-xs opacity-80">{failed ? 'Not saved. Tap to try again.' : (KINDS[file.kind] || 'File') + (file.bytes ? ', ' + sizeText(file.bytes) : '')}</span>
       </span>
     </button>
   )
