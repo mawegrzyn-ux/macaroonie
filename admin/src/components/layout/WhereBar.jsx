@@ -1,5 +1,5 @@
 // The bar above every office page (docs/OFFICE_UI.md 5.2): which venue the
-// page is about, what is late there, and the way to any other page or to
+// page is about, what is late there, the person's own reminders that are due, and the way to any other page or to
 // Pepper.
 
 import { Link, useLocation } from 'react-router-dom'
@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils'
 import { useAsk } from '@/components/layout/AskBar'
 import { useLeaveQuestion, useShellLeave } from '@/components/layout/leaveGuard'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
+import { DueReminders } from '@/components/home/Reminders'
 import { PracticeSwitch } from './PracticeSwitch'
 import { canPractise, useOfficeVenue, usePracticePlace } from './venue'
 
@@ -92,6 +93,7 @@ export default function WhereBar({ onAskPepper }) {
       {practises && <PracticeSwitch />}
       <span className="flex-1" />
       {!practises && <Late />}
+      <DueReminders />
       <button type="button" onClick={ask?.openBar} data-testid="ask-open"
         className={cn(pill, 'w-[340px] min-w-[3rem] text-left text-muted-foreground hover:bg-accent', practises ? 'shrink-[9999]' : 'shrink')}>
         <Search className="w-5 h-5 shrink-0" />

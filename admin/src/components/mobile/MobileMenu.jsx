@@ -31,18 +31,20 @@ import { privacyHref, deleteAccountHref } from '@/lib/hosts'
 import TenantSwitcherModal from '@/components/TenantSwitcherModal'
 import { MOBILE_MODULES } from '@/mobile/registry'
 import { useSharedDevice } from '@/lib/sharedDevice'
+import { offAtSignOut } from '@/lib/push'
 import { useSharedLock, askWhoNow } from '@/components/SharedDevice'
 
 const ROW = 'w-full flex items-center gap-3 min-h-[48px] px-4 text-left text-sm touch-manipulation hover:bg-muted active:bg-muted'
 
-export function signOut(logout) {
+export async function signOut(logout, api, sub) {
+  await offAtSignOut(api, sub)
   try { localStorage.removeItem('maca_auth0_org_hint') } catch { /* ignore */ }
   logout({ logoutParams: { returnTo: window.location.origin } })
 }
 
 export default function MobileMenu({ className }) {
   const api = useApi()
-  const { logout } = useAuth0()
+  const { logout, user } = useAuth0()
   const location = useLocation()
   const navigate = useNavigate()
   const { device, person } = useSharedDevice()
@@ -169,7 +171,7 @@ export default function MobileMenu({ className }) {
               <ExternalLink className="w-4 h-4 text-muted-foreground shrink-0" />
             </a>
             <div className="border-t my-1" />
-            <button type="button" role="menuitem" className={cn(ROW, 'text-destructive')} onClick={pick(() => signOut(logout))} data-testid="mobile-menu-signout">
+            <button type="button" role="menuitem" className={cn(ROW, 'text-destructive')} onClick={pick(() => signOut(logout, api, user?.sub))} data-testid="mobile-menu-signout">
               <LogOut className="w-5 h-5 shrink-0" />
               <span className="flex-1 font-medium">Sign out</span>
             </button>

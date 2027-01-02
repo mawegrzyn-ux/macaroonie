@@ -57,6 +57,26 @@ export function Section() {
         record), which nobody else sees, and nothing is kept in the browser. On a device marked as shared (Settings,
         Shared devices) Recent doesn&apos;t show at all, because everyone there uses the same sign-in.
       </P>
+      <H3>Your reminders</H3>
+      <P>
+        Something to ring, order or ask about later: tap <strong>Add a reminder</strong>, type what it is, pick the day
+        and the time, and choose whether it comes once, every day, Monday to Friday, every week or every month. The
+        window says when it will first come before you set it. You can also say it to Pepper:{' '}
+        <em>&ldquo;remind me at five to ring the gas man&rdquo;</em>.
+      </P>
+      <P>
+        When its time comes it goes to your own phone or computer, where your notices are on (Settings, My notices), and
+        shows at the top of every page until you answer it. Tap <strong>Done</strong> to tick it off,{' '}
+        <strong>Later</strong> for ten minutes, an hour or tomorrow. <strong>Change</strong>, here and on the phone&apos;s
+        Today, is for other words, another time or to delete it. A reminder that repeats goes on by itself: Done is for this time only, and one you never
+        answer gives way to the next. <strong>Put back</strong> undoes what you just tapped.
+      </P>
+      <InfoBox type="info">
+        Only you see your reminders: not your manager, not in reports, and not on the list of tasks above. They only tell
+        you; they don&apos;t do anything by themselves. They come in your quiet hours too, because you picked the time.
+        On a shared device they show only while you are switched in with your office PIN, and notices about them never go
+        to one. Done ones are cleared after 30 days.
+      </InfoBox>
       <H3>Your pins</H3>
       <P>
         Pins are your own shortcuts: the pages you open most, one tap away. Tap <strong>Pin a page</strong> (or{' '}

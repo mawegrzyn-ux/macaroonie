@@ -246,7 +246,46 @@ export function Section() {
         per <Mono>token_hash</Mono>), <Mono>DELETE /devices/:id</Mono>, <Mono>POST /test</Mono>. Admin:{' '}
         <Mono>components/notices/NoticeSettings.jsx</Mono> (on <Mono>/mobile/notices</Mono> and Settings),{' '}
         <Mono>lib/push.js</Mono>, and <Mono>public/push-sw.js</Mono> loaded into the service worker
-        (<Mono>workbox.importScripts</Mono>): it shows a notice and opens its page on a tap.
+        (<Mono>workbox.importScripts</Mono>): it shows a notice and opens its page on a tap. Since migration 453{' '}
+        <Mono>push_devices.shared_device_id</Mono> says a browser is a shared device (set by <Mono>POST /devices</Mono> on
+        one, and by <Mono>POST /api/shared-devices</Mono> with <Mono>push_address</Mono>, for that browser&apos;s row in every
+        group; null again when it stops being shared): task notices still go there, reminders don&apos;t. <Mono>offAtSignOut()</Mono> ends the browser&apos;s
+        subscription and takes its row off before a sign-out, and <Mono>backAtSignIn()</Mono> makes them again for the same
+        person; a sign-out with no working sign-in (TenantGate) ends the subscription alone (<Mono>offHere()</Mono>).
+      </P>
+      <H3>Reminders (migration 453)</H3>
+      <P>
+        A person&apos;s own: words and a moment, once or repeating. Table <Mono>reminders</Mono> (by{' '}
+        <Mono>user_sub</Mono>; no venue, class <Mono>group</Mono> in <Mono>config/venueTables.js</Mono>). The rules are{' '}
+        <Mono>shared/reminders.js</Mono>, with no database and no clock of their own; what reads and changes the rows is{' '}
+        <Mono>services/reminders.js</Mono>. Never in the Today feed: that is worked out as the group&apos;s owner, recorded
+        per venue and sent to everyone who can do a task.
+      </P>
+      <P>
+        Two columns hold the state. <Mono>sent_at</Mono> is null while it waits. Once it has gone off, a repeating
+        one&apos;s <Mono>next_at</Mono> is the moment after; when that comes and nobody ticked this one, that one goes off
+        in its place. Whatever moves <Mono>at</Mono> (Done on a repeating one, Later, a new day or time) clears both.{' '}
+        <Mono>before</Mono> and <Mono>version</Mono> allow one step back, refused once it has gone off since.
+      </P>
+      <DataTable
+        head={['/api/reminders', 'What']}
+        rows={[
+          ['GET /', '{ reminders, now, timezone, reaches }. reaches: how many of the person\'s own devices take notices, or why none (practice, off, none, failing, nobody)'],
+          ['POST /', '{ words, date, time, repeat, venue_id }: the time is on that venue\'s clock. repeat is a timing of shared/reports/schedule.js without its time'],
+          ['PATCH /:id', 'what changes of { words, date, time, repeat }; what isn\'t named stays'],
+          ['POST /:id/later, /:id/done', '{ at }: the moment that was on the screen (later: with minutes, tomorrow: true or until, a moment). Ticked off or moved on since: nothing changes, and the row comes back with moved_on'],
+          ['DELETE /:id, POST /:id/back', 'deleted (kept a day for Undo); one step back with { version }'],
+        ]}
+      />
+      <P>
+        Anyone signed in, their own rows only, else 404. <Mono>personOf(req)</Mono> says whose: on a shared device the
+        person switched in with an office PIN, and nobody for a till PIN or no PIN, never the account. The job{' '}
+        <Mono>jobs/reminders.js</Mono> runs each minute: <Mono>sweepReminders()</Mono> claims what is due (
+        <Mono>FOR UPDATE SKIP LOCKED</Mono>) before it sends, to the person&apos;s own devices, past quiet hours; more than
+        six hours late is shown and not sent. <Mono>cleanUpReminders()</Mono> (hourly) clears ticked ones after 30 days,
+        deleted ones after a day, left ones and a stopped login&apos;s after 90. Deleting a login for good deletes them;
+        a guest&apos;s erasure takes the guest out of the words (<Mono>withoutPhones()</Mono> finds the number with its
+        country&apos;s code or without, and typed in pairs; a number of fewer than eight figures only as it is stored). Admin: <Mono>components/home/Reminders.jsx</Mono> (the tile, the bar&apos;s pill, the phone&apos;s line).
       </P>
     </section>
   )

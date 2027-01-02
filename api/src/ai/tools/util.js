@@ -11,6 +11,7 @@ import { bookingInstant } from '../../services/guestBookingSvc.js'
 import { stampOf } from '../../services/stamp.js'
 import { ASSISTANT_NAME } from '../../../../shared/assistant.js'
 import { packLabel } from '../../../../shared/procurement.js'
+import { WEEKS } from '../../../../shared/reports/schedule.js'
 
 export const DateStr  = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'date must be YYYY-MM-DD')
 /** A day that exists: 31 February is refused, not rolled into March. */
@@ -416,6 +417,48 @@ export async function pictureUrl(ctx, picture) {
   if (have) return have.url
   const item = await callApi(ctx, 'POST', '/api/media/items/upload', { file: { name: file.filename, type: file.media_type, data: file.data } })
   return item.url
+}
+
+// ── When something repeats ─────────────────────────────────
+// How a repeat is said to a tool (a report's schedule, a reminder), and the
+// timing of shared/reports/schedule.js it makes.
+const WEEKDAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
+const DAY_NUM = Object.fromEntries(WEEKDAYS.map((d, i) => [d, i + 1]))
+
+export const TimingInput = z.object({
+  every: z.enum(['day', 'week', 'month']).describe('day: every day; week: on the days given; month: once a month'),
+  days: z.array(z.enum([...WEEKDAYS, 'weekdays', 'weekends'])).min(1).max(9).optional()
+    .describe('With every week: the days, monday to sunday, or weekdays / weekends'),
+  day_of_month: z.union([z.number().int().min(1).max(31), z.literal('last')]).optional()
+    .describe('With every month: 1 to 31 (a shorter month takes its last day), or last'),
+  week_of_month: z.enum(WEEKS).optional()
+    .describe('With every month, instead of day_of_month: first, second, third, fourth or last, with weekday'),
+  weekday: z.enum(WEEKDAYS).optional().describe('With week_of_month: which day, like monday'),
+  time: TimeStr.optional().describe('HH:MM at the venue, 24-hour (08:00 unless given)'),
+})
+
+/** A timing from the tool's words: { every, days | on, time }. */
+export function timingOf(t, current = null) {
+  const time = t.time || current?.time || '08:00'
+  if (t.every === 'day') return { every: 'day', time }
+  if (t.every === 'week') {
+    if (!t.days?.length) throw new ToolError('With every week, give the days: monday to sunday, or weekdays or weekends.', 422)
+    const days = new Set()
+    for (const d of t.days) {
+      if (d === 'weekdays') [1, 2, 3, 4, 5].forEach(n => days.add(n))
+      else if (d === 'weekends') [6, 7].forEach(n => days.add(n))
+      else days.add(DAY_NUM[d])
+    }
+    return { every: 'week', days: [...days].sort((a, b) => a - b), time }
+  }
+  if (t.week_of_month || t.weekday) {
+    if (!t.week_of_month || !t.weekday) throw new ToolError('Give week_of_month and weekday together, like first and monday.', 422)
+    return { every: 'month', on: { week: t.week_of_month, weekday: DAY_NUM[t.weekday] }, time }
+  }
+  if (t.day_of_month == null) {
+    throw new ToolError('With every month, give day_of_month (1 to 31, or last), or week_of_month and weekday.', 422)
+  }
+  return { every: 'month', on: { day: t.day_of_month }, time }
 }
 
 // ── What a card showed ─────────────────────────────────────

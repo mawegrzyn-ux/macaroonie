@@ -69,7 +69,8 @@ example). The module pages stay; the chat is the way in.
   online order waiting, a dish sold out, a failed email, a cash variance over
   the venue's threshold, an H&S action due.
 - **C3. Manual to-dos** from the chat ("remind me to call the plumber at 3"),
-  as confirm cards.
+  as confirm cards. *For oneself: built 2 Jan 2027 (reminders, migration 453; private, so not on
+  the task list). On the list others see: to do, with C5.*
 - **C4. To-dos from attachments** (an invoice with a credit owed, a photo of a
   broken seal).
 - **C5. To-dos from other people,** given to a role or a person.

@@ -12,12 +12,15 @@
 
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { useAuth0 } from '@auth0/auth0-react'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft, LayoutGrid } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { usePageUse } from '@/lib/usage'
+import { backAtSignIn } from '@/lib/push'
 import { useNewVersion } from '@/lib/newVersion'
 import MobileMenu from '@/components/mobile/MobileMenu'
+import { DueStrip } from '@/components/home/Reminders'
 import { applySiteTheme, useGroupLook } from '@/contexts/SettingsContext'
 import { MOBILE_MODULES } from '@/mobile/registry'
 import { IS_OPS_HOST } from '@/lib/hosts'
@@ -88,6 +91,9 @@ export default function MobileShell() {
 
   const location = useLocation()
   const api = useApi()
+  // The same person signed in again on this phone: their notices come here again (lib/push.js).
+  const { user } = useAuth0()
+  useEffect(() => { backAtSignIn(api, user?.sub).catch(() => {}) }, [api, user?.sub])
 
   // /mobile mounts under its own shell, never AppShell — so the site-accent
   // theme AppShell applies from GET /me has to be fetched here too, or the
@@ -158,6 +164,8 @@ export default function MobileShell() {
           <MobileMenu />
         </header>
       )}
+      {/* A page that draws its own header is full-screen work: the strip waits until it is left. */}
+      {!headerHidden && <DueStrip />}
 
       <main className="flex-1 overflow-y-auto overscroll-contain">
         <HeaderVisibilityContext.Provider value={headerVisibility}>

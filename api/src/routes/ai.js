@@ -64,7 +64,7 @@ import { sql, withTenant, systemSql, tenantSql } from '../config/db.js'
 import { env } from '../config/env.js'
 import { httpError } from '../middleware/error.js'
 import { requireAuth, requirePermission, requirePlatformAdmin, permissionLevel, permissionLevels, newAccessToken } from '../middleware/auth.js'
-import { FREE } from '../middleware/sharedDevice.js'
+import { FREE, DEVICE_HEADER } from '../middleware/sharedDevice.js'
 import { waitingCaptures } from './captures.js'
 import { ToolError, usageMonth, makeContext, callApi, staffAuthOf, staffPrincipalOf } from '../ai/context.js'
 import {
@@ -566,16 +566,21 @@ export default async function aiRoutes(app) {
          LIMIT 200
       `
       const classOf = new Map(audienceTools('staff').map(t => [t.name, t.class]))
+      // A person's own things (their reminders): that it was done, and nothing it said, to anyone
+      // but them. A shared device shows its account's list to whoever holds it, so there to nobody.
+      const privately = new Set(audienceTools('staff').filter(t => t.private).map(t => t.name))
+      const shared = !!req.headers[DEVICE_HEADER]
       const lines = v => (Array.isArray(v) ? v.map(String) : [])
       return {
         can_see_all: canAll,
         who,
         rows: rows.map(r => {
           const mine = r.user_sub === me
-          const card = r.card || null
+          const hidden = privately.has(r.tool) && (!mine || shared)
+          const card = hidden ? null : r.card || null
           const pending = r.card_id ? { tool: r.card_tool, status: r.card_status, result: r.card_result, decided_at: r.decided_at, undone_at: r.undone_at } : null
           // Undo from here: the person's own card, on its own row (not an Undo's), while it is open.
-          const until = mine && r.card_owner === me && r.action_id && !r.undo_of && pending ? undoUntil(pending) : null
+          const until = !hidden && mine && r.card_owner === me && r.action_id && !r.undo_of && pending ? undoUntil(pending) : null
           return {
             id: r.id,
             at: r.created_at,
@@ -590,7 +595,7 @@ export default async function aiRoutes(app) {
             lines: r.undo_of ? [] : lines(card?.lines),
             before: r.undo_of ? [] : lines(card?.before),
             after: r.undo_of ? [] : lines(card?.after),
-            message: r.ok ? (r.result?.message ?? null) : (r.result?.error ?? null),
+            message: hidden ? null : r.ok ? (r.result?.message ?? null) : (r.result?.error ?? null),
             venue: r.venue_name ?? null,
             venue_id: r.venue_id ?? null,
             undo: !!r.undo_of,
@@ -628,7 +633,10 @@ export default async function aiRoutes(app) {
            AND c.closed_at IS NULL AND p.status = 'pending' AND p.decided_at IS NULL AND p.expires_at > now()
          ORDER BY p.created_at DESC
          LIMIT 100`)
+      const privately = new Set(audienceTools('staff').filter(t => t.private).map(t => t.name))
       for (const a of cards) {
+        // The account's list, on a device others hold: somebody's own waits for them elsewhere (the chat's name says it too).
+        if (privately.has(a.tool) && req.headers[DEVICE_HEADER]) continue
         const klass = a.card?.class || 'consequential'
         items.push({
           kind: 'card', id: a.id, tool: a.tool, label: ACTION_LABELS[a.tool] || a.tool,

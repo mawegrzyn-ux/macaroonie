@@ -15,6 +15,7 @@ import { AskContext, AskOverlay, isAskShortcut } from '@/components/layout/AskBa
 import { useLeaveGuardRoot, LeaveGuardProvider, goNow } from '@/components/layout/leaveGuard'
 import { useApi, getSelectedTenant, setSelectedTenant } from '@/lib/api'
 import { usePageUse } from '@/lib/usage'
+import { offAtSignOut, backAtSignIn } from '@/lib/push'
 import { PLATFORM_SECTION } from '@/components/layout/platformPages'
 import TenantSwitcherModal from '@/components/TenantSwitcherModal'
 import MobileSuggestModal from '@/components/MobileSuggestModal'
@@ -99,11 +100,14 @@ export default function AppShell() {
   // changes, never by the browser once it has (goNow()).
   const askThenGo = go => { if (!leave.ask(() => goNow(go), { everything: true })) goNow(go) }
   function handleLogout() {
-    askThenGo(() => {
+    // This browser's notices go off first (lib/push.js): a reminder's words would come up for whoever is next.
+    const go = () => offAtSignOut(api, user?.sub).finally(() => goNow(() => {
       try { localStorage.removeItem('maca_auth0_org_hint') } catch {}
       logout({ logoutParams: { returnTo: window.location.origin } })
-    })
+    }))
+    if (!leave.ask(go, { everything: true })) go()
   }
+  useEffect(() => { backAtSignIn(api, user?.sub).catch(() => {}) }, [api, user?.sub])
   function switchTenant(tenantId) {
     if (!tenantId) return
     setSwitcherOpen(false)
