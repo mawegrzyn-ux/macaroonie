@@ -12,7 +12,7 @@ export async function fill(ctx) {
     INSERT INTO text_settings (tenant_id, account_id, auth_token, sender, hook_token)
     VALUES (${tenantId}, ${'AC' + tenantId.replaceAll('-', '')}, ${mark + '-token'}, 'Fixture', ${mark + '-hook'}) ON CONFLICT DO NOTHING`)
   await step('texts at a venue', () => put(`/api/texts/venues/${V}`, {
-    made_on: false, made_to: 'no_email', made_words: mark + ' booked: {link}', day_on: false, day_at: '11:15', day_words: null,
+    made_on: false, made_to: 'no_email', made_words: mark + ' booked: {link}', day_on: false, day_at: '11:15', day_words: null, order_words: mark + ' {venue} {total}: {link}',
   }))
   await step('a number that gets no texts', () => post('/api/texts/stops', { phone: '07700 900' + (tenantId.charCodeAt(0) % 900 + 100) }))
   const [b] = await sql`SELECT id, starts_at FROM bookings WHERE tenant_id = ${tenantId} AND venue_id = ${V} ORDER BY created_at, id LIMIT 1`

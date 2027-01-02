@@ -36,7 +36,7 @@ export function Section() {
         rows={[
           ['GET, PUT, PATCH, DELETE /api/texts/account', 'Module texts. The account (its last four characters, never the token), used { today, month, last_month }. PUT checks it with the provider; checked false when it didn\'t answer.'],
           ['POST /api/texts/test', '{ venue_id, to }: sent while the person waits.'],
-          ['GET, PUT /api/texts/venues/:venueId', '{ made_on, made_to, made_words, day_on, day_at, day_words }; words null: the standard ones.'],
+          ['GET, PUT /api/texts/venues/:venueId', '{ made_on, made_to, made_words, day_on, day_at, day_words, order_words }; words null: the standard ones. order_words (migration 453) left out stays as it is.'],
           ['GET /api/texts/log', '?venue_id= &before=<id>, 100 at a time.'],
           ['GET, POST /api/texts/stops, DELETE /api/texts/stops/:stopId', 'Numbers that get no texts.'],
           ['POST /webhooks/texts/:token/:textId', 'The provider\'s report, checked by its signature.'],

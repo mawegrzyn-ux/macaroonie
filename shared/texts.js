@@ -43,7 +43,13 @@ export const FIELDS = [
   { key: 'date', label: 'Date' }, { key: 'time', label: 'Time' }, { key: 'link', label: 'Link' },
 ]
 
-/** Each kind of booking text: its words until a venue writes its own. */
+const ORDER_FIELDS = [
+  { key: 'venue', label: 'Venue' }, { key: 'name', label: 'First name' }, { key: 'total', label: 'Total' }, { key: 'time', label: 'Pay by' }, { key: 'link', label: 'Link' },
+]
+/** The fields a kind's words may hold. */
+export const fieldsOf = kind => (kind === 'order_pay' ? ORDER_FIELDS : FIELDS)
+
+/** Each kind of text a venue can word: its words until a venue writes its own. */
 export const KINDS = {
   booking_made: { label: 'Booking made', words: '{venue}: your table for {guests} is booked, {date} at {time}. Your booking: {link}' },
   booking_day:  { label: 'Please confirm', words: '{venue}: are you still coming? Your table for {guests}, {date} at {time}. Please answer here: {link}' },
@@ -52,7 +58,7 @@ export const KINDS = {
 }
 
 /** What a box is counted with: a link as long as a real one. */
-export const SAMPLE = { venue: 'One Thai Cafe', name: 'Sam', guests: '4', date: 'Fri 2 Jan', time: '19:00', link: 'https://example.macaroonie.com/manage/Ab3dE5fGh1Jk' }
+export const SAMPLE = { venue: 'One Thai Cafe', name: 'Sam', guests: '4', date: 'Fri 2 Jan', time: '19:00', total: '\u00a323.50', link: 'https://example.macaroonie.com/manage/Ab3dE5fGh1Jk' }
 
 const FIELD = /\{([a-z_]+)\}/g
 
@@ -72,13 +78,16 @@ export function nameForText(name) {
   return /^[A-Za-z\u00c0-\u00ff][A-Za-z\u00c0-\u00ff'-]{0,19}$/.test(first) && measure(first).plain ? first : 'guest'
 }
 
-/** Why words can't be saved, or null. */
-export function wordsProblem(words, sample = SAMPLE) {
+/** Why words can't be saved, or null. kind: a key of KINDS. */
+export function wordsProblem(words, sample = SAMPLE, kind = 'booking_made') {
   const text = String(words ?? '').trim()
+  const order = kind === 'order_pay'
   if (!text) return 'Write the words of the text.'
-  for (const [, k] of text.matchAll(FIELD)) if (!FIELDS.some(f => f.key === k)) return '{' + k + '} isn\'t one of the fields.'
+  for (const [, k] of text.matchAll(FIELD)) if (!fieldsOf(kind).some(f => f.key === k)) return '{' + k + '} isn\'t one of the fields.'
   if (text.includes('[link]')) return 'Use {link} for the link.'
-  if (text.split('{link}').length !== 2) return 'Put {link} in once: it is how the guest sees, confirms or cancels the booking.'
+  if (text.split('{link}').length !== 2) return 'Put {link} in once: it is how the guest ' + (order ? 'sees and pays for the order.' : 'sees, confirms or cancels the booking.')
+  // A link that asks for money says who it is from.
+  if (order && !text.includes('{venue}')) return 'Put {venue} in: a guest doesn\'t pay a link from a stranger.'
   if (measure(fillWords(text, sample)).parts > MOST_PARTS) return 'That is too long: ' + MOST_PARTS + ' texts at most.'
   return null
 }
