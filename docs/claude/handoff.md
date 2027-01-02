@@ -8,7 +8,7 @@ Each section is replaced, not added to; git keeps the earlier ones. Check a clai
 code before acting on it, as with a compacted summary. Names and where things live only, never a
 credential or secret value.
 
-Last written: 1 Jan 2027 at about 22:00Z. Merged since the file before this one, on the owner's word and with every
+Last written: 2 Jan 2027 at about 00:20Z. Merged since the file before this one, on the owner's word and with every
 check green on the merged head:
 - The hub's printer test on an address of its own, and the file before this one (#774).
 - The live restaurant's view moves freely: walk and fly inside, full screen (#775, no migration).
@@ -90,7 +90,16 @@ check green on the merged head:
 - 31 Dec: what Pepper can't do yet, page by page, is a section of Developer notes with its data in `shared/pepperGaps/` (no
   migration, no tool built; outstanding pepper 860). A pull request that adds a tool, a page or a route that changes something
   changes its line there, and since 1 Jan a check fails when it doesn't (`api/test/pepper-gaps-cover.test.mjs`). The owner said on
-  1 Jan that logins, roles and access are for Pepper too (`docs/PEPPER_FIRST.md` 13, decision 12): gaps in the list, none built.
+  1 Jan that logins, roles and access are for Pepper too (`docs/PEPPER_FIRST.md` 13, decision 12): of those only stopping a login
+  and letting someone back in is built, for the owner, with a typed word, in Pepper's own chat.
+- 1 Jan, into the night: Pepper's gaps closed one group after another, on the owner's "Keep going on further steps without my
+  prompt" (no migration in any; outstanding pepper 860 says what each left): allergy answers from the live menu (#845), tables
+  during service (#847), one order, voucher or member in full and Pepper on the phone (#849), then (#852) messages and boards on
+  the signage screens, a leaver's login, loyalty at the counter, the kitchen as it works with a station closed and lost tickets
+  printed again, what Pepper did and what waits, a recipe changed and a draft set live, how a venue takes online orders, and every
+  venue ranked; and deliveries said as deliveries with where a venue delivers (#853). No real model has met any of it, nor a real
+  phone, printer or signage screen. Erasing a loyalty member reaches Pepper's chats since #852; someone erased before it may still
+  be named in one (chats go after 90 days by themselves).
 - 31 Dec: the Arena plan has its glass front and toilets (#831, no migration; its staff rooms are in no file here).
 - 31 Dec and 1 Jan: a card payment can't be taken twice (#833); texts to guests about a booking with the guest's Confirm, and a
   phone order taken on the till and paid from a texted link (#834, migrations 444 and 445); the guest changes that order before
@@ -121,7 +130,7 @@ connected. It waits for the owner's own jobs with Meta (section 12 there) and ha
 model; steps 2 to 6 are to be started on their word (`docs/claude/outstanding/pepper.md` 804 to 807).
 
 The highest migration on `main` is 451 (two each of 406, 407, 408, 410, 414 and 444; the runner tracks names).
-The next outstanding number is 935 (861 to 879 are the Pepper gaps session's, 885 to 899 the How we work session's, 915 to 924 the
+The next outstanding number is 935 (861 to 879 were given to the Pepper gaps session and none was used, 885 to 899 the How we work session's, 915 to 924 the
 texts session's, 930 to 934 stock's).
 The next session starts from this file: ask the owner what to work on (SOS step 4); nothing below is to be started
 without them.
@@ -255,6 +264,8 @@ Questions put to the owner with no answer yet, and the work that stops until the
 - **Deliveroo and Just Eat** (`docs/claude/outstanding/cash.md` 905 to 907): each venue says in Cash-up settings whether those
   orders are rung up on the till, the tool gets its key and address, and the lines are mapped to dishes.
 - **The Office app's widgets** (shell 900): a new build on expo.dev (version 1.1.0), then a real phone.
+- **Pepper and time** (`shared/pepperGaps/summary.js`, the last of the gaps to close first): "remind me at five", "until Sunday" and
+  a rule that starts by the clock. Reminders could be built as they are; the rest needs the owner to say what may run with nobody there.
 
 - **nginx restarts on every deploy** (`docs/claude/outstanding/infra.md` item 772): a script doesn't know its own
   change again, adds it once more and restarts nginx, which cuts every open connection for a moment. The owner has
@@ -388,6 +399,8 @@ Branches, worktrees, pull requests and background runs still open when the sessi
 - **The office look, Counter** (session_01N2DW2yyEtdEk9vJ78ogTr7): done, nothing open. What it left is in
   `docs/claude/outstanding/`, items 740 to 769 by area; among them what 768 lists for orders and deliveries
   (769 and 773, stock saved twice after a lost answer, were fixed on 24 Dec).
+- **Pepper's gaps** (1 Jan, #838 to #853): done, nothing open. Next in the list, if the owner wants more: what is ready in the
+  kitchen logged by chat, the rota printed or sent, a count by talking, a delivery booked in at the back door.
 - **Pepper and kiosk** (23 Dec): done, nothing open. Their timing rows are complete in
   `docs/claude/estimates.md`.
 - **Inventory and food cost** (sessions _01N2DW32chTN2oP1ujTexdSh, waves 1 to 3;
