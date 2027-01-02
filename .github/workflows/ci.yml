@@ -410,6 +410,12 @@ jobs:
         working-directory: admin
         run: node ../scripts/testing/bundle-size.mjs dist/assets 6291456
 
+      # A build takes a call or a tag nobody imports, and the page stops when
+      # it gets there (2 Jan 2027: no delivery could be booked in). Here,
+      # because it reads the code with a parser admin's packages bring.
+      - name: Every name is declared or imported
+        run: node scripts/check-names.mjs
+
       - name: The till, kitchen screen and kiosk apps
         working-directory: pos
         run: |
