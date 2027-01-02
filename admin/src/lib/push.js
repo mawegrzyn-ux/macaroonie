@@ -11,6 +11,12 @@
 //   turnOnHere(api, publicKey, label)   asks, subscribes, registers -> the device row
 //   turnOffHere(api, deviceId)          unsubscribes here and removes the row
 //   currentSubscription()    this browser's subscription, if any
+//   pushDevice() / keepPushDevice(id)   this browser's row, kept here
+//   offAtSignOut(api, sub)   before a sign-out: nothing of theirs comes here any
+//                            more (a reminder's words would, to whoever sits down next)
+//   backAtSignIn(api, sub)   the same person back on this browser: on again, as it was
+
+import { sharedDevice } from './sharedDevice'
 
 const bridge = () => (typeof window !== 'undefined' ? window.MacaroonieOffice : null)
 
@@ -43,9 +49,7 @@ export async function turnOnHere(api, publicKey, label) {
   if (kind === 'app') {
     const token = await bridge().push.token()
     if (!token) throw new Error('The app couldn\'t get a push token. Allow notifications for Macaroonie Office in the phone\'s settings.')
-    // The same Expo push token kind on Android and an iPhone (Expo sends to FCM or APNs).
-    const phone = bridge().platform === 'ios' ? 'iPhone' : bridge().platform === 'android' ? 'Android' : null
-    return api.post('/notices/devices', { kind: 'app', token, label: label || ('Macaroonie Office app' + (phone ? ' on ' + phone : '')) })
+    return api.post('/notices/devices', { kind: 'app', token, label: label || appLabel() })
   }
   if (kind !== 'web') throw new Error('This browser can\'t show notices.')
   const allowed = await Notification.requestPermission()
@@ -62,6 +66,53 @@ export async function turnOffHere(api, deviceId) {
     try { await sub?.unsubscribe() } catch { /* already gone */ }
   }
   if (deviceId) await api.delete('/notices/devices/' + deviceId)
+}
+
+const DEVICE_KEY = 'maca_push_device'
+const BACK_KEY = 'maca_push_back'
+const read = key => { try { return localStorage.getItem(key) } catch { return null } }
+const write = (key, v) => { try { v ? localStorage.setItem(key, v) : localStorage.removeItem(key) } catch { /* private mode */ } }
+export const pushDevice = () => read(DEVICE_KEY)
+export const keepPushDevice = id => write(DEVICE_KEY, id)
+
+// Long enough for a slow line, short enough that nobody waits to be signed out.
+const SIGN_OUT_MS = 2500
+
+/**
+ * Takes this browser's row off before its person signs out. The browser keeps
+ * its permission and its subscription, so backAtSignIn() needs no question.
+ */
+export async function offAtSignOut(api, sub) {
+  const id = pushDevice()
+  // On a shared device the row is the device's, and no person's words go to it.
+  if (!id || sharedDevice()) return
+  await Promise.race([
+    api.delete('/notices/devices/' + id).catch(() => {}),
+    new Promise(r => setTimeout(r, SIGN_OUT_MS)),
+  ])
+  keepPushDevice(null)
+  write(BACK_KEY, sub)
+}
+
+export async function backAtSignIn(api, sub) {
+  if (!sub || read(BACK_KEY) !== sub || pushDevice() || sharedDevice()) return
+  let d = null
+  if (pushSupport() === 'app') {
+    const token = await bridge().push.token()
+    if (token) d = { kind: 'app', token, label: appLabel() }
+  } else {
+    const now = await currentSubscription()
+    if (now) d = { kind: 'web', token: now.toJSON(), label: browserLabel() }
+  }
+  if (d) keepPushDevice((await api.post('/notices/devices', d)).id)
+  write(BACK_KEY, null)
+}
+
+/** The Office app's own name for a phone. */
+function appLabel() {
+  // The same Expo push token kind on Android and an iPhone (Expo sends to FCM or APNs).
+  const phone = bridge().platform === 'ios' ? 'iPhone' : bridge().platform === 'android' ? 'Android' : null
+  return 'Macaroonie Office app' + (phone ? ' on ' + phone : '')
 }
 
 function browserLabel() {

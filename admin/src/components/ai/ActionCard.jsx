@@ -18,6 +18,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { format } from 'date-fns'
 import { Loader2, Check, X, CircleAlert, Pencil, Undo2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { DateButton } from '@/components/kit'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 import { lineColour } from '@shared/brandLook.js'
 
@@ -78,6 +79,8 @@ function CardField({ field, value, onChange, disabled }) {
       ) : field.kind === 'number' ? (
         <input {...common} type="number" inputMode="decimal" step="any" value={value ?? ''}
           onChange={e => onChange(e.target.value === '' ? null : Number(e.target.value))} />
+      ) : field.kind === 'date' ? (
+        <DateButton value={value} onChange={onChange} label={field.label} disabled={disabled} testid={id} className="w-full" />
       ) : field.kind === 'time' ? (
         <input {...common} type="time" value={value ?? ''} onChange={e => onChange(e.target.value || null)} />
       ) : (

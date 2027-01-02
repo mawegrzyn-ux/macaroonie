@@ -34,7 +34,7 @@ const SHARED_CHANGES = {
 }
 // Kept about a person or a call, not about a venue.
 const RECORDS = new Set(['usage_events', 'ai_usage', 'ai_usage_people', 'ai_requests', 'users', 'report_stars', 'reports',
-  'report_schedules', 'user_notify', 'push_devices', 'ai_access_tokens', 'ai_oauth_grants', 'user_office_pins', 'home_suggestion_hides',
+  'report_schedules', 'user_notify', 'push_devices', 'reminders', 'ai_access_tokens', 'ai_oauth_grants', 'user_office_pins', 'home_suggestion_hides',
   'feature_requests', 'feature_request_upvotes', 'issue_log'])
 const DATE = /^(date|week|week_start|weekStart|day)$/
 const OTHER = { dow: ['1'], type: ['bounces'], email: ['nobody@zqx.test'], gateway: ['demo'], key: ['x'], token: ['x'], n: ['0'] }

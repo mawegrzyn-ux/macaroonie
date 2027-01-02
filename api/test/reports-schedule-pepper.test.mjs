@@ -253,7 +253,7 @@ test('schedule_report refuses in words: other people without Manage, fixed days,
   await refused(tokens.builder, 'schedule_report', { report: 'Sales by day', to: [OUTSIDE], timing: WEEKLY }, /Sending a report to other people needs Manage/)
   // A schedule's period moves with the date.
   await refused(tokens.builder, 'schedule_report', { report: 'Sales by day', to: ['me'], timing: WEEKLY, period: { from: '2026-11-01', to: '2026-11-07' } }, /Invalid input/)
-  await refused(tokens.builder, 'schedule_report', { report: 'Sales by day', to: ['me'], timing: { every: 'week' } }, /give the days it sends/)
+  await refused(tokens.builder, 'schedule_report', { report: 'Sales by day', to: ['me'], timing: { every: 'week' } }, /give the days/)
   await refused(tokens.builder, 'schedule_report', { report: 'Sales by day', to: ['me'], timing: { every: 'month' } }, /give day_of_month/)
   await refused(tokens.builder, 'schedule_report', { report: 'Sales by day', to: ['me'], timing: { every: 'month', weekday: 'monday' } }, /week_of_month and weekday together/)
   await refused(tokens.builder, 'schedule_report', { report: 'Sales by day', to: ['me'], timing: WEEKLY, keep_file: true }, /A file is kept only when one is attached/)

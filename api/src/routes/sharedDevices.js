@@ -47,6 +47,8 @@ const MarkBody = z.object({
   venue_id: z.string().uuid(),
   name:     z.string().trim().min(1).max(NAME_MAX),
   kind:     z.enum(['browser', 'office_app']).default('browser'),
+  // Its notices, when they are on here: they are the shared device's from now on (migration 453).
+  push_device_id: z.string().uuid().nullable().optional(),
 })
 const ActBody = z.object({
   person: z.string().regex(/^(staff|user):[0-9a-f-]{36}$/i),
@@ -226,6 +228,7 @@ export default async function sharedDeviceRoutes(app) {
         INSERT INTO shared_devices (tenant_id, venue_id, name, kind, token_hash, created_by, last_seen_at)
         VALUES (${req.tenantId}, ${v.id}, ${body.name}, ${body.kind}, ${hashToken(token)}, ${req.user.email || req.user.sub}, now())
         RETURNING id, name, kind, venue_id`
+      if (body.push_device_id) await tx`UPDATE push_devices SET shared_device_id = ${d.id} WHERE id = ${body.push_device_id} AND tenant_id = ${req.tenantId}`
       return { ...d, venue_name: v.name }
     })
     return reply.code(201).send({ device: deviceView(row), token })

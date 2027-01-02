@@ -1084,23 +1084,21 @@ export const ACROSS = [
   },
   {
     id: 'later.remind-me', theme: 'later',
-    title: '"Remind me to call the plumber at 3" or "leave a note for the next shift" has nowhere to go: Pepper can\'t make a to-do, a reminder or a note',
-    detail: 'Every task on Today is worked out from data: 39 kinds of task from 18 areas, none typed by a person. There is no manual to-do, no to-do from a photo or an invoice, and none that one person sets for another (docs/CHAT_FIRST.md C3, C4 and C5, all still to do). The nearest things are add_hs_action with a due date (a day, no time; it goes into the H&S action log for everyone and comes onto Today on that day), snooze_task (hides a task that is already there, today only) and send_notice (sends now, and only for someone with Manage on Pepper). A cook or a shift lead has no way to leave themselves a note for later.',
+    title: '"Leave a note for the next shift" or "remind Ann to order the limes" has nowhere to go: a reminder is only for the person asking',
+    detail: 'A person can set a reminder for themselves, at a time, once or repeating (remind_me). Nobody can leave one for somebody else, for a role or for whoever opens tomorrow: every task on Today is worked out from data, none is typed by a person, and there is no to-do made from a photo or an invoice (docs/CHAT_FIRST.md C3 in part, C4 and C5 still to do). The nearest things are add_hs_action with a due date (a day, no time; it goes into the H&S action log for everyone and comes onto Today on that day) and send_notice (sends now, and only for someone with Manage on Pepper). A reminder is words and a time: it doesn\'t open the booking, the order or the page it is about.',
     examples: [
-      '"Remind me to call the plumber at 3": no tool. Pepper can offer add_hs_action due today, which has no time and is not private.',
-      '"Put a to-do on tomorrow\'s list: check the new starter\'s paperwork": no tool; Today has no source for it (SOURCES in api/src/services/opsToday.js has 18, all read from records).',
+      '"Put a to-do on tomorrow\'s list: check the new starter\'s paperwork": Pepper can remind the person asking; Today\'s list, which the others see, has no source for it (SOURCES in api/src/services/opsToday.js, all read from records).',
+      '"Tell the morning team the ice machine is playing up": no note for a shift. send_notice goes out now, to phones, by role.',
       '"This invoice shows a credit owed, remind us to chase it": only a return recorded in Purchasing makes the "Chase the credit note" task.',
-      'snooze_task\'s description says it is for "remind me later", but it only hides an existing task for up to a day.',
+      '"Remind me about this booking an hour before": the reminder keeps the words, and doesn\'t open the booking or move when it moves.',
       'A search of api/src/routes, shared/nav and admin/src/pages for handover, shift note and logbook finds nothing.',
       'send_notice sends at once; the rule triggers are fridge_reading, supplier_order, task_late, review_low, dish_over_target, variance_over_band, waste_logged and allergen_check_opened.',
-      'snooze_task moves a task that is already on Today; it cannot make a new reminder.',
-      'Memory across chats is not in the plan (docs/PEPPER_FIRST.md 9), so "remember to tell the morning team" is lost with the chat.',
     ],
-    says: 'Remind me to call the plumber at 3.',
-    buildOn: 'The feed and the task store: one more source in SOURCES with a title, a due time and an owner. The sweep would then send "due soon" 30 minutes before and "late" 30 minutes after with no new code (noticeKind() in api/src/services/notices.js goes by a task\'s due time), and "done by hand" is there already for 4 kinds (MANUAL_DONE_KINDS in shared/todayTasks.js, the route\'s "done" action). The H&S action form shows the card pattern.',
-    size: 'medium', worth: 'high', who: 'Everyone who uses Pepper, daily. It is the first thing people ask an assistant.',
+    says: 'Leave a note for whoever opens tomorrow: the ice machine is playing up.',
+    buildOn: 'The feed and the task store: one more source in SOURCES with a title, a due time and an owner. The sweep would then send "due soon" 30 minutes before and "late" 30 minutes after with no new code (noticeKind() in api/src/services/notices.js goes by a task\'s due time), and "done by hand" is there already for 4 kinds (MANUAL_DONE_KINDS in shared/todayTasks.js, the route\'s "done" action). Not the reminders table: that one is private to its person. A link from a reminder to a record: the registry\'s addresses (shared/registry).',
+    size: 'medium', worth: 'high', who: 'Shift leads and managers at every change of shift.',
     risk: ['permission'], riskNote: 'A to-do set for another person shows on their list: who may set one for whom needs deciding.',
-    proof: 'docs/CHAT_FIRST.md lines 71-75 (C3, C4, C5) and line 19 ("Everything else below is still to do"). api/src/services/opsToday.js: 39 task kinds, every one read from a route. Tools list: my_tasks, snooze_task, skip_task, assign_task are the only task tools (api/src/ai/tools/today.js). send_notice and make_rule ask for Manage on Pepper (api/src/ai/tools/rules.js:160, 354).',
+    proof: 'api/src/ai/tools/reminders.js reads and writes the person\'s own rows only (personOf() in api/src/services/reminders.js). api/src/services/opsToday.js: every kind of task is read from a route. Task tools: my_tasks, snooze_task, skip_task, assign_task (api/src/ai/tools/today.js). send_notice and make_rule ask for Manage on Pepper (api/src/ai/tools/rules.js).',
   },
   {
     id: 'later.events-no-trigger', theme: 'later',
@@ -1124,8 +1122,8 @@ export const ACROSS = [
   },
   {
     id: 'later.no-clock', theme: 'later',
-    title: 'Pepper can set only three things for later: a menu\'s publish, a report by email and a snoozed task. Nothing else takes "at 5 pm", "every Monday" or "in two hours"',
-    detail: 'Pepper acts only inside a chat turn, and a rule starts only from one of 8 things that happen in the app. None of the 8 is a time. Apart from records with a date of their own (a closure, time off, a due day), three tools carry a "when": publish_menu (a date and time), the report schedule tools (daily, weekly or monthly) and snooze_task (a task comes back). Any other change asked for later can only wait as a Confirm card, for up to 7 days, until a person presses it. So a standing job by the clock, or a change meant for tonight, still has to be remembered by a person.',
+    title: 'Pepper can set only four things for later: a menu\'s publish, a report by email, a snoozed task and a reminder for yourself. Nothing else takes "at 5 pm", "every Monday" or "in two hours"',
+    detail: 'Pepper acts only inside a chat turn, and a rule starts only from one of 8 things that happen in the app. None of the 8 is a time. Apart from records with a date of their own (a closure, time off, a due day), four kinds of tool carry a "when": publish_menu (a date and time), the report schedule tools (daily, weekly or monthly), snooze_task (a task comes back) and remind_me, which tells the person who asked and does nothing else. Any other change asked for later can only wait as a Confirm card, for up to 7 days, until a person presses it. So a standing job by the clock, or a change meant for tonight, still has to be remembered by a person.',
     examples: [
       'make_rule with "every Monday at 9 tell the managers to order the linen": the reader has no trigger for a time and answers "That isn\'t a rule Pepper can make" (toRule() in api/src/services/rules.js).',
       '"Take the notice off the website at 6": set_website_banner switches it now, on or off.',
@@ -1138,7 +1136,7 @@ export const ACROSS = [
     buildOn: 'A ninth trigger for the clock in shared/rules.js, fired from the task notices sweep: it already runs every 5 minutes for every venue, at the venue\'s own time, and already calls fireRules() for late tasks (api/src/services/notices.js sweepTenant()). nextRunAt() in shared/reports/schedule.js already works out "every day", "on these weekdays" and "once a month" at a venue\'s time. For a one-off change held until a time, a waiting card (ai_pending_actions, WAIT_DAYS in api/src/ai/chat.js) could carry a time, or a delayed queue job as the website\'s scheduled publish uses (api/src/routes/website.js:1062, jobs/website-publish.js).',
     size: 'large', worth: 'high', who: 'Owners and managers, most weeks: standing nudges, and changes meant for opening time, tonight or the weekend.',
     risk: ['guests_see', 'no_undo'], riskNote: 'Anything that runs with nobody there needs a rule\'s limits: reversible only, a cap, a record of each run.',
-    proof: 'shared/rules.js:53-150 TRIGGERS has 8 keys, none a time. Search for "remind" in api/src/ai finds only snooze_task\'s description (tools/today.js:160). Each row that holds a time for the app to act on is for one thing only: a menu release\'s go-live time (migration 165), the website\'s scheduled publish (082), a local info look-up\'s next run (240), a report schedule\'s next run (251), a gift voucher email\'s send day (329), a task\'s snooze, a dish\'s sold out until, a signage message\'s end. There is no general table of things to do later. Routes inventory: POST and DELETE /api/website/tenant-site/schedule-publish are called by no tool.',
+    proof: 'shared/rules.js:53-150 TRIGGERS has 8 keys, none a time. A reminder (migration 453) only tells its own person. Each row that holds a time for the app to act on is for one thing only: a menu release\'s go-live time (migration 165), the website\'s scheduled publish (082), a local info look-up\'s next run (240), a report schedule\'s next run (251), a gift voucher email\'s send day (329), a task\'s snooze, a dish\'s sold out until, a signage message\'s end, a person\'s reminder. There is no general table of things to do later. Routes inventory: POST and DELETE /api/website/tenant-site/schedule-publish are called by no tool.',
   },
   {
     id: 'later.assign-task', theme: 'later',
@@ -1356,7 +1354,7 @@ export const ACROSS = [
   {
     id: 'later.memory', theme: 'later',
     title: 'Pepper doesn\'t remember from one chat to the next, so "from now on" and "as I said last week" don\'t hold: that is on purpose',
-    detail: 'A standing wish said in a chat ("always remind me about the linen on Mondays", "from now on tell me when a big party books") is kept nowhere unless it becomes a rule, a report schedule or a setting. Pepper starts each new chat with the group\'s set-up and the person\'s access, not with what was said before. The requirements list memory (docs/CHAT_FIRST.md L3) and the plan leaves it out.',
+    detail: 'A standing wish said in a chat ("always put Soho first", "from now on tell me when a big party books") is kept nowhere unless it becomes a rule, a report schedule, a reminder or a setting. Pepper starts each new chat with the group\'s set-up and the person\'s access, not with what was said before. The requirements list memory (docs/CHAT_FIRST.md L3) and the plan leaves it out.',
     examples: [
       '"From now on, when I ask for the briefing, start with the cash": not kept.',
       '"I told you last week the walk-in runs warm in the mornings": not kept.',

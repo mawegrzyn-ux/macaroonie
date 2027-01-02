@@ -36,7 +36,7 @@ const DAYS = 'date=2026-10-19&from=2025-01-01&to=2027-12-31&week=2026-10-19&week
 const FOR_EVERYONE = {
   kds_flows: 'a kitchen flow every venue may use', order_lists: 'the group\'s', order_list_items: 'the group\'s', purchasing_settings: 'the group\'s', voucher_designs: 'the group\'s',
   allergen_checks: 'worked out again with every real venue in view', calorie_checks: 'the same',
-  reports: 'a person\'s own', report_schedules: 'a person\'s own', report_data_links: 'a person\'s own', user_notify: 'a person\'s own',
+  reports: 'a person\'s own', report_schedules: 'a person\'s own', report_data_links: 'a person\'s own', user_notify: 'a person\'s own', reminders: 'a person\'s own',
 }
 let ctx
 

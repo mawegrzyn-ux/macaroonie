@@ -25,6 +25,12 @@ export async function fill(ctx) {
     { path: '/food-safety', venue_id: V, tab: 'holds', label: mark + ' holds' },
     { path: '/rota' },
   ] }))
+  // ── A person's own reminder (migration 453), for tomorrow so it never goes
+  // off while the tests run, its words changed once (the row before that is kept) ──
+  const reminder = await step('reminder', () => post('/api/reminders', {
+    words: mark + ' ring the gas man', date: new Date(Date.now() + 2 * 86400_000).toISOString().slice(0, 10), time: '17:00', repeat: { every: 'day' }, venue_id: V,
+  }))
+  if (reminder) await step('reminder words', () => patch('/api/reminders/' + reminder.id, { words: mark + ' ring the gas man about the boiler' }))
   // ── Home's suggestions (migrations 282, 283): one dismissed, and a page
   // suggested to the viewer role with a venue and a tab ──
   await step('suggestion hide', () => post('/api/suggestions/hide', { key: '/bookings' }))

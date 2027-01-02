@@ -29,6 +29,7 @@ import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { usePermission } from '@/hooks/usePermission'
 import { inOfficeApp } from '@/lib/officeApp'
+import { pushDevice, offAtSignOut } from '@/lib/push'
 import { useOfficeVenue } from '@/components/layout/venue'
 import { Ask, Btn, ErrorNote, Field, Note, Pick, Section, inputCls } from '@/components/kit'
 import {
@@ -268,11 +269,11 @@ export function SharedDeviceSettings() {
   const [asking, setAsking] = useState(null)     // the shared device being stopped
 
   const mark = useMutation({
-    mutationFn: () => api.post('/shared-devices', { venue_id: venueId, name: name.trim(), kind: inOfficeApp() ? 'office_app' : 'browser' }),
+    mutationFn: () => api.post('/shared-devices', { venue_id: venueId, name: name.trim(), kind: inOfficeApp() ? 'office_app' : 'browser', push_device_id: pushDevice() }),
     onSuccess: r => { keepDevice(r.device, r.token); setName(''); setMessage('This device is now shared for ' + r.device.venue_name + '.'); qc.invalidateQueries({ queryKey: ['shared-devices'] }) },
     onMutate: () => setMessage(null),
   })
-  const { logout } = useAuth0()
+  const { logout, user } = useAuth0()
   const stop = useMutation({
     mutationFn: id => api.delete('/shared-devices/' + id),
     onMutate: () => setMessage(null),
@@ -284,7 +285,7 @@ export function SharedDeviceSettings() {
       if (r?.sign_out) {
         setMessage('Stopped. Signing out.')
         try { localStorage.removeItem('maca_auth0_org_hint') } catch { /* ignore */ }
-        logout({ logoutParams: { returnTo: window.location.origin } })
+        offAtSignOut(api, user?.sub).finally(() => logout({ logoutParams: { returnTo: window.location.origin } }))
         return
       }
       setMessage('Stopped sharing it.')

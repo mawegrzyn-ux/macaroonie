@@ -1362,6 +1362,19 @@ export function Section() {
         what is off the list). Eval: <Mono>api/eval/tasks/today.mjs</Mono> (snooze the fridge checks, skip the weekly
         checklist). Tests: <Mono>api/test/pepper-today.test.mjs</Mono>.
       </P>
+      <H3>Reminders by chat (migration 453)</H3>
+      <P>
+        <Mono>ai/tools/reminders.js</Mono> (section <Mono>reminders</Mono>, open): <Mono>remind_me</Mono> (reversible,{' '}
+        <Mono>inverse</Mono> deletes it), <Mono>my_reminders</Mono> (read) and <Mono>change_reminder</Mono> (reversible:{' '}
+        <Mono>action</Mono> change, later, done or stop; <Mono>inverse</Mono> = one step back), all through{' '}
+        <Mono>/api/reminders</Mono> (Docs, Today, Reminders). The card pins the day and time it worked out, so &ldquo;in 20
+        minutes&rdquo; is counted from when it was said, and the words, day and time can be changed on it (a card field of
+        kind <Mono>date</Mono> is new). <Mono>private: true</Mono> on a tool keeps what it said to its own person: GET{' '}
+        <Mono>/api/ai/done</Mono> sends nobody else the card&apos;s title, lines or message (and nobody at all on a shared
+        device), and these tools write their own audit row (<Mono>kept()</Mono>), with the time and never the words or an
+        error&apos;s text. Not by chat on a shared device: its chats are the signed-in account&apos;s. Tests:{' '}
+        <Mono>api/test/pepper-reminders.test.mjs</Mono>.
+      </P>
       <H3>Captures (step 6b, migration 281)</H3>
       <P>
         <Mono>ai_captures</Mono> (forced RLS): venue, kind <Mono>photo</Mono> | <Mono>voice</Mono> |{' '}

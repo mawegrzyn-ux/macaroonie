@@ -53,8 +53,8 @@ export const FIRST = [
     across: ['undo.rota-week-copy', 'undo.menu-draft', 'undo.page-takes-back'],
   },
   {
-    title: '"Remind me", "at five", "until Sunday"', size: 'large',
-    why: 'People say these to an assistant without thinking, and nearly all of them fail. A reminder or a note for the next shift is the small half and useful alone. A clock that starts a rule is the large half, and needs the owner\'s say on what may run with nobody there.',
+    title: '"Tell the next shift", "until Sunday", "every Monday"', size: 'large',
+    why: 'Pepper reminds the person asking, and nobody else. A note for the next shift or a to-do for a colleague is the small half, and needs the owner\'s say on who may set one for whom. An end time for what is switched off, and a clock that starts a rule, are the large half, and need their say on what may run with nobody there.',
     across: ['later.remind-me', 'later.no-end-time', 'later.no-clock'],
   },
 ]
@@ -68,7 +68,7 @@ export const STEPS = [
   { title: 'The kitchen\'s labels', what: 'A tray thawed, opened or made logged by chat with its dates and its label, and what is good until when read out.' },
   { title: 'Take it back', what: 'Undo for a copied rota week and for a menu\'s changes, and the changes the page takes back with one button.' },
   { title: 'Logins and roles', what: 'Who has a login and which venues, then someone\'s role and venues changed. Then what a role may do, in the office and on the till. Every card says who can do more or less afterwards, and giving someone more asks for a typed word.' },
-  { title: 'Later', what: 'Reminders and notes for the next shift first. Then an end time for what is switched off. Then a rule that starts by the clock, and more of the things that happen in the app.' },
+  { title: 'Later', what: 'Notes for the next shift and to-dos for a colleague first. Then an end time for what is switched off. Then a rule that starts by the clock, and more of the things that happen in the app.' },
 ]
 
 export const HOW = [

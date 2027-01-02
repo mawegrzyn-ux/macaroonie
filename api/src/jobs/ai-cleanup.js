@@ -59,6 +59,9 @@ export function start(log) {
     // Sent task notices (migration 262) after 30 days.
     const { cleanUpNotices } = await import('../services/notices.js')
     await cleanUpNotices()
+    // Reminders (migration 453): ticked off after 30 days, deleted after one, left after 90.
+    const { cleanUpReminders } = await import('../services/reminders.js')
+    await cleanUpReminders()
     // The usage record (migration 270) after 90 days.
     const { cleanUpUsage } = await import('../services/usageRecord.js')
     await cleanUpUsage()

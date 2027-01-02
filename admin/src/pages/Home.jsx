@@ -8,7 +8,8 @@
 // task with one action: a form opened right here (the same shared panels the
 // Food safety and Checklists pages use, saving through the same routes) or
 // the page it belongs to. Under them asks to tap for the day (they go to
-// Pepper; the bar above the page finds pages), the person's pins
+// Pepper; the bar above the page finds pages), the person's own reminders
+// (components/home/Reminders.jsx), their pins
 // (components/home/Pins.jsx) and suggestions (components/home/Suggestions.jsx),
 // the managers' Skipped today (components/home/TaskActions.jsx), the week
 // ahead from Local info (WeekAhead) and the For review slot
@@ -40,6 +41,7 @@ import { keepVenue, readVenue } from '@/lib/todayVenue'
 import { FormSheet, Go } from '@/components/forms/FormSheet'
 import PinStrip from '@/components/home/Pins'
 import Suggestions from '@/components/home/Suggestions'
+import Reminders from '@/components/home/Reminders'
 import Sites from '@/components/home/Sites'
 import { TaskActions, TaskMoreButton, TaskOwner, SetAside, SkippedToday } from '@/components/home/TaskActions'
 import ReviewSlot from '@/components/ai/ReviewSlot'
@@ -161,6 +163,9 @@ export default function Home() {
 
           {/* What needs doing, before anything else to read (docs/OFFICE_UI.md 5.4). */}
           {d && <TaskBoard d={d} onForm={t => setForm({ ...t.action, task: t })} />}
+
+          {/* The person's own (migration 453): private, so never among the tasks above. */}
+          <Reminders venueId={d?.venue?.id || venueId || null} canAskAi={!!ask?.canAskAi} />
 
           <SkippedToday />
 

@@ -150,6 +150,15 @@ export const lines = [
     check: 'second',
   },
   {
+    id: 'shell.home-reminders', page: '/', where: 'Home and the phone\'s Today, Your reminders', kind: 'change',
+    what: 'Set a reminder for yourself, once or repeating; see what waits; change, put off, tick off or delete one',
+    pepper: 'yes', tools: ['remind_me', 'my_reminders', 'change_reminder'],
+    routes: ['POST /api/reminders', 'PATCH /api/reminders/:id', 'DELETE /api/reminders/:id', 'POST /api/reminders/:id/later', 'POST /api/reminders/:id/done', 'POST /api/reminders/:id/back'],
+    note: 'For the person asking alone: for someone else or the next shift is later.remind-me. Not by chat on a shared device, whose chats are its account\'s: there on Home, with an office PIN.',
+    proof: 'api/src/ai/tools/reminders.js goes through the page\'s own routes (api/src/routes/reminders.js); api/test/pepper-reminders.test.mjs sets, changes, ticks off and undoes one.',
+    check: 'ran',
+  },
+  {
     id: 'shell.home-suggestions-see', page: '/', where: 'Home, Suggested for you', kind: 'see',
     what: 'See the pages Home suggests to you and why',
     pepper: 'page', tools: [],

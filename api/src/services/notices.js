@@ -150,11 +150,12 @@ export function settingsOf(row) {
 // ── Delivery ──────────────────────────────────────────────────
 const EXPO_PUSH = 'https://exp.host/--/api/v2/push/send'
 
-async function sendWeb(token, payload) {
+async function sendWeb(token, { ttl, ...payload }) {
   const keys = await vapidKeys()
   try {
     await webpush.sendNotification(JSON.parse(token), JSON.stringify(payload), {
-      TTL: 60 * 60,
+      // How long the push service keeps trying a phone that is off (an hour for a task).
+      TTL: ttl ?? 60 * 60,
       vapidDetails: { subject: officeOrigin(), publicKey: keys.publicKey, privateKey: keys.privateKey },
     })
     return { ok: true }
@@ -168,7 +169,7 @@ async function sendApp(token, payload) {
     const res = await fetch(EXPO_PUSH, {
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json' },
-      body: JSON.stringify({ to: token, title: payload.title, body: payload.body, data: { url: payload.url }, sound: 'default', channelId: 'tasks' }),
+      body: JSON.stringify({ to: token, title: payload.title, body: payload.body, data: { url: payload.url }, sound: 'default', channelId: 'tasks', ...(payload.ttl ? { ttl: payload.ttl } : {}) }),
       signal: AbortSignal.timeout(10_000),
     })
     const out = await res.json().catch(() => ({}))

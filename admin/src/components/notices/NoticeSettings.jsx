@@ -5,7 +5,8 @@
 // Macaroonie Office app's push), what to send (due soon, late, which venues
 // and areas, quiet hours: explicit Save), and the devices they go to.
 // Shown on the phone app's Notices page and in the office's Settings.
-// Notices only ever come for tasks the person can do.
+// Notices only ever come for tasks the person can do, and for the reminders
+// they set themselves (migration 453), which no choice here but the first holds back.
 
 import { useEffect, useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -14,11 +15,8 @@ import { format } from 'date-fns'
 import { useApi } from '@/lib/api'
 import { cn } from '@/lib/utils'
 import { Btn, Check, ConfirmDelete, ErrorNote, Field, Note, SaveRow, Section, Switch, errorText, inputCls } from '@/components/kit'
-import { pushSupport, turnOnHere, turnOffHere } from '@/lib/push'
+import { pushSupport, turnOnHere, turnOffHere, pushDevice as readDevice, keepPushDevice as keepDevice } from '@/lib/push'
 
-const DEVICE_KEY = 'maca_push_device'
-const readDevice = () => { try { return localStorage.getItem(DEVICE_KEY) } catch { return null } }
-const keepDevice = id => { try { id ? localStorage.setItem(DEVICE_KEY, id) : localStorage.removeItem(DEVICE_KEY) } catch { /* private mode */ } }
 const errText = errorText
 
 function Row({ checked, onChange, label, hint, testId }) {
@@ -77,7 +75,7 @@ export default function NoticeSettings() {
 
   return (
     <div className="space-y-4" data-testid="notice-settings">
-      <Section title="This device" hint="A notice when one of today's tasks is due soon and when it goes late, once each, for tasks you can do.">
+      <Section title="This device" hint="A notice when one of today's tasks is due soon and when it goes late, once each, for tasks you can do. Your own reminders come here too, unless the device is shared.">
         {!support ? (
           <Note testid="notice-unsupported">This browser can&apos;t show notices. On a phone, add the app to the home screen first, or use the Macaroonie Office app.</Note>
         ) : here ? (
@@ -102,7 +100,7 @@ export default function NoticeSettings() {
         <Field group label="About" hint={draft.areas.length ? null : 'None ticked: everything.'}>
           <div className="grid sm:grid-cols-2 gap-x-6">{data.areas.map(a => <Check key={a.key} checked={draft.areas.includes(a.key)} onChange={() => toggleIn('areas', a.key)} label={a.label} testid={'notice-area-' + a.key} />)}</div>
         </Field>
-        <Field group label="Quiet hours" hint="In the venue's time. Nothing is sent between them.">
+        <Field group label="Quiet hours" hint="In the venue's time. Nothing is sent between them, except a reminder you set yourself.">
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <input type="time" value={draft.quiet_from || ''} onChange={e => set({ quiet_from: e.target.value || null, quiet_to: draft.quiet_to || (e.target.value ? '07:00' : null) })}
               aria-label="Quiet from" data-testid="notice-quiet-from" className={cn(inputCls, 'w-auto')} />

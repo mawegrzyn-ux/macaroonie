@@ -116,7 +116,8 @@ export const todayTools = [
       'The person\'s task list at a venue for a day (default today), as Home shows it: grouped late, now, next and later, ' +
       'each with its due time, what is left to do, who it is assigned to, and whether they can do it; plus what is off the ' +
       'list for the day (skipped with the reason, snoozed until when, marked done) and areas their role can\'t see. ' +
-      'mine: only tasks assigned to them. Worked out from the data, so it is the same list with the AI switched off.',
+      'mine: only tasks assigned to them. Worked out from the data, so it is the same list with the AI switched off. Reminders they set for ' +
+      'themselves are not on it: my_reminders.',
     input: z.object({
       venue: VenueText,
       date: DAY.optional(),
@@ -160,7 +161,7 @@ export const todayTools = [
     title: 'Snooze a task',
     description:
       'Hides tasks from today\'s list at a venue for a while (minutes) or until a time today (until, HH:MM at the venue); ' +
-      'they come back then. For "remind me later" or "not now". Several tasks of one kind (the morning and afternoon fridge ' +
+      'they come back then. For "not now" or "remind me later" about a task on that list; something of the person\'s own is remind_me. Several tasks of one kind (the morning and afternoon fridge ' +
       'checks) are snoozed together. Undo brings them back.',
     preconditions: ['The tasks must be on today\'s list and the person\'s role must be able to change them.'],
     input: z.object({

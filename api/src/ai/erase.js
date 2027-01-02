@@ -11,7 +11,8 @@
 // unanswered cards cancelled, and is closed (closed_reason 'erased'). A chat's history is replayed to the model
 // exactly as stored, so one that has been edited can be read but not carried
 // on. The audit (ai_actions) has the identifiers replaced in its input and
-// result, and so has a picture's instructions (ai_images, migration 336). A
+// result, and so has a picture's instructions (ai_images, migration 336) and
+// the team's own reminders (migration 453: the phone there in any spelling). A
 // first name on its own, or a phone written another way, isn't matched.
 // Their WhatsApp chats (migration 434) are deleted whole instead, found by
 // phone in any spelling and by the bookings made in them. Erasing a loyalty
@@ -31,6 +32,7 @@ import { sql, systemSql, withTenant } from '../config/db.js'
 import { eraseWhatsAppChats } from '../services/whatsappErase.js'
 export { customerWhatsApp } from '../services/whatsappErase.js'   // for the customer's data export
 import { phoneKey } from '../../../shared/phone.js'
+import { WORDS_MAX } from '../../../shared/reminders.js'
 
 const REMOVED = '[removed]'
 const NOBODY = /(?!)/gu   // matches nothing
@@ -108,6 +110,23 @@ const likesOf = identifiers =>
 export const phoneKeysOf = values => [...new Set(values.filter(v => /^[\d\s()+.-]+$/.test(String(v ?? ''))).map(phoneKey).filter(Boolean))]
 
 export const emailsOf = values => [...new Set(values.map(v => String(v ?? '').trim()).filter(v => /^\S+@\S+\.\S+$/.test(v)))]
+
+/** The words with any of these phone numbers taken out, however they are typed: 07700 900123 and +44 7700 900123 are one. */
+export function withoutPhones(text, keys) {
+  if (!keys.length) return text
+  return text.replace(/\+?\(?\d[\d\s()+.-]{5,}\d/g, run => {
+    // A time or a table may be typed right after it ("07700 900123 7"): the shortest part that is the number.
+    const parts = run.split(/(\s+)/)
+    for (let n = 1; n <= parts.length; n++) {
+      for (let i = 0; i + n <= parts.length; i++) {
+        if (!keys.includes(phoneKey(parts.slice(i, i + n).join('')))) continue
+        const from = i >= 2 && /^(\+|00)\d{1,3}$/.test(parts[i - 2]) ? i - 2 : i   // its +44 with it
+        return parts.slice(0, from).join('') + REMOVED + withoutPhones(parts.slice(i + n).join(''), keys)
+      }
+    }
+    return run
+  })
+}
 
 /**
  * One erasure at a time in a group: each reads a chat, takes its person out and writes it back, so two at
@@ -235,6 +254,22 @@ export async function eraseFromAi(tx, tenantId, values, { bookingIds = [], whats
   `
   for (const p of pictures.filter(p => hit(p.prompt))) {
     await tx`UPDATE ai_images SET prompt = ${scrub(p.prompt, re)} WHERE id = ${p.id} AND tenant_id = ${tenantId}`
+  }
+  // A person's own reminders (migration 453) go on, without the guest in them: what they typed ("ring
+  // Sarah back on 07700 900123"), and the words before their last change. The number is found in any
+  // spelling, by the whole erasure only: a member's own button never proves a phone.
+  const keys = whatsapp ? phoneKeysOf(values) : []
+  const ownWords = await tx`
+    SELECT id, words, before FROM reminders
+     WHERE tenant_id = ${tenantId}
+       AND (words ILIKE ANY(${likes}::text[]) OR COALESCE(before->>'words', '') ILIKE ANY(${likes}::text[])
+            OR (${keys.length > 0} AND (words ~ '[0-9]{3}' OR COALESCE(before->>'words', '') ~ '[0-9]{3}')))
+     ORDER BY id FOR UPDATE`
+  const erased = w => (w == null ? w : withoutPhones(hit(w) ? scrub(w, re) : w, keys).slice(0, WORDS_MAX))
+  for (const r of ownWords) {
+    const words = erased(r.words), was = erased(r.before?.words)
+    if (words === r.words && was === r.before?.words) continue
+    await tx`UPDATE reminders SET words = ${words}, before = ${r.before ? tx.json({ ...r.before, words: was }) : null} WHERE id = ${r.id} AND tenant_id = ${tenantId}`
   }
   // Menu searches (migration 270) whose words name the guest: a staff
   // member may have searched for them. The row is only a count, so it goes.

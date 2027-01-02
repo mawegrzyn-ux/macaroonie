@@ -40,7 +40,7 @@ export function Section() {
         head={['Route', 'What']}
         rows={[
           ['GET /', 'The group\'s shared devices and who is on each (Settings View)'],
-          ['POST /', '{ venue_id, name, kind }: mark this device shared (Settings Manage); the answer holds the device token (sd_ + 64 hex) once'],
+          ['POST /', '{ venue_id, name, kind, push_device_id }: mark this device shared (Settings Manage), its notices with it (push_devices.shared_device_id: a person\'s own reminders never go there); the answer holds the device token (sd_ + 64 hex) once'],
           ['DELETE /:id', 'Stop a device being shared: Settings Manage or the person who shared it (created_by). Judged by stopRefusal(), not the guard (config FREE): an office PIN person switched in answers for themselves; otherwise the account, and on a shared device an account with an office PIN of its own gets person_needed / office_pin_needed first. Answers { ok, sign_out }: sign_out true when the device stopped itself with no office PIN person switched in, and SharedDeviceSettings then calls logout() (the Office app: its auth.signOut), so nobody holding the device keeps the account without signing in. Stopping a different device from a shared one needs an office PIN person who may (else person_needed / office_pin_needed). GET / and GET /this give can_stop'],
           ['GET /this', 'The device the X-Shared-Device header names and the person switched in; 404 code shared_device_unknown for a token no group the account is in knows. Another group\'s device the account belongs to is refused by the guard first (409 shared_device_other_group)'],
           ['GET /people', 'Who can switch in: the venue\'s cash_staff with a till PIN, the group\'s users with an office PIN'],
