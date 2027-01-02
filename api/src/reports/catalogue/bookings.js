@@ -12,6 +12,12 @@ const LIVE = "{t}.status NOT IN ('cancelled', 'no_show')"
 const PAID = "{t}.status IN ('succeeded', 'refunded', 'partially_refunded')"
 const LEAD = '((' + DAY + ') - ({t}.created_at AT TIME ZONE {tz})::date)'
 
+// Seconds at the table, when both taps were made as it happened (migration 454). Under five minutes: both tapped at once.
+const SECS = 'EXTRACT(EPOCH FROM ({t}.left_at - {t}.seated_at))'
+const REAL = '(CASE WHEN ' + SECS + ' >= 300 THEN ' + SECS + ' END)'
+const WAIT = 'EXTRACT(EPOCH FROM ({t}.seated_at - {t}.arrived_at))'
+const TIMED = '{t}.status = \'checked_out\' AND ' + REAL + ' IS NOT NULL'
+
 /** Where these subjects come in the catalogue (index.js gathers this folder by it, then by file name). */
 export const order = 40
 
@@ -142,6 +148,13 @@ export const subjects = [
       starts_at: moment('starts_at', { label: 'Starts' }),
       ends_at: moment('ends_at', { label: 'Ends' }),
       length: duration({ sql: 'EXTRACT(EPOCH FROM ({t}.ends_at - {t}.starts_at))' }, { label: 'Length' }),
+      arrived_at: moment('arrived_at', { label: 'Arrived at', about: 'When staff marked them Arrived, as it happened. Kept since 2 January 2027.' }),
+      seated_at: moment('seated_at', { label: 'Seated at', about: 'When staff marked them Seated, as it happened. Kept since 2 January 2027.' }),
+      left_at: moment('left_at', { label: 'Left at', about: 'When staff marked them Left, as it happened. Kept since 2 January 2027.' }),
+      real_length: duration({ sql: REAL }, { label: 'Real length', about: 'From Seated to Left. Empty when either wasn\'t marked as it happened, or both were marked within five minutes.',
+        synonyms: ['table time', 'dwell time', 'how long guests stayed'] }),
+      planned_length: duration({ sql: '({t}.planned_mins * 60)' }, { label: 'Planned length when seated', about: 'How long the table was booked for as the guests sat down, whatever staff changed after.' }),
+      wait: duration({ sql: WAIT }, { label: 'Wait for the table', about: 'From Arrived to Seated.' }),
       created_at: moment('created_at', { label: 'Booked at' }),
       lead_days: number({ sql: LEAD }, { label: 'Days booked ahead', decimals: 0 }),
       booked_ahead: choice({ sql: `(CASE WHEN ${LEAD} <= 0 THEN 'same_day' WHEN ${LEAD} = 1 THEN 'day_before' WHEN ${LEAD} <= 6 THEN 'week' WHEN ${LEAD} <= 13 THEN 'two_weeks' ELSE 'longer' END)` },
@@ -178,6 +191,11 @@ export const subjects = [
         synonyms: ['no show percentage'], instructions: 'A rate: read it from the rows, never work it out from the counts yourself.' }),
       cancel_rate: ratio('cancelled', 'made', { type: 'percent', label: 'Cancelled rate', about: 'Cancelled bookings out of every booking made.' }),
       average_party: ratio('guests', 'bookings', { label: 'Average party', decimals: 1, about: 'Guests divided by bookings, not counting cancelled bookings and no-shows.' }),
+      timed: count({ label: 'Bookings timed', where: TIMED, about: 'Bookings whose guests were marked Seated and Left as it happened. Times are kept since 2 January 2027.' }),
+      average_real_length: avg({ sql: REAL }, { type: 'duration', label: 'Average real length', where: TIMED, about: 'From Seated to Left, over the bookings timed.',
+        synonyms: ['average table time', 'average dwell time', 'turn time'], instructions: 'Real table time. Say how many bookings were timed: it only counts those.' }),
+      average_planned_length: avg({ sql: '({t}.planned_mins * 60)' }, { type: 'duration', label: 'Average planned length', where: TIMED, about: 'How long the same bookings were planned for as their guests sat down.' }),
+      average_wait: avg({ sql: WAIT }, { type: 'duration', label: 'Average wait for the table', where: '{t}.arrived_at IS NOT NULL AND {t}.seated_at IS NOT NULL', about: 'From Arrived to Seated, over the bookings marked both.' }),
       average_lead: avg({ sql: LEAD }, { label: 'Average days ahead', decimals: 1, where: LIVE, about: 'How many days before their day bookings were made, on average; cancelled bookings and no-shows left out.' }),
     },
     links: {
@@ -192,7 +210,8 @@ export const subjects = [
     // manage_token is the guest's key to their booking: never offered.
     // is_generated marks bookings made on the Test data page (migration 370),
     // which reports read like real bookings on purpose, as the till's do.
-    skip: ['updated_at', 'manage_token', 'is_generated'],
+    // times_undone: what a mis-tap cleared, for ten minutes' use (migration 454).
+    skip: ['updated_at', 'manage_token', 'is_generated', 'times_undone'],
   }),
 
   subject({

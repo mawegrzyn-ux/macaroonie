@@ -72,6 +72,21 @@ export const starters = [
   }),
 
   starter({
+    key: 'bookings_real_length',
+    name: 'How long guests really stay',
+    about: 'From sitting down to leaving, beside how long the table was planned for, by party size, and how long guests waited for their table. Only bookings marked Seated and Left as it happened count, since 2 January 2027.',
+    period: 'last_month',
+    spec: {
+      subject: 'bookings.bookings',
+      filters: [{ field: 'real_length', op: 'not_empty' }],
+      rows: ['party_size'],
+      values: m('timed', 'average_planned_length', 'average_real_length', 'average_wait'),
+      sort: [{ by: 'party_size', dir: 'asc' }],
+      drill: { down: [{ field: 'date', bucket: 'weekday' }, 'venue.name'], rows: [...BOOKING_ROWS, 'seated_at', 'left_at', 'planned_length', 'real_length'] },
+    },
+  }),
+
+  starter({
     key: 'bookings_party_sizes',
     name: 'Party sizes',
     about: 'Bookings by the size of the party, with their guests and each size\'s share of bookings.',

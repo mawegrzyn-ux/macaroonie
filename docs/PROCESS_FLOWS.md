@@ -625,7 +625,7 @@ Sizes are minutes of building with tests, browser check and notes, on the scale 
 
 | # | Step | What the owner gets | Size | Areas | Leans on |
 |---|---|---|---|---|---|
-| **0** | **When guests arrived, sat down and left** | Real table times, kept from the day it ships. Every month without them is lost | 20 to 35 | bookings | nothing |
+| **0** | **When guests arrived, sat down and left** (built 2 Jan 2027, migration 454) | Real table times, kept from the day it ships. Every month without them is lost | 20 to 35 | bookings | nothing |
 | | *The book* | | | | |
 | **1** | **The steps of a recipe** (built 1 Jan 2027) | The group's stations, and each recipe's steps with hands and clock, on one page; processes of the group's own; Pepper reads, writes and changes them | 60 to 85; 90 to 130 with Pepper | work (new), pepper | recipes |
 | **2** | **On the phone and on paper, with pictures** | Staff open their station's page and read the steps; a stopwatch fills in times nobody knows; a card to print | 40 to 75 | work, shell | 1 |
@@ -707,6 +707,8 @@ Pull request title: `How we work: the steps of a recipe (new area work; api/src/
 
 A time beside each booking status: `arrived_at`, `seated_at`, `left_at`, kept by one trigger (before an insert, or an update of `status`), as migration 391 keeps `cancelled_at`. So it doesn't matter who writes the status: the status route and the walk-in in
 `api/src/routes/bookings.js`, or a cancellation. Bookings made as test data (`is_generated`) are left alone. Going back to an earlier status clears the later times and keeps the earlier ones; a status come back to within ten minutes keeps its first time. The bookings report gets real length beside planned length. No new tap for anyone. Tying a booking to its bill is a later piece.
+
+**As built** (2 Jan 2027): a time is kept only from three hours before the booking to three after it, so a list tidied the next morning gives none; the planned length is the one they sat down with, as staff stretch bookings during service; cancelled and no-show clear the times.
 
 ### 12.3 One set of examples for every step
 

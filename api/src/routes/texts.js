@@ -35,6 +35,8 @@ const Words = z.string().trim().max(1000).nullable().transform(v => v || null)
 const Venue = z.object({
   made_on: z.boolean(), made_to: z.enum(['everyone', 'no_email']), made_words: Words,
   day_on: z.boolean(), day_at: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), day_words: Words,
+  // The phone order's text. Left out: it stays as it is.
+  order_words: Words.optional(),
 })
 const by = req => req.user?.email || null
 
@@ -80,8 +82,9 @@ export default async function textRoutes(app) {
     const body = Venue.parse(req.body)
     return withTenant(req.tenantId, async tx => {
       const v = await venueOf(tx, req.tenantId, Uuid.parse(req.params.venueId))
-      for (const words of [body.made_words, body.day_words]) {
-        const p = words && wordsProblem(words, { ...SAMPLE, venue: v.name })
+      if (body.order_words === undefined) body.order_words = (await venueTexts(tx, req.tenantId, v.id)).order_words
+      for (const [kind, words] of [['booking_made', body.made_words], ['booking_day', body.day_words], ['order_pay', body.order_words]]) {
+        const p = words && wordsProblem(words, { ...SAMPLE, venue: v.name }, kind)
         if (p) throw httpError(422, p)
       }
       await saveVenueTexts(tx, req.tenantId, v.id, body, by(req))
