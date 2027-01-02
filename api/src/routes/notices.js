@@ -7,7 +7,10 @@
 //
 //   GET    /settings        { settings, devices, vapid_public_key, areas, kinds }
 //   PUT    /settings        the whole settings (a whole save)
-//   POST   /devices         { kind: web | app, token, label } -> { id }
+//   POST   /devices         { kind: web | app, token, label } -> { id }; on a
+//                           shared device it says so (shared_device_id): a
+//                           person's own reminders never go there
+//                           (services/reminders.js)
 //   DELETE /devices/:id
 //   POST   /test            a test notice to this person's devices
 
@@ -92,10 +95,10 @@ export default async function noticesRoutes(app) {
     const raw = b.kind === 'web' ? JSON.stringify(b.token) : b.token
     const hash = tokenHash(b.kind === 'web' ? b.token.endpoint : b.token)
     const [row] = await withTenant(req.tenantId, tx => tx`
-      INSERT INTO push_devices (tenant_id, user_sub, kind, token, token_hash, label)
-      VALUES (${req.tenantId}, ${req.user.sub}, ${b.kind}, ${seal(raw)}, ${hash}, ${b.label ?? null})
+      INSERT INTO push_devices (tenant_id, user_sub, kind, token, token_hash, label, shared_device_id)
+      VALUES (${req.tenantId}, ${req.user.sub}, ${b.kind}, ${seal(raw)}, ${hash}, ${b.label ?? null}, ${req.sharedDevice?.id ?? null})
       ON CONFLICT (tenant_id, token_hash) DO UPDATE SET
-        user_sub = EXCLUDED.user_sub, token = EXCLUDED.token, label = COALESCE(EXCLUDED.label, push_devices.label),
+        user_sub = EXCLUDED.user_sub, shared_device_id = EXCLUDED.shared_device_id, token = EXCLUDED.token, label = COALESCE(EXCLUDED.label, push_devices.label),
         last_seen_at = now(), last_error = NULL
       RETURNING *`)
     reply.code(201)

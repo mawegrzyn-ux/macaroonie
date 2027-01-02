@@ -113,6 +113,7 @@ export const ACTION_LABELS = {
   delete_report: 'Deleted a report', share_report: 'Shared a report', export_report: 'Kept a report file',
   schedule_report: 'Scheduled a report', change_schedule: 'Changed a report schedule',
   pause_schedule: 'Paused or resumed a report schedule', send_report: 'Emailed a report',
+  remind_me: 'Set a reminder', change_reminder: 'Changed a reminder',
   snooze_task: 'Snoozed a task', skip_task: 'Skipped a task', assign_task: 'Assigned a task',
   read_recipes: 'Read recipes in as drafts', make_recipe: 'Wrote a draft recipe', link_recipes: 'Linked dishes to recipes',
   save_scenario: 'Saved a cost scenario', push_scenario_prices: 'Put a scenario\'s prices in a menu\'s draft',

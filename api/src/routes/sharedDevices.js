@@ -31,7 +31,9 @@
 
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
-import { withTenant } from '../config/db.js'
+import { systemSql, withTenant } from '../config/db.js'
+import { asSystem } from '../config/venueLimit.js'
+import { tokenHash } from '../services/notices.js'
 import { requireAuth, requirePermission, permissionLevel } from '../middleware/auth.js'
 import { permissionAtLeast } from '../config/modules.js'
 import { httpError } from '../middleware/error.js'
@@ -47,6 +49,8 @@ const MarkBody = z.object({
   venue_id: z.string().uuid(),
   name:     z.string().trim().min(1).max(NAME_MAX),
   kind:     z.enum(['browser', 'office_app']).default('browser'),
+  // This browser's push address, or the app's token, when its notices may be on here (migration 453).
+  push_address: z.string().min(10).max(1000).nullable().optional(),
 })
 const ActBody = z.object({
   person: z.string().regex(/^(staff|user):[0-9a-f-]{36}$/i),
@@ -228,6 +232,13 @@ export default async function sharedDeviceRoutes(app) {
         RETURNING id, name, kind, venue_id`
       return { ...d, venue_name: v.name }
     })
+    // Its notices are the shared device's from now on, in every group they were turned on in here: a
+    // person's own reminders in another group would come up on it all the same. By the browser's own
+    // address, not a row's id: a browser remembers one id, and may hold a row in each group.
+    if (body.push_address) {
+      await asSystem('this browser\'s notices, by its own push address, in every group', () => systemSql`
+        UPDATE push_devices SET shared_device_id = ${row.id} WHERE token_hash = ${tokenHash(body.push_address)}`)
+    }
     return reply.code(201).send({ device: deviceView(row), token })
   })
 

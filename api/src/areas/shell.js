@@ -10,6 +10,7 @@ import opsRoutes from '../routes/ops.js'
 import noticesRoutes from '../routes/notices.js'
 import usageRoutes from '../routes/usage.js'
 import pinsRoutes from '../routes/pins.js'
+import reminderRoutes from '../routes/reminders.js'
 import suggestionRoutes from '../routes/suggestions.js'
 import businessDetailsRoutes from '../routes/businessDetails.js'
 import officeLookRoutes from '../routes/officeLook.js'
@@ -20,6 +21,8 @@ export const routes = [
   [noticesRoutes, { prefix: '/api/notices' }],
   [usageRoutes, { prefix: '/api/usage' }],
   [pinsRoutes, { prefix: '/api/pins' }],
+  // A person's own reminders (migration 453)
+  [reminderRoutes, { prefix: '/api/reminders' }],
   [suggestionRoutes, { prefix: '/api/suggestions' }],
   [businessDetailsRoutes, { prefix: '/api/business-details' }],
   [officeLookRoutes, { prefix: '/api/office-look' }],

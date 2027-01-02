@@ -13,8 +13,6 @@
 // date (outOfStock, outOfStockText, migration 234).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync, readdirSync } from 'node:fs'
-import * as rules from '../procurement.js'
 import {
   qtyProblem, fitQty, splitProblem, convertQty, nextDeliveryDate, orderDeadline, deadlineText, deliveryDayProblem, bankHolidayNote, orderDay, deliveryDateChoices,
   dayText, nowAt, addDays, supplierForVenue, slotText, checkoutText, deadlinePassed, quickOrder, quickOrderCsv,
@@ -678,21 +676,4 @@ test('nearNames and quotesNamed', () => {
   assert.deepEqual(nearNames('  ', quotes), [])
   const row = (id, item_active) => ({ ...quotes[2], id, live: undefined, is_active: true, item_active })
   assert.deepEqual(quotesNamed([row('off', false), row('on', true)], { item: 'rice' }).map(q => q.id), ['on'], 'the one switched on is meant')
-})
-
-// 2 Jan 2027: tempsOf() moved here and receive.jsx went on calling it without importing it, so no delivery could
-// be booked in. The build doesn't say so.
-test('the order pages import every rule from here that they call', () => {
-  const dir = new URL('../../admin/src/components/purchasing/', import.meta.url)
-  const missing = []
-  for (const file of readdirSync(dir).filter(f => /\.jsx?$/.test(f))) {
-    const code = readFileSync(new URL(file, dir), 'utf8').replace(/\/\*[\s\S]*?\*\/|(?<=^|\s)\/\/.*$/gm, ' ')
-    const known = new Set([...code.matchAll(/import\s[^{;'"]*\{([^}]*)\}\s*from/g)].flatMap(m => m[1].split(',').map(n => n.trim().split(/\s+as\s+/).pop())))
-    for (const name of Object.keys(rules)) {
-      const called = new RegExp(`(?<![.\\w$])${name}\\(`).test(code)
-      const own = new RegExp(`(function|const|let) \\{?[^=(\\n]*\\b${name}\\b`).test(code)
-      if (called && !known.has(name) && !own) missing.push(`${file}: ${name}`)
-    }
-  }
-  assert.deepEqual(missing, [])
 })

@@ -118,7 +118,7 @@ export const PAGES = [
     path: '/privacy', view: 'platform/site/privacy.eta', foot: 'Privacy policy', legal: true,
     title: 'Privacy policy | ' + BASE,
     description: 'How Macaroonie uses personal data: visitors to this site, people who register interest, our customers and their staff, and guests of restaurants that use Macaroonie. Cookies included.',
-    updated: '29 December 2026',
+    updated: '2 January 2027',
     cta: false,
   },
   {
@@ -128,7 +128,7 @@ export const PAGES = [
     path: '/delete-account', view: 'platform/site/delete-account.eta', foot: 'Delete your account',
     title: 'Delete your Macaroonie account | ' + BASE,
     description: 'How to have your Macaroonie staff account deleted, including the one you use in the Macaroonie Office app: ask your employer or email us, and what is deleted and what is kept.',
-    updated: '23 December 2026',
+    updated: '2 January 2027',
     cta: false,
   },
 ]

@@ -8,6 +8,12 @@ export const objects = [
     page: '/',
     actions: ['snooze_task', 'skip_task', 'assign_task'],
   },
+  {
+    key: 'today.reminders', label: 'Reminder', plural: 'Reminders', words: ['remind me', 'remember'],
+    table: 'reminders',
+    page: '/',
+    actions: ['remind_me', 'change_reminder'],
+  },
 ]
 
 export const notObjects = {

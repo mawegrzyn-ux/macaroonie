@@ -47,6 +47,8 @@ export const decisions = {
     // Each change on a shared device and its person (a report subject on the
     // share of named changes is a follow-up, docs/claude/outstanding/core.md).
     'A log of requests, kept for the record': ['shared_device_changes'],
+    // Migration 453: nobody else sees that a person has one, or what it says.
+    'A person\'s own reminders, private to them': ['reminders'],
     'Layouts and designs with nothing to count': ['nav_items', 'dashboard_tiles', 'home_pins'],
     'Working state that changes from minute to minute': [
       // Push notices (migration 262): where a person's notices go, their own

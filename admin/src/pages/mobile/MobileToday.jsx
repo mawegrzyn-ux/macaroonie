@@ -19,6 +19,7 @@ import { greeting, firstName, Glance, WeekAhead, TaskBoard, FormSheet } from '@/
 import { ErrorNote, Note } from '@/components/kit'
 import { useTodayFeed, opsLink } from '@/mobile/today'
 import CaptureButton from '@/components/ai/CaptureButton'
+import Reminders from '@/components/home/Reminders'
 
 export default function MobileToday() {
   const api = useApi()
@@ -84,6 +85,8 @@ export default function MobileToday() {
       {feed.error?.status === 404 && !venueId && <Note>{feed.error.message}.</Note>}
 
       {d && <TaskBoard d={d} onForm={t => setForm({ ...t.action, task: t })} linkFor={opsLink} />}
+
+      <Reminders venueId={d?.venue?.id || venueId || null} noticesTo="/mobile/notices" canAskAi={canPepper} />
 
       {canPepper && (
         <Link to="/mobile/assistant" data-testid="today-ask-pepper"

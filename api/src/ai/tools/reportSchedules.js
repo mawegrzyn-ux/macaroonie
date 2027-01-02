@@ -29,20 +29,17 @@
 
 import { z } from 'zod'
 import { ToolError, callApi, requireStaffPermission, staffPermissionLevel, levelAtLeast, audit } from '../context.js'
-import { pickByName } from './util.js'
+import { pickByName, TimeStr, TimingInput, timingOf } from './util.js'
 import { CATALOGUE } from '../../reports/catalogue/index.js'
 import { watchable } from '../../reports/send.js'
 import { valueName, valueType, storedNumber } from '../../../../shared/reports/build.js'
-import { isEmail, WEEKS, OPS, ATTACH, MAX_RECIPIENTS } from '../../../../shared/reports/schedule.js'
+import { isEmail, OPS, ATTACH, MAX_RECIPIENTS } from '../../../../shared/reports/schedule.js'
 import { RELATIVE_PERIODS } from '../../../../shared/reports/period.js'
 import {
   loadReport, notAPage, runParams, linkTo, runsPath, AS_PEPPER, ReportRef, Pinned, PeriodInput, clip, lowerFirst,
   scheduleLine, schedulesPath, whenText, recipientWords, STATUS_WORDS,
 } from './reports.js'
 
-const WEEKDAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
-const DAY_NUM = Object.fromEntries(WEEKDAYS.map((d, i) => [d, i + 1]))
-const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 // Words that mean the person asking.
 const ME = new Set(['me', 'myself', 'i', 'my email', 'my inbox', 'my address', 'my own email', 'my own address', 'my email address'])
@@ -51,17 +48,6 @@ const enc = encodeURIComponent
 
 // ── Inputs ────────────────────────────────────────────────────
 
-const TimingInput = z.object({
-  every: z.enum(['day', 'week', 'month']).describe('day: every day; week: on the days given; month: once a month'),
-  days: z.array(z.enum([...WEEKDAYS, 'weekdays', 'weekends'])).min(1).max(9).optional()
-    .describe('With every week: the days, monday to sunday, or weekdays / weekends'),
-  day_of_month: z.union([z.number().int().min(1).max(31), z.literal('last')]).optional()
-    .describe('With every month: 1 to 31 (a shorter month takes its last day), or last'),
-  week_of_month: z.enum(WEEKS).optional()
-    .describe('With every month, instead of day_of_month: first, second, third, fourth or last, with weekday'),
-  weekday: z.enum(WEEKDAYS).optional().describe('With week_of_month: which day, like monday'),
-  time: z.string().regex(TIME).optional().describe('HH:MM at the venue, 24-hour (08:00 unless given)'),
-})
 // A schedule's period must move with the date: fixed days would send the same days every time.
 const MovingPeriod = z.object({
   relative: z.enum(RELATIVE_PERIODS),
@@ -103,30 +89,6 @@ const WordsFields = {
 // ── Shared steps ──────────────────────────────────────────────
 
 const cantRun = r => new ToolError('Your role can\'t run "' + r.name + '": it needs ' + (r.needs || 'another area') + '. Ask an owner or admin.', 403)
-
-/** A timing from the tool's words: { every, days | on, time }. */
-function timingOf(t, current = null) {
-  const time = t.time || current?.time || '08:00'
-  if (t.every === 'day') return { every: 'day', time }
-  if (t.every === 'week') {
-    if (!t.days?.length) throw new ToolError('With every week, give the days it sends: monday to sunday, or weekdays or weekends.', 422)
-    const days = new Set()
-    for (const d of t.days) {
-      if (d === 'weekdays') [1, 2, 3, 4, 5].forEach(n => days.add(n))
-      else if (d === 'weekends') [6, 7].forEach(n => days.add(n))
-      else days.add(DAY_NUM[d])
-    }
-    return { every: 'week', days: [...days].sort((a, b) => a - b), time }
-  }
-  if (t.week_of_month || t.weekday) {
-    if (!t.week_of_month || !t.weekday) throw new ToolError('Give week_of_month and weekday together, like first and monday.', 422)
-    return { every: 'month', on: { week: t.week_of_month, weekday: DAY_NUM[t.weekday] }, time }
-  }
-  if (t.day_of_month == null) {
-    throw new ToolError('With every month, give day_of_month (1 to 31, or last), or week_of_month and weekday.', 422)
-  }
-  return { every: 'month', on: { day: t.day_of_month }, time }
-}
 
 const NO_DELIVERY = { in_message: true, attach: 'none', keep_file: false }
 
@@ -512,7 +474,7 @@ export const scheduleTools = [
       add_to: People.optional().describe('People to add: "me", names on the team, or email addresses'),
       remove_from: People.optional().describe('People to take off: "me", their names or their email addresses'),
       timing: TimingInput.optional(),
-      time: z.string().regex(TIME).optional().describe('Only a new time (HH:MM at the venue), keeping its days'),
+      time: TimeStr.optional().describe('Only a new time (HH:MM at the venue), keeping its days'),
       period: MovingPeriod.optional(),
       venues: Venues,
       ...DeliveryFields,

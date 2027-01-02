@@ -80,6 +80,7 @@ import { keepAsReport, keepOnDashboard } from './tools/artifacts.js'
 import { chatUnitsLeft, personUnitsLeft, getAiSettings } from './settings.js'
 import { activeKey } from './apiKey.js'
 import { longDate, localParts } from './tools/util.js'
+import { DEVICE_HEADER } from '../middleware/sharedDevice.js'
 import { ROUTE_CATALOG } from '../routes/nav.js'
 import { CATALOGUE, CATALOGUE_MODULES } from '../reports/catalogue/index.js'
 import { runsFor } from '../reports/access.js'
@@ -1287,6 +1288,15 @@ export async function keepCard(ctx, conv, toolUseId, body) {
   })
 }
 
+// A tool about a person's own things (`private`): its card in the account's chat can be seen on a shared
+// device, and a press there is whoever's PIN is in. Refused before the card is claimed, so it still waits
+// for them on their own.
+function ownPlaceOnly(ctx, tool) {
+  if (tool?.private && ctx.auth?.shared?.[DEVICE_HEADER]) {
+    throw new ToolError('This one is somebody\'s own, and this device is shared: it can only be answered on their own phone or computer.', 403)
+  }
+}
+
 const cardClass = (tool, action) => action.card?.class || classFor(tool, action.input)
 
 async function confirmCard(ctx, conv, actionId, { via = 'tap', word = null, values = null } = {}) {
@@ -1296,6 +1306,7 @@ async function confirmCard(ctx, conv, actionId, { via = 'tap', word = null, valu
   if (action.status !== 'pending') throw new ToolError('This card has already been ' + action.status + '.', 409)
   const tool = findTool(ctx, action.tool)
   if (!tool) throw new ToolError('This card\'s tool no longer exists. Ask the assistant again.', 410)
+  ownPlaceOnly(ctx, tool)
   if (via === 'voice') {
     // A destructive card (a deletion, pay or tips, allergen data, a person's
     // details) needs its word typed on screen, whatever the group's switch says.
@@ -1367,6 +1378,7 @@ async function titleNow(conv, action) {
 async function cancelCard(ctx, conv, actionId) {
   const action = await loadAction(conv, actionId)
   if (action.status !== 'pending' || action.decided_at) throw new ToolError('This card has already been answered.', 409)
+  ownPlaceOnly(ctx, findTool(ctx, action.tool))
   const who = isGuestChat(ctx.channel) ? 'The guest' : 'The staff member'
   await settle(conv, action, 'cancelled', null, `[${who} pressed Cancel on "${action.card.title}". Nothing was changed.]`)
   // A booking card that was turned down frees its held table straight away.
@@ -1411,6 +1423,7 @@ async function undoCard(ctx, conv, actionId) {
   if (!undoUntil(action)) {
     throw new ToolError('Undo was open for ' + UNDO_MINUTES + ' minutes after the change and has closed. Ask to change it back, or change it on its page.', 410)
   }
+  ownPlaceOnly(ctx, tool)
   const fresh = await loadConversation(conv.tenant_id, conv.id)
   if (!fresh || fresh.closed_at) throw new ToolError('This chat is closed, so its changes can\'t be undone from it.', 409)
   const [claimed] = await withTenant(conv.tenant_id, tx => tx`

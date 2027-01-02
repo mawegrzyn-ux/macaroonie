@@ -111,7 +111,9 @@ Rule 12 (grey page, white cards, accent card headers) is replaced by section 6.
   whole group (Team, Access, Settings, Menus) show "Every venue" there, dimmed, so the bar never lies.
 - Then the box "Find a page or ask Pepper" (Ctrl K). Matches are best first, and it knows the job's
   words ("new booking", "close a day", "add a user") as well as page names.
-- Right: what needs you now, when there is something (late tasks), and nothing else.
+- Right: what needs you now, when there is something (late tasks, and the person's own reminders that
+  are due, in an amber pill that opens a small panel), and nothing else. Late tasks don't show on Home, which
+  opens with them; a reminder does, because its tile is below the tasks.
 
 ### 5.3 The tray and the page opening
 

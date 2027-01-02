@@ -213,8 +213,10 @@ test('the tool list follows the person\'s role', async () => {
   const view = await listFor(A.viewer)
   const all = audienceTools('staff')
   assert.ok(op.length < all.length && op.length > view.length, `operator ${op.length}, viewer ${view.length}, all ${all.length}`)
-  const changers = new Set(all.filter(t => t.confirm).map(t => t.name))
+  // Their own reminders are a person's whatever their role (private: nobody else's are in reach); nothing of the group's is.
+  const changers = new Set(all.filter(t => t.confirm && !t.private).map(t => t.name))
   assert.ok(view.every(n => !changers.has(n)), 'a viewer manages nothing, so no change tools')
+  assert.deepEqual(view.filter(n => all.find(t => t.name === n).confirm), ['remind_me', 'change_reminder'], 'but for what is theirs alone')
   assert.ok(view.includes('open_page') && view.includes('list_venues'))
   assert.ok(!view.includes('cash_day'), 'no cash tools without Cash reconciliation')
 })

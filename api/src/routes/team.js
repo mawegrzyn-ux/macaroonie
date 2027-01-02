@@ -404,9 +404,11 @@ export default async function teamRoutes(app) {
       throw httpError(422, 'Cannot delete yourself')
     }
 
-    await withTenant(req.tenantId, tx => tx`
-      DELETE FROM users WHERE id = ${req.params.userId} AND tenant_id = ${req.tenantId}
-    `)
+    await withTenant(req.tenantId, async tx => {
+      await tx`DELETE FROM users WHERE id = ${req.params.userId} AND tenant_id = ${req.tenantId}`
+      // Their own reminders go with the login (migration 453): private, and nobody else can open them.
+      if (target.auth0_user_id) await tx`DELETE FROM reminders WHERE tenant_id = ${req.tenantId} AND user_sub = ${target.auth0_user_id}`
+    })
 
     if (target.auth0_user_id && auth0IsConfigured()) {
       const orgId = await getTenantAuth0OrgId(req.tenantId)
