@@ -12,12 +12,12 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ListOrdered, Loader2, Plus, Sparkles, Trash2 } from 'lucide-react'
+import { ListOrdered, Loader2, Plus, Printer, Sparkles, Trash2 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { useLeaveQuestion, useUnsavedWork } from '@/components/layout/leaveGuard'
 import { useAsk } from '@/components/layout/AskBar'
 import { DesignerBar, freshCopy, useUndo } from '@/components/layout/designer'
-import { Ask, Btn, Check, Chip, Drawer, EmptyPage, ErrorNote, Field, Note, PageHeader, Section, Segmented, inputCls } from '@/components/kit'
+import { Ask, Btn, Check, Chip, Drawer, EmptyPage, ErrorNote, Field, IconBtn, Note, PageHeader, Section, Segmented, inputCls } from '@/components/kit'
 import { ASSISTANT_NAME } from '@shared/assistant.js'
 import { sameValue } from '@shared/editHistory.js'
 import { LIMITS, allSteps, copyDoc, docProblems, movePart, newId, nudgeStep, startingWait, statusNow, stepNo, timesOf, untimedSteps } from '@shared/work/steps.js'
@@ -25,15 +25,13 @@ import { Clock } from './Clock'
 import { StepList } from './StepList'
 import { PartPanel, StepFacts, StepPanel } from './StepPanel'
 import { StationTag, useWide } from './parts'
-import { STATUS, askChange, askWrite, stationTime, totalSays } from './workWords'
+import { printProcess } from './paper'
+import { STATUS, askChange, askWrite, othersOf, stationTime, totalSays } from './workWords'
 
 // The same each time it is asked for, so that an untouched new process is no unsaved work.
 const BLANK = { parts: [{ id: 'p1', name: '', together: false, steps: [] }] }
 const draftOf = d => ({ name: d?.recipe ? '' : d?.name || '', status: d?.work?.status || 'draft', doc: d?.work?.doc || BLANK })
 
-// The cached pages a save or a delete may have changed: everything of this page but the process itself
-// (a variation shows its head recipe's steps, the list its times, the stations what uses them).
-const othersOf = id => q => q.queryKey[0] === 'work' && !(q.queryKey[1] === 'one' && q.queryKey[2] === id)
 const focusRow = id => requestAnimationFrame(() => document.querySelector(`[data-row="${id}"]`)?.focus())
 
 /** carried: what was typed while a new process was being saved for the first time. */
@@ -63,6 +61,7 @@ export default function WorkEditor({ which, perm, carried, onClose, onMade, onSt
   const panelBox = useRef(null)
   const [bad, setBad] = useState({})
   const [asking, setAsking] = useState(false)
+  const [holdPrint, setHoldPrint] = useState(false)
   const history = useUndo(draft, setDraft, { key: key[2], off: !canManage })
   const now = useRef(draft)
   now.current = draft
@@ -82,6 +81,7 @@ export default function WorkEditor({ which, perm, carried, onClose, onMade, onSt
 
   const dirty = !!draft && !!base && !sameValue(draft, base)
   useUnsavedWork(dirty)
+  useEffect(() => { if (!dirty) setHoldPrint(false) }, [dirty])
   // Every name heard since it was opened: Undo can bring back a step whose ingredient the last answer no longer has.
   const heard = useRef({})
   const names = useMemo(() => (heard.current = { ...heard.current, ...data?.names }), [data])
@@ -141,7 +141,7 @@ export default function WorkEditor({ which, perm, carried, onClose, onMade, onSt
     const id = newId(doc), part = doc.parts.find(p => p.id === partId)
     // The next step is most often at the same station, and most steps wait for nothing.
     const before = part.steps.at(-1) || allSteps(doc).at(-1)
-    setDoc(d => ({ ...d, parts: d.parts.map(p => (p.id === partId ? { ...p, steps: [...p.steps, { id, kind: 'other', station_id: before?.station_id ?? null, words: '', hands_secs: null, wait_secs: startingWait('other'), takes: [] }] } : p)) }))
+    setDoc(d => ({ ...d, parts: d.parts.map(p => (p.id === partId ? { ...p, steps: [...p.steps, { id, kind: 'other', station_id: before?.station_id ?? null, words: '', hands_secs: null, wait_secs: startingWait('other'), takes: [], picture: null }] } : p)) }))
     setPicked(id)
     setWrite(id)
   }
@@ -231,7 +231,7 @@ export default function WorkEditor({ which, perm, carried, onClose, onMade, onSt
 
   const steps = headDoc ? (
     <div className="space-y-3">
-      <Note tone="info" testid="work-as-head">These are the steps of {data.recipe.head.name}, which this varies. {canManage ? 'They follow it until you give this one steps of its own.' : ''}</Note>
+      <Note tone="info" testid="work-as-head">These are the steps of {data.recipe.head.name}, which this varies. {data.draft ? 'They are a draft: nobody has checked them yet. ' : ''}{canManage ? 'They follow it until you give this one steps of its own.' : ''}</Note>
       <StepList doc={headDoc} stations={stations} problems={[]} picked={picked} onPick={id => setPicked(p => (p === id ? null : id))} canManage={false} />
       {canManage && <Btn kind="next" onClick={() => setDoc(copyDoc(headDoc))} data-testid="work-own-steps">Give it steps of its own</Btn>}
     </div>
@@ -249,6 +249,7 @@ export default function WorkEditor({ which, perm, carried, onClose, onMade, onSt
   // Over the steps at any width: its name when it has one of its own, where it stands, and Pepper.
   const top = (
     <div className="space-y-3 empty:hidden">
+      {holdPrint && dirty && <Note testid="work-print-hold">Save your changes first. Paper shows what is saved, as the phones do.</Note>}
       {!which.recipeId && canManage && (
         <Field label="Its name" error={noName && dirty ? 'Give it a name before you save' : undefined}>
           <input value={draft.name} onChange={e => setDraft(d => ({ ...d, name: e.target.value }))} maxLength={LIMITS.processName} placeholder="Taking in a delivery" className={inputCls} data-testid="work-name" />
@@ -270,6 +271,7 @@ export default function WorkEditor({ which, perm, carried, onClose, onMade, onSt
       <DesignerBar name={title} back="How we work" onBack={onClose} dirty={dirty} history={history} save={save} saveOff={noName || badTime} saveTestid="work-save"
         onSave={() => save.mutate({ ...draft, status, from: draft })} onDiscard={() => { setDraft(base); setOthers(false); setPicked(null) }} others={others ? 'this process' : null} perm={perm}>
         <Segmented value={view} options={[{ value: 'steps', label: 'Steps' }, { value: 'clock', label: 'Clock' }]} onChange={setView} label="What to show" testid="work-view" />
+        {!(empty && !headDoc) && data && <IconBtn icon={Printer} label="Print the steps" onClick={() => (dirty ? setHoldPrint(true) : printProcess(data))} data-testid="work-print" />}
       </DesignerBar>
       {view === 'clock' ? (
         <div className="flex-1 overflow-y-auto px-4 sm:px-6 pt-1 pb-10"><div className="max-w-5xl"><Clock doc={headDoc || doc} stations={stations} /></div></div>

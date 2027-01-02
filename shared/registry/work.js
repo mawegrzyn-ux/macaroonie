@@ -12,7 +12,7 @@ export const objects = [
     key: 'work.stations', label: 'Station', plural: 'Stations', words: ['station', 'work station', 'fry station'],
     table: 'work_stations',
     page: '/how-we-work',
-    actions: ['change_stations'],
+    actions: ['change_stations', 'change_station_page'],
   },
 ]
 

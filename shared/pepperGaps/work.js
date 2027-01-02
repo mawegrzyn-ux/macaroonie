@@ -1,10 +1,10 @@
 // shared/pepperGaps/work.js: what a person can do in How we work, and how far Pepper
 // gets with each. shared/pepperGaps/index.js says what a line holds; the Docs page section
-// "What Pepper can't do yet" draws it. Read against the code on 1 Jan 2027: when a tool, a
+// "What Pepper can't do yet" draws it. Read against the code on 2 Jan 2027: when a tool, a
 // route or a page of this area changes, change its line here in the same pull request.
 
 export const area = 'work'
-export const checked = '2027-01-01'
+export const checked = '2027-01-02'
 
 const FILE = 'api/src/ai/tools/work.js'
 
@@ -38,10 +38,10 @@ export const lines = [
   },
   {
     id: 'work.change', page: '/how-we-work', where: 'How we work, one process', kind: 'change',
-    what: 'Change a step\'s words, station, kind, times or what goes in; add, move, copy or delete a step or a part; name a part, or make it at the same time as the one above; give a process of your own another name',
+    what: 'Change a step\'s words, station, kind, times, picture or what goes in; add, move, copy or delete a step or a part; name a part, or make it at the same time as the one above; give a process of your own another name',
     pepper: 'yes', tools: ['change_process'],
     routes: ['PUT /api/work/recipes/:recipeId', 'PUT /api/work/own/:workId'],
-    note: 'A copy of a step is a step added with the same words. A variation that follows its head recipe gets steps of its own with write_process.',
+    note: 'A picture is one sent in the chat, or one in Media by its name. A copy of a step is a step added with the same words. A variation that follows its head recipe gets steps of its own with write_process.',
     proof: FILE + ' changePlan() covers change_step, add_step, move_step, remove_step, change_part, add_part, move_part, remove_part, rename.',
     check: 'ran',
   },
@@ -68,6 +68,34 @@ export const lines = [
     pepper: 'yes', tools: ['change_stations'],
     routes: ['GET /api/work/stations', 'PUT /api/work/stations'],
     proof: FILE + ' change_stations sends the whole list with its version, as Stations.jsx does; Undo puts the list back.',
+    check: 'ran',
+  },
+  {
+    id: 'work.station-page', page: '/how-we-work', where: 'How we work, Stations, one station\'s page', kind: 'change',
+    what: 'Read and write a station\'s own page: what it is for, its picture, its kit, always and never; and see everything done there',
+    pepper: 'yes', tools: ['station_page', 'change_station_page'],
+    routes: ['GET /api/work/stations/:workStationId', 'PUT /api/work/stations/:workStationId'],
+    proof: FILE + ' station_page and change_station_page go through the page\'s own two routes; Undo puts back what the page said.',
+    check: 'ran',
+  },
+  {
+    id: 'work.print', page: '/how-we-work', where: 'How we work, one process or one station, Print', kind: 'print',
+    what: 'Print the steps of a process, or a station\'s page, on A4',
+    pepper: 'page', tools: [], routes: [],
+    says: 'Print the steps of the fish burger for the wall',
+    buildOn: 'processPaper() and stationPaper() (admin/src/components/work/paper.js) make the sheet in the browser.',
+    size: 'small', worth: 'low', who: 'Whoever keeps the folder, now and then',
+    risk: [],
+    proof: 'admin/src/components/work/paper.js draws the sheet in the browser; no route makes it.',
+    check: 'read',
+  },
+  {
+    id: 'work.follow', page: null, where: 'How we work on the phone', kind: 'change',
+    what: 'Follow the steps one at a time, take a photo of one, and time it with the stopwatch',
+    pepper: 'yes', tools: ['process_steps', 'change_process'],
+    routes: ['PUT /api/work/recipes/:recipeId', 'PUT /api/work/own/:workId'],
+    note: 'It tells the steps, and saves a time it is told or a photo sent in the chat. The stopwatch itself is the phone page\'s.',
+    proof: FILE + ' change_process takes hands and waiting; admin/src/components/work/phone/ holds the stopwatch.',
     check: 'ran',
   },
 ]

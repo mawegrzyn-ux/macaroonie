@@ -101,13 +101,14 @@ export function guestGroup(ctx) {
 
 /** In-process call to one of our own routes. Throws ToolError on 4xx/5xx
  *  with the route's own message. `file` ({ name, type, data }) sends a file
- *  as an upload form's `file` instead of a JSON body. */
-export async function callApi(ctx, method, url, { body, file, headers: extra } = {}) {
+ *  as an upload form's `file` instead of a JSON body, after the form's `fields`. */
+export async function callApi(ctx, method, url, { body, file, fields, headers: extra } = {}) {
   const headers = { ...extra, [INTERNAL_CALL_HEADER]: INTERNAL_CALL_SECRET }
   if (ctx.visitor) headers[VISITOR_HEADER] = encodeURIComponent(String(ctx.visitor)).slice(0, 100)
   let payload
   if (file) {
     const form = new FormData()
+    for (const [k, v] of Object.entries(fields || {})) form.append(k, v)
     form.append('file', new Blob([file.data], { type: file.type }), file.name)
     const sent = new Response(form)   // writes the form out, with its boundary
     headers['content-type'] = sent.headers.get('content-type')

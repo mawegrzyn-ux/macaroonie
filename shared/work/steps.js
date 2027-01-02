@@ -27,12 +27,17 @@
 //
 // A process (never a variable called `process`: that is Node's own):
 //   { parts: [{ id, name, together, steps: [{ id, kind, station_id, words,
-//                                             hands_secs, wait_secs, takes }] }] }
+//                                             hands_secs, wait_secs, takes,
+//                                             picture }] }] }
 // Parts follow one another. One marked `together` is made at the same time as
 // the part above it, to be ready with it. hands_secs is somebody's hands,
 // wait_secs the time it needs nobody: both null while nobody knows, never 0.
 // takes names ingredients, 'i:<item id>' or 'r:<prep recipe id>', never an
 // amount (the recipe's) and never a recipe line (a save makes those anew).
+// picture is the address of one in Media, or null.
+//
+// What someone reads beside the steps (amounts, a station's own page) is
+// shared/work/book.js.
 
 import { parsePrepTime, prepTimeText } from '../pos/kitchen.js'
 

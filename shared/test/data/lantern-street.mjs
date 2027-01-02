@@ -19,7 +19,7 @@ export const stations = [
 ]
 
 let n = 0
-const step = (kind, station, words, hands_secs, wait_secs, takes = []) => ({ id: 's' + ++n, kind, station, words, hands_secs, wait_secs, takes })
+const step = (kind, station, words, hands_secs, wait_secs, takes = []) => ({ id: 's' + ++n, kind, station, words, hands_secs, wait_secs, takes, picture: null })
 const part = (name, steps, together = false) => ({ id: 'p' + ++n, name, together, steps })
 
 // 11.3. Hands 1:15, clock 6:15: the bun starts at 4:30, so that it is ready with the fish.
