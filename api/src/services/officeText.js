@@ -165,10 +165,13 @@ function relsOf(zip, part) {
   return out
 }
 
+const USUAL_PARTS = ['word/document.xml', 'ppt/presentation.xml', 'xl/workbook.xml']
 /** The part everything hangs from (word/document.xml, by another name in some files) and what sort it is, or null. */
 function mainPart(zip) {
-  const part = relsOf(zip, '').find(r => r.type === 'officeDocument')?.to
-  if (!part || !zip.has(part)) return null
+  const named = relsOf(zip, '').find(r => r.type === 'officeDocument')?.to
+  // Some programs leave out the list of what is where: then it is looked for under its usual name.
+  const part = named && zip.has(named) ? named : USUAL_PARTS.find(p => zip.has(p))
+  if (!part) return null
   let type = ''
   walk(xmlOf(zip, '[Content_Types].xml'), { open: (name, a) => { if (name === 'Override' && String(a('PartName')).replace(/^\//, '').toLowerCase() === part.toLowerCase()) type = a('ContentType') || '' } })
   const kind = /wordprocessingml|ms-word/i.test(type) ? 'word' : /presentationml|ms-powerpoint/i.test(type) ? 'powerpoint' : /spreadsheetml|ms-excel/i.test(type) ? 'excel'

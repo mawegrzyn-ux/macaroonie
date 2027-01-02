@@ -113,6 +113,14 @@ test('an Excel file: every sheet, days and money as they are meant, formulas and
   assert.match(reads(Buffer.from('<table><tr><td>Egg</td><td>2</td></tr></table>'), 'till.xls'), /1\tEgg\t2/)
 })
 
+test('a file with no list of what is where is read by the usual name of its main part', () => {
+  const word = zipOf({ 'word/document.xml': '<w:document><w:body>' + para('20 g garlic') + '</w:body></w:document>' })
+  assert.equal(readOffice(word, 'x').kind, 'word')
+  assert.match(reads(word), /20 g garlic/)
+  assert.match(wordText(word), /20 g garlic/)
+  assert.equal(readOffice(zipOf({ 'notes/readme.txt': 'hello' }), 'x.zip'), null, 'another zip is still none of the three')
+})
+
 test('a long workbook: what is left out is said, and a short sheet is never the one that is cut', () => {
   const rows = Array.from({ length: 9000 }, (_, i) => ['Row ' + i, 'Something to order from the supplier', i])
   const got = readOffice(sheetFile({ Long: rows, Short: [['The last word']] }), 'l.xlsx')
