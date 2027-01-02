@@ -125,7 +125,7 @@ check green on the merged head:
   recipes on the dishes and a size on each tub. The plan's own stop comes after this one: one kitchen, two weeks.
 - 2 Jan: a booking keeps when its guests arrived, sat down and left, with a report of it (#858, migration 454), and a venue
   words the phone order text itself (#857, migration 453, outstanding 915).
-- 2 Jan: booking in a delivery stopped for everybody from 1 Jan 01:25Z, a function moved and its import lost; hot patch #856.
+- 2 Jan: booking in a delivery stopped for everybody from 1 Jan 01:25Z, a function moved and its import lost; hot patch #856, live 06:42Z.
   `scripts/check-names.mjs` (CI, The deploy's builds) finds such a name now: run it after moving a function to another file.
 
 WhatsApp for guests, steps 1a and 1b, is on `main` (migration 434, the Guest chats page, `docs/WHATSAPP.md`): the owner
