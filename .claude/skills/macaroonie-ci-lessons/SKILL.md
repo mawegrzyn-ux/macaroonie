@@ -238,6 +238,9 @@ then add a line here.
 - [ ] `node scripts/check-kit.mjs`: no more hand-drawn controls in an office file than before.
 - [ ] `node scripts/check-brand.mjs`: no more fixed colours in a guest screen's file than before. A new file with a
   colour in `shared/`, `api/src/services` or `pos/src` counts as a guest's until it is named as staff's.
+- [ ] `node scripts/check-names.mjs` (about 20 s, needs `npm install` in `admin/`): every name is declared or imported.
+  A build takes a call nobody imports, and the page stops when it gets there (2 Jan 2027, booking in a delivery).
+  Run it after moving a function to another file.
 - [ ] `node scripts/testing/catalogue.mjs check`: a check listed in `scripts/testing/suites.json` is
   found by words in its file, so a renamed button fails here (23 Dec 2026, Send test).
 - [ ] **Words changed on a guest page are not in another area's test.** Search `api/test` for the old words, not only
@@ -257,9 +260,8 @@ then add a line here.
     (`infra.md`).
   - Load a big page lazily.
   - Also build `pos/` when a device app changed.
-- [ ] **Open every Help and Docs section you changed in the browser check**: a build takes a tag nothing imports
-  (`<Table>` for `DataTable`), and the page then crashes. Help has a test for it (`pepper-help-briefing`), Docs
-  has none (`shell.md`).
+- [ ] **Open every Help and Docs section you changed in the browser check**: a part that is imported can
+  still draw wrongly or crash (`shell.md`). A tag nothing imports is found by `check-names.mjs`.
 - [ ] **No typographic quotes as delimiters and no invisible characters** in the changed files
   (rule 25).
 - [ ] `node scripts/check-rules.mjs origin/main`: CI's Rules check, the guard hook's rules on the
