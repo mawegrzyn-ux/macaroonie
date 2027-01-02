@@ -1,10 +1,11 @@
 // The group's stations (How we work, Stations tab): named places of work or
 // storage, in the order the work goes through them. One Save for the list.
+// Each opens its own page (StationPage.jsx).
 // API: GET and PUT /work/stations (the whole list, with its version).
 
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Loader2, MapPin, Plus, Trash2 } from 'lucide-react'
+import { BookOpen, Loader2, MapPin, Plus, Trash2 } from 'lucide-react'
 import { useApi } from '@/lib/api'
 import { othersSaved } from '@/components/layout/designer'
 import { Btn, EmptyPage, ErrorNote, IconBtn, Note, Pick, SaveRow, Section, SortableRows, inputCls } from '@/components/kit'
@@ -15,7 +16,8 @@ let n = 0
 const fresh = s => ({ id: 'new-' + ++n, type: 'work', colour: STATION_COLOURS[n % STATION_COLOURS.length].key, used_by: 0, ...s })
 const same = (a, b) => JSON.stringify(a.map(s => [s.id, s.name.trim(), s.type, s.colour])) === JSON.stringify(b.map(s => [s.id, s.name, s.type, s.colour]))
 
-export default function Stations({ perm }) {
+/** onOpen(id): a station's own page. */
+export default function Stations({ perm, onOpen }) {
   const api = useApi()
   const qc = useQueryClient()
   const { canManage } = perm
@@ -56,11 +58,12 @@ export default function Stations({ perm }) {
 
   if (isLoading) return <Loader2 className="w-5 h-5 animate-spin text-muted-foreground my-8" aria-label="Loading" />
   if (error) return <ErrorNote error={error} />
+  const goneWith = list ? data.stations.filter(s => s.has_page && !rows.some(r => r.id === s.id)) : []
   const addNames = names => change(l => [...l, ...names.map(name => fresh({ name }))])
 
   return (
-    <div className="space-y-4 max-w-3xl" data-testid="work-stations">
-      <p className="text-sm">A station is a place in your restaurants where something is done or kept, such as Fry, Fridge or Pass. They are the same for every venue, and each step of a dish happens at one.</p>
+    <div className="space-y-4 max-w-5xl" data-testid="work-stations">
+      <p className="text-sm max-w-3xl">A station is a place in your restaurants where something is done or kept, such as Fry, Fridge or Pass. They are the same for every venue, and each step of a dish happens at one.</p>
       {!rows.length && canManage && (
         <EmptyPage icon={MapPin} title="No stations yet" text="Start with the usual ones and change their names, or add your own." testid="work-no-stations">
           <Btn kind="main" onClick={() => change(() => STARTER_STATIONS.map(fresh))} data-testid="work-starters">Start with the usual ones</Btn>
@@ -77,15 +80,17 @@ export default function Stations({ perm }) {
                 <span className="w-4 h-9 rounded-md shrink-0" style={{ backgroundColor: stationHex(s.colour) }} aria-hidden="true" />
                 <input value={s.name} onChange={e => patch(s.id, { name: e.target.value })} maxLength={LIMITS.stationName} aria-label="Station name" placeholder="Its name"
                   autoFocus={s.id.startsWith('new-') && !s.name && list?.[list.length - 1]?.id === s.id} className={inputCls + ' flex-1 min-w-[9rem] w-auto'} />
-                <Pick value={s.type} onChange={type => patch(s.id, { type })} label={'What ' + (s.name || 'it') + ' is for'} options={STATION_TYPES.map(t => ({ value: t.key, label: t.label }))} className="w-[12.5rem]" />
+                <Pick value={s.type} onChange={type => patch(s.id, { type })} label={'What ' + (s.name || 'it') + ' is for'} options={STATION_TYPES.map(t => ({ value: t.key, label: t.label }))} className="w-[11.5rem]" />
                 <Pick value={s.colour} onChange={colour => patch(s.id, { colour })} label={'Colour of ' + (s.name || 'the station')} options={STATION_COLOURS.map(c => ({ value: c.key, label: c.label }))} className="w-[6.75rem]" />
                 <span className="text-sm text-muted-foreground w-[5.5rem] text-right tabular-nums">{s.used_by ? 'used in ' + s.used_by : 'not used'}</span>
+                <Btn onClick={() => onOpen(s.id)} disabled={s.id.startsWith('new-')} data-testid="work-station-open"><BookOpen className="w-4 h-4" /> Its page</Btn>
                 <IconBtn icon={Trash2} danger label={s.used_by ? (s.name + ' is used in steps, so it stays') : 'Take ' + (s.name || 'it') + ' off the list'} disabled={!!s.used_by}
                   onClick={() => change(l => l.filter(x => x.id !== s.id))} />
               </div>
             ) : (
               <div className="flex flex-wrap items-center gap-3 min-h-[48px]" data-testid="work-station">
-                <StationTag station={s} /><span className="text-sm text-muted-foreground">{STATION_TYPES.find(t => t.key === s.type)?.label}</span>
+                <StationTag station={s} /><span className="flex-1 text-sm text-muted-foreground">{STATION_TYPES.find(t => t.key === s.type)?.label}</span>
+                <Btn onClick={() => onOpen(s.id)} data-testid="work-station-open"><BookOpen className="w-4 h-4" /> Its page</Btn>
               </div>
             ))} />
           {canManage && (
@@ -94,6 +99,7 @@ export default function Stations({ perm }) {
               {!!kitchen.length && <Btn kind="quiet" onClick={() => addNames(kitchen)}>Add from my kitchen screens: {kitchen.slice(0, 3).join(', ')}{kitchen.length > 3 ? ' and ' + (kitchen.length - 3) + ' more' : ''}</Btn>}
             </div>
           )}
+          {!!goneWith.length && <Note testid="work-stations-pages">{goneWith.map(s => s.name).join(', ')}: what {goneWith.length === 1 ? 'its page says' : 'their pages say'} goes too when you save.</Note>}
           {canManage && dirty && others && <Note testid="work-stations-others">{othersSaved('the stations', 'Save stations')}</Note>}
           {canManage && <SaveRow dirty={dirty} mutation={save} onSave={() => save.mutate(list)} disabled={noName} label="Save stations"
             refused={noName && <span className="text-amber-800">Give every station a name first</span>} testid="work-stations-save">

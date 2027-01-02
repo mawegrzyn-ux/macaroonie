@@ -465,6 +465,7 @@ function changeDetail(r) {
     case 'write_process':         return x.written ? x.written + (x.steps ? ' (' + x.steps + (x.steps === 1 ? ' step' : ' steps') + ')' : '') : null
     case 'change_process':        return x.changed ? x.changed + (Array.isArray(x.what) && x.what.length ? ': ' + x.what[0] + (x.what.length > 1 ? ' and ' + (x.what.length - 1) + ' more' : '') : '') : null
     case 'change_stations':       return Array.isArray(x.what) ? x.what.slice(0, 2).join('; ') + (x.what.length > 2 ? ' and ' + (x.what.length - 2) + ' more' : '') : null
+    case 'change_station_page':   return x.station ? x.station + (Array.isArray(x.what) && x.what.length ? ': ' + x.what[0] + (x.what.length > 1 ? ' and ' + (x.what.length - 1) + ' more' : '') : '') : null
     case 'delete_process':        return x.deleted || null
     case 'switch_kitchen_flow':   return x.in_use ? x.in_use + (x.was ? ', was ' + x.was : '') : null
     case 'make_kitchen_flow':     return x.made || null

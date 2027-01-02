@@ -18,12 +18,12 @@ let ids, owner, cook
 const sid = {}, key = {}, rid = {}
 const text = s => [{ type: 'text', text: s }]
 
-async function call(who, tool, input) {
+async function call(who, tool, input, attachments = []) {
   claude.script.push(
     () => ({ stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'toolu_w' + Math.random().toString(36).slice(2, 10), name: tool, input }] }),
     () => ({ stop_reason: 'end_turn', content: text('Done.') }),
   )
-  const r = await ok(who.post('/api/ai/chat', { message: 'go' }))
+  const r = await ok(who.post('/api/ai/chat', { message: 'go', attachments }))
   const card = r.items.filter(i => i.type === 'action' && i.status === 'pending').at(-1)
   const sent = claude.requests.at(-1).body.messages.flatMap(m => (Array.isArray(m.content) ? m.content : [])).filter(b => b.type === 'tool_result').at(-1)
   const result = sent?.content?.[0]?.text ?? ''
@@ -58,7 +58,7 @@ test.after(async () => { await claude.close(); await closeApp() })
 test('the tools: their classes, and nobody with View gets a change', async () => {
   const tools = Object.fromEntries(audienceTools('staff').filter(t => t.section === 'work').map(t => [t.name, t]))
   assert.deepEqual(Object.fromEntries(Object.values(tools).map(t => [t.name, t.class])), {
-    find_processes: 'read', process_steps: 'read', write_process: 'reversible', change_process: 'reversible', change_stations: 'reversible', delete_process: 'destructive',
+    find_processes: 'read', process_steps: 'read', write_process: 'reversible', change_process: 'reversible', change_stations: 'reversible', station_page: 'read', change_station_page: 'reversible', delete_process: 'destructive',
   })
   const no = await call(cook, 'write_process', { name: burger.name, parts: [{ steps: [{ what: 'Fry' }] }] })
   assert.equal(no.card, undefined)
@@ -241,7 +241,7 @@ test('Confirm saves the station and the ingredient the card showed, never one na
 
 test('Undo works also when something the old steps took has been deleted since', async () => {
   const sauce = await ok(owner.post('/api/recipes', { name: 'Old sauce', kind: 'prep', status: 'live', yield_qty: 1, yield_unit: 'l', lines: [{ item_id: key.Lemon.slice(2), qty: 1, unit: 'each' }] }))
-  const made = await ok(owner.post('/api/work/own', { name: 'Sauce the line', status: 'draft', doc: { parts: [{ id: 'p1', name: '', together: false, steps: [{ id: 's1', kind: 'other', station_id: sid.Build, words: 'Fill the bottles', hands_secs: 60, wait_secs: 0, takes: ['r:' + sauce.id] }] }] } }))
+  const made = await ok(owner.post('/api/work/own', { name: 'Sauce the line', status: 'draft', doc: { parts: [{ id: 'p1', name: '', together: false, steps: [{ id: 's1', kind: 'other', station_id: sid.Build, words: 'Fill the bottles', hands_secs: 60, wait_secs: 0, takes: ['r:' + sauce.id], picture: null }] }] } }))
   await ok(owner.delete('/api/recipes/' + sauce.id))
   const { card } = await call(owner, 'change_process', { name: 'Sauce the line', changes: [{ do: 'change_step', step: 1, hands: '2 min' }] })
   await confirm(card.id)
@@ -281,13 +281,81 @@ test('a variation follows its head recipe until it is given steps of its own', a
 })
 
 test('a recipe named after a process of the group\'s own: each can still be asked for', async () => {
-  const doc = { parts: [{ id: 'p1', name: '', together: false, steps: [{ id: 's1', kind: 'other', station_id: sid.Build, words: 'Wipe it', hands_secs: 60, wait_secs: 0, takes: [] }] }] }
+  const doc = { parts: [{ id: 'p1', name: '', together: false, steps: [{ id: 's1', kind: 'other', station_id: sid.Build, words: 'Wipe it', hands_secs: 60, wait_secs: 0, takes: [], picture: null }] }] }
   const made = await ok(owner.post('/api/work/own', { name: 'Tartare', status: 'draft', doc }))
   const sauce = await ok(owner.post('/api/recipes', { name: 'Tartare', kind: 'prep', status: 'live', yield_qty: 1, yield_unit: 'l', lines: [{ item_id: key.Lemon.slice(2), qty: 1, unit: 'each' }] }))
   assert.deepEqual(JSON.parse((await call(owner, 'find_processes', { words: 'tartare' })).result).processes.map(p => p.name), ['Tartare', 'Tartare (process of your own)'])
   assert.equal((await read('Tartare')).what, 'prep recipe')
   assert.equal((await read('Tartare (process of your own)')).what, 'process of your own')
   await ok(owner.delete('/api/work/own/' + made.work.id)); await ok(owner.delete('/api/recipes/' + sauce.id))
+})
+
+const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082', 'hex')
+const media = name => sql`SELECT url, scope FROM media_items WHERE tenant_id = ${ids.a} AND filename = ${name}`
+
+test('a picture sent in the chat goes on a step, into Media only on Confirm, and comes off again', async () => {
+  const [{ id: file }] = await sql`INSERT INTO ai_attachments (tenant_id, user_sub, kind, media_type, filename, bytes, data) VALUES (${ids.a}, ${A.owner}, 'image', 'image/png', 'fillet.png', ${PNG.length}, ${PNG}) RETURNING id`
+  await ok(owner.put('/api/work/recipes/' + rid[mayo.name], { doc: withIds(mayo.doc, sid, key), status: 'draft', version: null }))
+  const { card } = await call(owner, 'change_process', { name: mayo.name, changes: [{ do: 'change_step', step: 1, picture: { attached: 'fillet' } }, { do: 'add_step', after: 1, what: 'Taste it', kind: 'other', picture: { attached: 'fillet.png' } }] }, [file])
+  assert.match(card.lines[0], /^Step 1 \(.+\): picture: fillet\.png$/)
+  assert.match(card.lines[1], /picture: fillet\.png\)$/)
+  assert.equal((await media('fillet.png')).length, 0)
+  await confirm(card.id)
+  const [item, twice] = await media('fillet.png')
+  assert.deepEqual([item.scope, twice], ['recipes', undefined])
+  const now = (await steps(mayo.name)).doc.parts[0].steps
+  assert.deepEqual([now[0].picture, now[1].words, now[1].picture, now[2].picture], [item.url, 'Taste it', item.url, null])
+  assert.equal((await read(mayo.name)).parts[0].steps[0].has_a_picture, true)
+  // Written anew: the card says that the picture goes with the old steps.
+  const anew = await call(owner, 'write_process', { name: mayo.name, parts: [{ steps: [{ what: 'Whisk', kind: 'mix' }] }] })
+  assert.ok(anew.card.warnings.some(w => /^The 1 picture on the steps there now goes/.test(w)), anew.card.warnings.join(' | '))
+  const off = await call(owner, 'change_process', { name: mayo.name, changes: [{ do: 'change_step', step: 1, picture: { remove: true } }] })
+  assert.match(off.card.lines[0], /its picture goes$/)
+  await confirm(off.card.id)
+  assert.equal((await steps(mayo.name)).doc.parts[0].steps[0].picture, null)
+  assert.match((await call(owner, 'change_process', { name: mayo.name, changes: [{ do: 'change_step', step: 1, picture: { remove: true } }] })).result, /no picture to take off/)
+  assert.match((await call(owner, 'change_process', { name: mayo.name, changes: [{ do: 'change_step', step: 1, picture: { media: 'nothing like it' } }] })).result, /Media library picture/)
+  // One in Media by its name, and undone.
+  const named = await call(owner, 'change_process', { name: mayo.name, changes: [{ do: 'change_step', step: 1, picture: { media: 'fillet.png' } }] })
+  await confirm(named.card.id)
+  assert.equal((await steps(mayo.name)).doc.parts[0].steps[0].picture, item.url)
+  await ok(undo(named.card.id))
+  assert.equal((await steps(mayo.name)).doc.parts[0].steps[0].picture, null)
+  await ok(owner.delete('/api/work/recipes/' + rid[mayo.name]))
+})
+
+test('a station\'s page: read by a cook, changed by name, undone, and it goes and comes back with its station', async () => {
+  const page = async name => { const s = (await ok(owner.get('/api/work/stations'))).stations.find(x => x.name === name); return s && ok(owner.get('/api/work/stations/' + s.id)) }
+  const input = { station: 'fry', about: 'Everything that is fried', kit: [{ name: 'Blue tongs', note: 'fish only' }, { name: 'Timer' }], always: ['Drain before you salt'], never: ['Leave hot oil alone'] }
+  assert.equal((await call(cook, 'change_station_page', input)).card, undefined)
+  const { card } = await call(owner, 'change_station_page', input)
+  assert.deepEqual(card.lines, ['What it is for: Everything that is fried', 'Its kit, new: Blue tongs: fish only; Timer', 'Always, new: Drain before you salt', 'Never, new: Leave hot oil alone'])
+  await confirm(card.id)
+  const seen = JSON.parse((await call(cook, 'station_page', { station: 'Fry' })).result)
+  assert.deepEqual([seen.what_it_is_for, seen.kit, seen.never], ['Everything that is fried', ['Blue tongs: fish only', 'Timer'], ['Leave hot oil alone']])
+  assert.ok(seen.done_here.some(w => w.name === burger.name && /^steps? \d/.test(w.at)))
+  // Only what was said changes; the same again is refused; the order counts.
+  assert.match((await call(owner, 'change_station_page', input)).result, /already/)
+  const turned = await call(owner, 'change_station_page', { station: 'Fry', kit: [{ name: 'Timer' }, { name: 'Blue tongs', note: 'fish only' }] })
+  assert.deepEqual(turned.card.lines, ['Its kit, in this order: Timer; Blue tongs: fish only'])
+  await confirm(turned.card.id)
+  const now = await page('Fry')
+  assert.deepEqual([now.page.about, now.page.kit.map(k => k.name), now.page.always], [input.about, ['Timer', 'Blue tongs'], input.always])
+  // Changed by someone else between the card and Confirm: refused, and so is an Undo after it.
+  const late = await call(owner, 'change_station_page', { station: 'Fry', about: 'Fried things' })
+  await ok(owner.put('/api/work/stations/' + now.station.id, { ...now.page, never: [], version: now.version }))
+  await confirm(late.card.id)
+  assert.deepEqual([(await page('Fry')).page.about, (await page('Fry')).page.never], [input.about, []])
+  // A station nobody uses goes with its page, and Undo brings both back.
+  await ok(owner.put('/api/work/stations/' + (await page('Receiving')).station.id, { about: 'The back door', picture: null, kit: [], always: ['Look at the dates'], never: [], version: (await page('Receiving')).version }))
+  const gone = await call(owner, 'change_stations', { remove: ['Receiving'] })
+  assert.deepEqual(gone.card.lines, ['Receiving goes, with what its own page says'])
+  await confirm(gone.card.id)
+  assert.equal(await page('Receiving'), undefined)
+  await ok(undo(gone.card.id))
+  const back = await page('Receiving')
+  assert.deepEqual([back.page.about, back.page.always], ['The back door', ['Look at the dates']])
+  sid.Receiving = back.station.id
 })
 
 test('find_processes: what has no steps, what goes through a station', async () => {

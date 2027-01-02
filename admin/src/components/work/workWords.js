@@ -2,7 +2,7 @@
 // tested (api/test/work-page-words.test.mjs). The times themselves are
 // shared/work/steps.js.
 
-import { kindLabel, stepTimeText, timeSays, timeWords } from '../../../../shared/work/steps.js'
+import { LIMITS, kindLabel, stepTimeText, timeSays, timeWords } from '../../../../shared/work/steps.js'
 
 const count = (n, one, many = one + 's') => n + ' ' + (n === 1 ? one : many)
 
@@ -98,6 +98,29 @@ export function stepFacts(step, { station, names }) {
     ...(step.takes.length ? [['What goes in', step.takes.map(k => names[k] || 'Something deleted since').join(', ')]] : []),
   ]
 }
+
+// ── On the phone ──────────────────────────────────────────
+
+/** A step's two times in words: "30 sec of hands, then 4 min to wait"; what nobody knows is left out, '' with nothing to say. */
+export function stepTimeWords(s) {
+  const hands = s.hands_secs ? timeWords(s.hands_secs) + ' of hands' : '', wait = s.wait_secs ? timeWords(s.wait_secs) + ' to wait' : ''
+  return [hands, wait].filter(Boolean).join(', then ')
+}
+/** Which of a step's times nobody has given yet, as the stopwatch asks for it; '' when both are there. */
+export const timeMissing = s => (s.hands_secs == null ? (s.wait_secs == null ? 'Nobody knows yet how long this takes.' : "Nobody knows yet how long somebody's hands are busy.") : s.wait_secs == null ? 'Nobody knows yet how long this waits.' : '')
+/** What a stopwatch says, in whole seconds: never 0, never over what a step may take. */
+export const timed = (from, to) => Math.min(LIMITS.secs, Math.max(1, Math.round((to - from) / 1000)))
+
+/** The phone's list: what has steps, by the words searched for, and the names of what matches and has none yet. */
+export function phoneList(works, q) {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean)
+  const hits = works.filter(w => words.every(x => (w.name + ' ' + (w.category || '')).toLowerCase().includes(x)))
+  return { shown: hits.filter(w => w.status !== 'none'), without: words.length ? hits.filter(w => w.status === 'none').map(w => w.name) : [] }
+}
+
+/** The cached pages a save or a delete may have changed: everything of this page but the process itself
+ *  (a variation shows its head recipe's steps, the list its times, the stations what uses them). */
+export const othersOf = id => q => q.queryKey[0] === 'work' && !(q.queryKey[1] === 'one' && q.queryKey[2] === id)
 
 /** What to ask Pepper from the page. */
 export const askWrite = name => 'Write the steps of ' + name + ', from its ingredients and its method. Leave out any time nobody has told you.'

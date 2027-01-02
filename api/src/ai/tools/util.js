@@ -404,17 +404,18 @@ export async function mediaPictures(ctx, names) {
 
 /** The address of a picture found by name, to save in a setting. One attached
  *  in the chat goes into the Media library first, uploaded as the person,
- *  unless the same file is there already. */
-export async function pictureUrl(ctx, picture) {
+ *  unless the same file is there already. `scope` is what it was added for
+ *  (media_items.scope). */
+export async function pictureUrl(ctx, picture, scope = 'shared') {
   if (picture.kind === 'media') return picture.url
   const file = await loadOwnAttachment(ctx.tenantId, ctx.principal?.sub ?? '', picture.id)
   if (!file) throw new ToolError('"' + picture.name + '" is no longer in this chat. Attach it again.', 404)
   const hash = crypto.createHash('sha256').update(file.data).digest('hex')
   const [have] = await withTenant(ctx.tenantId, tx => tx`
     SELECT url FROM media_items
-     WHERE tenant_id = ${ctx.tenantId} AND hash = ${hash} AND scope = 'shared' ORDER BY created_at LIMIT 1`)
+     WHERE tenant_id = ${ctx.tenantId} AND hash = ${hash} AND scope = ${scope} ORDER BY created_at LIMIT 1`)
   if (have) return have.url
-  const item = await callApi(ctx, 'POST', '/api/media/items/upload', { file: { name: file.filename, type: file.media_type, data: file.data } })
+  const item = await callApi(ctx, 'POST', '/api/media/items/upload', { fields: { scope }, file: { name: file.filename, type: file.media_type, data: file.data } })
   return item.url
 }
 

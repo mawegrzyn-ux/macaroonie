@@ -8,6 +8,10 @@
 //                               list's version; the names kitchen screens have, to start from
 //   PUT    /stations            { stations: [{ id?, name, type, colour }], version }: the whole
 //                               list. 409 stale; 409 in_use names what uses one left out
+//   GET    /stations/:workStationId   one station's own page (what it is for, its kit, always
+//                               and never), its version, and everything with a step there
+//   PUT    /stations/:workStationId   { about, picture, kit, always, never, version }: the whole
+//                               page. 409 stale
 //   GET    /                    every recipe and own process with its times, and the stations
 //   GET    /recipes/:recipeId   one recipe's steps with its ingredients and typed method
 //   PUT    /recipes/:recipeId   { doc, status, version }: the whole process (version null: the
@@ -24,7 +28,8 @@ import { z } from 'zod'
 import { withTenant } from '../config/db.js'
 import { permissionAtLeast } from '../config/modules.js'
 import { requireAuth, requirePermission, permissionLevels } from '../middleware/auth.js'
-import { kitchenNames, loadStations, saveStations, loadWorks, loadWork, saveWork, deleteWork } from '../services/workSvc.js'
+import { kitchenNames, loadStations, saveStations, loadStationPage, saveStationPage, loadWorks, loadWork, saveWork, deleteWork } from '../services/workSvc.js'
+import { PAGE_LIMITS } from '../../../shared/work/book.js'
 import { LIMITS, STATION_TYPE_KEYS, STATION_COLOUR_KEYS, STEP_KIND_KEYS, isStepId, isTakesKey } from '../../../shared/work/steps.js'
 
 const canView = requirePermission('recipes', 'view')
@@ -39,6 +44,18 @@ const StationsBody = z.object({
     type: z.enum(STATION_TYPE_KEYS),
     colour: z.enum(STATION_COLOUR_KEYS).optional(),
   }).strict()).max(LIMITS.stations, 'At most ' + LIMITS.stations + ' stations'),
+  version: z.string().max(40),
+}).strict()
+
+// A picture of the group's Media by its address (the service checks that it is), or none.
+const Picture = z.string().min(1).max(1000).nullable()
+const Lines = z.array(z.string().trim().min(1).max(PAGE_LIMITS.rule)).max(PAGE_LIMITS.rules, 'At most ' + PAGE_LIMITS.rules + ' lines')
+const PageBody = z.object({
+  about: z.string().trim().max(PAGE_LIMITS.about),
+  picture: Picture,
+  kit: z.array(z.object({ name: z.string().trim().min(1, 'Say what the tool is').max(PAGE_LIMITS.kitName), note: z.string().trim().max(PAGE_LIMITS.kitNote) }).strict()).max(PAGE_LIMITS.kit, 'At most ' + PAGE_LIMITS.kit + ' tools'),
+  always: Lines,
+  never: Lines,
   version: z.string().max(40),
 }).strict()
 
@@ -58,6 +75,7 @@ const Doc = z.object({
       hands_secs: Secs,
       wait_secs: Secs,
       takes: z.array(z.string().refine(isTakesKey, 'An item or a prep recipe')).max(LIMITS.takes),
+      picture: Picture,
     }).strict()).max(LIMITS.steps),
   }).strict()).min(1).max(LIMITS.parts),
 }).strict()
@@ -80,6 +98,15 @@ export default async function workRoutes(app) {
   app.put('/stations', { preHandler: canManage }, async req => {
     const b = StationsBody.parse(req.body || {})
     return inGroup(req, (tx, t) => saveStations(tx, t, b, by(req)))
+  })
+  const station = req => uuid.parse(req.params.workStationId)
+  app.get('/stations/:workStationId', { preHandler: canView }, async req => {
+    const id = station(req), c = await can(req)
+    return inGroup(req, async (tx, t) => ({ ...await loadStationPage(tx, t, id), can: c }))
+  })
+  app.put('/stations/:workStationId', { preHandler: canManage }, async req => {
+    const id = station(req), b = PageBody.parse(req.body || {})
+    return { ...await inGroup(req, (tx, t) => saveStationPage(tx, t, id, b, by(req))), can: { manage: true } }
   })
 
   app.get('/', { preHandler: canView }, async req => {

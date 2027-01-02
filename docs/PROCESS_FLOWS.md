@@ -1,6 +1,6 @@
 # Process flows: how the restaurant works, from the supplier's van to the guest going home (a plan)
 
-Written 31 Dec 2026. **Steps 1 (12.1), 7 and 8 are built (1 Jan 2027). The rest is a plan, and no step starts without the owner's word.**
+Written 31 Dec 2026. **Steps 1 (12.1), 2, 7 and 8 are built (1 and 2 Jan 2027). The rest is a plan, and no step starts without the owner's word.**
 It was made from ten readings of the code by area, five pieces of research and three hard reviews, and then
 changed after a real kitchen's documents were put on it, outside this repository; section 15 says how far to trust it. The pictures and mock-ups are in `docs/mockups/process-flows/` and on a private page
 of the owner's, "Process flows plan". The research is in `docs/process-flows-research/`.
@@ -628,7 +628,7 @@ Sizes are minutes of building with tests, browser check and notes, on the scale 
 | **0** | **When guests arrived, sat down and left** (built 2 Jan 2027, migration 454) | Real table times, kept from the day it ships. Every month without them is lost | 20 to 35 | bookings | nothing |
 | | *The book* | | | | |
 | **1** | **The steps of a recipe** (built 1 Jan 2027) | The group's stations, and each recipe's steps with hands and clock, on one page; processes of the group's own; Pepper reads, writes and changes them | 60 to 85; 90 to 130 with Pepper | work (new), pepper | recipes |
-| **2** | **On the phone and on paper, with pictures** | Staff open their station's page and read the steps; a stopwatch fills in times nobody knows; a card to print | 40 to 75 | work, shell | 1 |
+| **2** | **On the phone and on paper, with pictures** (built 2 Jan 2027, migration 455) | Staff open their station's page and read the steps; a stopwatch fills in times nobody knows; a card to print | 40 to 75 | work, shell | 1 |
 | **3** | **Pepper's first draft** (its typed-method part came with step 1) | What is left: a button that drafts many recipes in one go | 10 to 20 | work, pepper | 1 |
 | **4** | **Charts: one way for many products** | First: "fried from frozen" once, then a grid of figures, with products, choices or sizes as rows; a part made ahead and its long way. Then: steps get equipment, things to do during a cook, checks by figure or picture, how long a result may wait, and what to do when it goes wrong | 120 to 200, as three | work (a module of its own), core, recipes, menus | 1 |
 | **5** | **Publish, a venue's differences, read and signed** | Changes wait until published; staff see and sign what changed | 70 to 120, as two | work | 1, 4 |
@@ -714,6 +714,17 @@ A time beside each booking status: `arrived_at`, `seated_at`, `left_at`, kept by
 
 `shared/test/data/lantern-street.mjs`: the group, three venues, their kitchen flows, the recipes of section 11 and the answers, as plain data. The shared tests read it, the API tests and the browser check write it through the API, and Pepper's evaluation tasks set up from
 it. It is not the sweep's fixture, which stays two small rows of its own.
+
+### 12.4 Step 2 as built
+
+Built on 2 Jan 2027 (migration 455). The owner's yes was for: on the phone, staff open a dish or a job and follow its steps; on paper, the same steps for the wall or a folder; a photo on a step, added or changed on the page or by asking Pepper.
+
+- **A step has one picture** (`picture`, the address of one in Media). An "assemble" step is not a build card with a tool for each thing yet (4.2): it has its picture and what goes in, with the recipe's amounts.
+- **A station has its page** (4.9): what it is for, a picture, its kit, always and never, on `work_stations.page`; its dishes and jobs are gathered. A tool's colour is a word in its name. Charts, rounds and lists join it when they exist.
+- **The phone** opens by station, dish or job and shows one step at a time. Whoever has Manage on Recipes times a step or takes its photo there; the stopwatch runs on while the next steps are read, as waits do.
+- **Paper** is one A4 sheet layout for a process and one for a station, drawn in the browser.
+- **Pepper** reads and writes the station's page (`station_page`, `change_station_page`) and puts a picture from the chat or from Media on a step or a page.
+- Left out: what to do in an emergency and the phone without internet (outstanding 885), a countdown for a wait, printing from the phone.
 
 ## 13. Left out
 

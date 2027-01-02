@@ -14,6 +14,9 @@
 //   change_process    single changes by step number: words, station, times,
 //                     what goes in, add, move, take out, checked      reversible
 //   change_stations   add, rename, change, reorder and take away      reversible
+//   station_page      one station's own page: what it is for, its kit, always
+//                     and never, and what is done there              recipes, view
+//   change_station_page   that page                                   reversible
 //   delete_process    a recipe's steps, or a process of the group's own  destructive
 //
 // The model is given names and step numbers, never ids (rule 19). A time it
@@ -22,14 +25,19 @@
 // from and the stations, ingredients and words it came to, so a Confirm never
 // writes over a save made in between, nor takes a station named since for the
 // one on the card. Undo puts the earlier steps back the same way.
+//
+// A picture is named, as on Brand & theme (ai/tools/brand.js): one attached in
+// the chat or one in Media. In a plan an attached one is 'attached:<its id>'
+// until Confirm puts it into Media (withPictures()).
 
 import { z } from 'zod'
 import { callApi, requireStaffPermission, ToolError } from '../context.js'
-import { PinnedId, SeenPin, audited, cardStamp, pickByName, plural, sameAsCard } from './util.js'
+import { PinnedId, SeenPin, attachedPictures, audited, cardStamp, mediaPictures, pickByName, pictureUrl, plural, sameAsCard } from './util.js'
 import {
   LIMITS, STATION_COLOUR_KEYS, STATION_COLOURS, STATION_TYPES, STATION_TYPE_KEYS, STEP_KIND_KEYS, allSteps, docProblems, kindLabel, linesLeftOut,
   movePart, moveStep, newId, parseStepTime, partName, startingWait, statusNow, stepNo, timeSays, timeWords, timesOf, untimedSteps, workMatches,
 } from '../../../../shared/work/steps.js'
+import { PAGE_LIMITS, kitLine, photosOf, stepsWords } from '../../../../shared/work/book.js'
 
 export const order = 86
 export const sections = {
@@ -40,7 +48,9 @@ export const promptLines = [
     '(which have steps, how long each takes, which are drafts), process_steps (one in full, by step number, with what is ' +
     'missing), write_process (all the steps of one, as a draft for a person to check), change_process (single changes by ' +
     'step number: a time, a station, the words, a step added, moved or taken out, or marked as checked), change_stations ' +
-    '(the places steps happen at, such as Fry or Fridge), delete_process.',
+    '(the places steps happen at, such as Fry or Fridge), station_page and change_station_page (one station\'s own page: what it ' +
+    'is for, its tools, what is always and never done there), delete_process. A picture sent in the chat can go on a step or a ' +
+    'station\'s page.',
 ]
 
 const KIND = { dish: 'dish', prep: 'prep recipe', own: 'process of your own' }
@@ -73,8 +83,10 @@ const timesSaid = s => {
   return [part(s.hands_secs, 'hands'), part(s.wait_secs, 'waiting')].filter(Boolean).join(', ') || 'no time needed'
 }
 const goesIn = (one, s) => takesNames(one, s).join(', ') || 'nothing'
-/** A step in words: "Fry: Fry the fillet (5 min waiting; goes in: Fish fillet)". */
-const stepSays = (one, s) => stationName(one, s.station_id) + ': ' + (s.words || 'no words yet') + ' (' + timesSaid(s) + (s.takes.length ? '; goes in: ' + goesIn(one, s) : '') + ')'
+/** A step's picture by its name on a card; one that was there before the card only as "a picture". */
+const pictureSays = (one, url) => (url ? (one.pictures?.get(url)?.name || 'a picture') : 'none')
+/** A step in words: "Fry: Fry the fillet (5 min waiting; goes in: Fish fillet; picture: fillet.jpg)". */
+const stepSays = (one, s) => stationName(one, s.station_id) + ': ' + (s.words || 'no words yet') + ' (' + timesSaid(s) + (s.takes.length ? '; goes in: ' + goesIn(one, s) : '') + (s.picture ? '; picture: ' + pictureSays(one, s.picture) : '') + ')'
 const stepLine = (doc, one, s) => stepNo(doc, s.id) + '. ' + stepSays(one, s)
 const partLine = (doc, p, i) => partName(doc, p.id) + (p.together && i ? ', at the same time as ' + partName(doc, doc.parts[i - 1].id) : '')
 
@@ -107,7 +119,7 @@ function shown(one) {
       steps: p.steps.map(s => ({
         step: stepNo(doc, s.id), what: s.words, station: stationName(one, s.station_id),
         kind: kindLabel(s.kind), hands: s.hands_secs == null ? 'not known' : timeWords(s.hands_secs), waiting: s.wait_secs == null ? 'not known' : timeWords(s.wait_secs),
-        ...(s.takes.length ? { goes_in: takesNames(one, s) } : {}),
+        ...(s.takes.length ? { goes_in: takesNames(one, s) } : {}), ...(s.picture ? { has_a_picture: true } : {}),
       })),
     })),
     still_missing: problemsIn(one, doc).map(p => p.text),
@@ -141,6 +153,29 @@ async function takesOf(ctx, one, names) {
   return [...new Set(keys)]
 }
 
+/** A picture by its name: which one goes there, or none. */
+const PictureIn = z.object({
+  attached: z.string().trim().min(1).max(200).optional().describe('The name of a picture attached in this chat'),
+  media: z.string().trim().min(1).max(200).optional().describe('The name of a picture in the Media library'),
+  remove: z.boolean().optional().describe('True: take the picture off'),
+}).refine(p => [p.attached, p.media, p.remove].filter(Boolean).length === 1, 'Give one of attached, media or remove')
+
+/** What a plan keeps of it: its address, 'attached:<id>' until it is in Media, or null. `names` learns what it is called. */
+async function pictureOf(ctx, names, input) {
+  if (!input || input.remove) return null
+  const [p] = input.attached ? await attachedPictures(ctx, [input.attached]) : await mediaPictures(ctx, [input.media])
+  const at = p.kind === 'media' ? p.url : 'attached:' + p.id
+  names.set(at, p)
+  return at
+}
+/** The address to save: one attached in the chat goes into Media now. */
+const savedPicture = async (ctx, names, at) => (at?.startsWith('attached:') ? pictureUrl(ctx, names.get(at), 'recipes') : at)
+async function withPictures(ctx, one, doc) {
+  const urls = new Map()
+  for (const at of photosOf(doc)) urls.set(at, await savedPicture(ctx, one.pictures, at))
+  return { parts: doc.parts.map(p => ({ ...p, steps: p.steps.map(s => ({ ...s, picture: s.picture ? urls.get(s.picture) : null })) })) }
+}
+
 const StepFields = {
   what: z.string().trim().max(LIMITS.words).optional().describe('What happens, as a short instruction: Fry the fillet until golden'),
   station: NameText.optional().describe('One of the stations, by name'),
@@ -148,6 +183,7 @@ const StepFields = {
   hands: z.string().trim().max(40).optional().describe('How long somebody\'s hands are busy: 0:10, 2 min. ' + NO_GUESS),
   waiting: z.string().trim().max(40).optional().describe('How long it then needs nobody (frying, resting, setting): 5 min, 24 h. Left out: not known, but nothing to wait for when kind is given and isn\'t cook, rest or cool. ' + NO_GUESS),
   goes_in: z.array(NameText).max(LIMITS.takes).optional().describe('Ingredients of the recipe that go in at this step, by name'),
+  picture: PictureIn.optional().describe('A picture of this step: one attached in this chat, or one in the Media library, by name'),
 }
 const StepIn = z.object({ ...StepFields, what: z.string().trim().min(1).max(LIMITS.words).describe('What happens, as a short instruction: Fry the fillet until golden') })
 
@@ -157,13 +193,14 @@ async function stepFrom(ctx, one, s, id) {
     id, kind: s.kind || 'other', station_id: stationOf(one, s.station), words: s.what || '', hands_secs: secsOf(s.hands, what),
     // Nothing said about waiting: the kind of work tells whether there is any. With no kind either, nobody knows.
     wait_secs: s.waiting != null ? secsOf(s.waiting, what) : s.kind ? startingWait(s.kind) : null, takes: await takesOf(ctx, one, s.goes_in),
+    picture: await pictureOf(ctx, one.pictures ??= new Map(), s.picture),
   }
 }
 
 /** What a card showed: the version it came from and every station, ingredient, word and time it would save. New parts' and steps' own ids are made up each time. */
 const stampOf = (one, doc = null, more = []) => cardStamp([
   one.work?.version || 'none', one.name, ...more,
-  (doc?.parts || []).map(p => [p.name, p.together, p.steps.map(s => [s.kind, s.station_id, s.words, s.hands_secs, s.wait_secs, s.takes])]),
+  (doc?.parts || []).map(p => [p.name, p.together, p.steps.map(s => [s.kind, s.station_id, s.words, s.hands_secs, s.wait_secs, s.takes, s.picture])]),
 ])
 const pins = (w, seen) => ({ ...(w ? { id: w.recipe_id || w.work_id } : {}), seen })
 const stepsOf = one => 'The steps of ' + one.name + ', your stations or what goes in'
@@ -289,6 +326,11 @@ async function changePlan(ctx, input) {
       if (c.hands != null) { patch.hands_secs = secsOf(c.hands, label(s)); words.push('hands ' + time(patch.hands_secs) + ', was ' + time(s.hands_secs)) }
       if (c.waiting != null) { patch.wait_secs = secsOf(c.waiting, label(s)); words.push('waiting ' + time(patch.wait_secs) + ', was ' + time(s.wait_secs)) }
       if (c.goes_in != null) { patch.takes = await takesOf(ctx, one, c.goes_in); words.push('goes in: ' + goesIn(one, patch) + ', was ' + goesIn(one, s)) }
+      if (c.picture != null) {
+        if (c.picture.remove && !s.picture) throw new ToolError(label(s) + ' has no picture to take off.', 422)
+        patch.picture = await pictureOf(ctx, one.pictures ??= new Map(), c.picture)
+        words.push(patch.picture ? (s.picture ? 'picture: ' + pictureSays(one, patch.picture) + ', in place of the one there' : 'picture: ' + pictureSays(one, patch.picture)) : 'its picture goes')
+      }
       if (!words.length) throw new ToolError('Say what changes in step ' + c.step + '.', 422)
       doc = withStep(s.id, list => list.map(x => (x.id === s.id ? { ...x, ...patch } : x)))
       said.push(label(s) + ': ' + words.join('; '))
@@ -364,9 +406,9 @@ async function changePlan(ctx, input) {
 async function stationsPlan(ctx, input) {
   const now = await callApi(ctx, 'GET', '/api/work/stations')
   if (input.seen && input.seen !== now.version) throw new ToolError('Someone changed the stations after this card was made. Look at them again, then make the change.', 409)
-  let list = now.stations.map(({ id, name, type, colour, used_by }) => ({ id, name, type, colour, used_by }))
+  let list = now.stations.map(({ id, name, type, colour, used_by, has_page }) => ({ id, name, type, colour, used_by, has_page }))
   const at = text => pickByName(list, text, s => s.name, 'station')
-  const said = []
+  const said = [], gone = []
   for (const c of input.change || []) {
     const s = at(c.station), patch = { ...(c.name ? { name: c.name } : {}), ...(c.type ? { type: c.type } : {}), ...(c.colour ? { colour: c.colour } : {}) }
     if (!Object.keys(patch).length) throw new ToolError('Say what changes about ' + s.name + '.', 422)
@@ -377,7 +419,8 @@ async function stationsPlan(ctx, input) {
     const s = at(text)
     if (s.used_by) throw new ToolError(s.name + ' is used in ' + plural(s.used_by, 'process', 'processes') + ', so it stays. Give those steps another station first.', 409)
     list = list.filter(x => x !== s)
-    said.push(s.name + ' goes')
+    gone.push(s)
+    said.push(s.name + ' goes' + (s.has_page ? ', with what its own page says' : ''))
   }
   for (const a of input.add || []) {
     if (list.some(s => s.name.toLowerCase() === a.name.toLowerCase())) throw new ToolError('There is a station called ' + a.name + ' already.', 409)
@@ -390,8 +433,45 @@ async function stationsPlan(ctx, input) {
     said.push('In this order: ' + list.map(s => s.name).join(', '))
   }
   if (!said.length) throw new ToolError('Say what to change about the stations.', 422)
-  return { now, said, body: { version: now.version, stations: list.map(({ id, name, type, colour }) => ({ ...(id ? { id } : {}), name, type, colour })) } }
+  return { now, said, gone, body: { version: now.version, stations: list.map(({ id, name, type, colour }) => ({ ...(id ? { id } : {}), name, type, colour })) } }
 }
+
+// ── A station's own page ──────────────────────────────────
+
+const stationPageLink = name => '/how-we-work?tab=stations&name=' + encodeURIComponent(name)
+const stationPath = id => '/api/work/stations/' + id
+
+/** One station with its page, by its name, or by the id its card pinned. */
+async function findStation(ctx, input) {
+  const { stations } = await callApi(ctx, 'GET', '/api/work/stations')
+  const s = input.id ? stations.find(x => x.id === input.id) : pickByName(stations, input.station, x => x.name, 'station', 'None are named yet: add them with change_stations first.')
+  if (!s) throw new ToolError(input.station + ' isn\'t one of the stations any more.', 404)
+  return callApi(ctx, 'GET', stationPath(s.id))
+}
+
+/** What a list on the page gets and loses, in words. */
+function listSays(what, was, now) {
+  const added = now.filter(x => !was.includes(x)), gone = was.filter(x => !now.includes(x))
+  return [added.length && what + ', new: ' + added.join('; '), gone.length && what + ', goes: ' + gone.join('; '), !added.length && !gone.length && now.join('\n') !== was.join('\n') && what + ', in this order: ' + now.join('; ')].filter(Boolean)
+}
+
+async function pagePlan(ctx, input) {
+  const one = await findStation(ctx, input), was = one.page, names = new Map()
+  const page = {
+    about: input.about ?? was.about, picture: input.picture ? await pictureOf(ctx, names, input.picture) : was.picture,
+    kit: input.kit?.map(k => ({ name: k.name, note: k.note || '' })) ?? was.kit, always: input.always ?? was.always, never: input.never ?? was.never,
+  }
+  if (input.picture?.remove && !was.picture) throw new ToolError(one.station.name + ' has no picture to take off.', 422)
+  const said = [
+    page.about !== was.about && (page.about ? 'What it is for: ' + page.about : 'What it is for goes') + (was.about ? ' (was: ' + was.about + ')' : ''),
+    page.picture !== was.picture && (page.picture ? 'Picture: ' + names.get(page.picture).name + (was.picture ? ', in place of the one there' : '') : 'Its picture goes'),
+    ...listSays('Its kit', was.kit.map(kitLine), page.kit.map(kitLine)), ...listSays('Always', was.always, page.always), ...listSays('Never', was.never, page.never),
+  ].filter(Boolean)
+  if (!said.length) throw new ToolError('That is what the page of ' + one.station.name + ' says already.', 422)
+  return { one, page, names, said, seen: cardStamp([one.version, one.station.name, page]) }
+}
+
+const RuleLines = z.array(z.string().trim().min(1).max(PAGE_LIMITS.rule)).max(PAGE_LIMITS.rules).optional()
 
 // ── The tools ─────────────────────────────────────────────
 
@@ -478,9 +558,11 @@ export const workTools = [
       const there = one.work ? allSteps(one.work.doc).length : 0
       const open = untimedSteps(doc).length
       const noStation = allSteps(doc).filter(s => !s.station_id).length
+      const lost = one.work ? photosOf(one.work.doc).filter(u => !photosOf(doc).includes(u)).length : 0
       const warnings = [
         ...(!one.work && one.head_doc ? ['It follows the steps of ' + one.recipe.head.name + ' now. After this it has its own, and a change there no longer reaches it.'] : []),
         ...(there ? ['This takes the place of the ' + plural(there, 'step') + ' there now' + (one.work.status === 'live' ? ', which someone has checked' : '') + '.'] : []),
+        ...(lost ? ['The ' + plural(lost, 'picture') + ' on the steps there now ' + (lost === 1 ? 'goes' : 'go') + ' with them. To keep them, change single steps instead.'] : []),
         ...(left.length ? ['In no step yet: ' + left.map(l => l.name).join(', ') + '.'] : []),
         ...(noStation ? [plural(noStation, 'step') + ' with no station.'] : []),
         ...(open ? ['Nobody has said how long ' + (open === 1 ? 'one step takes' : open + ' steps take') + ': it will show as not known.'] : []),
@@ -498,7 +580,8 @@ export const workTools = [
       const { w, one, doc, seen } = await writePlan(ctx, input)
       sameAsCard(input, seen, stepsOf(one))
       return audited(ctx, 'write_process', { name: one.name, steps: allSteps(doc).length }, async () => {
-        const saved = w ? await callApi(ctx, 'PUT', pathOf(w), { body: saveBody(one, doc, 'draft') }) : await callApi(ctx, 'POST', '/api/work/own', { body: { name: one.name, doc, status: 'draft' } })
+        const body = await withPictures(ctx, one, doc)
+        const saved = w ? await callApi(ctx, 'PUT', pathOf(w), { body: saveBody(one, body, 'draft') }) : await callApi(ctx, 'POST', '/api/work/own', { body: { name: one.name, doc: body, status: 'draft' } })
         const t = totals(doc)
         return {
           written: one.name, steps: allSteps(doc).length, from_start_to_ready: t.clock, somebodys_hands: t.hands, still_missing: saved.problems.map(p => p.text),
@@ -516,7 +599,7 @@ export const workTools = [
     activity: 'Changed the steps of a process',
     section: 'work',
     title: 'Change the steps of a process',
-    description: 'Changes single things in a recipe\'s steps or a process of the group\'s own: a step\'s words, station, times or what goes in; a step ' +
+    description: 'Changes single things in a recipe\'s steps or a process of the group\'s own: a step\'s words, station, times, picture or what goes in; a step ' +
       'added, moved or taken out; a part named, added, moved, taken out or made at the same time as the one above; marked as checked or back to a ' +
       'draft; a process of the group\'s own renamed. Read process_steps first. Step and part numbers are as it shows them, before any of these ' +
       'changes, also when several are made in one call. A checked process stays checked unless something is then missing. Mark one as checked ' +
@@ -547,7 +630,7 @@ export const workTools = [
       const p = await changePlan(ctx, input)
       sameAsCard(input, p.seen, stepsOf(p.one))
       return audited(ctx, 'change_process', { name: p.one.name, changes: p.said }, async () => {
-        const saved = await callApi(ctx, 'PUT', pathOf(p.w), { body: saveBody(p.one, p.doc, p.status, p.name) })
+        const saved = await callApi(ctx, 'PUT', pathOf(p.w), { body: saveBody(p.one, await withPictures(ctx, p.one, p.doc), p.status, p.name) })
         const t = totals(p.doc)
         return {
           changed: p.name, what: p.said, status: p.status === 'live' ? 'checked' : 'a draft', from_start_to_ready: t.clock, somebodys_hands: t.hands,
@@ -591,21 +674,97 @@ export const workTools = [
       await requireStaffPermission(ctx, 'recipes', 'manage')
       const p = await stationsPlan(ctx, input)
       return audited(ctx, 'change_stations', { changes: p.said }, async () => {
+        const pages = []
+        for (const s of p.gone) if (s.has_page) pages.push({ name: s.name, page: (await callApi(ctx, 'GET', stationPath(s.id))).page })
         const saved = await callApi(ctx, 'PUT', '/api/work/stations', { body: p.body })
         return {
           stations: saved.stations.map(s => s.name + ' (' + TYPE[s.type] + ')'), what: p.said, message: 'The stations are changed, for every venue.', page: '/how-we-work?tab=stations',
-          _undo: { version: saved.version, stations: p.now.stations.map(({ id, name, type, colour }) => ({ id, name, type, colour })) },
+          _undo: { version: saved.version, stations: p.now.stations.map(({ id, name, type, colour }) => ({ id, name, type, colour })), pages },
         }
       })
     },
-    // Undo: the list as it was. One taken away comes back as a new one: no step used it.
+    // Undo: the list as it was. One taken away comes back as a new one, with what its page said: no step used it.
     async inverse(ctx, undo) {
       await requireStaffPermission(ctx, 'recipes', 'manage')
       const now = await callApi(ctx, 'GET', '/api/work/stations')
       if (now.version !== undo.version) throw new ToolError('The stations were changed again since, so this can\'t be undone.', 409)
       const have = new Set(now.stations.map(s => s.id))
-      await callApi(ctx, 'PUT', '/api/work/stations', { body: { version: now.version, stations: undo.stations.map(({ id, ...s }) => (have.has(id) ? { id, ...s } : s)) } })
+      const back = await callApi(ctx, 'PUT', '/api/work/stations', { body: { version: now.version, stations: undo.stations.map(({ id, ...s }) => (have.has(id) ? { id, ...s } : s)) } })
+      for (const { name, page } of undo.pages || []) {
+        const path = stationPath(back.stations.find(s => s.name === name).id)
+        await callApi(ctx, 'PUT', path, { body: { ...page, version: (await callApi(ctx, 'GET', path)).version } })
+      }
       return { message: 'The stations are as they were.' }
+    },
+  },
+
+  {
+    name: 'station_page',
+    activity: 'Read a station\'s page',
+    section: 'work',
+    title: 'A station\'s page',
+    description: 'One station\'s own page: what it is for, its kit (the tools there and what each is for), what is always and never done there, and ' +
+      'every dish, prep recipe and process with a step at it, by step number. For "what do I need at the fry station?" and for showing ' +
+      'someone new around.',
+    input: z.object({ station: NameText }),
+    readOnly: true,
+    async run(ctx, input) {
+      await requireStaffPermission(ctx, 'recipes', 'view')
+      const { station, page, here } = await findStation(ctx, input)
+      return {
+        station: station.name, kind: TYPE[station.type], what_it_is_for: page.about || 'nobody has written it yet', kit: page.kit.map(kitLine), always: page.always, never: page.never,
+        ...(page.picture ? { has_a_picture: true } : {}),
+        done_here: here.slice(0, 40).map(w => ({ name: w.name, what: KIND[w.kind], ...(w.status === 'draft' ? { status: 'a draft, not checked yet' } : {}), at: stepsWords(w.steps.map(s => s.no)), steps: w.steps.map(s => s.words || 'no words yet') })),
+        ...(here.length > 40 ? { note: 'The first 40 by name, of ' + here.length + '.' } : {}),
+        page: stationPageLink(station.name),
+      }
+    },
+  },
+
+  {
+    name: 'change_station_page',
+    class: 'reversible',
+    activity: 'Changed a station\'s page',
+    section: 'work',
+    title: 'Change a station\'s page',
+    description: 'Changes what one station\'s own page says, for every venue: what it is for, its picture, its kit (each tool, with its colour in its ' +
+      'name and what it is for), what is always done there and what never. Read station_page first. kit, always and never take the place of the ' +
+      'whole list: send every line that stays as it is now, in order. Write down only what the person says: never make up a food safety rule or ' +
+      'a figure. Its name, colour and place in the list are change_stations.',
+    input: z.object({
+      station: NameText,
+      about: z.string().trim().max(PAGE_LIMITS.about).optional().describe('What it is for, in a sentence or two. Empty: nothing'),
+      picture: PictureIn.optional().describe('How it should look when it is ready for work'),
+      kit: z.array(z.object({
+        name: z.string().trim().min(1).max(PAGE_LIMITS.kitName).describe('Red chopping board'), note: z.string().trim().max(PAGE_LIMITS.kitNote).optional().describe('What it is for: raw meat only'),
+      })).max(PAGE_LIMITS.kit).optional(),
+      always: RuleLines, never: RuleLines,
+      id: PinnedId, seen: SeenPin,
+    }),
+    confirm: true,
+    async describe(ctx, input) {
+      await requireStaffPermission(ctx, 'recipes', 'manage')
+      const p = await pagePlan(ctx, input)
+      return { title: 'Change the page of ' + p.one.station.name + '?', lines: p.said, confirmLabel: 'Change it', pin: { id: p.one.station.id, seen: p.seen } }
+    },
+    async run(ctx, input) {
+      await requireStaffPermission(ctx, 'recipes', 'manage')
+      const p = await pagePlan(ctx, input), { station, version } = p.one
+      sameAsCard(input, p.seen, 'The page of ' + station.name)
+      return audited(ctx, 'change_station_page', { station: station.name, changes: p.said }, async () => {
+        const saved = await callApi(ctx, 'PUT', stationPath(station.id), { body: { ...p.page, picture: await savedPicture(ctx, p.names, p.page.picture), version } })
+        return {
+          station: station.name, what: p.said, message: 'The page of ' + station.name + ' is changed, for every venue.', page: stationPageLink(station.name),
+          _undo: { id: station.id, name: station.name, page: p.one.page, version: saved.version },
+        }
+      })
+    },
+    async inverse(ctx, undo) {
+      await requireStaffPermission(ctx, 'recipes', 'manage')
+      const now = await callApi(ctx, 'GET', stationPath(undo.id))
+      if (now.version !== undo.version) throw new ToolError('The page of ' + undo.name + ' was changed again since, so this can\'t be undone.', 409)
+      await callApi(ctx, 'PUT', stationPath(undo.id), { body: { ...undo.page, version: undo.version } })
+      return { message: 'The page of ' + undo.name + ' is as it was.' }
     },
   },
 

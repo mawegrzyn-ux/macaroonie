@@ -2,9 +2,8 @@
 
 What is not built, known limits and follow-ups in this area (`docs/claude/areas/work.md`). A new item takes the next number after the highest in any file of this folder. Check the live code before calling anything pending. The plan itself, step by step, is `docs/PROCESS_FLOWS.md` section 12.
 
-**880. Process flows: what comes after step 1** *(31 Dec 2026, changed 1 Jan 2027, `docs/PROCESS_FLOWS.md` 12)*
-- Step 1 is built (the steps of a recipe and of processes of the group's own, on the page and by Pepper). Nothing after it has been asked for.
-- Steps 0 (times on booking statuses) and 7 (labels by state) lean on nothing. Steps 7 and 8 are the shortest way from here to something a kitchen uses every day: today's prep and thaw list.
+**880. Process flows: what comes after step 2** *(31 Dec 2026, changed 2 Jan 2027, `docs/PROCESS_FLOWS.md` 12)*
+- Steps 1 and 2 are built (the steps of a recipe and of processes of the group's own, on the page, by Pepper, on the phone and on paper, with pictures and a page for each station), and steps 0, 7, 8 and 9 by others. Steps 3, 4 and 5 wait for the owner's word.
 - Waiting on the owner: whether the group's recipes have ingredients and typed methods, and which venue tries it first.
 - The plan was changed on 31 Dec 2026 after a real kitchen's documents were tried on it (section 15). They are the owner's and not in the repository.
 
@@ -22,7 +21,7 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - No history of a process: the last save counts, and Pepper's Undo goes one change back.
 - A variation follows its head recipe whole or not at all.
 - While a station has many very short steps, the clock draws them in two rows so that their numbers can be read: that isn't two at once.
-- Nobody sees a process on the phone or on paper yet (step 2), and no report reads them.
+- No report reads them.
 
 **883. Pepper and the kitchen flow: what it leaves to the page** *(1 Jan 2027; built on the owner's yes, `docs/claude/areas/kitchen.md`)*
 - A station that isn't there yet, what a kitchen screen shows, a flow's timers, the order of the flows, and where a box stands in the picture.
@@ -37,3 +36,13 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 - A dish whose link led to the closed station used to fall to the next closest link (desserts to the Grill with Cold off). Now it skips to what follows Cold, as the owner chose; only when nobody works after Cold does it still fall to the next link.
 - A venue hub with older code stops dishes before the closed station until it updates itself, at its next quiet moment. Meanwhile it also lets a screen switch to a flow whose way in is closed, which it used to refuse.
 - The designer's Check a dish reads the menu's draft, while the tills send a dish with its published section.
+
+**885. How we work on the phone: limits of step 2** *(2 Jan 2027)*
+- What to do in an emergency, on top of every station's page and kept on the phone for when there is no internet (plan 4.9), isn't built. The phone's page needs the internet.
+- A station's page doesn't show its prep list, cleaning or checks yet: those join it as they come (plan 4.9).
+- Following a step has no countdown for its wait. Only whoever may change the steps has a stopwatch, and it is lost when the page is closed or reloaded while it runs.
+- A time or a photo saved on the phone counts at once for everyone, as in the office; there is no Undo on the phone. The photo it replaced is still in Media.
+- Amounts are for what the recipe makes, not for what is being cooked now.
+- Nothing printed from the phone. Paper doesn't say when the sheet has become old: only the day it was printed.
+- A picture cropped or changed in Media keeps its old look on a step until it is picked again (as everywhere, 763).
+- Not tried on a real phone yet: the camera and the screen that stays on were tried in a browser's stand-in.

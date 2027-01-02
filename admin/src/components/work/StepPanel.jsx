@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, Copy, Trash2 } from 'lucide-react'
 import { Btn, Check, Field, Pick, inputCls } from '@/components/kit'
+import { PicturePick } from '@/components/media/PicturePick'
 import { LIMITS, STEP_KINDS, allSteps, parseStepTime, startingWait, stepTimeText } from '@shared/work/steps.js'
 import { stepFacts } from './workWords'
 
@@ -42,6 +43,7 @@ export function StepFacts({ step, stations, names }) {
       {stepFacts(step, { station: stations.find(s => s.id === step.station_id)?.name, names }).map(([label, words]) => (
         <div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="font-medium break-words">{words}</dd></div>
       ))}
+      {step.picture && <div><dt className="sr-only">Picture</dt><dd><img src={step.picture} alt="" className="max-h-72 max-w-full rounded-lg border" /></dd></div>}
     </dl>
   )
 }
@@ -76,6 +78,12 @@ export function StepPanel({ doc, step, stations, lines, names, write, onChange, 
         <TimeBox label="Waiting, nobody needed" value={step.wait_secs} onChange={wait_secs => onChange({ wait_secs })} onBad={bad => onBad('wait', bad)} testid="work-wait"
           hint="Frying, resting, setting. 24 h and 2 days work too." />
       </div>
+      <Field group label="Picture">
+        <div className="flex items-center gap-3">
+          <PicturePick url={step.picture} onChange={picture => onChange({ picture: picture || null })} scope="recipes" label="picture of this step" testId="work-picture" />
+          <p className="text-sm text-muted-foreground">{step.picture ? 'Staff see it beside the step, on the phone and on paper.' : 'How it should look, or how to do it. Pick one from your Media, or drop one here.'}</p>
+        </div>
+      </Field>
       {(!!unique.length || !!gone.length) && (
         <Field group label="What goes in at this step">
           <div className="grid sm:grid-cols-2 gap-x-4">
