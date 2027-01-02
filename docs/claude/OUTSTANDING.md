@@ -8,7 +8,7 @@ What is not built, known limits and follow-ups now live in one file per area, `d
 
 | Area file | Items |
 |---|---|
-| [`bookings`](outstanding/bookings.md) | 1, 4 |
+| [`bookings`](outstanding/bookings.md) | 1, 4, 915 |
 | [`cash`](outstanding/cash.md) | 2, 12, 17, 20, 47 |
 | [`core`](outstanding/core.md) | 4, 7, 57, 210 |
 | [`dashboards`](outstanding/dashboards.md) | 38 |

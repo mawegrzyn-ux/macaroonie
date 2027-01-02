@@ -257,3 +257,9 @@ What is not built, known limits and follow-ups in this area (`docs/claude/areas/
 **838. A day that takes bookings up to midnight left a query without end** *(done 30 Dec 2026, migration 442, #824 as a hot patch; a time limit on every statement of the API, `docs/claude/areas/core.md`)*
 - ~~`get_available_slots()` never passed a last booking time less than one step from midnight.~~ It ends, and such a day shows its times. Why the tests let it through: none had a last time near midnight (the latest was hours before it).
 - Left: a last booking time after midnight (a bar open until 01:00) can't be set at all, `sittings_hours_check` wants the end after the start on the same day. Not asked for.
+
+**915. Real table times: what is left out** *(2 Jan 2027)*
+- The times show in reports only, not in a booking's panel or on the Timeline.
+- A booking isn't tied to its bill, so how long guests stayed after paying isn't known.
+- Nothing suggests a better booking length from the real one yet: that needs some weeks of times.
+- The window (three hours before the start to three after the end) and the five minutes under which a length doesn't count are fixed.

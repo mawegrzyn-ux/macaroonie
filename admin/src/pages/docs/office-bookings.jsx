@@ -52,6 +52,14 @@ export function Section() {
         times twice; <Mono>staffTimes()</Mono> offers each once, as the row that costs least (a free place, then
         one past a limit, then one that moves others).
       </P>
+
+      <H3>When guests arrived, sat down and left (migration 454)</H3>
+      <P>
+        <Mono>arrived_at</Mono>, <Mono>seated_at</Mono>, <Mono>left_at</Mono> and <Mono>planned_mins</Mono> on <Mono>bookings</Mono> are written by the trigger{' '}
+        <Mono>bookings_real_times()</Mono> when <Mono>status</Mono> changes, whoever changes it: no route sets them. A time is kept only from three hours before the
+        booking to three hours after it. A step back clears what comes after it, set aside in <Mono>times_undone</Mono> and put back when the status returns within ten
+        minutes. Test data has none. Reports read them through the bookings subject: real length is Seated to Left, five minutes or more.
+      </P>
     </section>
   )
 }
