@@ -20,7 +20,7 @@ import { GROUPS } from './things.js'
 
 /** What a room is for, with what its floor starts as. */
 export const USES = { guests: 'stone', kitchen: 'kitchen', counter: 'kitchen', toilet: 'kitchen', store: 'kitchen', staff: 'wood', corridor: 'stone', outside: 'dark', other: 'stone' }
-const NOT_DRAWN = new Set(['stairs', 'escalator', 'escalators', 'lift', 'food-lift', 'void', 'radiator', 'air-con', 'air-duct'])
+const NOT_DRAWN = new Set(['stairs', 'escalator', 'escalators', 'lift', 'food-lift', 'void', 'platform', 'radiator', 'air-con', 'air-duct'])
 const IN_WALLS = 'Doors, windows and air'
 const listed = GROUPS.flatMap(g => g.things.map(t => ({ ...t, group: g.name }))).filter(t => !NOT_DRAWN.has(t.key))
 /** What Pepper may name: what goes in a wall, and everything else a drawing shows. */

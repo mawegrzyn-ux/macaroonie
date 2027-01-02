@@ -2,13 +2,17 @@
 // is invented by a timer: a guest is there because an order is, and leaves
 // when the kitchen says it is done; the cooks work while there is something
 // to cook. makeCast() is told the kitchen's orders and says where everyone is
-// going and what they are doing (`doing`, `carry`); crowd.js moves them among
+// going and what they are doing (`doing`, `carry`, and a cook's `task` with the
+// tools of a station: chores.js); crowd.js moves them among
 // each other, rides.js on stairs, escalators and in lifts, and the page draws them (admin/src/components/scene/three/person.js).
 
+import { EDGE, HANDLE, secsOf, stationOf } from './chores.js'
 import { makeCrowd } from './crowd.js'
-import { frameOf, leanOf } from './frame.js'
+import { backOf, footprintOf, frameOf, leanOf } from './frame.js'
 import { groundOf } from './levels.js'
+import { raisedAt, raiseOf } from './raised.js'
 import { makeRides } from './rides.js'
+import { inside } from './shape.js'
 
 const TOPS = [0xc8483a, 0x3f6fb0, 0xe2ad47, 0x6d5599, 0xe9e4d8, 0x2f8f82, 0xcf7596, 0x46556a, 0x55704a]
 const LEGS = [0x2f3a55, 0x3c3d46, 0x6b5a48, 0x232a38, 0x8c8371]
@@ -16,8 +20,6 @@ const COATS = [0x3a4252, 0x6b5442, 0x7a3f3a, 0x2f4a46, 0x2a2b30]
 const PACKS = [0x2c3346, 0x7c2f2c, 0x3d4a35, 0x26262b, 0x8a6a3c]
 const SHOES = [0x1c1a1c, 0xe8e6e2, 0x5a3b28, 0x2f4668]
 export const WAITS = ['phone', 'hips', 'look', 'arms']
-// What a cook does at a thing.
-const WORK = { fryer: 'fry', wokCooker: 'toss', gasHob: 'stir', sauceTable: 'chop', drawerBench: 'chop', plainBench: 'chop', sinkTable: 'wash', handBasin: 'wash', dishwasher: 'wash', hoodWasher: 'wash', rinseSink: 'wash', noodleBoiler: 'fry', chargrill: 'stir', pizzaCounter: 'chop', saladCounter: 'chop', butcherBlock: 'chop', teppanTable: 'stir', griddle: 'stir', kebabGrill: 'chop', inductionHob: 'stir' }
 
 const hash = s => { let h = 2166136261; for (const c of String(s)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0 }
 const one = (list, n) => list[n % list.length]
@@ -44,8 +46,8 @@ export function standAt(item, side = 1, reach = 0.42) {
 
 /** Where a cook stands at a thing: before it, behind a table guests sit at, or in a room for the cold. */
 export function cookAt(item) {
-  if (item.kind === 'teppanTable') return standAt(item, -1, 0.34)
-  if (item.kind !== 'coldRoom') return standAt(item, 1, 0.34)
+  if (item.kind === 'teppanTable') return standAt(item, -1, EDGE)
+  if (item.kind !== 'coldRoom') return standAt(item, 1, EDGE)
   const f = frameOf(item)
   return { at: [...f.mid, item.level], look: f.n.map(v => -v) }
 }
@@ -84,11 +86,19 @@ export function makeCast(plan, walk, { accent = 0x1f7a4c } = {}) {
   const atTills = new Map()
   tills.slice(0, spots.tillStaff ?? 1).forEach((t, i) => {
     const s = standAt(t, 1, 0.3)
-    atTills.set(t.id, add({ id: 'till-' + i, role: 'till', name: 'On ' + (t.name || 'the till'), ...stand(walk.near(s.at)), look: s.look, home: s, ...uniform('till' + i) }))
+    atTills.set(t.id, add({ id: 'till-' + i, role: 'till', name: 'On ' + (t.name || 'the till'), screen: t.id, ...stand(walk.near(s.at)), look: s.look, home: s, ...uniform('till' + i) }))
   })
-  const stations = (spots.cooks || []).map(ids => ids.map(id => items.find(i => i.id === id)).filter(Boolean).map(i => ({ ...cookAt(i), work: WORK[i.kind] || 'pack' })))
+  const places = new Map() // one a thing, whoever works there
+  const placeOf = i => {
+    if (!places.has(i.id)) {
+      const [s, here] = [cookAt(i), items.filter(o => o.level === i.level)]
+      places.set(i.id, stationOf({ ...i, raised: i.raised ?? raiseOf(here, i) }, here, s, raisedAt(here, s.at)))
+    }
+    return places.get(i.id)
+  }
+  const stations = (spots.cooks || []).map(ids => ids.map(id => items.find(i => i.id === id)).filter(Boolean).map(placeOf))
   stations.filter(s => s.length).forEach((round, i) => {
-    add({ id: 'cook-' + i, role: 'cook', name: 'In the kitchen', ...stand(walk.near(round[0].at)), look: round[0].look, home: round[0], round, at: 0, ...uniform('cook' + i * 7) })
+    add({ id: 'cook-' + i, role: 'cook', name: 'In the kitchen', ...stand(walk.near(round[0].at)), look: round[0].look, home: round[0], round, at: 0, visits: i, tray: round.filter(s => s.tray != null).length > 1 ? round.find(s => s.tray != null) : null, ...uniform('cook' + i * 7) })
   })
 
   /** On to where they are going, from where they are now: to the end, or to what takes them to its level. */
@@ -110,7 +120,7 @@ export function makeCast(plan, walk, { accent = 0x1f7a4c } = {}) {
   const halt = p => { p.to = null; p.path = []; p.takes = null }
   const going = p => p.path.length > 0 || !!p.takes || !!p.ride
   /** For `secs`, doing something where they stand. */
-  const act = (p, doing, secs) => { p.doing = doing; p.pause = secs }
+  const act = (p, doing, secs) => { p.doing = doing; p.pause = p.long = secs }
   function placeToWait() {
     const taken = [...guests.values()].map(g => g.place)
     const n = wait.findIndex((_, i) => !taken.includes(i))
@@ -141,11 +151,25 @@ export function makeCast(plan, walk, { accent = 0x1f7a4c } = {}) {
   function orderAt(o) {
     const [id, back] = String(o.place || '').split(':')
     const it = items.find(i => i.id === id && ['till', 'kiosk'].includes(i.kind)) || (tills.length ? tills[hash(o.id) % Math.min(tills.length, spots.tillStaff ?? 1)] : null)
-    if (it?.kind === 'kiosk') return { key: it.id + (back || ''), tap: true, spot: n => standAt(it, back === 'back' ? -1 : 1, 0.5 + n * 0.75) }
+    if (it?.kind === 'kiosk') return { key: it.id + (back || ''), tap: back === 'back' ? backOf(it.id) : it.id, spot: n => standAt(it, back === 'back' ? -1 : 1, 0.5 + n * 0.75) }
     if (it) return { key: it.id, spot: n => standAt(it, -1, 0.75 + n * 0.75) }
     return { key: 'collect', spot: () => ({ at: collect, look: [0, -1] }) }
   }
   const toCollect = n => { const l = spots.collectLook || [1, 0]; return { at: [collect[0] - l[0] * n * 0.7, collect[1] - l[1] * n * 0.7, collect[2]], look: l } }
+
+  /** Where the food stands on the counter they collect it from: { at, up } for the n-th bag, or null with no counter there. */
+  const shelf = (() => {
+    const { look } = toCollect(0)
+    const here = items.filter(i => i.level === collect[2] && i.solid !== false)
+    for (let d = 0.2; d < 1.3; d += 0.05) {
+      const on = (far, x) => [0, 1].map(k => collect[k] + look[k] * far + [look[1], -look[0]][k] * x)
+      const it = here.find(i => (i.z?.[0] ?? 0) < 300 && i.z?.[1] >= 700 && i.z[1] <= 1300 && inside(footprintOf(i), on(d, 0)))
+      if (!it) continue
+      const clear = at => inside(footprintOf(it), at) && !items.some(i => i !== it && i.level === it.level && (i.z?.[0] ?? 0) < it.z[1] + 300 && (i.z?.[1] ?? 0) > it.z[1] + 15 && inside(footprintOf(i), at))
+      return [0, -0.26, 0.26, -0.52, 0.52].map(x => on(d + 0.14, x)).filter(clear).map(at => ({ at, up: (it.z[1] + (it.raised || 0)) / 1000 }))
+    }
+    return []
+  })()
 
   // Those at a till a person has, waiting to say what they want: one line a till.
   const lineAt = (place, n) => {
@@ -168,6 +192,7 @@ export function makeCast(plan, walk, { accent = 0x1f7a4c } = {}) {
     if (!there) {
       const to = orderAt(o)
       g.hidden = true
+      g.screen = to.tap || null
       g.todo = [
         () => inLine(g, to.key, to.spot), () => myTurn(g), () => act(g, to.tap ? 'tap' : 'order', 2.4), () => act(g, 'pay', 1.3),
         () => { outOf(g); g.paid = true; goWait(g, place) },
@@ -181,31 +206,46 @@ export function makeCast(plan, walk, { accent = 0x1f7a4c } = {}) {
     g.leaving = true
     g.place = null
     g.ready = true
-    g.todo.push(() => inLine(g, 'collect', toCollect), () => myTurn(g), () => act(g, 'take', 1), () => { g.bag = true; outOf(g); go(g, door) }, () => { g.gone = true })
+    const holds = [...guests.values()].map(q => q.bagAt)
+    g.bagAt = shelf.find(s => !holds.includes(s)) || shelf[0] || null
+    g.todo.push(() => inLine(g, 'collect', toCollect), () => myTurn(g), () => act(g, 'take', 1.4), () => { g.bag = true; g.bagAt = null; outOf(g); go(g, door) }, () => { g.gone = true })
   }
 
-  /** Round the stations while there is something to cook, never at one with another; home when there isn't. */
+  /** At a station for a while: `task` says with what, drawn from chores.js's moves. */
+  const does = (p, work, secs) => { act(p, work, secs); p.task = { at: p.round[p.at], work, secs, n: p.visits } }
+  /**
+   * Round the stations while there is something to cook, never at one with another; home when there isn't. What they
+   * carry from one worktop to another is put down when they get there, and stays there when they go where there is no room for it.
+   */
   function cook(p) {
+    p.task = null
+    if (p.carry && !(p.lifted && active)) { p.carry = p.lifted = false; p.tray = p.round[p.at]; does(p, 'down', HANDLE); return }
     if (!active) {
       p.doing = 'rest'
-      if (p.busy) { p.busy = false; p.carry = false; p.at = 0; go(p, p.home.at, p.home.look) }
+      if (p.busy) { p.busy = false; p.at = 0; go(p, p.home.at, p.home.look) }
       return
     }
-    if (p.busy && !p.done) { p.done = true; p.carry = false; act(p, p.round[p.at].work, 2.6 + (hash(p.id + p.at + Math.round(clock)) % 10) / 4); return }
+    if (p.busy && !p.done) { p.done = true; p.visits += 3; const { work } = p.round[p.at]; does(p, work, secsOf(work, p.visits)); return }
     const where = q => (going(q) && q.to) || [...q.pos, q.level]
     const taken = s => people.some(q => q !== p && !q.hidden && where(q)[2] === s.at[2] && Math.hypot(...[0, 1].map(i => where(q)[i] - s.at[i])) < 0.6)
-    const n = p.round.findIndex((_, i) => !taken(p.round[(p.at + 1 + i) % p.round.length]))
+    const here = p.round[p.at]
+    const free = p.round.map((_, i) => (p.at + 1 + i) % p.round.length).filter(i => !taken(p.round[i]) && (!p.lifted || (p.round[i] !== here && p.round[i].tray != null)))
     p.busy = true
     p.done = false
-    if (n < 0) return
-    p.at = (p.at + 1 + n) % p.round.length
+    if (!free.length) { p.done = true; p.doing = p.lifted ? 'hold' : 'rest'; return }
+    // With something to carry, every other time it goes along to the next worktop with room for it.
+    const next = p.tray === here && p.visits % 2 ? free.find(i => p.round[i] !== here && p.round[i].tray != null) : null
+    if (next != null && !p.lifted) { p.lifted = true; p.carry = true; p.done = true; p.tray = null; does(p, 'lift', HANDLE); return }
+    p.lifted = false
+    p.at = free[0]
     const s = p.round[p.at]
-    p.carry = s.at[2] !== p.level || Math.hypot(s.at[0] - p.pos[0], s.at[1] - p.pos[1]) > 0.8
     go(p, s.at, s.look)
   }
 
   return {
     people, guests,
+    /** Where the cooks work, each once (chores.js). */
+    stations: [...places.values()],
     /** The lifts and escalators as they are now (rides.js, `states`). */
     ways: rides.states,
     /** The tills a person has taken here (places): who stood there steps aside until they are given back. */

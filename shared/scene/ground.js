@@ -7,6 +7,7 @@ import { inside } from './shape.js'
 import { isWay, placer, shapeOf, riseOf } from './ways.js'
 import { upOf } from './levels.js'
 import { footprintOf, frameOf } from './frame.js'
+import { isPlatform, raisedAt } from './raised.js'
 
 const STEP = 0.45 // the highest someone goes up without noticing
 
@@ -15,7 +16,7 @@ export function makeGround(plan) {
   const levels = (plan.levels || []).map(l => {
     const at = onLevel(plan, l.id)
     const lifts = at.items.filter(i => i.kind === 'lift' && i.part === 'stop').map(footprintOf)
-    return { up: l.up / 1000, rooms: [...at.rooms.map(r => r.outline.map(p => p.map(v => v / 1000))), ...doorstepsOf(at)], holes: holesOf(at), lifts }
+    return { up: l.up / 1000, rooms: [...at.rooms.map(r => r.outline.map(p => p.map(v => v / 1000))), ...doorstepsOf(at)], holes: holesOf(at), lifts, raised: at.items.filter(isPlatform) }
   })
   const slopes = (plan.items || []).filter(isWay).flatMap(item => {
     if (item.kind === 'lift') return []
@@ -32,7 +33,7 @@ export function makeGround(plan) {
     let best = null
     const say = h => { if (h <= feet + STEP && (best == null || h > best)) best = h }
     // A lift's shaft is a hole, but its stops can be stood on: the cabin comes.
-    for (const l of levels) if (l.up <= feet + STEP && l.rooms.some(r => inside(r, p)) && (!l.holes.some(h => inside(h, p)) || l.lifts.some(h => inside(h, p)))) say(l.up)
+    for (const l of levels) if (l.up <= feet + STEP && l.rooms.some(r => inside(r, p)) && (!l.holes.some(h => inside(h, p)) || l.lifts.some(h => inside(h, p)))) { say(l.up); if (l.raised.length) say(l.up + raisedAt(l.raised, p)) }
     for (const s of slopes) if (inside(s.pts, p)) say(s.at(x, y))
     return best
   }

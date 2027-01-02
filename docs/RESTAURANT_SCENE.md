@@ -287,9 +287,9 @@ made way for modelled ones.
   someone wears (`groups` in `people.bin`, `wearing()` in `body.js`), and leaves out what a coat hides so it can't come through.
 - **Fetched only when there is somebody to draw** (`people/folk.js`): the room is there first, the store designer never asks,
   and if they can't be fetched the page works without them.
-- **How they move** (`three/person.js`): 25 bones, with eyelids that blink, lips that move while ordering and fingers that close round what is held. Hands and feet are given places and the limbs bend to reach them, so a foot on the
+- **How they move** (`three/person.js`): 27 bones, with eyelids that blink, lips that move while ordering and fingers that close round what is held. Hands and feet are given places and the limbs bend to reach them, so a foot on the
   floor stays put while the body passes over it. `doing` says what: ordering, tapping a kiosk, paying, taking the food, on
-  the phone, looking round, at the till, frying, chopping, packing, washing, carrying. Each pose is eased into.
+  the phone, looking round, at the till. Each pose is eased into. What cooks do with their hands is section 32.
 - **Not into each other** (`shared/scene/crowd.js`): everyone has their own pace, starts and stops gently, keeps right of who
   comes towards them, slows down behind who walks ahead and stands at least 0.46 m from the next. Guests wait in line at a
   till, a kiosk and the collection point, and come through the door one at a time. Cooks never take the same station.
@@ -647,3 +647,40 @@ assets based on images", then "extend pepper functionality to be able to generat
   while it is between you and the room it takes no taps. The first view takes in how far it stands out.
 - **An upper floor from below** has a colour of its own if its room has `under`. A ceiling is as high as the walls that face into its room.
 - **The Arena**: the front on both its sides from the street to the roof, first floor at 4.75 m, ceilings at 4.3 m downstairs, 2.6 m in the kitchen and about 4.95 m upstairs, and the guests' two toilets. What is a guess is in outstanding 821.
+
+## 31. Balustrades, holes in floors and raised floors
+
+2 Jan 2027, no migration. The owner: "I still don't see ability to show only one side's balustrade, also need an option to not show next level balustrade, and then standalone balustrade item allowing to put
+them around manually. Also want an option to cut out holes in floors and have multilevel floors, i.e. raised slightly by a step or two."
+
+- **Stairs say which side has one**: `options.handrail` is 'left', 'right' or 'none' as one goes up, nothing for both (`stairRails()`, `shared/scene/rails.js`). A spiral has one on its outside or none.
+- **The hole above says so by itself**: `options.open`, the sides without one, on stairs, escalators and holes (`holeRails()`). The designer names the sides as they are on the plan (`planSides()`), whichever way the
+  thing is turned. By itself there is none where people step off, against a wall, past the floor's edge, or where another hole goes on from it. So the Arena's stairs lost the pair that hung in the air beside their own.
+- **Five designs** (`DESIGNS`, `sizes.js`; drawn by `three/rails.js`): posts and a hand rail (what stairs had), upright bars, rails along it, glass (what holes had) and a solid panel. The hand rail, the posts and the
+  panel are parts with a colour or a surface of their own.
+- **A balustrade by itself** is a thing (`balustrade`) as long and as high as it is typed. People go round it as round any thing.
+- **A hole in the floor** is the kind `void` there was, found under Rooms too, with sides to choose, a round one (`options.round`), and several that touch as one: that makes any other shape.
+- **A raised floor** is a thing (`platform`), not a level: its size is all it takes up, its height is its `z` (90 cm at most), a step is 19 cm at most, and its steps are inside its size on the sides in `options.stepsAt`.
+  One step high is walked onto from every side. Two beside each other at one height are one floor. `options.floor` is a finish of its own, else the room's.
+- **What stands on it keeps its own heights** and is lifted by what is under its middle, one step further for what stands on a counter: `onLevel()` gives each thing `raised`, in millimetres, and nothing of that is saved.
+  What is drawn, tapped, sat at, hit by who walks inside and shown on a screen reads it. Walls, doors, what hangs and stairs are not lifted.
+- **People** go up over a little floor and not at once (`raisedAt(..., true)`), and not at a side without steps: that edge is solid (`edgesUp()`, `solid.js`).
+- **Worth a look** says when a thing stands half on one, and when nobody can get up.
+
+## 32. What hands do
+
+2 Jan 2027, no migration. The owner, with a film of a kitchen: "can we do something about animations?" A cook waved a slice in the air while the
+baskets never moved, tools came and went in their hands, they turned on the spot with feet that slid, and legs came through aprons.
+
+- **The thing is there first.** A fryer's baskets, a wok, the pan at the front of a hob, a board with its knife: they stand at the station before anyone comes and stay when they
+  go. A move is told by the tool (`momentOf()`, `shared/scene/chores.js`), and the hand that holds it follows its grip. So a hand is never somewhere the tool isn't, and no tool floats.
+- **Eleven things to do**, by what stands there (`stationOf()`): fry (lift the basket, shake it, hang it up), scoop fries into a box, toss a wok, stir a pan, turn what is on a grill, carve
+  a kebab, chop, pack a box, wash up, wash hands and wipe down. Before something tall or a cold room they look at it. Each takes as long as its moves (`secsOf()`) and ends with every tool where it began.
+- **Room on a worktop** is worked out from what stands on it: a board needs 44 cm along the front edge and 35 cm into it, and a tray 34 cm more beside it. With no room for a board they wipe the worktop.
+- **What they carry** is a tray in both hands, put down beside the board and taken up again. It is in one place at a time.
+- **At the till and the kiosk** a finger goes to the screen and taps different places on it. A guest pays with a card from their pocket on the card machine, and takes their own bag off the
+  counter by its handle, clear of the edge. Waiting, they take a phone out and hold it to themselves.
+- **Feet stay where they are** while somebody turns: the body turns first and a foot steps after it. A walk starts and ends with a step.
+- **An apron** hangs from the hips by two bones of its own, a side each. A leg that comes forward pushes its side out, and it falls back a moment later (`hang()` in `people/folk.js`; `people.bin` is as it was).
+- **Only what somebody works at** (`spots.cooks`) is drawn in parts that move; the rest is joined as before. On the Arena's ground floor that is 55 more draw calls (258 to 313), with no measurable change in the time a
+  picture takes in software 3D. The store designer draws its people standing, with no tools.

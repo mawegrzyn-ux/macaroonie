@@ -9,6 +9,7 @@ import { hull } from './shape.js'
 import { standsOn } from './things.js'
 
 const M = 0.001
+const ROUND = 32 // corners of a round hole
 const WAYS = { south: 0, east: 90, north: 180, west: -90 }
 export const degreesOf = faces => (typeof faces === 'number' ? faces : WAYS[faces] ?? 0)
 
@@ -75,6 +76,8 @@ export function footprintOf(item) {
   const f = frameOf(item)
   if (f.outline) return f.outline
   const at = (a, d) => [f.mid[0] + f.right[0] * a + f.n[0] * d, f.mid[1] + f.right[1] * a + f.n[1] * d]
+  // A round hole in a floor, as corners.
+  if (item.kind === 'void' && item.options?.round) return Array.from({ length: ROUND }, (_, i) => at(Math.sin(i / ROUND * 2 * Math.PI) * f.size[0] / 2, Math.cos(i / ROUND * 2 * Math.PI) * f.size[1] / 2))
   const [l, r, b, d] = reachWith(item, f.size)
   return [at(l, d), at(r, d), at(r, b), at(l, b)]
 }
@@ -210,6 +213,8 @@ export function slotsOf(plan) {
     }
     const lies = out.length > first && leanOf(item)
     if (lies) for (const s of out.slice(first)) Object.assign(s, { o: lies.point(s.o), u: lies.way(s.u), v: lies.way(s.v), n: lies.way(s.n) })
+    // On a raised floor (onLevel(), raised.js).
+    if (item.raised) for (const s of out.slice(first)) s.o = [s.o[0], s.o[1], s.o[2] + item.raised * M]
   }
   return out
 }

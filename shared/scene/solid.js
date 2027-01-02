@@ -5,6 +5,7 @@
 
 import { footprintOf, solidsOf } from './frame.js'
 import { onLevel, wallPieces } from './floor.js'
+import { edgesUp } from './raised.js'
 import { along, inside, sidesOf, toLine } from './shape.js'
 import { isWay } from './ways.js'
 
@@ -19,12 +20,14 @@ const BIT = 0.05        // so far at a time, so that nothing is passed through
 
 /** What stands on one level (onLevel()), its walls round their doors too: [{ kind, pts, sides, low, high, hangs }] in metres over its floor. */
 export const solidsAt = level => [
-  ...(level.items || []).filter(i => i.solid !== false).flatMap(i => solidsOf(i).map(s => ({ kind: i.kind, pts: footprintOf(s), z: s.z || [0, 900] }))),
+  ...(level.items || []).filter(i => i.solid !== false).flatMap(i => solidsOf(i).map(s => ({ kind: i.kind, pts: footprintOf(s), z: s.z || [0, 900], up: i.raised }))),
   ...(level.walls || []).flatMap(w => {
     const long = Math.hypot(w.line[1][0] - w.line[0][0], w.line[1][1] - w.line[0][1])
     return wallPieces(w, level.items).map(p => ({ kind: 'wall', pts: [p.from, p.to].map(v => along(...w.line, v / long).map(c => c / 1000)), z: [p.low, p.high] }))
   }),
-].map(({ kind, pts, z }) => ({ kind, pts, sides: sidesOf(pts), low: z[0] / 1000, high: z[1] / 1000, hangs: z[0] / 1000 >= HANGING }))
+  // Where nobody gets up onto a raised floor, or down from it.
+  ...edgesUp(level.items || []).map(e => ({ kind: 'platform', pts: e.pts, z: [e.low * 1000, e.high * 1000] })),
+].map(({ kind, pts, z, up = 0 }) => ({ kind, pts, sides: sidesOf(pts), low: (z[0] + up) / 1000, high: (z[1] + up) / 1000, hangs: z[0] / 1000 >= HANGING }))
 
 /** How far a spot is from a solid: 0 in it. */
 export const gapTo = ({ pts, sides }, p) => (pts.length > 2 && inside(pts, p) ? 0 : sides.reduce((least, side) => Math.min(least, toLine(p, side).far), Infinity))
@@ -47,7 +50,7 @@ export function makeSolid(plan, ground) {
     const flies = z - feet > LIFTED
     const low = flies ? z - HANGS : Math.min(feet + KNEE, z - OVER)
     return solids().filter(s => (flies || !s.hangs) && s.low < top && s.high > low && x > s.box[0] && x < s.box[2] && y > s.box[1] && y < s.box[3]
-      // Stairs through an opening in the floor are walked, whatever is round it.
+      // Stairs through a hole in the floor are walked, whatever is round it.
       && !(s.kind === 'void' && ways.some(w => inside(w, [x, y]))) && gapTo(s, [x, y]) < BODY)
   }
   /** On foot: the side of stairs, or a floor that ends. */

@@ -36,9 +36,10 @@ import { groundOf } from '@shared/scene/levels.js'
 import { lostPlaces } from '@shared/scene/places.js'
 import { MAX_THINGS } from '@shared/scene/sizes.js'
 import { addRoom, moveCorner, moveRoom, moveWall, roomOf, wallById } from '@shared/scene/rooms.js'
-import { crossesItself, far } from '@shared/scene/shape.js'
+import { areaOf, crossesItself, far, inside, triangles } from '@shared/scene/shape.js'
+import { GROUPS } from '@shared/scene/things.js'
 
-const WAYS_GROUP = 'Between levels'
+const WAYS_GROUP = 'Stairs, lifts and floors'
 const NONE = []
 const FULL = `A plan holds ${MAX_THINGS} things at most.`
 
@@ -215,12 +216,20 @@ function Designer({ venueId, venue, live, saved, drawn }) {
     onSuccess: row => { save.reset(); setPicked(NONE); history.startOver(() => { setBase(b => ({ ...b, version: row.version, plan: row.plan })); setPlan(row.plan) }) },
   })
 
-  function add(thing) {
-    const { plan: next, id } = addThing(plan, thing, middle.current, level)
+  function add(thing, where = middle.current) {
+    const { plan: next, id } = addThing(plan, thing, where, level)
     if (!id) return
     put(next)
     setSeveral(false)
     setPicked([id])
+  }
+  /** A hole in a room's floor, or a part of it that is higher: in its middle, and picked. */
+  function addIn(key, { outline }) {
+    if (plan.items.length >= MAX_THINGS) return setSays(FULL)
+    setMode('things'); setPart(null)
+    const mean = pts => [0, 1].map(k => pts.reduce((n, p) => n + p[k], 0) / pts.length)
+    const mid = mean(outline)
+    add(GROUPS.flatMap(g => g.things).find(t => t.key === key), inside(outline, mid) ? mid : mean(triangles(outline).sort((a, b) => areaOf(b) - areaOf(a))[0]))
   }
   function copy() {
     if (plan.items.length + picked.length > MAX_THINGS) return setSays(FULL)
@@ -333,7 +342,7 @@ function Designer({ venueId, venue, live, saved, drawn }) {
             {says && !locked && <Note testid="designer-says">{says}</Note>}
             {!locked && (several || picked.length > 1) && <Several plan={plan} picked={picked} picking={several} onPlan={put} onPick={setPicked} onOne={id => { setSeveral(false); setPicked([id]) }} onGroup={makeGroup} onUngroup={() => put(ungroup(plan, picked))} onCopy={copy} onRemove={remove} onDone={letGo} />}
             {item && !locked && !several && <Picked key={item.id} plan={plan} item={item} group={groupOf(plan, item.id)?.length || 0} onPlan={put} onCopy={copy} onRemove={remove} onDone={letGo} onMore={() => setSeveral(true)} onWhole={() => setPicked(withGroup(plan, picked))} onLeave={() => put(ungroup(plan, picked))} onFreezer={freezer} />}
-            {mine && !locked && <PickedPart key={[mine.kind, mine.room, mine.i, mine.wall].join()} plan={plan} part={mine} onPlan={tryPut} onPart={setPart} onDone={letGo} />}
+            {mine && !locked && <PickedPart key={[mine.kind, mine.room, mine.i, mine.wall].join()} plan={plan} part={mine} onPlan={tryPut} onPart={setPart} onThing={addIn} onDone={letGo} />}
             {(!(picked.length || several || mine) && !drawing) || locked ? <>
               {under && <DrawingCard shown={underlay} onShown={v => { setUnderlay(v); setMoving(false) }} moving={moving} onMoving={v => { setMoving(v); if (v && seen === '3d') see('both') }} onRead={() => setReading({ kept: under })} onAnother={() => setReading({})} onRemove={() => { setMoving(false); lay(level, null) }} />}
               {problems.length > 0 && <Problems problems={problems} onPick={show} />}

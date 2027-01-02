@@ -27,6 +27,8 @@ import { nextTo } from '@shared/scene/levels.js'
 import { addCorner, moveCorner, moveRoom, moveSide, moveWall, moveWallEnd, roomOf, stickTo, wallById } from '@shared/scene/rooms.js'
 import { along, areaOf as sizeOf, far, inside, sidesOf, toLine } from '@shared/scene/shape.js'
 import { isWay, placer, shapeOf, spans } from '@shared/scene/ways.js'
+import { facesOf, isPlatform, shapesFloor } from '@shared/scene/raised.js'
+import { holeRails } from '@shared/scene/rails.js'
 import { standsOn, thingOf } from '@shared/scene/things.js'
 import { Brand, paleFloor } from './finishes'
 
@@ -36,7 +38,7 @@ const STICK = 12    // how near a line a thing sticks to it, in pixels
 const HANDLE = 24   // a corner's: half of what a finger needs
 const COLOURS = {
   'Counter, tills and kiosks': '#f3cfb8', Screens: '#8fa3c4', Cooking: '#f0b9a8', 'Keeping warm': '#f4c79a', 'Lights and plants': '#cfdfb4', Preparing: '#d3dbe1',
-  'Fridges and stores': '#b9dbe8', 'Washing and cleaning': '#c3dcd4', 'Drinks, bar and coffee': '#d9c0ae', Tables: '#ecdcb6', Seating: '#e6cfa4', 'Between levels': '#c9c2e6', 'Doors, windows and air': '#bcd3da', 'Signs, pictures and dividers': '#d9d4c9',
+  'Fridges and stores': '#b9dbe8', 'Washing and cleaning': '#c3dcd4', 'Drinks, bar and coffee': '#d9c0ae', Tables: '#ecdcb6', Seating: '#e6cfa4', 'Stairs, lifts and floors': '#c9c2e6', 'Doors, windows and air': '#bcd3da', 'Signs, pictures and dividers': '#d9d4c9',
   Toilets: '#c8d6e6', Safety: '#f1c2bd', Outdoor: '#cde0b9',
 }
 const FLOORS = { stone: '#f1ece2', kitchen: '#e9ecee', green: '#e0ede4', dark: '#e2e1e6', wood: '#efe3d3' }
@@ -77,6 +79,13 @@ function wallShapes(w, things) {
 const metres = mm => (mm / 1000).toFixed(2) + ' m'
 
 /** What stairs, lifts and food lifts look like from above, over their outline. */
+/** The balustrade round a hole in the floor, and the edges of a raised floor: the ones people go up by are thinner. */
+function FloorMarks({ here, item, px }) {
+  const f = frameOf(item)
+  const put = ([a, b]) => [0, 1].map(k => ((f.mid[k] + f.right[k] * a + f.n[k] * b) * 1000).toFixed(1)).join(',')
+  if (!isPlatform(item)) return holeRails(here, item).map(({ path }, i) => <polyline key={i} points={path.map(put).join(' ')} fill="none" stroke="#1b2026" strokeWidth={3 * px} data-testid="plan-rail" />)
+  return facesOf(here.items, item).map(({ a, b, step }, i) => <line key={i} x1={a[0] * 1000} y1={a[1] * 1000} x2={b[0] * 1000} y2={b[1] * 1000} stroke="#1b2026" strokeOpacity={step ? 0.55 : 1} strokeWidth={(step ? 1.5 : 3) * px} data-testid={step ? 'plan-step' : 'plan-edge'} />)
+}
 /** A cold room as a drawing has it: its walls, and its door open with the way it swings. */
 function ColdMarks({ item, px }) {
   const f = frameOf(item)
@@ -335,7 +344,7 @@ export default function PlanSheet({ plan, level, picked, several = false, onSeve
               const name = item.name || thingOf(item)?.name || ''
               const upright = tall > wide * 1.6 && wide / px < name.length * 7
               const room = (upright ? tall : wide) / px
-              const over = item.solid === false && standsOn(item) !== 'top'
+              const over = item.solid === false && standsOn(item) !== 'top' && !isPlatform(item)
               const named = on || (room > name.length * 7 + 6 && (upright ? wide : tall) / px > 15)
               const cold = item.kind === 'coldRoom' && coldOf(item)
               const drawn = cold && !item.outline && !leanOf(item) && coldRoomOf(item).open
@@ -346,7 +355,8 @@ export default function PlanSheet({ plan, level, picked, several = false, onSeve
                   {tableOf(item) && (({ seats, table }) => [...seats, table].map((c, k) => <polygon key={'s' + k} points={pointsOf(c.map(p => p.map(v => v * 1000)))} fill={COLOURS[k < seats.length ? 'Seating' : 'Tables']} stroke="#1b2026" strokeOpacity="0.55" strokeWidth={px} />))(tableOf(item))}
                   {spans(item) && <WayMarks item={item} px={px} />}
                   {drawn && <ColdMarks item={item} px={px} />}
-                  {front && !drawn && !isWay(item) && item.kind !== 'void' && <line x1={front[0][0]} y1={front[0][1]} x2={front[1][0]} y2={front[1][1]} stroke="#1b2026" strokeWidth={3 * px} strokeLinecap="round" />}
+                  {shapesFloor(item) && <FloorMarks here={shown} item={item} px={px} />}
+                  {front && !drawn && !isWay(item) && !shapesFloor(item) && item.kind !== 'balustrade' && <line x1={front[0][0]} y1={front[0][1]} x2={front[1][0]} y2={front[1][1]} stroke="#1b2026" strokeWidth={3 * px} strokeLinecap="round" />}
                   {named && (
                     <text x={mid[0]} y={mid[1]} fontSize={13 * px} fontWeight={on ? 700 : 500} fill="#1b2026" textAnchor="middle" dominantBaseline="central"
                       transform={upright && !on ? `rotate(-90 ${mid[0]} ${mid[1]})` : undefined} stroke="#ffffff" strokeOpacity="0.75" strokeWidth={3 * px} paintOrder="stroke">{name}</text>

@@ -26,6 +26,7 @@ import { ownModelOf } from './model.js'
 
 const wall = { on: 'wall', solid: false }
 const top = { on: 'top', solid: false }
+const rails = { rail: ['Hand rail', 'wood'], posts: ['Posts and bars'], panel: ['Glass or panel', 'wood'] } // of a balustrade
 const seat = { parts: { seat: ['Seat'], frame: ['Frame'] } }
 export const FLEX = 0.2 // a file's shape looks wrong when it is stretched further
 
@@ -206,13 +207,15 @@ export const GROUPS = [
     { key: 'planter', kind: 'planter', name: 'Planter', words: 'plants box hedge flowers', size: [910, 410], z: [0, 900], parts: { pot: ['Box', 'wood'] } },
     { key: 'green-wall', kind: 'greenWall', name: 'Green wall', words: 'plants moss living leaves', size: [1200, 150], z: [400, 2400], ...wall },
   ] },
-  { name: 'Between levels', short: 'Levels', things: [
-    { key: 'stairs', kind: 'stairs', words: 'steps staircase', name: 'Stairs', size: [1200, 4760], z: [0, 3300], options: { shape: 'straight' }, parts: { steps: ['Steps', 'wood'], sides: ['Sides and rail', 'wood'] } },
-    { key: 'escalator', kind: 'escalator', words: 'moving', name: 'Escalator', size: [1360, 10100], z: [0, 3300], options: { runs: 'up' } },
-    { key: 'escalators', kind: 'escalator', words: 'moving', called: 'Escalators', name: 'Escalators, up and down', size: [2720, 10100], z: [0, 3300], options: { runs: 'pair' } },
+  { name: 'Stairs, lifts and floors', short: 'Floors', things: [
+    { key: 'stairs', kind: 'stairs', words: 'steps staircase', name: 'Stairs', size: [1200, 4760], z: [0, 3300], options: { shape: 'straight' }, parts: { steps: ['Steps', 'wood'], sides: ['Sides', 'wood'], ...rails } },
+    { key: 'escalator', kind: 'escalator', words: 'moving', name: 'Escalator', size: [1360, 10100], z: [0, 3300], options: { runs: 'up' }, parts: rails },
+    { key: 'escalators', kind: 'escalator', words: 'moving', called: 'Escalators', name: 'Escalators, up and down', size: [2720, 10100], z: [0, 3300], options: { runs: 'pair' }, parts: rails },
     { key: 'lift', kind: 'lift', words: 'elevator', name: 'Lift', size: [1550, 1820], z: [0, 3300], options: {} },
     { key: 'food-lift', kind: 'foodLift', words: 'dumbwaiter dumb waiter service goods hoist elevator kitchen dishes', name: 'Food lift', size: [800, 750], z: [0, 2600], options: {}, parts: { shaft: ['Shaft'], doors: ['Doors'] } },
-    { key: 'void', kind: 'void', words: 'hole atrium', name: 'Opening in the floor', size: [2000, 2000], z: [0, 1100] },
+    { key: 'void', kind: 'void', words: 'opening cut out gap atrium well', name: 'Hole in the floor', size: [2000, 2000], z: [0, 1100], parts: rails },
+    { key: 'balustrade', kind: 'balustrade', words: 'ballustrade banister railing handrail hand rail guard barrier fence glass', name: 'Balustrade', size: [1500, 60], z: [0, 1100], options: { design: 'glass' }, parts: rails },
+    { key: 'platform', kind: 'platform', words: 'platform step up podium stage dais split level', name: 'Raised floor', size: [3000, 2400], z: [0, 150], solid: false, parts: { front: ['Front of the steps', 'wood'], strip: ['Strip on the edge'] } },
   ] },
   { name: 'Doors, windows and air', short: 'Doors', things: [
     { key: 'sliding-doors', kind: 'slidingDoors', words: 'entrance automatic', name: 'Sliding doors', size: [2000, 140], z: [0, 2300], ...wall },

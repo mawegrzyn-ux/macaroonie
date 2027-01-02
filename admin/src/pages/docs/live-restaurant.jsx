@@ -51,6 +51,8 @@ export function Section() {
           ['floor.js', 'onLevel(), holesOf() (holes in a floor), wallPieces() (a wall less its doors and windows).'],
           ['ways.js', 'Stairs, escalators and lifts: items with joins (the levels they serve). shapeOf() works out their size, steps and line; settleWays() keeps them right after a change; trouble() says what can\'t work. A food lift (isHoist()) goes through levels in the same way, with an opening\'s height a level (options.sills, sillOf()), but is no way people take: isWay() is for people, spans() for what is on more than one level.'],
           ['walk.js, rides.js', 'A grid a level, and route() between levels; people on stairs, escalators and in lifts, and how those move (cast.ways).'],
+          ['rails.js', 'Which sides of stairs (stairRails()) and of a hole in a floor (holeRails()) have a balustrade, and where it runs. options.handrail, open and design; three/rails.js draws the five designs, also for a balustrade by itself (kind balustrade).'],
+          ['raised.js', 'Raised floors (kind platform): platformOf() its tiers, raisedAt() how much higher the floor is at a point, withRaised() the things of a level with how far each is lifted (raised, never saved). onLevel() gives them so.'],
           ['ground.js', 'What is under the feet of someone walking inside the picture: rooms, the doorsteps between them (doorstepsOf() in floor.js), stairs and escalators.'],
           ['solid.js', 'What stops them: solidsAt() lists a level\'s walls and things (walk.js grids the same ones for the people), makeSolid() answers the camera (go(): how far, along what is in the way; near(): the nearest free spot).'],
         ]}
@@ -178,7 +180,7 @@ export function Section() {
       </P>
       <P>
         Each level is a room of its own (<Mono>buildRoom()</Mono>, <Mono>room.js</Mono>). <Mono>house.js</Mono> puts them together: one alone, all lifted apart, or all where they
-        are for who walks inside; it moves the lifts&apos; cabins and says which screens are on a level that is seen. <Mono>climbing.js</Mono> draws stairs, escalators, lifts, food lifts, openings, doors and windows.
+        are for who walks inside; it moves the lifts&apos; cabins and says which screens are on a level that is seen. <Mono>climbing.js</Mono> draws stairs, escalators, lifts, food lifts, holes, balustrades, raised floors, doors and windows.
       </P>
       <P>
         It draws at most 30 times a second and only while something moves. A device that takes over 60 ms a frame loses
@@ -195,7 +197,8 @@ export function Section() {
       <P>
         The people are 16 modelled figures in <Mono>admin/src/components/scene/people/</Mono>, about 4.4 MB, fetched by{' '}
         <Mono>folk()</Mono> when there is somebody to draw. <Mono>lookOf()</Mono> says which one a guest is, in which colours, and whether they have glasses, a beard, a coat or a backpack;{' '}
-        <Mono>person.js</Mono> moves them. They are made from MakeHuman&apos;s free (CC0) shapes with <Mono>people/make/make.py</Mono>, never by the build.
+        <Mono>person.js</Mono> moves them. <Mono>shared/scene/chores.js</Mono> says what a cook does at each thing and where each tool is at every moment; <Mono>station.js</Mono> draws the
+        tools, and a hand follows the tool it holds. They are made from MakeHuman&apos;s free (CC0) shapes with <Mono>people/make/make.py</Mono>, never by the build.
       </P>
       <H3>Devices switched on in the picture (migration 414)</H3>
       <P>

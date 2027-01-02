@@ -24,6 +24,8 @@ function flames(t, n, r, high, look, x, y, z) {
   for (let i = 0; i < n; i += 1) t.can(0.0008, 0.007, high, look, x + Math.cos(i / n * TAU) * r, y + high / 2, z + Math.sin(i / n * TAU) * r, 5)
 }
 
+/** A frying pan's handle points to the left of whoever cooks, not at them. */
+const ASIDE = [0.5, 0.866]
 const PANS = {
   saucepan(t, x, y, z, r, i) {
     t.turned([[0, 0], [r, 0], [r, r * 1.1], [r - 0.004, r * 1.1], [r - 0.004, 0.02], [0, 0.02]], STEEL, x, y, z)
@@ -33,7 +35,7 @@ const PANS = {
   frying(t, x, y, z, r, i) {
     t.turned([[0, 0], [r * 0.82, 0], [r, 0.045], [r - 0.004, 0.045], [r * 0.8, 0.006], [0, 0.006]], IRON, x, y, z)
     food(t, r * 0.8, x, y + 0.01, z, i, ['satin', 0x5a3a20])
-    t.pipe([[x, y + 0.04, z + r], [x, y + 0.06, z + r + 0.07], [x, y + 0.075, z + r + 0.2]], 0.009, BLACK)
+    t.pipe([[0, 0.04], [0.07, 0.06], [0.2, 0.075]].map(([out, up]) => [x - ASIDE[0] * (r + out), y + up, z + ASIDE[1] * (r + out)]), 0.009, BLACK)
   },
   stock(t, x, y, z, r) {
     const h = r * 1.55
@@ -92,11 +94,15 @@ export const COOKING = {
       }
       const pan = put[i % put.length]
       if (!pan) continue
+      // On the front row, before whoever cooks: a pan with a handle is taken by it.
+      const inHand = z > 0 && (pan === 'frying' || pan === 'saucepan')
       const wide = pan === 'stock' ? r * 0.72 : r * 0.78
       flames(t, 16, 0.052, 0.022, FLAME, x, y + 0.01, z)
       t.air('flame', x, y + 0.016, z, { n: 18, ring: 0.058, high: 0.03, size: 0.026, pace: 2.4, colour: 0x6fb2ff, power: 0.7 })
       t.glow(x, y + 0.02, z, 0.42, 0x3f86ff, 0.34, 1)
-      PANS[pan](t, x, t.z2, z, wide, i)
+      if (inHand) t.tool('pan', pan === 'frying' ? [x - ASIDE[0] * (wide + 0.16), t.z2 + 0.072, z + ASIDE[1] * (wide + 0.16)] : [x + wide * 0.38, t.z2 + wide * 1.06, z + wide * 1.06 + 0.1], () => PANS[pan](t, x, t.z2, z, wide, i), { middle: [x, t.z2 + (pan === 'frying' ? 0.03 : wide * 0.86), z], r: wide, moves: true })
+      else if (z > 0) t.tool('pan', [x, t.z2, z], () => PANS[pan](t, x, t.z2, z, wide, i), { middle: [x, t.z2 + wide * 1.42, z], r: wide * 0.9 })
+      else PANS[pan](t, x, t.z2, z, wide, i)
       if (pan === 'frying') {
         t.steam(x, t.z2 + 0.03, z, wide * 0.6, 0.42, 0.17, 7)
         t.air('spark', x, t.z2 + 0.03, z, { n: 5, wide: wide * 0.6, high: 0.11, size: 0.008, pace: 1.5, colour: 0xffe2b0, power: 0.7 })
@@ -137,10 +143,12 @@ export const COOKING = {
       t.steam(x, y + r * 0.55, at, r * 0.6, 0.95, 0.24, 12)
       const [deepest, edge] = [y + 0.018, y + 0.018 + r * 0.52]
       const side = Array.from({ length: 9 }, (_, k) => { const a = k / 8 * 1.15; return [Math.sin(a) / Math.sin(1.15) * r * 1.04, (1 - Math.cos(a)) / (1 - Math.cos(1.15)) * r * 0.52] })
-      t.turned([...side, ...side.map(([a, b]) => [Math.max(0, a - 0.004), b + 0.003]).reverse()], WOK, x, deepest, at, 36)
-      food(t, r * 0.66, x, deepest + r * 0.16, at, i + 1, ['gloss', [0x8a4a1c, 0xb5641f, 0x6d7f2c][i % 3]])
-      for (let k = 0; k < 14; k += 1) t.box(0.05 + luck(k, i) * 0.03, 0.008, 0.014, ['food', [0x5f8f36, 0xd8582c, 0xe8d6a0][k % 3]], x + (luck(k, i + 2) - 0.5) * r, deepest + r * 0.2 + luck(k, 8) * 0.012, at + (luck(k, i + 4) - 0.5) * r, 0).rotation.y = luck(k, i + 6) * 3
-      t.pipe([[x, edge - 0.012, at + r * 0.98], [x, edge + 0.02, at + r + 0.05], [x, edge + 0.05, at + r + 0.17]], 0.013, ['wood', 0xb98a5a])
+      t.tool('wok', [x, edge + 0.04, at + r + 0.13], () => {
+        t.turned([...side, ...side.map(([a, b]) => [Math.max(0, a - 0.004), b + 0.003]).reverse()], WOK, x, deepest, at, 36)
+        food(t, r * 0.66, x, deepest + r * 0.16, at, i + 1, ['gloss', [0x8a4a1c, 0xb5641f, 0x6d7f2c][i % 3]])
+        for (let k = 0; k < 14; k += 1) t.box(0.05 + luck(k, i) * 0.03, 0.008, 0.014, ['food', [0x5f8f36, 0xd8582c, 0xe8d6a0][k % 3]], x + (luck(k, i + 2) - 0.5) * r, deepest + r * 0.2 + luck(k, 8) * 0.012, at + (luck(k, i + 4) - 0.5) * r, 0).rotation.y = luck(k, i + 6) * 3
+        t.pipe([[x, edge - 0.012, at + r * 0.98], [x, edge + 0.02, at + r + 0.05], [x, edge + 0.05, at + r + 0.17]], 0.013, ['wood', 0xb98a5a])
+      }, { middle: [x, deepest + r * 0.2, at], r, moves: true })
       // The swing tap behind it.
       const [tx, tz] = [x + (back ? wide * 0.06 : wide * 0.3), -t.D / 2 + 0.05]
       t.pipe([[tx, y + 0.3, tz], [tx, y + 0.36, tz + 0.06], [tx - wide * 0.05, y + 0.36, tz + 0.18], [tx - wide * 0.08, y + 0.3, tz + 0.24]], 0.01, METAL, 18)

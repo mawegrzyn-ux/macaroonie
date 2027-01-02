@@ -11,12 +11,12 @@ import { PLAN_MODELS, isOwnModel, modelsOn } from './model.js'
 import { CHAIRS } from './seats.js'
 import { NEON_KIND, isNeon } from './neon.js'
 import { MAX_PICTURES, isPicture, picturesOn } from './stuffs.js'
-import { COLDEST, MAX_COLD_WAYS, MAX_PARTS, MAX_ROOMS, MAX_THINGS, MAX_WALLS, WARMEST } from './sizes.js'
+import { COLDEST, DESIGNS, HANDRAILS, MAX_COLD_WAYS, MAX_PARTS, MAX_RAISED, MAX_ROOMS, MAX_THINGS, MAX_WALLS, SIDES, WARMEST } from './sizes.js'
 
 export const MAX_IN_A_ROW = 20 // menu screens side by side in one row
 const SHADES = ['cone', 'dome', 'bell']
 const MAX_LEAN = 5000 // how far the top of a wall may stand out from its foot
-const MAX_OPENINGS = 40 // each cuts every floor it is on into more pieces
+const MAX_OPENINGS = 40 // each cuts every floor it is on into more pieces, as a raised floor does
 
 const num = v => typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= 200000
 const pair = p => Array.isArray(p) && p.length === 2 && p.every(num)
@@ -39,8 +39,11 @@ const oneOf = (v, all) => v == null || all.includes(v)
 /** A cold room's: fridge or freezer, how cold, where its door is, and the doors that come out in it (cold.js). */
 const checkCold = o => !o || (oneOf(o.cold, ['fridge', 'freezer']) && oneOf(o.door, ['left', 'middle', 'right']) && (o.temp == null || (num(o.temp) && o.temp >= COLDEST && o.temp <= WARMEST))
   && list(o.ways, MAX_COLD_WAYS, w => plain(w) && !!w && ['back', 'left', 'right'].includes(w.side) && w.at != null && whole(w.at, -20000, 20000) && w.wide != null && whole(w.wide, 1, 20000)))
+/** A balustrade: how it looks, and the sides of a hole that have none (rails.js). */
+const sides = v => list(v, SIDES.length, s => SIDES.includes(s))
+const checkRails = o => !o || (oneOf(o.design, DESIGNS) && sides(o.open))
 /** Stairs, escalators and lifts (ways.js): sizes that can be drawn. Whether they are any good to climb is trouble()'s. */
-const checkWay = (kind, o) => (kind === 'stairs' ? oneOf(o.shape, WAY_SHAPES) && oneOf(o.turn, ['left', 'right']) && from(o.wide, 500, 5000) && from(o.going, 150, 600) && whole(o.steps, 2, 80)
+const checkWay = (kind, o) => (kind === 'stairs' ? oneOf(o.shape, WAY_SHAPES) && oneOf(o.turn, ['left', 'right']) && from(o.wide, 500, 5000) && from(o.going, 150, 600) && whole(o.steps, 2, 80) && oneOf(o.handrail, HANDRAILS)
   : kind === 'escalator' ? oneOf(o.runs, ['up', 'down', 'pair']) && oneOf(o.step, [600, 800, 1000])
     : from(o.wide, 600, 4000) && from(o.deep, 600, 4000) && from(o.door, 500, 3000))
 /** A food lift: its cabin, and how high it opens on each of the plan's levels. */
@@ -94,7 +97,9 @@ export function checkPlan(plan) {
     }
     const placed = (Array.isArray(i.at) && i.at.length === 4 && i.at.every(num)) || (points([i.spot], 1) && points([i.size], 1)) || points(i.outline)
     if (!placed) return what + ' has no place on the plan.'
-    if (i.kind === 'void' && i.outline) return what + ' must be a rectangle.'
+    if (['void', 'platform', 'balustrade'].includes(i.kind) && i.outline) return what + ' must be a rectangle.'
+    if (['stairs', 'escalator', 'void', 'balustrade'].includes(i.kind) && !(plain(i.options) && checkRails(i.options) && oneOf(i.options?.round, [true]))) return what + ' has a balustrade that can\'t be drawn.'
+    if (i.kind === 'platform' && !(Array.isArray(i.z) && i.z[0] === 0 && from(i.z[1], 20, MAX_RAISED) && !i.lean && !i.tip && plain(i.options) && sides(i.options?.stepsAt) && (i.options?.floor == null || isFinish(i.options.floor)))) return what + ' must be a floor at most ' + MAX_RAISED / 10 + ' cm higher, with steps on its own sides.'
     if (!heights(i.z)) return what + ' has no proper height.'
     if (![i.lean, i.tip].every(v => from(v, -180, 180))) return what + ' leans or lies in a way that can\'t be drawn.'
     if (!plain(i.options) || !list(i.options?.bowls, 20, () => true)) return what + ' has options that can\'t be read.'
@@ -117,6 +122,7 @@ export function checkPlan(plan) {
   if (tooMuchMade(plan.items)) return tooMuchMade(plan.items)
   if (modelsOn(plan.items).length > PLAN_MODELS) return 'The plan has over ' + PLAN_MODELS + ' different 3D models of your own. Use one of them twice.'
   if (plan.items.filter(i => i.kind === 'void').length > MAX_OPENINGS) return 'The plan has over ' + MAX_OPENINGS + ' openings in its floors.'
+  if (plan.items.filter(i => i.kind === 'platform').length > MAX_OPENINGS) return 'The plan has over ' + MAX_OPENINGS + ' raised floors.'
   if (plan.walls?.length > MAX_WALLS) return 'The plan has over ' + MAX_WALLS + ' walls.'
   if (!Array.isArray(plan.walls) || !plan.walls.every(w => points(w?.line, 2) && w.line.length === 2)) return 'A wall on the plan has no line.'
   if (!own(plan.walls)) return 'Each wall needs an id of its own and a level.'

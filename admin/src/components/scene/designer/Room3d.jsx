@@ -19,6 +19,7 @@ import { footprintOf, frameOf, leanOf, reachesOf } from '@shared/scene/frame.js'
 import { pulledTo, reachOf, stepSeen, turnedTo } from '@shared/scene/hand.js'
 import { makeCast } from '@shared/scene/people.js'
 import { placesOf } from '@shared/scene/places.js'
+import { raiseOf, shapesFloor } from '@shared/scene/raised.js'
 import { standsOn } from '@shared/scene/things.js'
 import { makeWalk } from '@shared/scene/walk.js'
 import { spans } from '@shared/scene/ways.js'
@@ -60,8 +61,11 @@ function pullAt(item, how, y, least) {
   return { mid, at: deg => { const a = deg * Math.PI / 180; const way = how === 'lean' ? over(a) : [0, 1, 2].map(i => (f.right[i] || 0) * Math.cos(a) - up[i] * Math.sin(a)); return mid.map((v, i) => v + way[i] * far) } }
 }
 
+/** How far a raised floor lifts a thing where it is now, in metres. */
+const liftIn = (plan, item) => raiseOf(plan.items.filter(i => i.level === item.level), item) / 1000
+
 /** Drawn on its own while it is picked: anything but what shapes the rooms round it (house.js). */
-const apart = item => !!item && !spans(item) && item.kind !== 'void'
+const apart = item => !!item && !spans(item) && !shapesFloor(item)
 
 export default function Room3d({ plan, level, picked, several = false, onSeveral, onTap, onPick, onPlan, onLevel, onCopy, onRemove, onGroup, onUngroup, part = null, onPart, middle, wrong, locked, large }) {
   const brand = useContext(Brand)
@@ -182,7 +186,7 @@ export default function Room3d({ plan, level, picked, several = false, onSeveral
     const out = []
     const seen = i => shown === 'all' || i.level === here || i.joins?.includes(here)
     const line = (pts, colour, wide, fill = 'none') => { const p = pts.map(q => w.project(q)); if (p.every(Boolean)) out.push(`<polygon points="${p.map(q => q.map(v => v.toFixed(1)).join()).join(' ')}" fill="${fill}" fill-opacity=".16" stroke="${colour}" stroke-width="${wide}" stroke-linejoin="round"/>`); return p }
-    const foot = i => { const y = w.yOf(i.level) + (standsOn(i) ? heights(i)[0] : 0.02); return footprintOf(i).map(([px, py]) => [px, py, y]) }
+    const foot = i => { const y = w.yOf(i.level) + liftIn(current, i) + (standsOn(i) ? heights(i)[0] : 0.02); return footprintOf(i).map(([px, py]) => [px, py, y]) }
     for (const i of current.items) if (bad?.has(i.id) && !ids.includes(i.id) && seen(i)) line(foot(i), RED, 2)
     // The wall or the room that is picked.
     const face = now.current.part?.kind === 'wall' && current.walls.find(x => x.id === now.current.part.wall)
@@ -203,11 +207,11 @@ export default function Room3d({ plan, level, picked, several = false, onSeveral
       for (const l of a?.now?.lines || []) { const [q, r] = l.x != null ? [w.project([l.x / 1000, y1, y]), w.project([l.x / 1000, y2, y])] : [w.project([x1, l.y / 1000, y]), w.project([x2, l.y / 1000, y])]; if (q && r) out.push(`<path d="M${q.join()}L${r.join()}" stroke="${BLUE}" stroke-width="1.5"/>`) }
       const on = mine.filter(seen)
       for (const i of on) line(foot(i), bad?.has(i.id) ? RED : BLUE, 3, BLUE)
-      const tops = on.map(i => w.project([...frameOf(i).mid, w.yOf(i.level) + Math.min(heights(i)[1], 2.6) + 0.12])).filter(Boolean)
+      const tops = on.map(i => w.project([...frameOf(i).mid, w.yOf(i.level) + liftIn(current, i) + Math.min(heights(i)[1], 2.6) + 0.12])).filter(Boolean)
       if (tops.length) top = [tops.reduce((n, p) => n + p[0], 0) / tops.length, Math.min(...tops.map(p => p[1]))]
     }
     if (item && seen(item)) {
-      const y = w.yOf(item.level)
+      const y = w.yOf(item.level) + liftIn(current, item)
       const f = frameOf(item)
       if (a?.far > DRAG && a.how === 'move' && standsOn(item) !== 'wall') {
         // Squares of half a metre round it, on the floor.
@@ -285,7 +289,7 @@ export default function Room3d({ plan, level, picked, several = false, onSeveral
     const mine = picked.length === 1 && find(plan, picked[0])
     const off = h => Math.hypot(h.at[0] - x, h.at[1] - y)
     const [handle] = mine ? [...now.current.handles || []].filter(h => off(h) < HANDLE).sort((p, q) => off(p) - off(q)) : []
-    if (handle?.how === 'turn') act.current = { ids: picked, how: 'turn', mid: boxOf(mine).mid, z: w.yOf(mine.level) + (standsOn(mine) ? heights(mine)[0] : 0) }
+    if (handle?.how === 'turn') act.current = { ids: picked, how: 'turn', mid: boxOf(mine).mid, z: w.yOf(mine.level) + liftIn(plan, mine) + (standsOn(mine) ? heights(mine)[0] : 0) }
     else if (handle) act.current = { ids: picked, how: handle.how, was: mine[handle.how] || 0 }
     else {
       const hit = w.grab(x, y)
@@ -320,7 +324,7 @@ export default function Room3d({ plan, level, picked, several = false, onSeveral
       if (to) a.now = { plan: turnTo(plan, id, turnedTo(a.mid, to.map(v => v * 1000), degrees(item))) }
     } else if (a.how !== 'move') {
       const now = a.now ? find(a.now.plan, id) : item
-      const high = w.yOf(item.level)
+      const high = w.yOf(item.level) + liftIn(plan, now)
       const pull = pullAt(now, a.how, high, CLEAR / w.pixelsAt(pullAt(now, a.how, high, 0).mid))
       a.was = pulledTo(d => w.project(pull.at(d)), [x, y], a.was)
       a.now = { plan: leanTo(plan, id, { [a.how]: a.was }) }

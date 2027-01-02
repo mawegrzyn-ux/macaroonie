@@ -22,6 +22,7 @@ export function Section() {
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
         <li>Each <strong>menu screen</strong> and <strong>kitchen screen</strong> shows what the real one shows now.</li>
         <li>Each <strong>guest</strong> is a counter order in your kitchen, with its number over their head. The number turns green when the kitchen finishes the order; the guest collects it and leaves. Table orders and online orders have no guest yet. Guests queue at the till or kiosk they ordered at, then wait, and staff do what the kitchen is busy with.</li>
+        <li><strong>Cooks</strong> work with what stands in the kitchen: they lift the fryer&apos;s baskets, toss a wok, stir a pan, chop on a board, pack a box and wash up. It shows a working kitchen, not the dish being made. To chop or pack they need a clear part of a worktop, about 80 cm along its front edge; on a full one they wipe it instead.</li>
         <li>A <strong>till</strong> or <strong>kiosk</strong> that is on has a lit screen. One that is off is dark, and so is one
           with no device of yours linked. A <strong>two sided kiosk</strong> is two kiosks: its front and its back each take a device.</li>
         <li><strong>Whole floor</strong>, <strong>Counter</strong> and <strong>Kitchen</strong> bring the picture closer.</li>
@@ -235,7 +236,7 @@ export function Section() {
         <li><strong>Add one</strong>: <strong>Level above</strong>, <strong>Level below</strong> or <strong>Mezzanine</strong>. It starts with the same rooms and nothing in them.</li>
         <li><strong>Change it</strong>: its name, how high its ceiling is, and how far its floor is over the street. Drag the levels to put them in another order.</li>
         <li><strong>Copy this level</strong> makes the same again on top, with its things but not its stairs or lifts. <strong>Remove this level</strong> says what goes with it and asks first.</li>
-        <li><strong>Look down from one level to the next</strong>: add an <strong>Opening in the floor</strong>, under <strong>Between levels</strong>. It has a rail round it.</li>
+        <li><strong>Look down from one level to the next</strong>: cut a hole in its floor (see <strong>Cut a hole in a floor</strong>).</li>
       </ul>
 
       <H3>Several things at once</H3>
@@ -266,7 +267,7 @@ export function Section() {
 
       <H3>Add a food lift</H3>
       <P>
-        A food lift (a dumbwaiter) takes dishes between floors. It is under <strong>Things</strong>, <strong>Between levels</strong>, and goes with its back to a wall where there is room.
+        A food lift (a dumbwaiter) takes dishes between floors. It is under <strong>Things</strong>, <strong>Stairs, lifts and floors</strong>, and goes with its back to a wall where there is room.
         Add it once: it is on every floor it goes through, with the hole it needs in each.
       </P>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
@@ -280,7 +281,7 @@ export function Section() {
 
       <H3>Add stairs, an escalator or a lift</H3>
       <P>
-        They are under <strong>Things</strong>, <strong>Between levels</strong>, once there are two levels. Add one once and it is on both levels, with the hole it needs in
+        They are under <strong>Things</strong>, <strong>Stairs, lifts and floors</strong>, once there are two levels. Add one once and it is on both levels, with the hole it needs in
         the floor above. Its length follows from how high it climbs.
       </P>
       <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
@@ -288,6 +289,41 @@ export function Section() {
         <li><strong>Escalator</strong>: up, down, or both side by side. It climbs at 30 degrees, so it needs about 10 metres of floor for one level.</li>
         <li><strong>Lift</strong>: tick every level it stops at, and give the size of its cabin and its door.</li>
         <li><strong>Worth a look</strong> says when it can&apos;t work: steps too high, a cabin too small, something in front of it, no floor where it comes out, or a level nobody can get to.</li>
+      </ul>
+
+      <H3>Choose which sides have a balustrade</H3>
+      <P>Tap the stairs, and look for these on the right:</P>
+      <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li><strong>Balustrade on the stairs, as you go up</strong>: <strong>Both</strong> sides, <strong>Left</strong>, <strong>Right</strong> or <strong>None</strong>.</li>
+        <li><strong>Balustrade round the hole</strong> on the floor above: tick the sides that have one, as you see them on the plan, or tap <strong>None of them</strong>. An escalator has this too. There is never one where people step off, against a wall, or where the floor ends.</li>
+        <li><strong>What the balustrade looks like</strong>: glass, posts and a hand rail, upright bars, rails along it, or a solid panel.</li>
+        <li>Under <strong>Colour of</strong>, pick the steps, the sides, the hand rail, the posts or the panel, and say what each is made of.</li>
+      </ul>
+
+      <H3>Put a balustrade anywhere</H3>
+      <P>
+        Under <strong>Things</strong>, <strong>Stairs, lifts and floors</strong>, tap <strong>Balustrade</strong>, or type railing in <strong>Find a thing</strong>. Drag it where you want it, turn it, and
+        type its length and height. Use <strong>Copy</strong> for the next piece. People walk round it. On the edge of a raised floor it stands on that floor.
+      </P>
+
+      <H3>Cut a hole in a floor</H3>
+      <P>Tap <strong>Rooms</strong>, then the room, then <strong>Cut a hole in this floor</strong>. It is also in the list as <strong>Hole in the floor</strong>.</P>
+      <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li>Drag it, turn it, and type its width and depth. <strong>Its shape</strong> is a rectangle or round.</li>
+        <li>For any other shape put two or more together. Where they touch they are one hole, with no balustrade between them.</li>
+        <li><strong>Balustrade round it</strong>: tick the sides that have one, or none.</li>
+        <li>You see the level below through it. On the lowest level it is a dark pit.</li>
+      </ul>
+
+      <H3>Raise part of a floor by a step or two</H3>
+      <P>Tap <strong>Rooms</strong>, then the room, then <strong>Raise part of this floor</strong>. It is also in the list as <strong>Raised floor</strong>.</P>
+      <ul className="list-disc ml-5 space-y-2 text-sm text-muted-foreground mb-4">
+        <li><strong>How high</strong>: one, two or three steps of 15 cm, or type a height of up to 90 cm.</li>
+        <li><strong>Steps on</strong>: the sides people go up. One step high is walked onto from every side.</li>
+        <li>It has the same floor as the room. Untick <strong>The same floor as the room</strong> to give it its own.</li>
+        <li>Tables, counters and everything else you put on it go up with it, and people walk up onto it.</li>
+        <li>For an L shape put two together at the same height: they become one floor.</li>
+        <li><strong>Worth a look</strong> says when something stands half on it, or when nobody can get up.</li>
       </ul>
 
       <H3>Say where each device is</H3>

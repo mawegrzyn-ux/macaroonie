@@ -31,6 +31,32 @@ export const rightWay = pts => (turned(pts) < 0 ? [...pts].reverse() : pts)
 /** Two lines that cross, more than by touching. */
 export const linesCross = ([a, b], [c, d]) => cross(a, b, c) * cross(a, b, d) < 0 && cross(c, d, a) * cross(c, d, b) < 0
 
+/**
+ * What is left of the line a to b: the pieces [[p, q]] whose middles `keep`. It may change where an `outlines` line crosses
+ * it and beside each of their corners.
+ */
+export function piecesOf(a, b, outlines, keep) {
+  const long = far(a, b)
+  if (long < 1e-9) return []
+  const at = [0, 1]
+  for (const pts of outlines) {
+    for (const [p, q] of sidesOf(pts)) {
+      const [d, e] = [cross(a, b, p), cross(a, b, q)]
+      if ((d > 0) !== (e > 0) && Math.abs(d - e) > 1e-12) { const [x, y] = along(p, q, d / (d - e)); at.push(((x - a[0]) * (b[0] - a[0]) + (y - a[1]) * (b[1] - a[1])) / long ** 2) }
+      at.push(((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / long ** 2)
+    }
+  }
+  const cuts = [...new Set(at.filter(t => t >= 0 && t <= 1))].sort((p, q) => p - q)
+  const out = []
+  cuts.slice(1).forEach((t, i) => {
+    const from = cuts[i]
+    if ((t - from) * long < 1e-4 || !keep(along(a, b, (from + t) / 2))) return
+    if (out.length && from - out.at(-1)[1] < 1e-4 / long) out.at(-1)[1] = t
+    else out.push([from, t])
+  })
+  return out.map(([p, q]) => [along(a, b, p), along(a, b, q)])
+}
+
 /** An outline whose own lines cross. */
 export function crossesItself(pts) {
   const sides = sidesOf(pts)
@@ -75,10 +101,14 @@ function half(piece, a, b, side) {
   return out.length > 2 && areaOf(out) > 1e-9 ? out : null
 }
 
+/** Whether an outline goes in somewhere, or has too little to it to say. */
+const hollow = pts => { const on = rightWay(pts); return areaOf(pts) < 1e-9 || sidesOf(on).some(([a, b], i) => cross(a, b, on[(i + 2) % on.length]) < -1e-12) }
+
 /** An outline with holes cut in it, as pieces with no dents. The holes may touch it, cross it or lie over one another. */
 export function cutOut(outline, holes) {
   let pieces = triangles(outline)
-  for (const hole of holes.flatMap(triangles)) {
+  // One without a hollow is cut whole, any other a triangle at a time.
+  for (const hole of holes.flatMap(h => (hollow(h) ? triangles(h) : [rightWay(h)]))) {
     pieces = pieces.flatMap(piece => {
       const kept = []
       let rest = piece
